@@ -738,6 +738,9 @@ _Historical: each item was done in M2 or M3, or is now an issue (see Later)._
 | SRC.1 | done (Windows and [Apple Metal](docs/radiance-cascades/metal.md) measured; follow-ups [#46](https://github.com/pmndrs/gi/issues/46) re-timed, [#47](https://github.com/pmndrs/gi/issues/47) traced to probe spacing) | [Reference solver, architectural rail and interval consumer](docs/radiance-cascades/SPEC.md). [Native WebGPU solver, gallery A/B, moving shutter and temporal reconstruction](docs/radiance-cascades/PLAN.md). |
 | SRC.2 | done | [Build the pinned Chandra renderer and compare Sponza at matched camera, lights and exposure](docs/radiance-cascades/chandra.md). |
 | SRC.3 | done | [Rough reflections on the polished gallery rail, floor roughness sweep and offscreen emitter](research/radiance-cascades/reflections.md). |
+| SRC.4 | in progress (2026-11-27: audit and plan written; steps 1.1, layout and math, 1.2, sparse probes, and 1.3, ray generation, built and checked on the Mac's GPU; step 1.4, deposit and history, is next) | Rebuild the native solver to the paper's structure: sparse probes, levels of detail, four cascades, the paper's directions, rays, merge and shading, then the second bounce. [Audit](docs/radiance-cascades/divergence.md) · [steps and checks](docs/radiance-cascades/PLAN.md#phase-1-the-papers-structure). |
+| SRC.5 | todo (after SRC.4) | [Fit our system](docs/radiance-cascades/PLAN.md#phase-2-fit-our-system): Split RC as a `GITechnique` on the platform, moving and added geometry, browser and device limits, the upscaler. |
+| SRC.6 | todo (after SRC.5) | [Better than the paper](docs/radiance-cascades/PLAN.md#phase-3-better-than-the-paper): experiments, each kept or dropped on measurements. |
 
 ## Later
 

@@ -1,4 +1,68 @@
-# Implementation and measurement plan
+# Split RC plan
+
+## Where we are (2026-11-27)
+
+The native solver passed its five original phases, but the [audit](divergence.md) found it is not the paper's algorithm: it is a dense 0.5 m grid with three levels, and twelve of sixteen parts differ from the paper for no recorded reason. Dennis's call (DECISIONS 2026-11-27): rebuild it the paper's way first, then adapt it to our system, then improve on it. The old phases are kept [below](#earlier-phases-the-dense-prototype) as history.
+
+Three phases. A phase is done when its checks pass on a real GPU and the reviewer has re-run them.
+
+| Phase | Goal | Done when |
+| --- | --- | --- |
+| 1. The paper's structure (SRC.4) | Probes, cascades, directions, rays, merge and shading as the paper and Chandra have them. Memory and speed are recorded, not limited. | The native gallery looks like the Three.js arm at the same settings, and the analytic checks pass. |
+| 2. Fit our system (SRC.5) | Run on the GI platform like DDGI and the radiance cache. Handle moving and added geometry. Work within browser and device limits. | It runs in the viewer on the shared test scenes, and each change from phase 1 has a reason and a measurement in DECISIONS. |
+| 3. Better than the paper (SRC.6) | Experiments that improve quality or speed past the source. | Each experiment is kept or dropped on measured results. |
+
+## Phase 1: the paper's structure
+
+A new solver in `packages/ddgi-core/src/techniques/radiance-cascades/split/`, built in the steps below. The dense solver stays selectable in the gallery (`?backend=dense`) until step 9 deletes it, so every step can be compared side by side. The transport interface (`NativeRcTransport`: rays in, radiance and hit distance out) stays as it is until step 8.
+
+Settings are the paper's (section 7) unless noted: 4 cascades, 32 directions at the first (8 × 4), ×4 directions and ×4 ray length per cascade, first ray length 1.6 × probe spacing. All are options, none hard-coded. The gallery runs the Three.js arm's values: 0.10 m probes out to 1.5 m, 10 levels of detail, decay 0.94.
+
+| Step | Build | Check that fails if the step is faked |
+| --- | --- | --- |
+| 1.1 Layout and math | Storage layout for any cascade count. The equal-area direction mapping (Algorithm 2) and its bin index. Cell keys. Level of detail and blend weights of a position. Ray lengths. The R2 sequence. In TypeScript, unit-tested. The same functions in WGSL follow in step 1.2, where a GPU page checks them against these. The CPU versions of merge and irradiance come with steps 1.5 and 1.6. | Unit tests: decode(encode(d)) = d, every bin has equal solid angle, four child bins lie inside their parent, keys round-trip, ray ends are one probe spacing apart at every cascade. |
+| 1.2 Sparse probes | One hash table per cascade, rebuilt each frame, pointing into a pool of probes that keep their slot while alive. Visible pixels insert first-cascade probes; each probe inserts its parent. Free list and lifetimes. | GPU page: every valid pixel finds its probe, a probe keeps its slot across frames, an unseen probe is freed, a full pool drops probes without corrupting others. |
+| 1.3 Rays | Algorithm 3: count rays per probe, sum into parents, hand each probe a contiguous run of R2, jitter per frame, flip to the surface's side. Ray start scales with probe spacing. | GPU page: share of last-cascade directions filled in one frame. Swapping R2 for random directions must fail it. |
+| 1.4 Deposit and history | Ray splitting into the pool with fixed-point atomic sums. Count-weighted sums with decay, held below 2 rays. Rays seen per probe. | GPU page: exact-split, miss and near-occluder cases from `rc-native-core`, per cascade. |
+| 1.5 Merge | Eq. 7 with the 8 surrounding parents that exist, weighted by distance and rays seen. | GPU against the CPU version on a small fixed scene; a merge that reads one parent must fail. |
+| 1.6 Shading | 6 × 6 octahedral irradiance map per probe. Pixels blend 8 probes and two levels of detail. | `rc-native-core`'s four analytic cases on the new solver. A tilted-normal case the six-axis cube gets wrong. |
+| 1.7 Gallery | The new solver as the gallery's native arm. World positions at full precision (32-bit float or rebuilt from depth in the solver). | Gallery and door pages run. Still receiver view compared with the Three.js arm, second bounce off in both. |
+| 1.8 Second bounce | Probes two levels coarser at last frame's hits. The transport returns the hit's normal and albedo so the solver can add the bounce. | Door receiver against the CPU one-bounce integral with the bounce off, and against the Three.js arm with it on. |
+| 1.9 Close | Delete the dense solver and its pages' dense paths. Rewrite SPEC. Park `specular.ts` for phase 3. | The reviewer re-runs every RC page on the Mac; Windows run listed in PROGRESS. |
+
+**Built so far (2026-11-27):** steps 1.1, 1.2 and 1.3. Step 1.1's check is `split/split.test.ts`. Step 1.2's checks are the GPU pages `rc-split-math` (the WGSL math against the CPU functions) and `rc-split-probes` (the probe tables). Step 1.3's check is `rc-split-rays`: one frame fills 77% of a last-cascade probe's directions where random directions fill 61%. Step 1.2 has every pixel ask for its probes, as the paper's Algorithm 1 does. The Three.js port asks from a coarser grid of points to save time; that is a speed option for phase 2.
+
+**Phase 1 targets (proposed, Dennis to confirm):** at matched settings, still camera, the native arm's mean indirect brightness within 10% of the Three.js arm, and its frame-to-frame change no more than 1.5× the Three.js arm's. Door receiver with the bounce off within 10% of the CPU integral (0.170; the dense solver reads 0.135). Sponza against Chandra, memory and GPU time are recorded, not gated.
+
+## Phase 2: fit our system
+
+Starts only after phase 1 closes. Each item is a change from the baseline, so each gets a before and after.
+
+- **Join the GI platform.** Split RC becomes a `GITechnique`: the platform's scene, tracer, sky, sun, lights and textured hit shading replace the stand-alone transport. It then runs in the viewer on Sponza and Bistro and on the Cycles accuracy page, next to DDGI and the radiance cache.
+- **Moving and added geometry.** Measure how long stale light lasts when a door closes or an object appears, then use the platform's change events to speed up the probes near a change.
+- **Browser and device limits.** Storage buffers per stage, buffer sizes, 32-bit keys, memory on phones. Pack radiance into fewer bytes, coarsen levels of detail when the pool fills, and pick ray and probe budgets per device preset.
+- **Upscaler.** Probe spacing in render or display pixels, G-buffer at render size, checked with `rc-polished-quality`.
+- **Re-measure the three earlier "kept" choices** (rays per block, plain running average, forgetting unseen directions) on the new structure.
+
+## Phase 3: better than the paper
+
+Experiments, each behind a setting and kept only on measured results.
+
+- From the paper's own future work (section 8.1): a fixed ray budget per probe; history that gives new probes more rays and reacts to lighting changes.
+- A screen-space near field ("cascade −1", section 7.1) for detail smaller than a probe.
+- Rough reflections by the paper's cone lookup (section 7.1), replacing `specular.ts`.
+- Random rounding of deposits, so dim light isn't rounded to zero.
+- Less leaking: probes split by surface orientation (the port's `orientations`), or visibility-aware blending.
+- Which level of detail a pixel's ray is drawn in where it blends two. Phase 1 uses the finer one that has a probe, which is Chandra's choice except exactly on a level's edge; the port uses the one with the larger blend weight.
+- Split RC as a denoiser input for `@pmndrs/denoiser` (section 7.1).
+
+## How the work flows
+
+The lead writes each step's design and reviews it. An implementer builds one step at a time. The gpu-tester measures. The reviewer re-runs the checks and reads the diff before a step is marked done. No step is reported as working from a build alone.
+
+---
+
+# Earlier phases (the dense prototype)
 
 ## Phase status
 
