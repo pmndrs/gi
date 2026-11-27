@@ -6,7 +6,7 @@ import {
 import { binDirection, binOf, childBins, decodeDirection, encodeDirection, faceForward, parentBin, projectLine, type Vec3 } from './directions.ts';
 import { linearDispatch, LINEAR_WORKGROUP_SIZE } from './dispatch.ts';
 import { ageBin, ageRaysSeen, DEFAULT_SPLIT_RC_HISTORY, resolveSplitRcHistory, type BinSums } from './history.ts';
-import { cascadeCapacity, IRRADIANCE_TEXELS, splitRcLayout } from './layout.ts';
+import { cascadeCapacity, IRRADIANCE_SIZE, IRRADIANCE_TEXELS, splitRcLayout } from './layout.ts';
 import {
     averageMerged, binInterval, farLight, mergeCascades, mergeDirection, MIN_FAR_WEIGHT, surroundingCells, type MergeProbe,
 } from './merge-rule.ts';
@@ -16,6 +16,9 @@ import {
     DEFAULT_SPLIT_RC_SETTINGS, directionCount, intervalEnd, intervalScale, polarResolution, probeSpacing, resolveSplitRcSettings,
 } from './settings.ts';
 import { splitRcSettingsWgsl, wgslFloat, wgslUintArray } from './wgsl/math.ts';
+import {
+    irradianceMap, octahedralDecode, octahedralEncode, octahedralTexel, shade, texelDirection, texelsAround, type IrradianceTexel, type ShadingProbe,
+} from './shading-rule.ts';
 import { COUNTER, COUNTER_KINDS, countersPerFrame, FRAME_BYTES, FRAME_OFFSET, PROBE_BYTES, PROBE_WORD, splitRcLayoutWgsl } from './wgsl/probes.ts';
 
 const settings = resolveSplitRcSettings();
@@ -643,5 +646,175 @@ describe('Split RC merge (Eq. 6 and 7)', () => {
         expect(merged[1].get(key)![1]).toBeNull();
         expect(merged[0].get(key)![0]).toEqual([3, 3, 3]);
         expect(merged[0].get(key)![1]).toEqual([0, 0, 0]);
+    });
+});
+
+describe('Split RC shading (section 6)', () => {
+    const unit = (v: Vec3): Vec3 => {
+        const length = Math.hypot(v[0], v[1], v[2]);
+        return [v[0] / length, v[1] / length, v[2] / length];
+    };
+    /** Directions spread over the whole sphere, the poles and the axes among them. */
+    const directions: Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    for (let index = 0; index < 400; index++) {
+        const [u, v] = r2Point(index);
+        directions.push(decodeDirection([u, v]));
+    }
+
+    it('maps directions to the unit square and back by the octahedral map', () => {
+        for (const direction of directions) {
+            const [u, v] = octahedralEncode(direction);
+            expect(u).toBeGreaterThanOrEqual(0);
+            expect(u).toBeLessThanOrEqual(1);
+            expect(v).toBeGreaterThanOrEqual(0);
+            expect(v).toBeLessThanOrEqual(1);
+            const back = octahedralDecode([u, v]);
+            for (let axis = 0; axis < 3; axis++) expect(back[axis]).toBeCloseTo(direction[axis], 9);
+        }
+        // The upper half of the sphere is the diamond in the middle of the square, the lower half its corners.
+        expect(octahedralEncode([0, 0, 1])).toEqual([0.5, 0.5]);
+        expect(octahedralDecode([0, 0])[2]).toBeCloseTo(-1, 12);
+    });
+
+    it('folds a texel beyond the map\'s edge back to the texel the sphere continues at', () => {
+        const last = IRRADIANCE_SIZE - 1;
+        // Inside, nothing changes.
+        expect(octahedralTexel(2, 3)).toBe(3 * IRRADIANCE_SIZE + 2);
+        // Across the left or right edge: mirrored along the edge. Across a corner: the opposite corner.
+        expect(octahedralTexel(-1, 1)).toBe((last - 1) * IRRADIANCE_SIZE);
+        expect(octahedralTexel(last + 1, 0)).toBe(last * IRRADIANCE_SIZE + last);
+        expect(octahedralTexel(4, -1)).toBe(last - 4);
+        expect(octahedralTexel(-1, -1)).toBe(last * IRRADIANCE_SIZE + last);
+        // The folded texel is the neighbour on the sphere: it lies as close as a neighbour inside the map does.
+        const angleBetween = (a: Vec3, b: Vec3) => Math.acos(Math.min(dot(a, b), 1));
+        const insideStep = angleBetween(texelDirection(0), texelDirection(1));
+        for (let along = 0; along < IRRADIANCE_SIZE; along++) {
+            const edge = texelDirection(along * IRRADIANCE_SIZE);
+            const beyond = texelDirection(octahedralTexel(-1, along));
+            expect(angleBetween(edge, beyond)).toBeLessThan(insideStep * 1.5);
+        }
+    });
+
+    it('gives the four texels around a normal weights that add up to 1', () => {
+        for (const direction of directions) {
+            const around = texelsAround(direction);
+            expect(around).toHaveLength(4);
+            expect(around.reduce((total, { weight }) => total + weight, 0)).toBeCloseTo(1, 12);
+            for (const { texel, weight } of around) {
+                expect(texel).toBeGreaterThanOrEqual(0);
+                expect(texel).toBeLessThan(IRRADIANCE_TEXELS);
+                expect(weight).toBeGreaterThanOrEqual(0);
+            }
+        }
+    });
+
+    it('reads a smooth function back from the map at any normal, also across the map\'s edges', () => {
+        // A map holding, at each texel, a function that changes steadily over the sphere.
+        const towards = unit([0.3, -0.8, 0.5]);
+        const stored = Array.from({ length: IRRADIANCE_TEXELS }, (_, texel) => 1 + dot(texelDirection(texel), towards));
+        let largest = 0;
+        for (const direction of directions) {
+            const read = texelsAround(direction).reduce((total, { texel, weight }) => total + stored[texel] * weight, 0);
+            largest = Math.max(largest, Math.abs(read - (1 + dot(direction, towards))));
+        }
+        // Measured: 0.157 of the function's range of 2, at the creases inside the map where the
+        // octahedron folds, which four texels can't follow. Clamping at the edges where the map
+        // should fold reads 0.317 here.
+        expect(largest).toBeLessThan(0.2);
+    });
+
+    const theta = polarResolution(settings, 0);
+    const bins = directionCount(settings, 0);
+
+    it('turns uniform light into the same light at every texel, with or without gaps', () => {
+        const everywhere = irradianceMap(Array.from({ length: bins }, () => [0.4, 0.2, 0.1] as [number, number, number]), theta);
+        // Light from the upper half only, as a probe on a floor has it.
+        const upperHalf = irradianceMap(Array.from({ length: bins }, (_, bin) => (binDirection(bin, theta)[1] > 0 ? [0.4, 0.2, 0.1] as [number, number, number] : null)), theta);
+        for (const map of [everywhere, upperHalf]) {
+            expect(map).toHaveLength(IRRADIANCE_TEXELS);
+            for (const texel of map) {
+                if (texel.weight === 0) continue;
+                expect(texel.light[0] / texel.weight).toBeCloseTo(0.4, 12);
+                expect(texel.light[2] / texel.weight).toBeCloseTo(0.1, 12);
+            }
+        }
+        // A texel facing straight down sees none of the upper half's light.
+        const down = upperHalf.find((_, texel) => texelDirection(texel)[1] < -0.9);
+        expect(down?.weight ?? 0).toBeLessThan(0.3);
+        expect(irradianceMap(Array.from({ length: bins }, () => null), theta).every((texel) => texel.weight === 0)).toBe(true);
+    });
+
+    it('weighs light by the cosine to the normal: a sky brighter to one side', () => {
+        // Light 1 + a·d from direction d. Its cosine-weighted average around a normal n is 1 + (2/3) a·n.
+        const side = unit([0.6, 0.5, -0.4]);
+        const map = irradianceMap(Array.from({ length: bins }, (_, bin) => {
+            const value = 1 + dot(binDirection(bin, theta), side);
+            return [value, value, value] as [number, number, number];
+        }), theta);
+        let largest = 0;
+        map.forEach((texel, index) => {
+            const expected = 1 + (2 / 3) * dot(texelDirection(index), side);
+            largest = Math.max(largest, Math.abs(texel.light[0] / texel.weight - expected));
+        });
+        // 32 directions stand in for the integral: within 3% of the range.
+        expect(largest).toBeLessThan(0.05);
+    });
+
+    const map = (value: number): IrradianceTexel[] => Array.from({ length: IRRADIANCE_TEXELS }, () => ({ light: [value * 2, value, 0], weight: 2 }));
+    const camera: Vec3 = [0, 1, 0];
+    const up: Vec3 = [0, 1, 0];
+
+    it('interpolates between the probes around a surface, by distance and by rays seen', () => {
+        const spacing = settings.spacing;
+        // A point a quarter of the way from the probe of cell 0 to the probe of cell 1 along x. The
+        // surface picks its cell from a point in front of it, so the point is given for that.
+        const keyed: Vec3 = [(0.5 + 0.25) * spacing, 0.5 * spacing, 0.5 * spacing];
+        const surface: Vec3 = [keyed[0], keyed[1] - spacing * 0.25, keyed[2]];
+        const probes = new Map<string, ShadingProbe>([
+            ['0,0,0', { raysSeen: 1, irradiance: map(1) }],
+            ['1,0,0', { raysSeen: 1, irradiance: map(5) }],
+        ]);
+        const probeAt = (cell: Vec3) => probes.get(cell.join());
+        const shaded = shade(settings, surface, up, camera, probeAt);
+        expect(shaded.known).toBe(true);
+        // 3/4 of the near probe and 1/4 of the far one; irradiance is pi times the average.
+        expect(shaded.irradiance[0] / Math.PI).toBeCloseTo(0.75 * 1 + 0.25 * 5, 9);
+        expect(shaded.irradiance[1] / Math.PI).toBeCloseTo((0.75 * 1 + 0.25 * 5) / 2, 9);
+        // The far probe has seen three times the rays: it counts three times.
+        probes.get('1,0,0')!.raysSeen = 3;
+        expect(shade(settings, surface, up, camera, probeAt).irradiance[0] / Math.PI).toBeCloseTo((0.75 * 1 + 0.25 * 3 * 5) / (0.75 + 0.75), 9);
+        // One probe alone gives its own light, whatever its distance.
+        probes.delete('1,0,0');
+        expect(shade(settings, surface, up, camera, probeAt).irradiance[0] / Math.PI).toBeCloseTo(1, 9);
+        // No probe: nothing known.
+        expect(shade(settings, surface, up, camera, () => undefined)).toEqual({ irradiance: [0, 0, 0], known: false });
+    });
+
+    it('finds the probes around the point a quarter of a cell in front of the surface', () => {
+        const spacing = settings.spacing;
+        // A floor a tenth of a cell above a cell face, between a layer of probes below the face
+        // and one above. From the surface itself the lower layer would be nearer (0.6 to 0.4);
+        // from the point in front of it, the upper one by far (0.85 to 0.15).
+        const surface: Vec3 = [0.5 * spacing, 0.1 * spacing, 0.5 * spacing];
+        const probeAt = (cell: Vec3): ShadingProbe | undefined => {
+            if (cell[0] !== 0 || cell[2] !== 0) return undefined;
+            if (cell[1] === 0) return { raysSeen: 1, irradiance: map(10) };
+            return cell[1] === -1 ? { raysSeen: 1, irradiance: map(2) } : undefined;
+        };
+        expect(shade(settings, surface, up, camera, probeAt).irradiance[0] / Math.PI).toBeCloseTo(0.85 * 10 + 0.15 * 2, 9);
+    });
+
+    it('blends two levels of detail by their weights, and uses one alone where the other has no probe', () => {
+        // Just inside the first level's edge, where the second level has started to blend in.
+        const surface: Vec3 = [settings.levelDistance * 0.95, 1, 0];
+        const [finer, coarser] = levelsOf(settings, surface, camera);
+        expect(finer.weight).toBeGreaterThan(0);
+        expect(coarser.weight).toBeGreaterThan(0);
+        const light = (level: number) => ({ raysSeen: 1, irradiance: map(level === finer.level ? 2 : 10) });
+        const both = shade(settings, surface, up, camera, (_, level) => light(level));
+        expect(both.irradiance[0] / Math.PI).toBeCloseTo(finer.weight * 2 + coarser.weight * 10, 9);
+        const finerOnly = shade(settings, surface, up, camera, (_, level) => (level === finer.level ? light(level) : undefined));
+        expect(finerOnly.irradiance[0] / Math.PI).toBeCloseTo(2, 9);
+        expect(finerOnly.known).toBe(true);
     });
 });

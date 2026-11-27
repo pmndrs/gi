@@ -14,7 +14,7 @@
  *
  * The paper's footnote 2: octahedral and Clarberg layouts are more uniform in
  * shape but gave worse results for the cascades' bins. Octahedral maps are
- * used only for the per-probe irradiance (section 6, `irradiance.ts`).
+ * used only for the per-probe irradiance (section 6, `shading-rule.ts`).
  */
 
 export type Vec2 = readonly [number, number];

@@ -268,6 +268,13 @@ async function roomChecks(device: GPUDevice) {
             previous = state;
         }
         assert(total, 'the room ran no frames');
+        // One more frame with rays so bright that two would overflow a float sum (the deposit
+        // bounds each at 1e30): the merge must still match, and hold no infinity or not-a-number.
+        const pixels = seenFrom(rig.store.settings, surfaces, home);
+        const flooded = await runFrame(rig, screen, pixels, home, { kind: 'mixed', seed: 299, absurdRays: true });
+        checkFrame('room, a frame with absurdly bright rays', rig, flooded, previous);
+        assert(flooded.merged.every(Number.isFinite), 'the merge stored a value that is not a finite number');
+        assert(flooded.merged.some((value) => value > 1e20), 'no absurdly bright ray reached the merge');
         // The scene must reach the cases the check is there for.
         const bySurrounding = total.probesBySurroundingProbes;
         assert(bySurrounding.filter((count) => count > 0).length >= 4, `probes should have many different numbers of surrounding probes: ${bySurrounding}`);

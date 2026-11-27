@@ -1,0 +1,624 @@
+/**
+ * SRC.4 step 1.6: shading from Split RC's probes on the GPU, section 6 of
+ * the paper
+ * (`packages/ddgi-core/src/techniques/radiance-cascades/split/shading.ts`).
+ *
+ * A stand-in transport gives every ray a known result. After each frame the
+ * page reads back what the merge stored, the irradiance maps and the shaded
+ * texture, and checks the shading two ways:
+ *
+ * - **Against the CPU version** (`shading-rule.ts`): every texel of every
+ *   living probe's map is `irradianceMap()` of the merged light read back,
+ *   and every pixel is `shade()` of the maps read back. A slot without a
+ *   probe is untouched, and a pixel without a surface is all 0.
+ * - **Against the answer, stated directly**, on a dense surface after eight
+ *   frames of rays. These are `rc-native-core`'s four cases, in its units
+ *   (irradiance over π):
+ *   - a uniform sky gives the sky at every pixel, also at the surface's
+ *     edge and where two levels of detail blend;
+ *   - an opaque near surface gives its colour;
+ *   - a hit exactly at an interval's end gives its colour: one interval
+ *     owns it;
+ *   - rays split by direction between near red and distant blue give half
+ *     of each.
+ *   And the case the dense prototype's six axis values get wrong: a sky
+ *   brighter to one side lights a tilted surface by the cosine to its
+ *   normal, `base + 2/3 · (towards · normal)`.
+ *
+ * Scenes:
+ * 1. A room on four levels of detail with mixed results, five frames with a
+ *    camera move.
+ * 2. The answers stated directly (above).
+ * 3. Every pixel facing its own way, over the whole sphere: the four texels
+ *    around a normal cross every edge and corner of a map.
+ * 4. A first cascade too small: pixels with no probe near them are marked
+ *    unknown.
+ * 5. The default settings, on a device with the larger buffer they need.
+ *
+ * Correctness only, nothing timed.
+ * `pnpm test:gpu --filter rc-split-shade`
+ */
+
+import { halfToFloat } from '../../../../packages/ddgi-core/src/platform/sky/half-float.ts';
+import { intervalEnds, keyOf, levelsOf } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/cells.ts';
+import { binSumsBytes, SplitRcDeposits } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/deposits.ts';
+import { decodeDirection, type Vec3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
+import { IRRADIANCE_SIZE, IRRADIANCE_TEXELS, splitRcLayout } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/layout.ts';
+import { SplitRcMerge } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/merge.ts';
+import type { Merged } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/merge-rule.ts';
+import { SplitRcProbes } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/probes.ts';
+import { SplitRcRays } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/rays.ts';
+import { r2Point } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/sequence.ts';
+import { polarResolution, resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
+import { SplitRcShading } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/shading.ts';
+import { irradianceMap, octahedralEncode, shade, type IrradianceTexel, type ShadingProbe } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/shading-rule.ts';
+import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/merge.ts';
+import { IRRADIANCE_TEXEL_BYTES, MAX_SHADED, SHADED_FORMAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/shading.ts';
+import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
+import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
+import { asFloats, readState, roomSurfaces, seenFrom, TestScreen, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
+import { Mismatches, readBuffer } from '../rc-split-shared/util.ts';
+
+// ---------------------------------------------------------------------------
+// The whole solver, and a frame of it read back
+// ---------------------------------------------------------------------------
+
+interface Rig {
+    device: GPUDevice;
+    store: SplitRcProbes;
+    rays: SplitRcRays;
+    deposits: SplitRcDeposits;
+    merge: SplitRcMerge;
+    shading: SplitRcShading;
+    fixture: FixtureTransport;
+}
+
+async function createRig(device: GPUDevice, settings: Partial<SplitRcSettings>): Promise<Rig> {
+    const store = await SplitRcProbes.create(device, settings);
+    const rays = await SplitRcRays.create(device, store);
+    const deposits = await SplitRcDeposits.create(device, store, rays);
+    const merge = await SplitRcMerge.create(device, store, deposits);
+    const shading = await SplitRcShading.create(device, store, merge);
+    const fixture = await FixtureTransport.create(device, store.settings);
+    return { device, store, rays, deposits, merge, shading, fixture };
+}
+
+function disposeRig(rig: Rig): void {
+    rig.fixture.dispose();
+    rig.shading.dispose();
+    rig.merge.dispose();
+    rig.deposits.dispose();
+    rig.rays.dispose();
+    rig.store.dispose();
+}
+
+/** A test screen with the texture the shading writes to. */
+class ShadedScreen {
+    readonly inputs: TestScreen;
+    private readonly texture: GPUTexture;
+    readonly view: GPUTextureView;
+
+    constructor(private readonly device: GPUDevice, readonly width: number, readonly height: number) {
+        this.inputs = new TestScreen(device, width, height);
+        this.texture = device.createTexture({ size: [width, height], format: SHADED_FORMAT, usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC });
+        this.view = this.texture.createView();
+    }
+
+    /** The shaded texture's pixels, four floats each, row by row. */
+    async read(): Promise<Float32Array> {
+        // Rows of a texture copy are padded to a multiple of 256 bytes.
+        const bytesPerRow = Math.ceil((this.width * 8) / 256) * 256;
+        const readback = this.device.createBuffer({ size: bytesPerRow * this.height, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        try {
+            const encoder = this.device.createCommandEncoder();
+            encoder.copyTextureToBuffer({ texture: this.texture }, { buffer: readback, bytesPerRow }, [this.width, this.height]);
+            this.device.queue.submit([encoder.finish()]);
+            await readback.mapAsync(GPUMapMode.READ);
+            const halves = new Uint16Array(readback.getMappedRange());
+            const pixels = new Float32Array(this.width * this.height * 4);
+            for (let y = 0; y < this.height; y++) {
+                for (let x = 0; x < this.width * 4; x++) pixels[y * this.width * 4 + x] = halfToFloat(halves[(y * bytesPerRow) / 2 + x]);
+            }
+            return pixels;
+        } finally {
+            readback.destroy();
+        }
+    }
+
+    destroy(): void {
+        this.inputs.destroy();
+        this.texture.destroy();
+    }
+}
+
+interface FrameState {
+    probes: StoreState;
+    /** Every stored value after the merge, as floats. */
+    merged: Float32Array;
+    /** Every irradiance texel of every first-cascade probe slot, as floats and as their bits. */
+    irradiance: Float32Array;
+    irradianceBits: Uint32Array;
+    /** The shaded texture: four floats a pixel. */
+    shaded: Float32Array;
+}
+
+const mergedFloats = MERGED_BYTES / 4;
+const texelFloats = IRRADIANCE_TEXEL_BYTES / 4;
+
+/** A whole frame, from the probes to the shaded texture, and what the shading read and wrote. */
+async function runFrame(rig: Rig, screen: ShadedScreen, pixels: readonly Pixel[], camera: Vec3, rule: FixtureRule): Promise<FrameState> {
+    const { device, store, rays, deposits, merge, shading, fixture } = rig;
+    screen.inputs.write(pixels);
+    fixture.set(rule);
+    const encoder = device.createCommandEncoder();
+    store.rebuild(encoder, screen.inputs.screen, camera);
+    rays.generate(encoder, screen.inputs.screen);
+    deposits.startFrame(encoder);
+    fixture.beginFrame();
+    deposits.deposit(encoder, screen.inputs.screen, fixture);
+    merge.merge(encoder);
+    shading.shade(encoder, screen.inputs.screen, screen.view);
+    device.queue.submit([encoder.finish()]);
+    const [merged, irradiance] = await Promise.all([merge.merged, shading.irradiance].map((buffer) => readBuffer(device, buffer)));
+    return {
+        probes: await readState(device, store),
+        merged: new Float32Array(merged),
+        irradiance: new Float32Array(irradiance),
+        irradianceBits: new Uint32Array(irradiance),
+        shaded: await screen.read(),
+    };
+}
+
+// ---------------------------------------------------------------------------
+// The check against the CPU version
+// ---------------------------------------------------------------------------
+
+/** How far a map texel the GPU summed may be from the CPU's, relative to its size: 32 additions of 32-bit floats. */
+const MAP_TOLERANCE = 2e-5;
+
+/** How far a shaded pixel may be from the CPU's, relative to its size. The texture holds 16-bit floats, good for 3 digits. */
+const PIXEL_TOLERANCE = 2e-3;
+
+function isClose(gpu: number, cpu: number, tolerance: number, floor: number): boolean {
+    return Math.abs(gpu - cpu) <= tolerance * Math.abs(cpu) + floor;
+}
+
+interface FrameStats {
+    /** Living first-cascade probes. */
+    probes: number;
+    /** Map texels with light, and without. */
+    texelsWithLight: number;
+    texelsWithout: number;
+    /** Pixels with a surface whose irradiance is known, and unknown; and pixels without a surface. */
+    known: number;
+    unknown: number;
+    background: number;
+    /** Pixels that blend two levels of detail. */
+    onTwoLevels: number;
+    /** Of those, pixels where only one of the two levels has a probe with light around the surface, so the other is left out. */
+    withALevelLeftOut: number;
+    /** Pixels clamped at the most the texture holds. */
+    atTheMost: number;
+}
+
+/** Checks the maps and the shaded pixels of a frame against `shading-rule.ts`. */
+function checkFrame(what: string, rig: Rig, screen: ShadedScreen, pixels: readonly Pixel[], camera: Vec3, state: FrameState, previous: FrameState | null): FrameStats {
+    const { settings, layout } = rig.store;
+    const first = layout.cascades[0];
+    const theta = polarResolution(settings, 0);
+    const wrong = new Mismatches();
+    const stats: FrameStats = { probes: 0, texelsWithLight: 0, texelsWithout: 0, known: 0, unknown: 0, background: 0, onTwoLevels: 0, withALevelLeftOut: 0, atTheMost: 0 };
+
+    // ---- the irradiance maps, from the merged light read back ----
+    const probes = new Map<number, ShadingProbe>();
+    for (let slot = 0; slot < first.capacity; slot++) {
+        const record = state.probes.cascades[0].record(slot);
+        const firstTexel = slot * IRRADIANCE_TEXELS * texelFloats;
+        if (record.alive !== state.probes.frame) {
+            // A slot without a probe keeps what it held.
+            for (let float = firstTexel; float < firstTexel + IRRADIANCE_TEXELS * texelFloats; float++) {
+                const before = previous ? previous.irradianceBits[float] : 0;
+                wrong.expect(state.irradianceBits[float] === before, () => `${what}: slot ${slot} holds no probe, but its irradiance map changed`);
+            }
+            continue;
+        }
+        stats.probes += 1;
+        const light: Merged[] = [];
+        for (let bin = 0; bin < first.bins; bin++) {
+            const base = (first.mergedOffset + slot * first.mergedValues + bin) * mergedFloats;
+            light.push(state.merged[base + MERGED_FLOAT.known] > 0 ? [state.merged[base], state.merged[base + 1], state.merged[base + 2]] : null);
+        }
+        const expected = irradianceMap(light, theta);
+        const stored: IrradianceTexel[] = [];
+        expected.forEach((cpu, texel) => {
+            const base = firstTexel + texel * texelFloats;
+            const gpu = [state.irradiance[base], state.irradiance[base + 1], state.irradiance[base + 2], state.irradiance[base + 3]];
+            if (cpu.weight > 0) stats.texelsWithLight += 1;
+            else stats.texelsWithout += 1;
+            // A cosine near 0 leaves a rounding step of the direction math: a tiny floor covers it.
+            const scale = Math.max(...cpu.light, 1);
+            wrong.expect(
+                isClose(gpu[3], cpu.weight, MAP_TOLERANCE, 1e-5) && cpu.light.every((channel, index) => isClose(gpu[index], channel, MAP_TOLERANCE, 1e-5 * scale)),
+                () => `${what}: slot ${slot}, texel ${texel}: GPU [${gpu}], CPU [${cpu.light}, ${cpu.weight}]`,
+            );
+            stored.push({ light: [gpu[0], gpu[1], gpu[2]], weight: gpu[3] });
+        });
+        // The pixels below are checked against the maps the GPU made.
+        probes.set(keyOf(record.cell, record.level), { raysSeen: record.raysSeen, irradiance: stored });
+    }
+    wrong.assertNone(`${what}: the irradiance maps against the CPU version`);
+
+    // ---- the pixels, from the maps read back ----
+    assert(state.shaded.length === screen.width * screen.height * 4, `${what}: the shaded texture has ${state.shaded.length / 4} pixels`);
+    for (let pixel = 0; pixel < screen.width * screen.height; pixel++) {
+        const gpu = [state.shaded[pixel * 4], state.shaded[pixel * 4 + 1], state.shaded[pixel * 4 + 2], state.shaded[pixel * 4 + 3]];
+        const surface = pixels[pixel] ?? null;
+        if (!surface) {
+            stats.background += 1;
+            wrong.expect(gpu.every((float) => float === 0), () => `${what}: pixel ${pixel} has no surface, the GPU wrote [${gpu}]`);
+            continue;
+        }
+        const used = levelsOf(settings, surface.position, camera).filter(({ weight }) => weight > 0);
+        if (used.length === 2) {
+            stats.onTwoLevels += 1;
+            // Shaded from each level alone: known in exactly one means the other was left out of the blend.
+            const knownIn = used.filter(({ level: only }) => shade(settings, surface.position, surface.normal, camera, (cell, level) => (level === only ? probes.get(keyOf(cell, level)) : undefined)).known);
+            if (knownIn.length === 1) stats.withALevelLeftOut += 1;
+        }
+        const cpu = shade(settings, surface.position, surface.normal, camera, (cell, level) => probes.get(keyOf(cell, level)));
+        if (cpu.known) stats.known += 1;
+        else stats.unknown += 1;
+        // The texture holds no more than MAX_SHADED.
+        const expected = cpu.irradiance.map((channel) => Math.min(channel, MAX_SHADED));
+        if (expected.some((channel) => channel === MAX_SHADED)) stats.atTheMost += 1;
+        wrong.expect(gpu[3] === (cpu.known ? 1 : 0), () => `${what}: pixel ${pixel} is ${cpu.known ? 'known' : 'unknown'} on the CPU, the GPU wrote alpha ${gpu[3]}`);
+        wrong.expect(
+            expected.every((channel, index) => isClose(gpu[index], channel, PIXEL_TOLERANCE, 1e-4)),
+            () => `${what}: pixel ${pixel}: GPU [${gpu.slice(0, 3)}], CPU [${expected}]`,
+        );
+    }
+    wrong.assertNone(`${what}: the shaded pixels against the CPU version`);
+    return stats;
+}
+
+// ---------------------------------------------------------------------------
+// Scene 1: a room with mixed results
+// ---------------------------------------------------------------------------
+
+const ROOM_SETTINGS = { spacing: 0.125, levelDistance: 1, levels: 5, blendingRadius: 1.25 } as const;
+
+async function roomChecks(device: GPUDevice) {
+    const rig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 1024 });
+    const screen = new ShadedScreen(device, 96, 64);
+    try {
+        const anchor: Vec3 = [400.3, 0, -212.9];
+        const surfaces = roomSurfaces(anchor, screen.width, screen.height);
+        const home = asFloats([anchor[0], 0.9, anchor[2]]);
+        const moved = asFloats([anchor[0] + 0.6, 0.9, anchor[2] + 0.35]);
+        let previous: FrameState | null = null;
+        let last: FrameStats | null = null;
+        let atTheMost = 0;
+        let unknown = 0;
+        for (const [index, camera] of [home, home, moved, moved, home].entries()) {
+            const pixels = seenFrom(rig.store.settings, surfaces, camera);
+            const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 300 + index });
+            last = checkFrame(`room, frame ${index + 1}`, rig, screen, pixels, camera, state, previous);
+            atTheMost += last.atTheMost;
+            unknown += last.unknown;
+            previous = state;
+        }
+        assert(last, 'the room ran no frames');
+        // The scene must reach the cases the check is there for.
+        assert(last.known > 4000 && last.background > 0, `the room should have thousands of lit pixels and some background: ${last.known} and ${last.background}`);
+        assert(last.onTwoLevels > 0, 'no pixel blended two levels of detail');
+        assert(last.texelsWithLight > 0 && last.texelsWithout > 0, `maps should have texels with light and without: ${last.texelsWithLight} and ${last.texelsWithout}`);
+        // The pixels must be compared at their own brightness, not all at the texture's most.
+        assert(atTheMost < last.known * 0.02, `${atTheMost} pixels were at the most the texture holds`);
+
+        // One more frame with rays far brighter than the texture holds: those pixels are clamped, not infinite.
+        const pixels = seenFrom(rig.store.settings, surfaces, home);
+        const flooded = await runFrame(rig, screen, pixels, home, { kind: 'mixed', seed: 399, absurdRays: true });
+        const floodedStats = checkFrame('room, a frame with absurdly bright rays', rig, screen, pixels, home, flooded, previous);
+        assert(floodedStats.atTheMost > 0, 'no pixel was brighter than the texture holds');
+        assert(flooded.shaded.every(Number.isFinite), 'a shaded pixel is not a finite number');
+        return { ...last, pixelsAtTheMostWithAbsurdRays: floodedStats.atTheMost, pixelsUnknown: unknown, megabytes: rig.shading.bytes / 2 ** 20 };
+    } finally {
+        screen.destroy();
+        disposeRig(rig);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scene 2: the answers stated directly
+// ---------------------------------------------------------------------------
+
+/** Frames of rays before the answers are checked, so every direction of every cascade has light. */
+const RULE_FRAMES = 8;
+
+/** How far a pixel may be from an answer that is the same light from every direction: only rounding is in the way. */
+const FLAT_TOLERANCE = 2e-3;
+
+/**
+ * How far a pixel may be from an answer that depends on direction, as a
+ * share of the answer. 32 directions stand in for the integral over the
+ * hemisphere, and four texels of a 6 x 6 map for the normal.
+ */
+const DIRECTIONAL_TOLERANCE = 0.05;
+
+function unit(vector: readonly number[]): Vec3 {
+    const length = Math.hypot(vector[0], vector[1], vector[2]);
+    return [vector[0] / length, vector[1] / length, vector[2] / length];
+}
+
+function dot(a: Vec3, b: Vec3): number {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+async function ruleChecks(device: GPUDevice) {
+    const rig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 1024 });
+    const screen = new ShadedScreen(device, 48, 48);
+    const { settings } = rig.store;
+    try {
+        const corner: Vec3 = [3, 0, -5];
+        /** 12 x 12 first-cascade cells of a floor, a pixel every quarter cell, with a normal of the caller's choice. */
+        const floor = (normal: Vec3, height: number) => {
+            const surfaces: Pixel[] = [];
+            for (let y = 0; y < screen.height; y++) {
+                for (let x = 0; x < screen.width; x++) {
+                    surfaces.push({
+                        position: asFloats([corner[0] + (x + 0.5) * settings.spacing * 0.25, settings.spacing * 0.1, corner[2] + (y + 0.5) * settings.spacing * 0.25]),
+                        normal: asFloats(normal),
+                    });
+                }
+            }
+            const camera = asFloats([corner[0] + 0.75, height, corner[2] + 0.75]);
+            return { pixels: seenFrom(settings, surfaces, camera), camera };
+        };
+        const up: Vec3 = [0, 1, 0];
+        // From 0.3 m every pixel is in the first level alone; from 0.9 m every pixel blends the first two.
+        const near = floor(up, 0.3);
+        const blending = floor(up, 0.9);
+        assert(near.pixels.every((pixel) => pixel !== null), 'the floor should have no pixel near a boundary');
+        const blended = blending.pixels.filter((pixel) => pixel && levelsOf(settings, pixel.position, blending.camera).every(({ weight }) => weight > 0)).length;
+        assert(blended > screen.width * screen.height * 0.9, `only ${blended} pixels blend two levels from 0.9 m`);
+
+        let previous: FrameState | null = null;
+        const run = async (what: string, rule: FixtureRule, scene: { pixels: Pixel[]; camera: Vec3 }) => {
+            rig.store.reset();
+            let state: FrameState | null = null;
+            for (let frame = 1; frame <= RULE_FRAMES; frame++) {
+                state = await runFrame(rig, screen, scene.pixels, scene.camera, rule);
+                checkFrame(`${what}, frame ${frame}`, rig, screen, scene.pixels, scene.camera, state, previous);
+                previous = state;
+            }
+            return state!;
+        };
+        /** The largest difference of any pixel from an answer, in irradiance over pi, as a share of the answer's brightest channel. */
+        const largestError = (what: string, state: FrameState, pixels: readonly Pixel[], answer: readonly number[]) => {
+            const scale = Math.max(...answer);
+            let largest = 0;
+            pixels.forEach((surface, pixel) => {
+                if (!surface) return;
+                assert(state.shaded[pixel * 4 + 3] === 1, `${what}: pixel ${pixel} has no known irradiance`);
+                for (let channel = 0; channel < 3; channel++) largest = Math.max(largest, Math.abs(state.shaded[pixel * 4 + channel] / Math.PI - answer[channel]) / scale);
+            });
+            return largest;
+        };
+        const ends = intervalEnds(settings, 0);
+        const errors: Record<string, number> = {};
+
+        // rc-native-core's cases where every ray brings the same light: the answer is that light.
+        const flat: [string, Result, { pixels: Pixel[]; camera: Vec3 }][] = [
+            ['a uniform sky', [0.4, 0.2, 0.1, -1], near],
+            ['an opaque near surface', [0.05, 0.4, 0.1, ends[0] * 0.5], near],
+            ['a hit exactly at the end of the first interval', [0.1, 0.6, 0.3, ends[0]], near],
+            ['a hit exactly at the end of the second interval', [0.1, 0.6, 0.3, ends[1]], near],
+            ['a uniform sky where two levels blend', [0.4, 0.2, 0.1, -1], blending],
+        ];
+        for (const [what, result, scene] of flat) {
+            const state = await run(what, { kind: 'uniform', result }, scene);
+            errors[what] = largestError(what, state, scene.pixels, result);
+            assert(errors[what] < FLAT_TOLERANCE, `${what}: a pixel is ${(errors[what] * 100).toFixed(2)}% off [${result.slice(0, 3)}]`);
+        }
+
+        // rc-native-core's split: near red towards +x, distant blue the other way. A floor facing
+        // up sees half of each, weighted alike by the cosine.
+        const split = await run('rays split between near red and distant blue', { kind: 'split', towardsX: [0.6, 0, 0, ends[0] * 0.5], away: [0, 0, 0.4, ends[1] * 3] }, near);
+        errors['rays split between near red and distant blue'] = largestError('rays split by direction', split, near.pixels, [0.3, 0, 0.2]);
+        // The two halves mirror each other about the normal, so the cosines cancel exactly: the flat tolerance applies.
+        assert(errors['rays split between near red and distant blue'] < FLAT_TOLERANCE, `rays split by direction: a pixel is ${(errors['rays split between near red and distant blue'] * 100).toFixed(1)}% off [0.3, 0, 0.2]`);
+
+        // A sky brighter to one side, base + towards · direction. Its cosine-weighted average
+        // around a normal is base + 2/3 · (towards · normal). The dense prototype blended six
+        // axis values by the squared normal, which gives base + 2/3 · Σ towards·normal·|normal|
+        // per axis: right for a normal along an axis, wrong for a tilted one.
+        const base = 1;
+        const tilted: [string, Vec3, Vec3][] = [
+            ['a surface facing up', up, unit([0.2, 0.9, -0.4])],
+            ['a surface tilted between two axes', unit([1, 1, 0]), unit([1, 1, 0])],
+            ['a surface tilted between three axes', unit([1, 2, 2]), unit([1, 2, 2])],
+            ['a tilted surface, lit from the side', unit([1, 2, 2]), unit([0.9, -0.2, 0.4])],
+        ];
+        const sixAxisErrors: Record<string, number> = {};
+        for (const [what, normal, direction] of tilted) {
+            const towards: Vec3 = [direction[0] * 0.9, direction[1] * 0.9, direction[2] * 0.9];
+            const scene = floor(normal, 0.3);
+            const state = await run(what, { kind: 'directional', base, towards }, scene);
+            const stored = asFloats(normal);
+            const answer = base + (2 / 3) * dot(towards, stored);
+            const sixAxes = base + (2 / 3) * [0, 1, 2].reduce((sum, axis) => sum + towards[axis] * stored[axis] * Math.abs(stored[axis]), 0);
+            errors[what] = largestError(what, state, scene.pixels, [answer, answer, answer]);
+            sixAxisErrors[what] = Math.abs(sixAxes - answer) / answer;
+            assert(errors[what] < DIRECTIONAL_TOLERANCE, `${what}: a pixel is ${(errors[what] * 100).toFixed(1)}% off ${answer}`);
+        }
+        // The tilted cases must be ones the six axis values get wrong by more than the tolerance.
+        assert(sixAxisErrors['a surface tilted between two axes'] > DIRECTIONAL_TOLERANCE * 1.5, `six axis values are only ${(sixAxisErrors['a surface tilted between two axes'] * 100).toFixed(1)}% off between two axes`);
+        assert(sixAxisErrors['a surface tilted between three axes'] > DIRECTIONAL_TOLERANCE * 1.5, `six axis values are only ${(sixAxisErrors['a surface tilted between three axes'] * 100).toFixed(1)}% off between three axes`);
+        return { framesPerCase: RULE_FRAMES, largestErrorAsShare: errors, sixAxisValuesWouldBeOffBy: sixAxisErrors };
+    } finally {
+        screen.destroy();
+        disposeRig(rig);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scene 3: every normal
+// ---------------------------------------------------------------------------
+
+async function everyNormalChecks(device: GPUDevice) {
+    // The other scenes' surfaces face up or one tilted way, which reads the same few texels of a
+    // map. Here every pixel faces its own way, spread evenly over the whole sphere, so the four
+    // texels around a normal cross every edge and corner of the map, and lie in both halves of it.
+    const rig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 4096 });
+    const screen = new ShadedScreen(device, 48, 48);
+    const { settings } = rig.store;
+    try {
+        const camera = asFloats([3.75, 0.3, -4.25]);
+        const surfaces: Pixel[] = [];
+        for (let index = 0; index < screen.width * screen.height; index++) {
+            const position = asFloats([3 + ((index % screen.width) + 0.5) * settings.spacing * 0.25, settings.spacing * 0.1, -5 + (Math.floor(index / screen.width) + 0.5) * settings.spacing * 0.25]);
+            surfaces.push({ position, normal: asFloats(decodeDirection(r2Point(index))) });
+        }
+        const pixels = seenFrom(settings, surfaces, camera);
+        // How the normals fall on the map: in which half of the sphere, and how many read a texel beyond an edge.
+        let lowerHalf = 0;
+        let acrossAnEdge = 0;
+        let acrossACorner = 0;
+        for (const pixel of pixels) {
+            if (!pixel) continue;
+            if (pixel.normal[2] < 0) lowerHalf += 1;
+            const [u, v] = octahedralEncode(pixel.normal);
+            const outside = [u, v].map((coordinate) => coordinate * IRRADIANCE_SIZE < 0.5 || coordinate * IRRADIANCE_SIZE > IRRADIANCE_SIZE - 0.5);
+            if (outside[0] && outside[1]) acrossACorner += 1;
+            else if (outside[0] || outside[1]) acrossAnEdge += 1;
+        }
+        assert(lowerHalf > 800 && acrossAnEdge > 300 && acrossACorner > 10, `the normals should cover the map's edges and corners: ${lowerHalf} in the lower half, ${acrossAnEdge} across an edge, ${acrossACorner} across a corner`);
+        let previous: FrameState | null = null;
+        let stats: FrameStats | null = null;
+        for (const frame of [1, 2]) {
+            const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 320 + frame });
+            stats = checkFrame(`every normal, frame ${frame}`, rig, screen, pixels, camera, state, previous);
+            previous = state;
+        }
+        // Some pixels are left out as background: tilted the wrong way, their cell is too close to call.
+        assert(stats && stats.known > 1500, `only ${stats?.known} pixels have known irradiance`);
+        return { pixelsKnown: stats.known, normalsInTheLowerHalf: lowerHalf, normalsAcrossAnEdge: acrossAnEdge, normalsAcrossACorner: acrossACorner };
+    } finally {
+        screen.destroy();
+        disposeRig(rig);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scene 4: a first cascade too small
+// ---------------------------------------------------------------------------
+
+async function fullPoolChecks(device: GPUDevice) {
+    // 150 cells eight apart ask a first cascade of 64 slots. A pixel whose cell got no probe has no
+    // probe within reach either, since the next cell with one is eight cells away.
+    const rig = await createRig(device, { spacing: 0.25, levelDistance: 63, levels: 2, maxProbes: 64 });
+    const { settings } = rig.store;
+    const screen = new ShadedScreen(device, 30, 30);
+    try {
+        const camera = asFloats([1.3, 1.1, 0.7]);
+        const pixels: Pixel[] = [];
+        for (let index = 0; index < 150 * 6; index++) {
+            const cell = Math.floor(index / 6);
+            const within = 0.1 + 0.12 * (index % 6);
+            pixels.push({
+                position: asFloats([((cell % 15) - 7) * 8 * settings.spacing + within * settings.spacing, 0.025, (Math.floor(cell / 15) - 5) * 8 * settings.spacing + 0.1]),
+                normal: [0, 1, 0],
+            });
+        }
+        let previous: FrameState | null = null;
+        let stats: FrameStats | null = null;
+        for (const frame of [1, 2]) {
+            const state = await runFrame(rig, screen, pixels, camera, { kind: 'uniform', result: [0.4, 0.2, 0.1, -1] });
+            stats = checkFrame(`a full first cascade, frame ${frame}`, rig, screen, pixels, camera, state, previous);
+            previous = state;
+        }
+        assert(stats && stats.probes === 64, `the first cascade should hold 64 probes, it holds ${stats?.probes}`);
+        assert(stats.known === 64 * 6 && stats.unknown === (150 - 64) * 6, `64 cells of 6 pixels should be known and 86 unknown: ${stats.known} and ${stats.unknown}`);
+
+        // A floor that blends two levels asks for 180 probes (144 cells of the first level, 36 of
+        // the second) and gets 64. Where all the probes of one level around a pixel are missing,
+        // the pixel is shaded from the other level alone.
+        const blendRig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 64 });
+        const blendScreen = new ShadedScreen(device, 48, 48);
+        try {
+            const blendCamera = asFloats([3.75, 0.9, -4.25]);
+            const surfaces: Pixel[] = [];
+            for (let index = 0; index < blendScreen.width * blendScreen.height; index++) {
+                const spacing = blendRig.store.settings.spacing;
+                surfaces.push({ position: asFloats([3 + ((index % blendScreen.width) + 0.5) * spacing * 0.25, spacing * 0.1, -5 + (Math.floor(index / blendScreen.width) + 0.5) * spacing * 0.25]), normal: [0, 1, 0] });
+            }
+            const blendPixels = seenFrom(blendRig.store.settings, surfaces, blendCamera);
+            const state = await runFrame(blendRig, blendScreen, blendPixels, blendCamera, { kind: 'mixed', seed: 340 });
+            const blendStats = checkFrame('two levels with too few probes', blendRig, blendScreen, blendPixels, blendCamera, state, null);
+            assert(blendStats.onTwoLevels > 2000 && blendStats.withALevelLeftOut > 0, `some pixels should be shaded from one of their two levels alone: ${blendStats.withALevelLeftOut} of ${blendStats.onTwoLevels}`);
+            return { cells: 150, probes: stats.probes, pixelsKnown: stats.known, pixelsUnknown: stats.unknown, pixelsShadedFromOneOfTwoLevels: blendStats.withALevelLeftOut };
+        } finally {
+            blendScreen.destroy();
+            disposeRig(blendRig);
+        }
+    } finally {
+        screen.destroy();
+        disposeRig(rig);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scene 5: the default settings
+// ---------------------------------------------------------------------------
+
+async function defaultSizeChecks() {
+    const settings = resolveSplitRcSettings();
+    const largest = binSumsBytes(splitRcLayout(settings));
+    const adapter = await navigator.gpu.requestAdapter();
+    assert(adapter, 'no adapter for the default-size device');
+    if (adapter.limits.maxStorageBufferBindingSize < largest || adapter.limits.maxBufferSize < largest) {
+        return { skipped: `this adapter binds at most ${adapter.limits.maxStorageBufferBindingSize} bytes; the default settings need ${largest}` };
+    }
+    const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: largest, maxBufferSize: largest } });
+    const errors = watchDevice(device);
+    try {
+        const rig = await createRig(device, {});
+        const screen = new ShadedScreen(device, 256, 192);
+        try {
+            // A dense floor, as in rc-split-rays: a pixel every 1.5 cm, 1.6 m under the camera.
+            const camera = asFloats([12.3, 1.6, -4.1]);
+            const surfaces: Pixel[] = [];
+            for (let y = 0; y < screen.height; y++) {
+                for (let x = 0; x < screen.width; x++) {
+                    surfaces.push({ position: asFloats([camera[0] + (x - screen.width / 2 + 0.5) * 0.015, 0.004, camera[2] + (y - screen.height / 2 + 0.5) * 0.015]), normal: [0, 1, 0] });
+                }
+            }
+            const pixels = seenFrom(settings, surfaces, camera);
+            let previous: FrameState | null = null;
+            let stats: FrameStats | null = null;
+            for (const frame of [1, 2]) {
+                const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 360 + frame });
+                stats = checkFrame(`default settings, frame ${frame}`, rig, screen, pixels, camera, state, previous);
+                previous = state;
+            }
+            assert(stats && stats.probes > 2500 && stats.known > 40000, `the default-size floor should have over 2,500 probes and 40,000 lit pixels: ${stats?.probes} and ${stats?.known}`);
+            await drainDevice(device);
+            assert(errors.length === 0, `the default-size device reported: ${errors.join(' | ')}`);
+            return { probes: stats.probes, pixelsKnown: stats.known, irradianceMegabytes: rig.shading.bytes / 2 ** 20 };
+        } finally {
+            screen.destroy();
+            disposeRig(rig);
+        }
+    } finally {
+        device.destroy();
+    }
+}
+
+await runGpuTest(async ({ device }) => {
+    const room = await roomChecks(device);
+    const rule = await ruleChecks(device);
+    const everyNormal = await everyNormalChecks(device);
+    const fullPool = await fullPoolChecks(device);
+    const defaultSize = await defaultSizeChecks();
+    return { room, rule, everyNormal, fullPool, defaultSize, tolerances: { map: MAP_TOLERANCE, pixel: PIXEL_TOLERANCE, flat: FLAT_TOLERANCE, directional: DIRECTIONAL_TOLERANCE } };
+});

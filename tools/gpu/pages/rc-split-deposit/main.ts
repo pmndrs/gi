@@ -462,7 +462,7 @@ async function roomChecks(device: GPUDevice, rayStride: number) {
         let previous: FrameState | null = null;
         for (const [index, camera] of [home, home, home, moved, moved, home, home].entries()) {
             const pixels = seenFrom(rig.store.settings, surfaces, camera);
-            const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 100 * rayStride + index });
+            const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 100 * rayStride + index, absurdRays: true });
             total = addStats(total, checkFrame(`room, stride ${rayStride}, frame ${index + 1}`, rig, screen, pixels, camera, state, previous));
             previous = state;
         }

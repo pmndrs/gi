@@ -25,10 +25,12 @@ export type FixtureRule =
      * that start in one cell see the same light.
      */
     | { kind: 'gradient'; base: number; slope: readonly [number, number, number]; cellSize: number; distance: number }
-    /** Each ray gets its own: a miss, a hit anywhere from 1 mm to 100 m, or a hit at an interval's end; dark, very bright, very dim, absurdly bright, or not a finite number. */
-    | { kind: 'mixed'; seed: number };
+    /** Every ray misses, into a grey sky brighter to one side: `base + towards · direction`. */
+    | { kind: 'directional'; base: number; towards: readonly [number, number, number] }
+    /** Each ray gets its own: a miss, a hit anywhere from 1 mm to 100 m, or a hit at an interval's end; dark, very bright, very dim, or not a finite number. With `absurdRays`, one ray in sixteen is also bright enough (3e38) that two of them would overflow a float sum. */
+    | { kind: 'mixed'; seed: number; absurdRays?: boolean };
 
-const FIXTURE_KIND = { uniform: 0, split: 1, mixed: 2, gradient: 3 } as const;
+const FIXTURE_KIND = { uniform: 0, split: 1, mixed: 2, gradient: 3, directional: 4 } as const;
 const FIXTURE_BYTES = 48;
 const FIXTURE_WORKGROUP_SIZE = 64;
 
@@ -37,7 +39,7 @@ function fixtureWgsl(settings: SplitRcSettings): string {
 ${splitRcMathWgsl(settings)}
 
 struct Ray { origin: vec3f, tMin: f32, direction: vec3f, tMax: f32 }
-struct Fixture { kind: u32, seed: u32, first: vec4f, second: vec4f }
+struct Fixture { kind: u32, seed: u32, absurdRays: u32, first: vec4f, second: vec4f }
 @group(0) @binding(0) var<storage, read> rays: array<Ray>;
 @group(0) @binding(1) var<storage, read_write> results: array<vec4f>;
 @group(0) @binding(2) var<uniform> fixture: Fixture;
@@ -85,7 +87,7 @@ fn mixedResult(lane: u32) -> vec4f {
     } else if (brightness == 5u) {
         // An infinite distance.
         distance = bitcast<f32>(0x7f800000u | (b.x & 0u));
-    } else if (brightness == 6u) {
+    } else if (brightness == 6u && fixture.absurdRays == 1u) {
         // Finite, but two of them in one sum would pass the largest float.
         radiance.x = 3.0e38;
     }
@@ -107,6 +109,9 @@ fn trace(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) work
         let centre = (floor(rays[lane].origin / fixture.second.x) + 0.5) * fixture.second.x;
         let grey = fixture.first.x + dot(fixture.first.yzw, centre);
         results[lane] = vec4f(vec3f(grey), fixture.second.w);
+    } else if (fixture.kind == ${FIXTURE_KIND.directional}u) {
+        // first: base, then the vector the sky brightens towards. A miss.
+        results[lane] = vec4f(vec3f(fixture.first.x + dot(fixture.first.yzw, rays[lane].direction)), -1.0);
     } else {
         results[lane] = mixedResult(lane);
     }
@@ -148,7 +153,11 @@ export class FixtureTransport implements SplitRcTransport {
             floats.set([rule.base, ...rule.slope], 4);
             floats.set([rule.cellSize, 0, 0, rule.distance], 8);
         }
-        if (rule.kind === 'mixed') words[1] = rule.seed;
+        if (rule.kind === 'directional') floats.set([rule.base, ...rule.towards], 4);
+        if (rule.kind === 'mixed') {
+            words[1] = rule.seed;
+            words[2] = rule.absurdRays ? 1 : 0;
+        }
         this.device.queue.writeBuffer(this.constants, 0, data);
     }
 
