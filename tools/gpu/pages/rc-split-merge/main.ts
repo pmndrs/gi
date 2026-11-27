@@ -108,7 +108,8 @@ async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], 
     rays.generate(encoder, screen.screen);
     deposits.startFrame(encoder);
     fixture.beginFrame();
-    deposits.deposit(encoder, screen.screen, fixture);
+    deposits.trace(encoder, fixture);
+    deposits.deposit(encoder, screen.screen);
     merge.merge(encoder);
     device.queue.submit([encoder.finish()]);
     const [sums, merged] = await Promise.all([deposits.binSums, merge.merged].map((buffer) => readBuffer(device, buffer)));

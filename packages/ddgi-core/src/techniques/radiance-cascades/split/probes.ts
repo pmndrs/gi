@@ -302,8 +302,18 @@ export class SplitRcProbes {
      * the first frame's passes too.
      *
      * @param camera World position of the camera, the centre of the levels of detail.
+     * @param requestMore Runs passes of the caller's that ask for more
+     * first-cascade probes (the second bounce asks for the probes at last
+     * frame's hits). It is called inside the rebuild's compute pass, after
+     * the probes the screen asked for have their slots, so that a pool
+     * with little room runs out for the caller's probes and not for the
+     * screen's (Chandra gives the screen's probes their slots first too,
+     * `main.rs:410`). It may set its own pipelines and bind groups. Its
+     * shader asks with `splitRcInsert(0u, key)` from the store's shader
+     * head; a key the table has no room for is dropped without being
+     * counted in `refusedRequests`.
      */
-    rebuild(encoder: GPUCommandEncoder, screen: SplitRcScreen, camera: Vec3): void {
+    rebuild(encoder: GPUCommandEncoder, screen: SplitRcScreen, camera: Vec3, requestMore?: (pass: GPUComputePassEncoder) => void): void {
         this.frameNumber += 1;
         const frameConstants = new ArrayBuffer(FRAME_BYTES);
         new Float32Array(frameConstants, FRAME_OFFSET.camera, 3).set(camera);
@@ -326,6 +336,14 @@ export class SplitRcProbes {
         pass.setBindGroup(REBUILD_GROUP.screen, this.screenGroup(screen));
         pass.setPipeline(this.pipelines.requestPixelProbes);
         pass.dispatchWorkgroups(Math.ceil(screen.width / PIXEL_WORKGROUP_SIDE), Math.ceil(screen.height / PIXEL_WORKGROUP_SIDE));
+        if (requestMore) {
+            // The screen's probes take their slots before the caller asks for more.
+            run(this.pipelines.assignSlots, cascades[0].tableSize);
+            requestMore(pass);
+            // The caller's passes may have set other bind groups.
+            pass.setBindGroup(REBUILD_GROUP.probes, this.probeGroup);
+            pass.setBindGroup(REBUILD_GROUP.allocation, this.allocationGroup);
+        }
 
         // Bottom up: a cascade's probes must have their slots before they ask for the next cascade's.
         for (const [cascade, { capacity, tableSize }] of cascades.entries()) {

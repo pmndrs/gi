@@ -52,7 +52,7 @@
 import { GILimitError } from '../../../../packages/ddgi-core/src/platform/contract/errors.ts';
 import { cascadeOfDistance, intervalEnds, keyOf, levelsOf, parentCell, surfaceCell } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/cells.ts';
 import { binSumsBytes, SplitRcDeposits } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/deposits.ts';
-import { binOf, encodeDirection, type Vec3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
+import { binOf, type Vec3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
 import { LINEAR_WORKGROUP_SIZE, linearDispatch, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/dispatch.ts';
 import { ageBin, ageRaysSeen, type SplitRcHistorySettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/history.ts';
 import { splitRcLayout } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/layout.ts';
@@ -63,6 +63,7 @@ import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/ddgi-core/src/t
 import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT, MAX_RAY_RADIANCE } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/deposits.ts';
 import { NO_RAY, RAY_BYTES, RAY_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
+import { BIN_MARGIN, candidateBins } from '../rc-split-shared/bins.ts';
 import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
 import { asFloats, floorCells, pixelProbes, readState, roomSurfaces, seenFrom, slotsByKey, TestScreen, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
 import { Mismatches, readBuffer, seededRandom } from '../rc-split-shared/util.ts';
@@ -129,7 +130,8 @@ async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], 
     rays.generate(encoder, screen.screen);
     deposits.startFrame(encoder);
     fixture.beginFrame();
-    deposits.deposit(encoder, screen.screen, fixture);
+    deposits.trace(encoder, fixture);
+    deposits.deposit(encoder, screen.screen);
     device.queue.submit([encoder.finish()]);
 
     const rayBuffers = rays.buffers;
@@ -168,40 +170,12 @@ async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], 
 // The check against the CPU
 // ---------------------------------------------------------------------------
 
-/** How close, in bins, a direction may be to a bin's edge before the bins on both sides count as possible. */
-const BIN_MARGIN = 1e-3;
-
 /**
  * How far a sum the GPU added up may be from the CPU's, relative to its
  * size. The GPU adds 32-bit floats in whatever order its threads ran; a few
  * dozen additions stay well inside this.
  */
 const FLOAT_TOLERANCE = 1e-5;
-
-/**
- * The bins of a cascade a direction could land in: its bin by the CPU, first,
- * and the neighbours whose edge it is within `BIN_MARGIN` of.
- */
-function candidateBins(direction: Vec3, theta: number): number[] {
-    const [u, v] = encodeDirection(direction);
-    const columnCount = 2 * theta;
-    const column = Math.min(Math.floor(u * columnCount), columnCount - 1);
-    const row = Math.min(Math.floor(v * theta), theta - 1);
-    const columns = [column];
-    if (direction[0] === 0 && direction[1] === 0) {
-        // Straight along the pole: the angle around it is anyone's guess.
-        for (let other = 0; other < columnCount; other++) if (other !== column) columns.push(other);
-    } else {
-        const along = u * columnCount - column;
-        if (along < BIN_MARGIN) columns.push((column + columnCount - 1) % columnCount);
-        if (along > 1 - BIN_MARGIN) columns.push((column + 1) % columnCount);
-    }
-    const rows = [row];
-    const up = v * theta - row;
-    if (up < BIN_MARGIN && row > 0) rows.push(row - 1);
-    if (up > 1 - BIN_MARGIN && row < theta - 1) rows.push(row + 1);
-    return rows.flatMap((r) => columns.map((c) => r * columnCount + c));
-}
 
 function isClose(gpu: number, cpu: number, tolerance = FLOAT_TOLERANCE): boolean {
     return Math.abs(gpu - cpu) <= tolerance * Math.abs(cpu) + 1e-12;
@@ -1000,7 +974,7 @@ await runGpuTest(async ({ device }) => {
     try {
         let message = '';
         try {
-            early.deposits.deposit(device.createCommandEncoder(), earlyScreen.screen, early.fixture);
+            early.deposits.deposit(device.createCommandEncoder(), earlyScreen.screen);
         } catch (error) {
             message = String(error);
         }
@@ -1016,7 +990,7 @@ await runGpuTest(async ({ device }) => {
         try {
             let refusal = '';
             try {
-                early.deposits.deposit(device.createCommandEncoder(), otherScreen.screen, early.fixture);
+                early.deposits.deposit(device.createCommandEncoder(), otherScreen.screen);
             } catch (error) {
                 refusal = String(error);
             }

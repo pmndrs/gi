@@ -22,7 +22,7 @@
  * to a direction on the whole sphere (`DecodeDir`), and line 27 flips the
  * ones that point into the surface. Two points of the sequence then give
  * the same ray. We map the point to a line instead (`projectLine()` in
- * `directions.ts`, the port's `project_line`, which it takes from Chandra),
+ * `directions.ts`; `project_line` in Chandra, `trace.rs:178`),
  * so every point gives a different ray. Measured on `rc-split-rays`' floor,
  * one frame fills 77% of a last-cascade probe's directions this way and 73%
  * with the pseudocode's mapping (random directions: 61%).
@@ -59,8 +59,13 @@ export const NO_RAY = 0xffffffff;
 /**
  * A ray starts this share of its level's first-cascade spacing in front of
  * its surface, so that rounding can't put its start behind the surface. The
- * paper spawns rays "from surfaces on-screen" and gives no number; this is
- * the Three.js port's.
+ * paper spawns rays from the surface point and gives no offset. Chandra
+ * moves each coordinate by 65,536 steps of its own float (`offset_ray`),
+ * which is 0.4 to 0.8% of the coordinate's size: 4 to 8 mm a metre from the
+ * world's origin, more farther out. This number is the Three.js port's: it
+ * depends on the distance to the camera instead of to the origin, and is
+ * 3 mm at the default spacing near the camera. Neither is measured against
+ * the other.
  */
 export const RAY_ORIGIN_OFFSET = 0.05;
 

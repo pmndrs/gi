@@ -11,13 +11,14 @@
  * A ray that leaves the scene passes every interval but the last, which has
  * no far end and takes the sky's radiance.
  *
- * Two passes, in the order `deposits.ts` runs them:
+ * The passes, in the order `deposits.ts` runs them:
  * 1. every direction of every living probe ages: its sums shrink by the
  *    decay unless they are held, and a probe new in its slot starts empty
  *    (`history.ts` has the rule and its reasons);
  * 2. every ray adds itself to its directions' sums ("atomically add the
  *    radiance and transmittance contributions, and increment the count",
- *    section 5).
+ *    section 5). With the second bounce on, the rays that start at last
+ *    frame's hits add themselves the same way, in a pass of their own.
  *
  * The sums are floats, and many rays add to one sum at once. WGSL has atomic
  * adds for integers only, so a sum is kept as a float's bits in an integer
@@ -46,6 +47,14 @@ export const LIGHT_GROUP_BINDING = { binSums: 0, rays: 1, raySources: 2, results
 /** Bytes of a direction's sums: five floats. `BIN_SUMS_FLOAT` gives the float offsets of its fields. */
 export const BIN_SUMS_BYTES = 20;
 export const BIN_SUMS_FLOAT = { radiance: 0, passed: 3, rays: 4 } as const;
+
+/**
+ * Frames a second-bounce probe stays after a ray was last deposited into
+ * it. No pixel asks for such a probe, so without this it would be freed the
+ * frame after it was made, before it had any light to give. Chandra's
+ * number (`rc.rs:52`, `secondary_lifetime`).
+ */
+export const SECONDARY_PROBE_FRAMES = 10;
 
 /**
  * The most radiance a ray adds to a sum, per colour channel. Not a limit on
@@ -108,6 +117,8 @@ ${SPLIT_RC_LINEAR_DISPATCH_WGSL}
 ${splitRcHistoryWgsl(history)}
 
 const AGE_THREADS_PER_PROBE = ${AGE_THREADS_PER_PROBE}u;
+// Frames a second-bounce probe stays after a ray was last deposited into it (SECONDARY_PROBE_FRAMES in wgsl/deposits.ts).
+const SECONDARY_PROBE_FRAMES = ${SECONDARY_PROBE_FRAMES}u;
 // The most a ray adds to a sum, so that sums stay finite (MAX_RAY_RADIANCE in wgsl/deposits.ts).
 const MAX_RAY_RADIANCE = ${wgslFloat(MAX_RAY_RADIANCE)};
 
@@ -152,11 +163,9 @@ fn addRaySeen(probe: u32) {
     }
 }
 
-// Whether a result's radiance and distance are finite numbers. Tested on the bits: a shader
-// compiler may assume floats are finite and drop a test like x == x.
+// Whether a result's radiance and distance are finite numbers.
 fn isFiniteResult(result: SplitRcResult) -> bool {
-    let exponent = vec4u(0x7f800000u);
-    return all((bitcast<vec4u>(vec4f(result.radiance, result.distance)) & exponent) != exponent);
+    return splitRcAreFinite(vec4f(result.radiance, result.distance));
 }
 
 // Adds a ray to its direction of one probe: its radiance if it hit inside the probe's cascade's
@@ -179,17 +188,21 @@ fn depositIntoProbe(cascade: u32, slot: u32, direction: vec3f, radiance: vec3f, 
     }
 }
 
-// Splits a ray among the cascades, for the probes of its surface's cell in one level of detail
+// Splits a ray among the cascades, for the probes of one first-cascade cell in one level of detail
 // (section 5; compute_deposit_ray() and deposit_split() in Chandra). 'result' is the transport's.
-fn depositRay(surface: SplitRcSurface, level: i32, direction: vec3f, result: SplitRcResult) {
+// 'keepFrames' above 0 also tells the first-cascade probe to stay that many frames (splitRcKeepProbe).
+fn depositFromCell(firstCell: vec3i, level: i32, direction: vec3f, result: SplitRcResult, keepFrames: u32) {
     let hitCascade = splitRcCascadeOfDistance(level, result.distance);
     // The cell of a cascade's probe is the cell around the one of the cascade below: the same walk
     // the probes took when they asked for each other.
-    var cell = splitRcSurfaceCell(surface.position, surface.normal, level, 0u);
+    var cell = firstCell;
     for (var cascade = 0u; cascade <= hitCascade; cascade++) {
         // A cascade whose pool was full may lack the probe. The ray still counts for the others.
         let slot = splitRcLookup(cascade, splitRcKeyOf(cell, level));
         if (slot != SPLIT_RC_NO_SLOT) {
+            if (cascade == 0u && keepFrames > 0u) {
+                splitRcKeepProbe(slot, keepFrames);
+            }
             depositIntoProbe(cascade, slot, direction, result.radiance, cascade == hitCascade);
         }
         cell = splitRcParentCell(cell);
@@ -266,9 +279,32 @@ fn depositRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups
     let levels = splitRcLevelsOf(surface.position, splitRcFrame.camera, 0.0);
     for (var i = 0u; i < 2u; i++) {
         if (levels.weight[i] > 0.0) {
-            depositRay(surface, levels.level[i], rays[lane].direction, result);
+            // A probe a pixel asked for lives this frame anyway: no keeping.
+            depositFromCell(splitRcSurfaceCell(surface.position, surface.normal, levels.level[i], 0u), levels.level[i], rays[lane].direction, result, 0u);
         }
     }
+}
+
+// The second bounce's deposit (section 6, "Multibounce"; compute_secondary_rays() in Chandra): the
+// lanes hold rays that start at last frame's hits (wgsl/bounce.ts), and each lane's source is the
+// key of the second-bounce probe at its hit, not a pixel. No pixel may ever see such a probe, so
+// the ray tells it to stay. One thread a ray lane.
+@compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
+fn depositHitRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
+    let lane = splitRcThreadNumber(id, workgroups);
+    if (lane >= arrayLength(&raySources)) {
+        return;
+    }
+    let key = raySources[lane];
+    if (key == SPLIT_RC_NO_RAY) {
+        return;
+    }
+    let result = results[lane];
+    if (!isFiniteResult(result)) {
+        return;
+    }
+    let place = splitRcDecodeKey(key, splitRcFrame.camera, 0u);
+    depositFromCell(place.cell, place.level, rays[lane].direction, result, SECONDARY_PROBE_FRAMES);
 }
 `;
 }

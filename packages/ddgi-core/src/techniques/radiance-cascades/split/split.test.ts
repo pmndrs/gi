@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { hitRay, secondaryLight, secondaryProbeAt } from './bounce-rule.ts';
 import {
     cascadeOfDistance, cellOf, decodeKey, depositFor, EMPTY_KEY, hashKey, intervalEnds, keyOf, levelOf, levelsOf,
-    parentCell, probePosition, rayLevel, surfaceCell,
+    parentCell, probePosition, rayLevel, secondaryLevel, surfaceCell,
 } from './cells.ts';
 import { binDirection, binOf, childBins, decodeDirection, encodeDirection, faceForward, parentBin, projectLine, type Vec3 } from './directions.ts';
 import { linearDispatch, LINEAR_WORKGROUP_SIZE } from './dispatch.ts';
@@ -816,5 +817,68 @@ describe('Split RC shading (section 6)', () => {
         const finerOnly = shade(settings, surface, up, camera, (_, level) => (level === finer.level ? light(level) : undefined));
         expect(finerOnly.irradiance[0] / Math.PI).toBeCloseTo(2, 9);
         expect(finerOnly.known).toBe(true);
+    });
+});
+
+describe('Split RC second bounce (section 6, Multibounce)', () => {
+    const camera: Vec3 = [0, 0, 0];
+    const up: Vec3 = [0, 1, 0];
+
+    it('puts a hit\'s probe two levels of detail coarser, as far as the levels go', () => {
+        for (const distance of [0.5, 3, 5, 9, 40]) {
+            const position: Vec3 = [distance, 0.3, 0];
+            const own = levelOf(settings, position, camera);
+            expect(secondaryLevel(settings, position, camera)).toBe(own + 2);
+            const probe = secondaryProbeAt(settings, position, up, camera)!;
+            expect(probe.level).toBe(own + 2);
+            expect(probe.key).toBe(keyOf(surfaceCell(settings, position, up, own + 2, 0), own + 2));
+        }
+        // The last two levels have no level two coarser: their hits take the last level.
+        const few = resolveSplitRcSettings({ levels: 4 });
+        expect(secondaryLevel(few, [few.levelDistance * 1.5, 0, 0], camera)).toBe(3);
+        expect(secondaryLevel(few, [few.levelDistance * 3, 0, 0], camera)).toBe(3);
+        expect(secondaryLevel(few, [few.levelDistance * 7, 0, 0], camera)).toBe(3);
+        // Beyond the last level there is no probe at all.
+        expect(levelOf(few, [few.levelDistance * 9, 0, 0], camera)).toBe(-1);
+        expect(secondaryLevel(few, [few.levelDistance * 9, 0, 0], camera)).toBe(-1);
+        expect(secondaryProbeAt(few, [few.levelDistance * 9, 0, 0], up, camera)).toBeNull();
+    });
+
+    it('sends a hit\'s ray into the hit\'s side, a different way each lane and frame', () => {
+        const normal: Vec3 = [0, 0, -1];
+        const seen = new Set<string>();
+        for (let lane = 0; lane < 200; lane++) {
+            const { origin, direction } = hitRay(settings, lane, 7, [1, 2, 3], normal, 0);
+            expect(Math.hypot(...direction)).toBeCloseTo(1, 9);
+            expect(dot(direction, normal)).toBeGreaterThanOrEqual(0);
+            // Lifted by a twentieth of the spacing a pixel there would have: level 0's.
+            expect(origin[2]).toBeCloseTo(3 - settings.spacing * 0.05, 12);
+            seen.add(direction.map((value) => value.toFixed(6)).join());
+        }
+        expect(seen.size).toBe(200);
+        expect(hitRay(settings, 5, 7, [1, 2, 3], normal, 0).direction).not.toEqual(hitRay(settings, 5, 8, [1, 2, 3], normal, 0).direction);
+        // A hit two levels out is lifted four times as far.
+        expect(hitRay(settings, 5, 7, [1, 2, 3], normal, 2).origin[2]).toBeCloseTo(3 - settings.spacing * 4 * 0.05, 12);
+    });
+
+    const theta = polarResolution(settings, 0);
+    const bins = directionCount(settings, 0);
+
+    it('reflects the cosine-weighted average of the light on the hit\'s side', () => {
+        // The same light from everywhere comes back as itself, with or without gaps.
+        const flat = Array.from({ length: bins }, (_, bin) => (bin % 3 === 0 ? null : ([0.4, 0.2, 0.1] as [number, number, number])));
+        secondaryLight(flat, up, theta).forEach((channel, index) => expect(channel).toBeCloseTo([0.4, 0.2, 0.1][index], 12));
+        // Light on the far side of the surface does not count.
+        const behind = Array.from({ length: bins }, (_, bin) => (binDirection(bin, theta)[1] < 0 ? ([9, 9, 9] as [number, number, number]) : null));
+        expect(secondaryLight(behind, up, theta)).toEqual([0, 0, 0]);
+        // A sky brighter to one side: 1 + a.d averages to about 1 + (2/3) a.n over the cosine lobe.
+        const side: Vec3 = [0.3, 0.6, -0.2];
+        const sky = Array.from({ length: bins }, (_, bin) => {
+            const value = 1 + dot(binDirection(bin, theta), side);
+            return [value, value, value] as [number, number, number];
+        });
+        expect(secondaryLight(sky, up, theta)[0]).toBeCloseTo(1 + (2 / 3) * dot(side, up), 1);
+        // No light at all: black, not a division by zero.
+        expect(secondaryLight(Array.from({ length: bins }, () => null), up, theta)).toEqual([0, 0, 0]);
     });
 });

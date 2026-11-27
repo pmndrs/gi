@@ -1,12 +1,11 @@
 /**
- * SRC.4 step 1.7: the gallery on the rebuilt Split RC solver, measured
+ * SRC.4 steps 1.7 and 1.8: the gallery on the rebuilt Split RC solver, measured
  * against its Three.js arm.
  *
- * The page opens the built gallery (`examples/11-radiance-cascades`) four
+ * The page opens the built gallery (`examples/11-radiance-cascades`) eight
  * times: the lamp gallery and the door scene, each on the Three.js port and
- * on the new solver (`backend=split`). The port's second bounce is off
- * (`bounce=off`), since the new solver has none until step 1.8. Each run
- * holds one still view of the receiver, indirect light only, and measures:
+ * on the new solver (`backend=split`), with the second bounce off and on
+ * in both (`bounce=off`). Each run holds one still view of the receiver, indirect light only, and measures:
  *
  * - **Brightness**: the receiver's scene-linear luminance, before tone
  *   mapping, averaged over the measured frames.
@@ -32,6 +31,7 @@ import { waitForRailControl } from '../rc-rail/frame.ts';
 
 type Arm = 'three' | 'split';
 type Scene = 'gallery' | 'door';
+type Bounce = 'off' | 'on';
 
 interface Capture {
     backend: string;
@@ -93,12 +93,12 @@ function lumaOf(capture: Capture): Float32Array {
     return luma;
 }
 
-async function measure(arm: Arm, scene: Scene) {
-    progress.textContent = `Measuring the ${scene} on ${arm}…`;
+async function measure(arm: Arm, scene: Scene, bounce: Bounce) {
+    progress.textContent = `Measuring the ${scene} on ${arm}, second bounce ${bounce}…`;
     const iframe = document.createElement('iframe');
     iframe.style.cssText = 'display:block;border:0;width:640px;height:360px';
     const url = new URL(`${EXAMPLES_SITE_BASE}11-radiance-cascades/`, location.origin);
-    url.search = new URLSearchParams({ scene, camera: 'receiver', view: 'indirect', resolve: 'native', backend: arm, verify: '1', stride: '2', bounce: 'off' }).toString();
+    url.search = new URLSearchParams({ scene, camera: 'receiver', view: 'indirect', resolve: 'native', backend: arm, verify: '1', stride: '2', bounce }).toString();
     iframe.src = url.href;
     document.body.append(iframe);
     try {
@@ -107,7 +107,7 @@ async function measure(arm: Arm, scene: Scene) {
         const still = { camera: 'receiver', view: 'indirect', advance: false, linearReceiver: true, ...(scene === 'door' ? { door: 'open' } : { cue: 'amber' }) };
         const warm = await control.render({ ...still, frame: 0, frames: WARM_FRAMES });
         assert(warm.backend === arm, `asked for the ${arm} arm, the gallery ran ${warm.backend}`);
-        assert(warm.secondBounce === false, `${arm}, ${scene}: the second bounce is on`);
+        assert(warm.secondBounce === (bounce === 'on'), `${arm}, ${scene}: asked for the second bounce ${bounce}, the gallery reports ${warm.secondBounce}`);
         const brightness: number[] = [];
         let previous: Float32Array | null = null;
         let change = 0;
@@ -133,6 +133,7 @@ async function measure(arm: Arm, scene: Scene) {
         return {
             arm,
             scene,
+            bounce,
             /** The receiver's scene-linear luminance, averaged over the measured frames. */
             receiverBrightness: mean,
             /** The largest and smallest single-frame brightness over the mean. */
@@ -162,12 +163,13 @@ let adapter: AdapterSummary | null = null;
 try {
     const gpuAdapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (gpuAdapter) adapter = summarizeAdapter(gpuAdapter);
-    for (const scene of ['gallery', 'door'] as const) {
-        const three = await measure('three', scene);
-        const split = await measure('split', scene);
+    const cases = (['gallery', 'door'] as const).flatMap((scene) => (['off', 'on'] as const).map((bounce) => ({ scene, bounce })));
+    for (const { scene, bounce } of cases) {
+        const three = await measure('three', scene, bounce);
+        const split = await measure('split', scene, bounce);
         for (const { image: _image, ...summary } of [three, split]) runs.push(summary);
         for (const run of [three, split]) {
-            assert(run.receiverBrightness > 0.002, `${run.scene} on ${run.arm}: the receiver has no indirect light (${run.receiverBrightness})`);
+            assert(run.receiverBrightness > 0.002, `${run.scene} on ${run.arm}, bounce ${run.bounce}: the receiver has no indirect light (${run.receiverBrightness})`);
         }
         // The two images, tile by tile: 8 x 8 tiles of the display. A tile's mean luma must agree
         // between the arms, so an arm that is right at the receiver and wrong elsewhere shows.
@@ -176,6 +178,7 @@ try {
         const flickerRatio = split.frameToFrameChange / three.frameToFrameChange;
         comparisons.push({
             scene,
+            bounce,
             /** The new solver's receiver brightness over the port's. */
             brightnessRatio,
             /** The new solver's frame-to-frame change over the port's. */
@@ -187,8 +190,8 @@ try {
             withinProposedBrightness: Math.abs(brightnessRatio - 1) <= PROPOSED.brightnessWithin,
             withinProposedFlicker: flickerRatio <= PROPOSED.flickerAtMost,
         });
-        assert(tiles.largestTileDifference < TILE_TOLERANCE, `${scene}: a part of the image differs by ${tiles.largestTileDifference.toFixed(1)} of 255 between the arms`);
-        assert(brightnessRatio > 1 / FAR_APART && brightnessRatio < FAR_APART, `${scene}: the new solver's receiver is ${brightnessRatio.toFixed(2)} times the port's brightness`);
+        assert(tiles.largestTileDifference < TILE_TOLERANCE, `${scene}, bounce ${bounce}: a part of the image differs by ${tiles.largestTileDifference.toFixed(1)} of 255 between the arms`);
+        assert(brightnessRatio > 1 / FAR_APART && brightnessRatio < FAR_APART, `${scene}, bounce ${bounce}: the new solver's receiver is ${brightnessRatio.toFixed(2)} times the port's brightness`);
     }
     progress.remove();
     reportGpuTest({ status: 'pass', startTime, adapter, data });

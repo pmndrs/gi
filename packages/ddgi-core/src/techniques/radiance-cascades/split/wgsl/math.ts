@@ -8,7 +8,7 @@
  * compares it with its CPU twin.
  */
 
-import { KEY_OFFSET } from '../cells.ts';
+import { KEY_OFFSET, SECONDARY_LEVELS_COARSER } from '../cells.ts';
 import { R2_INCREMENT } from '../sequence.ts';
 import { intervalScale, type SplitRcSettings } from '../settings.ts';
 
@@ -38,6 +38,8 @@ const SPLIT_RC_BLENDING_OCTAVES = ${wgslFloat(Math.max(Math.log2(settings.blendi
 // The first cascade's ray length over its probe spacing (intervalScale() in settings.ts).
 const SPLIT_RC_INTERVAL_SCALE = ${wgslFloat(intervalScale(settings))};
 const SPLIT_RC_KEY_OFFSET = ${wgslFloat(KEY_OFFSET)};
+// Levels of detail a second-bounce probe is coarser than its surface's own (SECONDARY_LEVELS_COARSER in cells.ts).
+const SPLIT_RC_SECONDARY_LEVELS_COARSER = ${SECONDARY_LEVELS_COARSER};
 `;
 }
 
@@ -133,6 +135,13 @@ fn splitRcLevelIndex(position: vec3f, camera: vec3f, bias: f32) -> f32 {
 fn splitRcLevelOf(position: vec3f, camera: vec3f, bias: f32) -> i32 {
     let level = i32(ceil(max(splitRcLevelIndex(position, camera, bias), 0.0)));
     return select(level, -1, level >= SPLIT_RC_LEVELS);
+}
+
+// The level of detail of the second-bounce probe at a ray's hit: two coarser than the hit's own,
+// as far as the levels go. -1 for a hit beyond the last level.
+fn splitRcSecondaryLevel(position: vec3f, camera: vec3f) -> i32 {
+    let own = splitRcLevelOf(position, camera, 0.0);
+    return select(-1, min(own + SPLIT_RC_SECONDARY_LEVELS_COARSER, SPLIT_RC_LEVELS - 1), own >= 0);
 }
 
 // The one or two levels of detail a position uses, with their blend weights. A weight of 0 means unused.

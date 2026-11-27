@@ -322,6 +322,7 @@ fn clearTables(@builtin(global_invocation_id) id: vec3u) {
     let half = splitRcFrame.frame & 1u;
     if (id.x < SPLIT_RC_TABLE_ENTRIES) {
         atomicStore(&splitRcTableKeys[half * SPLIT_RC_TABLE_ENTRIES + id.x], SPLIT_RC_EMPTY_KEY);
+        splitRcTableSlots[half * SPLIT_RC_TABLE_ENTRIES + id.x] = SPLIT_RC_NO_SLOT;
     }
     if (id.x < COUNTERS_PER_FRAME) {
         atomicStore(&splitRcCounters[half * COUNTERS_PER_FRAME + id.x], 0u);
@@ -385,8 +386,11 @@ fn requestParentProbes(@builtin(global_invocation_id) id: vec3u) {
     requestProbe(cascade, splitRcKeyOf(splitRcParentCell(splitRcProbes[index].cell), splitRcProbes[index].level));
 }
 
-// 5. Gives every key of a cascade's table its slot: the slot it had last frame, or a free one. One
-// thread per table entry, and no two entries hold the same key, so no two threads write one probe.
+// 5. Gives every key of a cascade's table that has no slot yet its slot: the slot it had last
+// frame, or a free one. One thread per table entry, and no two entries hold the same key, so no two
+// threads write one probe. The first cascade runs it twice: once for the keys the screen asked for,
+// and again after a caller's passes have asked for more. A pool with too few free slots then runs
+// out for the caller's probes, not for the ones a pixel is looking at.
 @compute @workgroup_size(${PROBE_WORKGROUP_SIZE})
 fn assignSlots(@builtin(global_invocation_id) id: vec3u) {
     let cascade = splitRcPass.cascade;
@@ -394,9 +398,9 @@ fn assignSlots(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let entry = splitRcTableBase(cascade, false) + id.x;
-    splitRcTableSlots[entry] = SPLIT_RC_NO_SLOT;
     let key = atomicLoad(&splitRcTableKeys[entry]);
-    if (key == SPLIT_RC_EMPTY_KEY) {
+    // Without a key there is nothing to do, and a slot here means an earlier run gave the key its own.
+    if (key == SPLIT_RC_EMPTY_KEY || splitRcTableSlots[entry] != SPLIT_RC_NO_SLOT) {
         return;
     }
 

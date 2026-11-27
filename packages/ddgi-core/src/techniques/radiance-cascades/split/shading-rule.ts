@@ -25,7 +25,8 @@ import { probeSpacing, type SplitRcSettings } from './settings.ts';
 
 /**
  * The least total weight the levels of detail are divided by when they are
- * blended. Only there to keep a division by zero out; the port's number.
+ * blended. Only there to keep a division by zero out; the number Chandra
+ * divides a pixel's summed weights by at least (`splat.rs:348`).
  */
 export const MIN_LEVEL_WEIGHT = 1e-5;
 

@@ -15,10 +15,15 @@
  * 6. `shading.ts`: each probe's irradiance map, and each pixel's irradiance
  *    (section 6).
  *
+ * With the second bounce on (`bounce.ts`, section 6 "Multibounce"), last
+ * frame's hits get probes and rays of their own between stages 1 and 2, and
+ * every ray that hits a surface also brings the light those probes hold.
+ *
  * The host gives it the screen's world positions and normals, the camera's
  * position, a transport, and a texture to write the irradiance to.
  */
 
+import { SplitRcBounce } from './bounce.ts';
 import type { Vec3 } from './directions.ts';
 import { SplitRcDeposits } from './deposits.ts';
 import type { SplitRcHistorySettings } from './history.ts';
@@ -36,6 +41,15 @@ export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitR
      * frame. 1, the default, is the paper's one ray a pixel.
      */
     rayStride?: number;
+    /**
+     * Whether light that has bounced more than once is added (section 6,
+     * "Multibounce"). Off by default: the paper presents it as an extension,
+     * and Chandra starts with it off. It needs a transport that reports the
+     * hit's normal and albedo, and costs a second trace of as many rays a
+     * frame. Off, a surface is lit only by what the transport's hits send
+     * back themselves: emission and direct light.
+     */
+    secondBounce?: boolean;
 }
 
 /** What a frame needs from the host. */
@@ -79,7 +93,12 @@ export class SplitRadianceCascades {
         readonly deposits: SplitRcDeposits,
         readonly merge: SplitRcMerge,
         readonly shading: SplitRcShading,
+        /** Null with the second bounce off. */
+        readonly bounce: SplitRcBounce | null,
     ) {}
+
+    /** The size of the screen whose rays the ray buffers hold, or null when they hold none worth a bounce. */
+    private tracedScreen: { width: number; height: number } | null = null;
 
     /**
      * Creates the storage and compiles every pass.
@@ -92,7 +111,7 @@ export class SplitRadianceCascades {
      * the size for any settings).
      */
     static async create(device: GPUDevice, options: SplitRcOptions = {}): Promise<SplitRadianceCascades> {
-        const { rayStride, decay, heldRays, ...settings } = options;
+        const { rayStride, decay, heldRays, secondBounce = false, ...settings } = options;
         // A later stage may refuse (most likely a device limit): the earlier stages' buffers must not be left behind.
         const made: { dispose(): void }[] = [];
         const keep = <T extends { dispose(): void }>(stage: T): T => {
@@ -105,7 +124,8 @@ export class SplitRadianceCascades {
             const deposits = keep(await SplitRcDeposits.create(device, probes, rays, definedOnly({ decay, heldRays })));
             const merge = keep(await SplitRcMerge.create(device, probes, deposits));
             const shading = keep(await SplitRcShading.create(device, probes, merge));
-            return new SplitRadianceCascades(probes.settings, deposits.history, probes, rays, deposits, merge, shading);
+            const bounce = secondBounce ? keep(await SplitRcBounce.create(device, probes, rays, deposits, merge)) : null;
+            return new SplitRadianceCascades(probes.settings, deposits.history, probes, rays, deposits, merge, shading, bounce);
         } catch (error) {
             for (const stage of made) stage.dispose();
             throw error;
@@ -139,11 +159,26 @@ export class SplitRadianceCascades {
      */
     encode(encoder: GPUCommandEncoder, input: SplitRcFrameInput): void {
         const { screen, camera, transport, shaded } = input;
-        this.probes.rebuild(encoder, screen, camera);
-        this.rays.generate(encoder, screen);
+        const { bounce } = this;
+        // The ray buffers hold last frame's hits only if that frame was for a screen of this size:
+        // a new size replaces the buffers, and a first frame or a reset leaves nothing to bounce off.
+        const hasLastHits = bounce !== null && this.tracedScreen?.width === screen.width && this.tracedScreen.height === screen.height;
+
+        this.probes.rebuild(encoder, screen, camera, hasLastHits ? (pass) => bounce.requestProbes(pass) : undefined);
         this.deposits.startFrame(encoder);
         transport.beginFrame();
-        this.deposits.deposit(encoder, screen, transport);
+        if (hasLastHits) {
+            // The lanes still hold last frame's rays: they become the rays from its hits, in place.
+            bounce.generateRays(encoder);
+            this.deposits.trace(encoder, transport);
+            bounce.addLight(encoder);
+            this.deposits.depositHits(encoder);
+        }
+        this.rays.generate(encoder, screen);
+        this.deposits.trace(encoder, transport);
+        bounce?.addLight(encoder);
+        this.deposits.deposit(encoder, screen);
+        this.tracedScreen = { width: screen.width, height: screen.height };
         this.merge.merge(encoder);
         this.shading.shade(encoder, screen, shaded);
     }
@@ -151,6 +186,7 @@ export class SplitRadianceCascades {
     /** Forgets every probe and its light. The next {@link encode} is frame 1 again. */
     reset(): void {
         this.probes.reset();
+        this.tracedScreen = null;
     }
 
     /** How full each cascade was in the last frame encoded. Call it after that frame's encoder is submitted. */
@@ -159,6 +195,7 @@ export class SplitRadianceCascades {
     }
 
     dispose(): void {
+        this.bounce?.dispose();
         this.shading.dispose();
         this.merge.dispose();
         this.deposits.dispose();

@@ -121,7 +121,7 @@ async function start() {
     const stride = params.get('stride') === '1' ? 1 : 2;
     const options = {
         spacing: 0.10, levelDistance: 1.5, levels: 10, maxProbes: 4096,
-        // `bounce=off` turns the port's second bounce off, to compare with a solver that has none yet.
+        // `bounce=off` turns the second bounce off, in the port and in the rebuilt solver.
         blendingRadius: 2, orientations: false, rayStride: stride, secondary: params.get('bounce') !== 'off',
         qualityDecay: 0.94, quality: 1, adaptiveLOD: false, adaptiveQuality: false, velocity: false,
     };
@@ -133,7 +133,7 @@ async function start() {
     // The rebuilt solver runs the port's settings, from the same object, so the two arms can be compared.
     const native = reference ? null : backend.value === 'split' ? await createSplitAdapter(renderer,world.scene,moving,{
             spacing: options.spacing, levelDistance: options.levelDistance, levels: options.levels, maxProbes: options.maxProbes,
-            blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride })
+            blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride, secondBounce: options.secondary })
         : await createNativeAdapter(renderer,world.scene,stride,moving,chamber ? 'door' : glossy ? 'glossy' : 'gallery');
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
@@ -330,8 +330,8 @@ async function start() {
                 hud();
                 return {
                     backend: reference ? 'three' : backend.value, linearReceiver,
-                    // Only the port has a second bounce so far.
-                    secondBounce: reference ? options.secondary : false,
+                    // The dense solver has no second bounce.
+                    secondBounce: backend.value === 'interval' ? false : options.secondary,
                     reflection: glossy ? {
                         enabled: nativeGloss && specular.value === 'on', gathered: native?.specularEnabled.value === 1,
                         roughness: scene.value === 'roughness' ? [...FLOOR_ROUGHNESSES] : Number(roughness.value),

@@ -4,8 +4,9 @@
  * Paper: Freeman and Sannikov, "Split Radiance Cascades: Real-Time Global
  * Illumination via Sparse Radiance Probes". Section and equation numbers in
  * this folder are the paper's. Where the paper leaves a value open, the
- * default is Chandra's (the authors' implementation) as carried by the
- * Three.js port in `examples/11-radiance-cascades/RealtimeRadianceCascades.js`.
+ * default is Chandra's (the authors' implementation, `entropylost/chandra`,
+ * read at commit `9af00e8`). A value that comes only from the Three.js port
+ * (`examples/11-radiance-cascades/RealtimeRadianceCascades.js`) says so.
  */
 
 export interface SplitRcSettings {

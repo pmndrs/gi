@@ -27,10 +27,20 @@ export type FixtureRule =
     | { kind: 'gradient'; base: number; slope: readonly [number, number, number]; cellSize: number; distance: number }
     /** Every ray misses, into a grey sky brighter to one side: `base + towards · direction`. */
     | { kind: 'directional'; base: number; towards: readonly [number, number, number] }
+    /**
+     * Every ray hits a surface `distance` away that faces straight back at
+     * it, with the given albedo, and a grey radiance that depends on the
+     * ray's direction: `base + towards · direction`. For the second bounce,
+     * which needs a hit's normal and albedo. With `missesUpward`, a ray that
+     * points more up than sideways misses instead, and one that points
+     * mostly along +x gets a distance that is not a number; both results
+     * still carry a normal and an albedo, as a careless transport's might.
+     */
+    | { kind: 'surfaces'; base: number; towards: readonly [number, number, number]; distance: number; albedo: readonly [number, number, number]; missesUpward?: boolean }
     /** Each ray gets its own: a miss, a hit anywhere from 1 mm to 100 m, or a hit at an interval's end; dark, very bright, very dim, or not a finite number. With `absurdRays`, one ray in sixteen is also bright enough (3e38) that two of them would overflow a float sum. */
     | { kind: 'mixed'; seed: number; absurdRays?: boolean };
 
-const FIXTURE_KIND = { uniform: 0, split: 1, mixed: 2, gradient: 3, directional: 4 } as const;
+const FIXTURE_KIND = { uniform: 0, split: 1, mixed: 2, gradient: 3, directional: 4, surfaces: 5 } as const;
 const FIXTURE_BYTES = 48;
 const FIXTURE_WORKGROUP_SIZE = 64;
 
@@ -118,6 +128,20 @@ fn trace(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) work
     } else if (fixture.kind == ${FIXTURE_KIND.directional}u) {
         // first: base, then the vector the sky brightens towards. A miss.
         results[lane] = bare(vec4f(vec3f(fixture.first.x + dot(fixture.first.yzw, rays[lane].direction)), -1.0));
+    } else if (fixture.kind == ${FIXTURE_KIND.surfaces}u) {
+        // first: base, then the vector the light brightens towards. second: the albedo, and in w the distance.
+        let direction = rays[lane].direction;
+        let radiance = vec3f(fixture.first.x + dot(fixture.first.yzw, direction));
+        // seed: 1 when rays that point more up than sideways miss, and rays mostly along +x get a
+        // distance that is not a number.
+        var distance = fixture.second.w;
+        if (fixture.seed == 1u && direction.y > 0.75) {
+            distance = -1.0;
+        } else if (fixture.seed == 1u && direction.x > 0.75) {
+            // Made from the seed, which is 1 here: WGSL refuses a constant that is not a number.
+            distance = bitcast<f32>(0x7fbfffffu + fixture.seed);
+        }
+        results[lane] = SplitRcResult(radiance, distance, -direction, splitRcPackAlbedo(fixture.second.xyz));
     } else {
         results[lane] = bare(mixedResult(lane));
     }
@@ -160,6 +184,11 @@ export class FixtureTransport implements SplitRcTransport {
             floats.set([rule.cellSize, 0, 0, rule.distance], 8);
         }
         if (rule.kind === 'directional') floats.set([rule.base, ...rule.towards], 4);
+        if (rule.kind === 'surfaces') {
+            floats.set([rule.base, ...rule.towards], 4);
+            floats.set([...rule.albedo, rule.distance], 8);
+            words[1] = rule.missesUpward ? 1 : 0;
+        }
         if (rule.kind === 'mixed') {
             words[1] = rule.seed;
             words[2] = rule.absurdRays ? 1 : 0;

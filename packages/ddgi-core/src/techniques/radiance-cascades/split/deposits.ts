@@ -12,7 +12,7 @@ import type { SplitRcLayout } from './layout.ts';
 import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import { rayGrid } from './ray-grid.ts';
 import type { SplitRcRays } from './rays.ts';
-import { RESULT_BYTES, type SplitRcTransport } from './transport.ts';
+import { RESULT_BYTES, type SplitRcRayJob, type SplitRcTransport } from './transport.ts';
 import { AGE_THREADS_PER_PROBE, BIN_SUMS_BYTES, DEPOSIT_GROUP, LIGHT_GROUP_BINDING, splitRcDepositPassesWgsl } from './wgsl/deposits.ts';
 
 /**
@@ -33,6 +33,7 @@ function ageThreads(cascade: SplitRcLayout['cascades'][number]): number {
 interface DepositPipelines {
     ageHistory: GPUComputePipeline;
     depositRays: GPUComputePipeline;
+    depositHitRays: GPUComputePipeline;
 }
 
 /** What follows the ray buffers, which are replaced when the screen size changes. */
@@ -118,7 +119,9 @@ export class SplitRcDeposits {
         ageGroups[DEPOSIT_GROUP.light] = ageGroupLayout;
 
         const module = device.createShaderModule({ label: 'Split RC deposit passes', code: probes.shaderHead + splitRcDepositPassesWgsl(history) });
-        const [ageHistory, depositRays] = await Promise.all([
+        // Rays from hits name their probe themselves, so that pass reads no screen either.
+        const hitGroups = depositGroups.slice(0, DEPOSIT_GROUP.screen);
+        const [ageHistory, depositRays, depositHitRays] = await Promise.all([
             device.createComputePipelineAsync({
                 label: 'Split RC ageHistory',
                 layout: device.createPipelineLayout({ label: 'Split RC history', bindGroupLayouts: ageGroups }),
@@ -129,11 +132,16 @@ export class SplitRcDeposits {
                 layout: device.createPipelineLayout({ label: 'Split RC deposit', bindGroupLayouts: depositGroups }),
                 compute: { module, entryPoint: 'depositRays' },
             }),
+            device.createComputePipelineAsync({
+                label: 'Split RC depositHitRays',
+                layout: device.createPipelineLayout({ label: 'Split RC deposit, from hits', bindGroupLayouts: hitGroups }),
+                compute: { module, entryPoint: 'depositHitRays' },
+            }),
         ]);
-        return new SplitRcDeposits(device, probes, rays, history, binSums, depositGroupLayout, ageGroup, { ageHistory, depositRays });
+        return new SplitRcDeposits(device, probes, rays, history, binSums, depositGroupLayout, ageGroup, { ageHistory, depositRays, depositHitRays });
     }
 
-    /** The transport's results for the rays last passed to {@link deposit}: a `vec4f` a lane. Null before the first call. */
+    /** The transport's results for the frame's rays: a `SplitRcResult` a lane. Null before the first {@link rayJob}. */
     get results(): GPUBuffer | null {
         return this.sized?.results ?? null;
     }
@@ -163,33 +171,69 @@ export class SplitRcDeposits {
     }
 
     /**
-     * Traces the frame's rays through the transport and adds each to the
-     * sums of its probes. Call it after {@link startFrame} and after the
-     * rays' `generate` for the same screen, and call the transport's
-     * `beginFrame` before it.
+     * The frame's rays and where their results go, for a transport's
+     * `encode`. The results buffer follows the ray buffers, which are
+     * replaced when the screen size changes.
+     *
+     * @throws Error when no rays were generated yet.
+     */
+    rayJob(): SplitRcRayJob {
+        const rayBuffers = this.rays.buffers;
+        const grid = this.rays.grid;
+        if (!rayBuffers || !grid) throw new Error("Split RC has no rays yet: call the rays' generate() first");
+        const sized = this.sizeFor(rayBuffers.rays, rayBuffers.raySources, grid.lanes);
+        return { rays: rayBuffers.rays, results: sized.results, count: grid.lanes };
+    }
+
+    /**
+     * Has the transport trace the frame's rays: afterwards {@link results}
+     * holds what each ray found. Call the transport's `beginFrame` before
+     * the frame's first trace.
+     */
+    trace(encoder: GPUCommandEncoder, transport: SplitRcTransport): void {
+        transport.encode(encoder, this.rayJob());
+    }
+
+    /**
+     * Adds each traced ray to the sums of its surface's probes. Call it
+     * after {@link startFrame}, after the rays' `generate` for the same
+     * screen, and after {@link trace}.
      *
      * @throws Error when the rays were not generated yet, or for a screen of another size.
      */
-    deposit(encoder: GPUCommandEncoder, screen: SplitRcScreen, transport: SplitRcTransport): void {
-        const rayBuffers = this.rays.buffers;
-        const grid = this.rays.grid;
-        if (!rayBuffers || !grid) throw new Error("Split RC deposit needs the frame's rays: call the rays' generate() first");
+    deposit(encoder: GPUCommandEncoder, screen: SplitRcScreen): void {
+        const { count: lanes } = this.rayJob();
+        const grid = this.rays.grid!;
         // A ray names its pixel by number, which means another pixel on a screen of another width.
         const forScreen = rayGrid(screen.width, screen.height, grid.stride);
         if (forScreen.columns !== grid.columns || forScreen.rows !== grid.rows) {
             throw new Error(`Split RC deposit got a ${screen.width} x ${screen.height} screen, but the frame's rays were generated for another size`);
         }
-        const sized = this.sizeFor(rayBuffers.rays, rayBuffers.raySources, grid.lanes);
-        transport.encode(encoder, { rays: rayBuffers.rays, results: sized.results, count: grid.lanes });
-
         const pass = encoder.beginComputePass({ label: 'Split RC deposit' });
         pass.setPipeline(this.pipelines.depositRays);
         pass.setBindGroup(DEPOSIT_GROUP.probes, this.probes.probeGroup);
         // The pass works on every cascade at once and reads no cascade number; the layout still wants the group.
         pass.setBindGroup(DEPOSIT_GROUP.pass, this.probes.passGroups[0]);
-        pass.setBindGroup(DEPOSIT_GROUP.light, sized.group);
+        pass.setBindGroup(DEPOSIT_GROUP.light, this.sized!.group);
         pass.setBindGroup(DEPOSIT_GROUP.screen, this.probes.screenGroup(screen));
-        pass.dispatchWorkgroups(...linearDispatch(grid.lanes, this.device.limits.maxComputeWorkgroupsPerDimension));
+        pass.dispatchWorkgroups(...linearDispatch(lanes, this.device.limits.maxComputeWorkgroupsPerDimension));
+        pass.end();
+    }
+
+    /**
+     * Adds each traced ray to the sums of the probe its lane names, for the
+     * second bounce's rays (`bounce.ts`), which start at last frame's hits
+     * and carry their probe's key where a pixel's ray carries its pixel.
+     * Call it after {@link startFrame} and after those rays are traced.
+     */
+    depositHits(encoder: GPUCommandEncoder): void {
+        const { count: lanes } = this.rayJob();
+        const pass = encoder.beginComputePass({ label: 'Split RC deposit, from hits' });
+        pass.setPipeline(this.pipelines.depositHitRays);
+        pass.setBindGroup(DEPOSIT_GROUP.probes, this.probes.probeGroup);
+        pass.setBindGroup(DEPOSIT_GROUP.pass, this.probes.passGroups[0]);
+        pass.setBindGroup(DEPOSIT_GROUP.light, this.sized!.group);
+        pass.dispatchWorkgroups(...linearDispatch(lanes, this.device.limits.maxComputeWorkgroupsPerDimension));
         pass.end();
     }
 

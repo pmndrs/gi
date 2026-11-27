@@ -116,7 +116,8 @@ async function runFrame(rig: Rig, screen: ShadedScreen, pixels: readonly Pixel[]
     rays.generate(encoder, screen.inputs.screen);
     deposits.startFrame(encoder);
     fixture.beginFrame();
-    deposits.deposit(encoder, screen.inputs.screen, fixture);
+    deposits.trace(encoder, fixture);
+    deposits.deposit(encoder, screen.inputs.screen);
     merge.merge(encoder);
     shading.shade(encoder, screen.inputs.screen, screen.view);
     device.queue.submit([encoder.finish()]);

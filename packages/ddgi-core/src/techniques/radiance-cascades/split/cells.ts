@@ -25,11 +25,15 @@ const LEVEL_SHIFT = 3 * CELL_BITS;
  * Surfaces pick their cells from a point this share of the first cascade's
  * spacing in front of them.
  *
- * Not in Chandra, which quantizes the surface point itself (`cache.rs:356`).
- * The Three.js port added it, and we keep it, for the same reason: our
- * positions are rebuilt from a depth buffer, so a surface lying on a cell
- * face (a floor at y = 0) would otherwise pick the cell above or below from
- * one pixel to the next.
+ * Not in the paper (Algorithm 3 takes the probe nearest the surface point)
+ * nor in Chandra, which quantizes the surface point itself
+ * (`cache.rs:356`). The Three.js port added it. We keep it for a reason of
+ * our own, measured: a surface lying on a cell face (a floor at y = 0)
+ * otherwise picks the cell on either side from one point to the next, and
+ * makes probes in both. On `rc-split-solver` with the second bounce on,
+ * whose hits land on walls that lie on faces, the light came out as close
+ * to the exact answer either way, with 313 and 621 first-cascade probes
+ * with the offset against 505 and 1,024 without.
  */
 export const KEY_OFFSET = 0.25;
 
@@ -55,6 +59,28 @@ export function levelIndex(settings: SplitRcSettings, position: Vec3, camera: Ve
 export function levelOf(settings: SplitRcSettings, position: Vec3, camera: Vec3, bias = 0): number {
     const level = Math.ceil(Math.max(levelIndex(settings, position, camera, bias), 0));
     return level >= settings.levels ? -1 : level;
+}
+
+/**
+ * How many levels of detail coarser a second-bounce probe is than the
+ * surface it sits on would be if the camera saw it. The paper's number
+ * (section 6: the second bounce "is not directly displayed and so does not
+ * need to be as precise") and Chandra's (`cache.rs:304`).
+ */
+export const SECONDARY_LEVELS_COARSER = 2;
+
+/**
+ * The level of detail of the second-bounce probe at a ray's hit (section 6,
+ * "Multibounce"; `estimate_lod_secondary()` in Chandra), or -1 for a hit
+ * beyond the last level, which gets none.
+ *
+ * Chandra's levels have no end. Ours do, so a hit in the last two takes
+ * the last level instead of one that doesn't exist: with few levels,
+ * dropping the bounce there would cut the bounced light off at a distance.
+ */
+export function secondaryLevel(settings: SplitRcSettings, position: Vec3, camera: Vec3): number {
+    const own = levelOf(settings, position, camera);
+    return own < 0 ? -1 : Math.min(own + SECONDARY_LEVELS_COARSER, settings.levels - 1);
 }
 
 export interface LevelWeight {

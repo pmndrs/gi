@@ -58,6 +58,13 @@ fn splitRcPackAlbedo(albedo: vec3f) -> u32 {
     return steps.x | (steps.y << 10u) | (steps.z << 20u);
 }
 
+// Whether every one of four floats is a finite number. Tested on the bits: a shader compiler may
+// assume floats are finite and drop a test like x == x.
+fn splitRcAreFinite(values: vec4f) -> bool {
+    let exponent = vec4u(0x7f800000u);
+    return all((bitcast<vec4u>(values) & exponent) != exponent);
+}
+
 fn splitRcUnpackAlbedo(word: u32) -> vec3f {
     return vec3f(vec3u(word, word >> 10u, word >> 20u) & vec3u(${ALBEDO_STEPS}u)) / ${ALBEDO_STEPS}.0;
 }

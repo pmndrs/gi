@@ -33,14 +33,14 @@ import { polarResolution, type SplitRcSettings } from './settings.ts';
  * A direction whose sums hold fewer rays than this has no light to give: it
  * is left out of every average. With the default hold at 2 rays a direction
  * holds either none or at least 1, so this only bites when `heldRays` is
- * set below 1 and sums shrink towards nothing. The port's number.
+ * set below 1 and sums shrink towards nothing. Chandra's number (`rc.rs:308`).
  */
 export const MIN_BIN_RAYS = 1e-4;
 
 /**
  * The least total weight the light from beyond is divided by. Below it
  * (probes whose rays seen have shrunk to almost nothing) the light from
- * beyond fades towards black. The port's number.
+ * beyond fades towards black. Chandra's number (`rc.rs:290`).
  */
 export const MIN_FAR_WEIGHT = 1e-5;
 
