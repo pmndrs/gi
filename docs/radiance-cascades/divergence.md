@@ -63,7 +63,7 @@ The checklist the rebuild works from. Defaults are the paper's section 7.
 | Second bounce | Optional in Chandra, on in the Three.js arm | None | **Align** (last step of phase 1, so the two gallery arms show the same light) |
 | Rays per pixel | 1 | 1 per 2×2 block in the gallery, 1 per pixel available | **Setting** |
 | Tracer | OptiX | Compute-shader BVH with moving instances | **Keep** (forced) |
-| Float atomics | Yes | Fixed-point sums | **Keep** (forced), see section 5 |
+| Float atomics | Yes | Fixed-point sums in the dense solver; compare-and-swap on float bits in the rebuild | **Keep** (forced), see section 6 |
 
 ## 4. What the earlier version of this file got wrong or missed
 
@@ -89,7 +89,7 @@ Not differences from the paper. Things a rebuild should fix on the way.
 | --- | --- | --- |
 | Hardware ray tracing | Compute-shader BVH walk (`@pmndrs/raytracer`) | Trace speed |
 | 64-bit hash keys (18 bits an axis, 10 for the level) | 32-bit keys: 9 bits an axis within a level, 5 for the level, as the port does. Raw WGSL has compare-and-swap, so our insert can be the paper's, where the port (TSL) had to use `atomicMin` | The first level of detail can span at most 510 probes across. A key repeats every 512 cells, so the new solver also compares the cell before it lets a probe keep its slot or its lifetime (the port doesn't, and can hand a cell another cell's light after a camera jump) |
-| Float atomic adds | Whole-number sums for the frame's rays, folded into float sums once a frame. A ray's radiance is capped at 500 (an option) and stored in steps of 1/16,384; a direction counts its first 512 rays a frame. These are the port's numbers. The port fixes the step; ours is the finest power of two that fits the cap, which is the same at 500 | Rays brighter than the cap are clipped, and light under half a step is lost. The frame's sums are a second buffer as large as the history: 157 MiB each at the default settings, more than the 128 MiB a WebGPU device binds unless asked for more |
+| Float atomic adds | Each sum is a float kept as its bits in a 32-bit integer, and a ray adds to it by compare-and-swap: read, add, write back if unchanged, else retry. No second buffer, no cap and no rounding (DECISIONS 2026-11-27) | Speed only: a retry when two rays add to one sum at the same moment. Every ray also adds 1 to its probe's rays seen in each cascade, so a coarse probe's count is added to by many rays at once. Not timed yet |
 | Warp shuffles in the merge | Plain per-thread code | Speed only |
 
 ## 7. Where the rebuild departs from the paper's text
@@ -106,6 +106,10 @@ The new solver (`split/`, SRC.4) follows the paper and Chandra. These are the pl
 | Which cascade a hit lands in (step 1.4) | The cascade with tₙ₋₁ < t ≤ tₙ. Chandra and the port find it from a logarithm of the distance | The distance is compared with the interval ends themselves | The same rule. A logarithm of an exact power can be a rounding step off on a GPU, which would move a hit exactly at an end to the wrong cascade |
 | A ray on a surface that blends two levels of detail (step 1.4) | Not covered. Section 4.1 blends the levels when shading | The ray is deposited into the probes of both levels (the port's and Chandra's) | Both levels' probes are read when the surface is shaded, so both need its rays |
 | How long a first-cascade probe lives after a deposit (step 1.4) | Not covered. The port has an option (`maxLifetime`) that does nothing at its default of 1 | Not carried over | A probe a pixel asks for lives that frame anyway. The second bounce's probes, which no pixel asks for, get their lifetime in step 1.8 (`splitRcKeepProbe`) |
+| How the surrounding probes are weighed in the merge (step 1.5) | By distance (trilinear), over the probes that exist | By distance times the rays each probe has seen, and only probes with light in that direction count (Chandra's and the port's) | A probe that has seen few rays is noisy, and one without light in a direction has nothing to give |
+| History (step 1.4) | "Blend the previous frame's cascades with the new intervals" (section 5.2), with no rule given | Sums shrink by 0.97 a frame, are held while a direction has 2 rays or fewer, and a probe new in its slot starts empty (Chandra's rule, read from the port) | The paper leaves the rule open and calls its own method "very naive" |
+| A ray's radiance (step 1.4) | Not bounded | Bounded at 1e30 per channel when added | A float sum that reaches infinity never shrinks again. No real radiance comes near the bound |
+| The total weight the merge divides by (step 1.5) | The total weight of the surrounding probes | No less than 1e-5 (the port's floor) | Kept from the port for now. Where probes' rays seen have faded below it, the light from beyond fades too. Listed for phase 3 |
 | A ray whose result is not a finite number (step 1.4) | Not covered | The ray deposits nothing | One such ray from a transport bug would sit in a direction's sums for about 33 frames |
 
 ## 8. Sources
