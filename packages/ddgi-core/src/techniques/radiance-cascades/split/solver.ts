@@ -1,0 +1,173 @@
+/**
+ * Split Radiance Cascades: the whole solver, one frame at a time.
+ *
+ * Paper: Freeman and Sannikov, "Split Radiance Cascades: Real-Time Global
+ * Illumination via Sparse Radiance Probes". A frame runs the paper's stages
+ * in order, each in its own file of this folder:
+ *
+ * 1. `probes.ts`: the probes the screen needs, in every cascade (section 4);
+ * 2. `rays.ts`: one ray a pixel, in directions that fill every probe evenly
+ *    (section 5.1);
+ * 3. the host's transport traces the rays and says what each hit shows;
+ * 4. `deposits.ts`: each ray is split among the cascades of its probes and
+ *    added to their history (sections 5 and 5.2);
+ * 5. `merge.ts`: the cascades are merged, from the last down (section 3.2);
+ * 6. `shading.ts`: each probe's irradiance map, and each pixel's irradiance
+ *    (section 6).
+ *
+ * The host gives it the screen's world positions and normals, the camera's
+ * position, a transport, and a texture to write the irradiance to.
+ */
+
+import type { Vec3 } from './directions.ts';
+import { SplitRcDeposits } from './deposits.ts';
+import type { SplitRcHistorySettings } from './history.ts';
+import { SplitRcMerge } from './merge.ts';
+import { SplitRcProbes, type SplitRcProbeStats, type SplitRcScreen } from './probes.ts';
+import { SplitRcRays } from './rays.ts';
+import type { SplitRcSettings } from './settings.ts';
+import { SplitRcShading } from './shading.ts';
+import type { SplitRcTransport } from './transport.ts';
+
+/** Every setting of the solver. All are optional; the defaults are the paper's. */
+export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitRcHistorySettings> {
+    /**
+     * Pixels along each side of the block of pixels that traces one ray a
+     * frame. 1, the default, is the paper's one ray a pixel.
+     */
+    rayStride?: number;
+}
+
+/** What a frame needs from the host. */
+export interface SplitRcFrameInput {
+    /** The screen's surfaces: world positions and normals. */
+    screen: SplitRcScreen;
+    /** World position of the camera: the centre of the levels of detail. */
+    camera: Vec3;
+    /** Traces the frame's rays. Its `beginFrame` is called here. */
+    transport: SplitRcTransport;
+    /**
+     * Where the pixels' irradiance goes: a view of a texture of the screen's
+     * size and of format `SHADED_FORMAT`, with the `STORAGE_BINDING` usage.
+     * See `SplitRcShading.shade` for what it holds.
+     */
+    shaded: GPUTextureView;
+}
+
+/** Bytes of GPU memory the solver holds, by what holds them. */
+export interface SplitRcMemory {
+    /** The probe tables and records. */
+    probes: number;
+    /** The rays, their per-probe counts, and the transport's results. Grows with the screen. */
+    rays: number;
+    /** Every direction's sums over the frames: the largest part. */
+    history: number;
+    /** What the merge stores. */
+    merged: number;
+    /** The irradiance maps. */
+    irradiance: number;
+    total: number;
+}
+
+export class SplitRadianceCascades {
+    private constructor(
+        readonly settings: SplitRcSettings,
+        readonly history: SplitRcHistorySettings,
+        /** The stages, for statistics and debug views of what each holds. */
+        readonly probes: SplitRcProbes,
+        readonly rays: SplitRcRays,
+        readonly deposits: SplitRcDeposits,
+        readonly merge: SplitRcMerge,
+        readonly shading: SplitRcShading,
+    ) {}
+
+    /**
+     * Creates the storage and compiles every pass.
+     *
+     * @throws RangeError for settings the storage can't represent.
+     * @throws GILimitError when the settings need more than the device allows.
+     * At the default settings the history is 157 MiB, above the 128 MiB a
+     * device binds unless it was created with a higher
+     * `maxStorageBufferBindingSize` (`binSumsBytes()` in `deposits.ts` gives
+     * the size for any settings).
+     */
+    static async create(device: GPUDevice, options: SplitRcOptions = {}): Promise<SplitRadianceCascades> {
+        const { rayStride, decay, heldRays, ...settings } = options;
+        // A later stage may refuse (most likely a device limit): the earlier stages' buffers must not be left behind.
+        const made: { dispose(): void }[] = [];
+        const keep = <T extends { dispose(): void }>(stage: T): T => {
+            made.push(stage);
+            return stage;
+        };
+        try {
+            const probes = keep(await SplitRcProbes.create(device, definedOnly(settings)));
+            const rays = keep(await SplitRcRays.create(device, probes, { rayStride }));
+            const deposits = keep(await SplitRcDeposits.create(device, probes, rays, definedOnly({ decay, heldRays })));
+            const merge = keep(await SplitRcMerge.create(device, probes, deposits));
+            const shading = keep(await SplitRcShading.create(device, probes, merge));
+            return new SplitRadianceCascades(probes.settings, deposits.history, probes, rays, deposits, merge, shading);
+        } catch (error) {
+            for (const stage of made) stage.dispose();
+            throw error;
+        }
+    }
+
+    /** The frame the last {@link encode} was for. Counts from 1; 0 before the first and after a reset. */
+    get frame(): number {
+        return this.probes.frame;
+    }
+
+    /** Bytes of GPU memory the solver holds at the current screen size. */
+    get memory(): SplitRcMemory {
+        const parts = {
+            probes: this.probes.bytes,
+            rays: this.rays.bytes + (this.deposits.results?.size ?? 0),
+            history: this.deposits.binSums.size,
+            merged: this.merge.bytes,
+            irradiance: this.shading.bytes,
+        };
+        return { ...parts, total: Object.values(parts).reduce((sum, bytes) => sum + bytes, 0) };
+    }
+
+    /**
+     * Encodes a frame: afterwards `input.shaded` holds every pixel's
+     * irradiance.
+     *
+     * Submit the encoder before calling this again: the frame's constants
+     * are written to the queue here, and a second call would overwrite them
+     * for the first frame's passes too.
+     */
+    encode(encoder: GPUCommandEncoder, input: SplitRcFrameInput): void {
+        const { screen, camera, transport, shaded } = input;
+        this.probes.rebuild(encoder, screen, camera);
+        this.rays.generate(encoder, screen);
+        this.deposits.startFrame(encoder);
+        transport.beginFrame();
+        this.deposits.deposit(encoder, screen, transport);
+        this.merge.merge(encoder);
+        this.shading.shade(encoder, screen, shaded);
+    }
+
+    /** Forgets every probe and its light. The next {@link encode} is frame 1 again. */
+    reset(): void {
+        this.probes.reset();
+    }
+
+    /** How full each cascade was in the last frame encoded. Call it after that frame's encoder is submitted. */
+    readStats(): Promise<SplitRcProbeStats> {
+        return this.probes.readStats();
+    }
+
+    dispose(): void {
+        this.shading.dispose();
+        this.merge.dispose();
+        this.deposits.dispose();
+        this.rays.dispose();
+        this.probes.dispose();
+    }
+}
+
+/** An object without its undefined properties, so they don't override defaults when spread. */
+function definedOnly<T extends object>(values: T): Partial<T> {
+    return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>;
+}

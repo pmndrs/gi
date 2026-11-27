@@ -33,7 +33,7 @@
         <summary>Radiance cascades</summary>
         <div id="controls">
             <p id="description">Follow the amber and blue light along the gallery rail.</p>
-            <label>Solver <select id="backend"><option value="interval">Native WebGPU</option><option value="three">Three.js reference</option></select></label>
+            <label>Solver <select id="backend"><option value="split">Native WebGPU</option><option value="three">Three.js reference</option><option value="interval">Native WebGPU, first version (dense grid)</option></select></label>
             <label>Scene <select id="scene"><option value="gallery">Lamp gallery</option><option value="door">Sliding shutter</option><option value="polished">Polished gallery rail</option><option value="roughness">Roughness sweep</option><option value="reflection-motion">Offscreen moving emitter</option></select></label>
             <label>View <select id="view"><option value="lit">Lit</option><option value="indirect">Indirect only</option><option value="direct">Direct only</option><option value="specular">Indirect specular</option><option value="diffuse">Indirect diffuse</option></select></label>
             <label>Camera <select id="camera"><option value="rail">Gallery rail</option><option value="receiver">Inspect sculpture</option></select></label>

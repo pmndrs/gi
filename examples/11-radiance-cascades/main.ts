@@ -5,6 +5,7 @@ import { FLOOR_ROUGHNESSES, makePassage, REPLAY_FRAMES, type CameraPose, type Em
 import { makeDoorChamber, type DoorMode } from './door-scene.ts';
 import { createReconstruction, type ReconstructionMode } from './reconstruction.ts';
 import { createNativeAdapter, type RawBackend } from './native-adapter.ts';
+import { createSplitAdapter } from './split-adapter.ts';
 import { frameTimestamps, receiverMeter } from './measurement.ts';
 
 type View = 'lit' | 'indirect' | 'direct' | 'specular' | 'diffuse';
@@ -54,6 +55,8 @@ const glossy = ['polished', 'roughness', 'reflection-motion'].includes(scene.val
 const sharpness = document.querySelector<HTMLInputElement>('#sharpness')!;
 if (params.has('sharpness')) sharpness.value = params.get('sharpness')!;
 if (verify && !params.has('backend') && !glossy) backend.value = 'three';
+// Split RC has no reflections yet: the polished scenes stay on the old dense solver until it has.
+if (glossy && backend.value === 'split') backend.value = 'interval';
 if (!verify && !params.has('resolve')) resolve.value = 'upscale';
 if (!verify && !params.has('ratio')) ratio.value = '1.5';
 door.closest('label')!.hidden = scene.value !== 'door';
@@ -118,7 +121,8 @@ async function start() {
     const stride = params.get('stride') === '1' ? 1 : 2;
     const options = {
         spacing: 0.10, levelDistance: 1.5, levels: 10, maxProbes: 4096,
-        blendingRadius: 2, orientations: false, rayStride: stride, secondary: true,
+        // `bounce=off` turns the port's second bounce off, to compare with a solver that has none yet.
+        blendingRadius: 2, orientations: false, rayStride: stride, secondary: params.get('bounce') !== 'off',
         qualityDecay: 0.94, quality: 1, adaptiveLOD: false, adaptiveQuality: false, velocity: false,
     };
     const moving = chamber ? [chamber.door.mesh] : passage?.panel ? [passage.panel] : [];
@@ -126,7 +130,11 @@ async function start() {
     status.textContent = 'Preparing scene and cascade passes…';
     await nextFrame();
     reference?.setScene(renderer,world.scene,moving);
-    const native = reference ? null : await createNativeAdapter(renderer,world.scene,stride,moving,chamber ? 'door' : glossy ? 'glossy' : 'gallery');
+    // The rebuilt solver runs the port's settings, from the same object, so the two arms can be compared.
+    const native = reference ? null : backend.value === 'split' ? await createSplitAdapter(renderer,world.scene,moving,{
+            spacing: options.spacing, levelDistance: options.levelDistance, levels: options.levels, maxProbes: options.maxProbes,
+            blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride })
+        : await createNativeAdapter(renderer,world.scene,stride,moving,chamber ? 'door' : glossy ? 'glossy' : 'gallery');
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;
@@ -190,7 +198,7 @@ async function start() {
         const ms = value === null ? '—' : `${value.toFixed(2)} ms`;
         status.textContent = `Frame ${frame} / ${REPLAY_FRAMES - 1} · ${lamp} · ${playing ? 'playing' : 'paused'}`;
         roughnessValue.value = Number(roughness.value).toFixed(2);
-        metrics.textContent = `${reconstruction.renderWidth}×${reconstruction.renderHeight} → ${width}×${height} · 1 ray / ${stride * stride} px\nProbe storage ${(rc.memory / 2 ** 20).toFixed(1)} MiB\n${reference ? 'RC compute' : 'GPU frame span'} ${ms}\nFrame interval ${mean ? mean.toFixed(2) + ' ms' : '—'}`;
+        metrics.textContent = `${reconstruction.renderWidth}×${reconstruction.renderHeight} → ${width}×${height} · 1 ray / ${stride * stride} px\nSolver storage ${(rc.memory / 2 ** 20).toFixed(1)} MiB\n${reference ? 'RC compute' : 'GPU frame span'} ${ms}\nFrame interval ${mean ? mean.toFixed(2) + ' ms' : '—'}`;
     }
     function advance() { frame = (frame + 1) % REPLAY_FRAMES; }
     function stopClock() { playing = false; lastTime = 0; intervals = []; }
@@ -298,8 +306,9 @@ async function start() {
                         if (capture.height !== h) capture.height = h;
                         ctx.drawImage(renderer.domElement, 0, 0, w, h);
                     }
-                    if (request.linearReceiver && chamber && meter) {
-                        linearReceiver.push({ luma: await meter.sample(rc.getCompositeNode()), elapsedMs: tick - firstTick, doorOpenness: chamber.door.openness });
+                    if (request.linearReceiver && meter) {
+                        // The gallery has no shutter: its receiver is always open.
+                        linearReceiver.push({ luma: await meter.sample(rc.getCompositeNode()), elapsedMs: tick - firstTick, doorOpenness: chamber?.door.openness ?? 1 });
                     }
                     if (request.occupancy && reference) {
                         const counts = await reference.readStats(renderer);
@@ -320,7 +329,9 @@ async function start() {
                 }
                 hud();
                 return {
-                    backend: reference ? 'three' : 'interval', linearReceiver,
+                    backend: reference ? 'three' : backend.value, linearReceiver,
+                    // Only the port has a second bounce so far.
+                    secondBounce: reference ? options.secondary : false,
                     reflection: glossy ? {
                         enabled: nativeGloss && specular.value === 'on', gathered: native?.specularEnabled.value === 1,
                         roughness: scene.value === 'roughness' ? [...FLOOR_ROUGHNESSES] : Number(roughness.value),
