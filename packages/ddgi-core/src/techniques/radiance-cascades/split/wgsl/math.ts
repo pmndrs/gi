@@ -213,16 +213,24 @@ fn splitRcHashKey(key: u32) -> u32 {
     return h ^ (h >> 16u);
 }
 
-// The cascade whose interval holds a ray's hit distance. The last takes everything farther, and sky
-// misses (a negative distance).
+// The cascade whose interval holds a ray's hit distance: the first whose far end is not nearer
+// than the hit. The last has no far end, and takes sky misses (a negative distance). The ends are
+// compared directly, so a hit exactly at one lands in the same cascade on every GPU.
 fn splitRcCascadeOfDistance(level: i32, distance: f32) -> u32 {
     let last = SPLIT_RC_CASCADES - 1u;
     if (distance < 0.0) {
         return last;
     }
-    let firstLength = splitRcProbeSpacing(level, 0u) * SPLIT_RC_INTERVAL_SCALE;
-    let index = log2(max(distance / firstLength, 1e-6)) / log2(SPLIT_RC_LENGTH_SCALE);
-    return min(u32(ceil(max(index, 0.0))), last);
+    var end = splitRcProbeSpacing(level, 0u) * SPLIT_RC_INTERVAL_SCALE;
+    var cascade = 0u;
+    while (cascade < last) {
+        if (distance <= end) {
+            break;
+        }
+        cascade++;
+        end *= SPLIT_RC_LENGTH_SCALE;
+    }
+    return cascade;
 }
 
 // ---- sequence.ts ----

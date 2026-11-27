@@ -89,7 +89,7 @@ Not differences from the paper. Things a rebuild should fix on the way.
 | --- | --- | --- |
 | Hardware ray tracing | Compute-shader BVH walk (`@pmndrs/raytracer`) | Trace speed |
 | 64-bit hash keys (18 bits an axis, 10 for the level) | 32-bit keys: 9 bits an axis within a level, 5 for the level, as the port does. Raw WGSL has compare-and-swap, so our insert can be the paper's, where the port (TSL) had to use `atomicMin` | The first level of detail can span at most 510 probes across. A key repeats every 512 cells, so the new solver also compares the cell before it lets a probe keep its slot or its lifetime (the port doesn't, and can hand a cell another cell's light after a camera jump) |
-| Float atomic adds | Fixed-point integer sums, radiance capped | Very bright and very dim rays lose precision |
+| Float atomic adds | Whole-number sums for the frame's rays, folded into float sums once a frame. A ray's radiance is capped at 500 (an option) and stored in steps of 1/16,384; a direction counts its first 512 rays a frame. These are the port's numbers. The port fixes the step; ours is the finest power of two that fits the cap, which is the same at 500 | Rays brighter than the cap are clipped, and light under half a step is lost. The frame's sums are a second buffer as large as the history: 157 MiB each at the default settings, more than the 128 MiB a WebGPU device binds unless asked for more |
 | Warp shuffles in the merge | Plain per-thread code | Speed only |
 
 ## 7. Where the rebuild departs from the paper's text
@@ -103,6 +103,10 @@ The new solver (`split/`, SRC.4) follows the paper and Chandra. These are the pl
 | A pixel's ray on a level edge (step 1.3) | Not covered; Chandra uses the finer level | The finer level that has a probe | Exactly on an edge the finer level has no weight and no probe; a wall at such a distance traced no rays |
 | A probe whose surrounding probe is missing (step 1.3) | Not covered; pools are assumed large enough | It takes a run of the sequence of its own | Its rays stay evenly spread. The port leaves it last frame's run |
 | Rays a frame (step 1.3) | One a pixel | One per block of `rayStride` × `rayStride` pixels, 1 by default (the port's option) | A budget for slower devices. At 1 it is the paper's |
+| Which cascade a hit lands in (step 1.4) | The cascade with tₙ₋₁ < t ≤ tₙ. Chandra and the port find it from a logarithm of the distance | The distance is compared with the interval ends themselves | The same rule. A logarithm of an exact power can be a rounding step off on a GPU, which would move a hit exactly at an end to the wrong cascade |
+| A ray on a surface that blends two levels of detail (step 1.4) | Not covered. Section 4.1 blends the levels when shading | The ray is deposited into the probes of both levels (the port's and Chandra's) | Both levels' probes are read when the surface is shaded, so both need its rays |
+| How long a first-cascade probe lives after a deposit (step 1.4) | Not covered. The port has an option (`maxLifetime`) that does nothing at its default of 1 | Not carried over | A probe a pixel asks for lives that frame anyway. The second bounce's probes, which no pixel asks for, get their lifetime in step 1.8 (`splitRcKeepProbe`) |
+| A ray whose result is not a finite number (step 1.4) | Not covered | The ray deposits nothing | One such ray from a transport bug would sit in a direction's sums for about 33 frames |
 
 ## 8. Sources
 

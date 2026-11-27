@@ -12,6 +12,9 @@
  * rounding steps off. A case that sits within a rounding step of a boundary
  * (a cell face, a level's edge, a bin's edge) could land on either side for
  * that reason, so those checks are skipped for it, and the skips are counted.
+ * The cascade of a hit distance has no such margin: both sides compare the
+ * distance with the same 32-bit interval ends, and a quarter of the cases
+ * put the hit exactly at an end or one float step beside it.
  *
  * Two sets of settings run: the defaults, and one with every value different
  * (so a constant wired to the wrong setting shows).
@@ -21,6 +24,7 @@
 
 import {
     cascadeOfDistance,
+    intervalEnds,
     cellOf,
     decodeKey,
     hashKey,
@@ -46,7 +50,6 @@ import {
 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
 import { pcg3d, r2Point, rayPoint } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/sequence.ts';
 import {
-    intervalScale,
     polarResolution,
     probeSpacing,
     resolveSplitRcSettings,
@@ -235,7 +238,7 @@ const TOLERANCE = {
 
 /** How close to a boundary a case may be before a check that depends on its side is skipped. */
 const MARGIN = {
-    /** Of a level index or a cascade index to a whole number. */
+    /** Of a level index to a whole number. */
     index: 1e-3,
     /** Of a position to a cell face, in cells. */
     cell: 0.02,
@@ -277,12 +280,21 @@ async function compare(device: GPUDevice, settings: SplitRcSettings, seed: numbe
     // The level of detail the cell functions run in: one of the case's own, where a key names one
     // cell. A position beyond the last level has none; it runs in level 0, and word 23 says so.
     const float3 = (base: number): Vec3 => [floats[base], floats[base + 1], floats[base + 2]];
+    let atIntervalEnd = 0;
     for (let index = 0; index < CASES; index++) {
         const base = index * CASE_FLOATS;
         const [first, second] = levelsOf(settings, float3(base), float3(base + 8));
         const usable = [first, second].filter(({ level }) => level >= 0 && level < settings.levels);
         integers[base + 22] = usable.length === 0 ? 0 : usable[Math.floor(random() * usable.length)].level;
         integers[base + 23] = usable.length === 0 ? 0 : 1;
+        // One case in four puts its hit exactly at the far end of a cascade's interval in its
+        // level, or one 32-bit step to either side: where the cascade changes.
+        if (index % 4 === 0) {
+            const ends = intervalEnds(settings, integers[base + 22]);
+            floats[base + 3] = ends[Math.floor(random() * ends.length)];
+            integers[base + 3] += Math.floor(random() * 3) - 1;
+            atIntervalEnd += 1;
+        }
     }
 
     const fields = resultFields(settings.cascades);
@@ -315,7 +327,7 @@ async function compare(device: GPUDevice, settings: SplitRcSettings, seed: numbe
     const gpuF = new Float32Array(results);
 
     const wrong = new Mismatches();
-    const skipped = { level: 0, outsideLevels: 0, cell: 0, cascade: 0, bin: 0, facing: 0 };
+    const skipped = { level: 0, outsideLevels: 0, cell: 0, bin: 0, facing: 0 };
     const largest = { levelIndex: 0, weight: 0, direction: 0, point: 0 };
     const at = fields.offsets;
     const blendingOctaves = Math.max(Math.log2(settings.blendingRadius), 1e-3);
@@ -360,14 +372,9 @@ async function compare(device: GPUDevice, settings: SplitRcSettings, seed: numbe
         }
 
         // ---- ray splitting ----
-        const firstLength = probeSpacing(settings, level, 0) * intervalScale(settings);
-        const cascadeIndex = Math.log2(Math.max(hitDistance / firstLength, 1e-6)) / Math.log2(settings.lengthScale);
-        if (hitDistance >= 0 && toInteger(cascadeIndex) < MARGIN.index) {
-            skipped.cascade += 1;
-        } else {
-            const cpuCascade = cascadeOfDistance(settings, level, hitDistance);
-            wrong.expect(gpuU[out + at.cascadeOfDistance] === cpuCascade, () => `${where}: cascadeOfDistance(${level}, ${hitDistance}) ${gpuU[out + at.cascadeOfDistance]}, CPU ${cpuCascade}`);
-        }
+        // No margin: both sides compare the distance with the same 32-bit interval ends.
+        const cpuCascade = cascadeOfDistance(settings, level, hitDistance);
+        wrong.expect(gpuU[out + at.cascadeOfDistance] === cpuCascade, () => `${where}: cascadeOfDistance(${level}, ${hitDistance}) ${gpuU[out + at.cascadeOfDistance]}, CPU ${cpuCascade}`);
 
         // ---- cells and keys ----
         const offset = probeSpacing(settings, level, 0) * 0.25;
@@ -460,7 +467,7 @@ async function compare(device: GPUDevice, settings: SplitRcSettings, seed: numbe
     for (const [name, count] of Object.entries(skipped)) {
         assert(count < CASES * 0.2, `${name}: ${count} of ${CASES} cases skipped as too close to a boundary`);
     }
-    return { skipped, largestError: largest };
+    return { skipped, hitsAtIntervalEnds: atIntervalEnd, largestError: largest };
 }
 
 await runGpuTest(async ({ device }) => {

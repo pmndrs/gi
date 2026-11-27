@@ -163,17 +163,44 @@ export function hashKey(key: number): number {
 }
 
 /**
+ * Far ends of the cascades' intervals in a level of detail: tₙ = t₀·lⁿ with
+ * t₀ the first cascade's spacing times `intervalScale()` (Eq. 4). The last
+ * cascade has no far end and is left out.
+ *
+ * Worked out step by step in 32-bit floats, as the shader does, so the CPU
+ * and every GPU agree on which side of an end a hit lies. `intervalEnd()` in
+ * `settings.ts` gives the same lengths to within a rounding step.
+ */
+export function intervalEnds(settings: SplitRcSettings, level: number): number[] {
+    const ends: number[] = [];
+    let end = Math.fround(Math.fround(probeSpacing(settings, level, 0)) * Math.fround(intervalScale(settings)));
+    for (let cascade = 0; cascade < settings.cascades - 1; cascade++) {
+        ends.push(end);
+        end = Math.fround(end * Math.fround(settings.lengthScale));
+    }
+    return ends;
+}
+
+/**
  * The cascade whose interval holds a ray's hit distance, in a level of
- * detail: tₙ₋₁ < distance ≤ tₙ with tₙ = t₀·lⁿ (Eq. 4, section 5). The last
- * cascade has no far end, and takes sky misses (a negative distance).
- * `compute_deposit_ray()` in Chandra (`trace.rs:276`).
+ * detail: tₙ₋₁ < distance ≤ tₙ (section 5). The last cascade has no far end,
+ * and takes sky misses (a negative distance). `compute_deposit_ray()` in
+ * Chandra (`trace.rs:276`).
+ *
+ * Chandra and the port take a logarithm of the distance and round it up. We
+ * compare the distance with the ends themselves: a hit exactly at an end
+ * then lands in one known cascade, where a logarithm of an exact power is a
+ * rounding step off on some GPUs.
  */
 export function cascadeOfDistance(settings: SplitRcSettings, level: number, distance: number): number {
     const last = settings.cascades - 1;
     if (distance < 0) return last;
-    const firstLength = probeSpacing(settings, level, 0) * intervalScale(settings);
-    const index = Math.log2(Math.max(distance / firstLength, 1e-6)) / Math.log2(settings.lengthScale);
-    return Math.min(Math.ceil(Math.max(index, 0)), last);
+    let cascade = 0;
+    for (const end of intervalEnds(settings, level)) {
+        if (distance <= end) break;
+        cascade += 1;
+    }
+    return cascade;
 }
 
 /**

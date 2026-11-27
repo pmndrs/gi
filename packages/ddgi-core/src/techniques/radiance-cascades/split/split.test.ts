@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-    cascadeOfDistance, cellOf, decodeKey, depositFor, EMPTY_KEY, hashKey, keyOf, levelOf, levelsOf,
+    cascadeOfDistance, cellOf, decodeKey, depositFor, EMPTY_KEY, hashKey, intervalEnds, keyOf, levelOf, levelsOf,
     parentCell, probePosition, rayLevel, surfaceCell,
 } from './cells.ts';
 import { binDirection, binOf, childBins, decodeDirection, encodeDirection, faceForward, parentBin, projectLine, type Vec3 } from './directions.ts';
+import { linearDispatch, LINEAR_WORKGROUP_SIZE } from './dispatch.ts';
+import {
+    accumulateBin, accumulateRaysSeen, DEFAULT_SPLIT_RC_HISTORY, MAX_BIN_RAYS, radianceSteps, radianceToSteps, resolveSplitRcHistory,
+    type BinDeposit, type BinSums,
+} from './history.ts';
 import { cascadeCapacity, IRRADIANCE_TEXELS, splitRcLayout } from './layout.ts';
 import { rayGrid, tracedPixel } from './ray-grid.ts';
 import { frameJitter, r2Point, rayPoint, unitFraction } from './sequence.ts';
@@ -300,6 +305,26 @@ describe('Split RC ray splitting (section 5)', () => {
         }
     });
 
+    it('puts a hit exactly at an interval\'s end in that interval, and the next float past it in the next', () => {
+        const nextFloat = (value: number) => {
+            const bits = new Uint32Array(new Float32Array([value]).buffer);
+            bits[0] += 1;
+            return new Float32Array(bits.buffer)[0];
+        };
+        for (const custom of [settings, resolveSplitRcSettings({ spacing: 0.1, cascades: 5, lengthScale: 3, levelDistance: 1.5 })]) {
+            for (const level of [0, 1, 5]) {
+                const ends = intervalEnds(custom, level);
+                expect(ends).toHaveLength(custom.cascades - 1);
+                ends.forEach((end, cascade) => {
+                    // The 32-bit ends are the paper's lengths to within rounding.
+                    expect(end / intervalEnd(custom, level, cascade)).toBeCloseTo(1, 5);
+                    expect(cascadeOfDistance(custom, level, end)).toBe(cascade);
+                    expect(cascadeOfDistance(custom, level, nextFloat(end))).toBe(cascade + 1);
+                });
+            }
+        }
+    });
+
     it('marks nearer cascades as passed and tells farther ones nothing', () => {
         expect([0, 1, 2, 3].map(cascade => depositFor(cascade, 2))).toEqual(['passed', 'passed', 'radiance', 'nothing']);
         expect([0, 1, 2, 3].map(cascade => depositFor(cascade, 0))).toEqual(['radiance', 'nothing', 'nothing', 'nothing']);
@@ -439,5 +464,121 @@ describe('Split RC ray grid', () => {
         }
         // 64 blocks over 16 places: random starts leave about one place unused, a shared start would use one.
         expect(starts.size).toBeGreaterThan(10);
+    });
+});
+
+describe('Split RC history (section 5.2)', () => {
+    const history = DEFAULT_SPLIT_RC_HISTORY;
+    const steps = radianceSteps(history.maxRadiance);
+    /** A frame's deposit whose radiance sums are `radianceSum` in every channel. */
+    const deposit = (radianceSum: number, passed: number, rays: number): BinDeposit => ({
+        radiance: [radianceSum * steps, radianceSum * steps, radianceSum * steps],
+        passed,
+        rays,
+    });
+    const nothing = deposit(0, 0, 0);
+
+    it('stores radiance in the finest power-of-two steps whose sums fit 32 bits', () => {
+        // The port's fixed numbers at its default cap.
+        expect(steps).toBe(2 ** 14);
+        for (const maxRadiance of [1e-3, 0.3, 1, 64, 500, 513, 1e4, 8388606]) {
+            const custom = resolveSplitRcHistory({ maxRadiance });
+            const perUnit = radianceSteps(maxRadiance);
+            expect(Number.isInteger(Math.log2(perUnit))).toBe(true);
+            // The most a frame can add to one sum: every ray at the cap.
+            const largestSum = MAX_BIN_RAYS * radianceToSteps(maxRadiance, custom);
+            expect(largestSum).toBeLessThanOrEqual(2 ** 32 - 1);
+            // Twice as fine would no longer fit.
+            expect(MAX_BIN_RAYS * maxRadiance * perUnit * 2).toBeGreaterThan(2 ** 32 - 1 - MAX_BIN_RAYS * 2);
+        }
+    });
+
+    it('rounds a ray\'s radiance to the nearest step and clamps it to the cap', () => {
+        expect(radianceToSteps(0, history)).toBe(0);
+        expect(radianceToSteps(1, history)).toBe(steps);
+        expect(radianceToSteps(0.25, history)).toBe(steps / 4);
+        expect(radianceToSteps(-3, history)).toBe(0);
+        expect(radianceToSteps(1e9, history)).toBe(history.maxRadiance * steps);
+        // Half a step rounds up, less than half is lost.
+        expect(radianceToSteps(0.5 / steps, history)).toBe(1);
+        expect(radianceToSteps(0.49 / steps, history)).toBe(0);
+        // The float just under half a step: in the shader's 32-bit floats, adding the half rounds up to 1.
+        const justUnderHalf = (0.5 / steps) * (1 - 2 ** -24);
+        expect(Math.fround(justUnderHalf)).toBe(justUnderHalf);
+        expect(radianceToSteps(justUnderHalf, history)).toBe(1);
+    });
+
+    it('rejects settings the sums cannot hold', () => {
+        expect(() => resolveSplitRcHistory({ decay: 1 })).toThrow(RangeError);
+        expect(() => resolveSplitRcHistory({ decay: -0.1 })).toThrow(RangeError);
+        expect(() => resolveSplitRcHistory({ heldRays: -1 })).toThrow(RangeError);
+        expect(() => resolveSplitRcHistory({ maxRadiance: 0 })).toThrow(RangeError);
+        expect(() => resolveSplitRcHistory({ maxRadiance: 1e9 })).toThrow(RangeError);
+        expect(resolveSplitRcHistory({ decay: 0.94 })).toEqual({ ...history, decay: 0.94 });
+    });
+
+    it('starts a new probe from nothing, whatever its slot held', () => {
+        const first = accumulateBin(null, { radiance: [3 * steps, 0, steps / 2], passed: 2, rays: 5 }, history);
+        expect(first).toEqual({ radiance: [3, 0, 0.5], passed: 2, rays: 5 });
+        expect(accumulateRaysSeen(null, 7, history)).toBe(7);
+    });
+
+    it('holds a direction with two rays or fewer, and shrinks one with more', () => {
+        const few = accumulateBin(null, deposit(1, 1, 2), history);
+        expect(accumulateBin(few, nothing, history)).toEqual(few);
+        const many = accumulateBin(null, deposit(6, 1, 4), history);
+        const later = accumulateBin(many, nothing, history);
+        expect(later.rays).toBeCloseTo(4 * history.decay, 12);
+        expect(later.passed).toBeCloseTo(history.decay, 12);
+        expect(later.radiance[0]).toBeCloseTo(6 * history.decay, 12);
+    });
+
+    it('stops shrinking a direction once it is down to the held rays', () => {
+        let sums: BinSums = accumulateBin(null, deposit(3, 0, 3), history);
+        for (let frame = 0; frame < 200; frame++) sums = accumulateBin(sums, nothing, history);
+        expect(sums.rays).toBeLessThanOrEqual(history.heldRays);
+        expect(sums.rays).toBeGreaterThan(history.heldRays * history.decay);
+        // The mean radiance of its rays is unchanged by the shrinking.
+        expect(sums.radiance[1] / sums.rays).toBeCloseTo(1, 12);
+    });
+
+    it('settles at 1 / (1 - decay) frames of rays, with the mean of what arrives', () => {
+        let sums: BinSums | null = null;
+        for (let frame = 0; frame < 600; frame++) sums = accumulateBin(sums, { radiance: [6 * steps, 0, 0], passed: 1, rays: 4 }, history);
+        expect(sums!.rays).toBeCloseTo(4 / (1 - history.decay), 3);
+        // Three of four rays hit with radiance 2, one passed: mean radiance 1.5, transmittance 0.25.
+        expect(sums!.radiance[0] / sums!.rays).toBeCloseTo(1.5, 9);
+        expect(sums!.passed / sums!.rays).toBeCloseTo(0.25, 9);
+    });
+
+    it('counts no more rays in a direction than its sums can hold', () => {
+        const flooded = accumulateBin(null, { radiance: [MAX_BIN_RAYS * steps, 0, 0], passed: 0, rays: 5000 }, history);
+        expect(flooded.rays).toBe(MAX_BIN_RAYS);
+        expect(flooded.radiance[0] / flooded.rays).toBe(1);
+    });
+
+    it('shrinks a probe\'s rays seen every frame, held or not', () => {
+        let seen = accumulateRaysSeen(null, 1, history);
+        seen = accumulateRaysSeen(seen, 0, history);
+        expect(seen).toBeCloseTo(history.decay, 12);
+        seen = accumulateRaysSeen(seen, 10, history);
+        expect(seen).toBeCloseTo(history.decay ** 2 + 10, 12);
+    });
+});
+
+describe('Split RC dispatch', () => {
+    it('gives at least the threads asked for, within the device\'s workgroups per dimension', () => {
+        expect(linearDispatch(1, 65535)).toEqual([1, 1]);
+        expect(linearDispatch(0, 65535)).toEqual([1, 1]);
+        expect(linearDispatch(64 * 65535, 65535)).toEqual([65535, 1]);
+        for (const [threads, limit] of [[64 * 65535 + 1, 65535], [8_294_400, 65535], [1e9, 65535], [3000, 7], [64 * 49, 7]] as const) {
+            const [x, y] = linearDispatch(threads, limit);
+            expect(x).toBeLessThanOrEqual(limit);
+            expect(y).toBeLessThanOrEqual(limit);
+            expect(x * y * LINEAR_WORKGROUP_SIZE).toBeGreaterThanOrEqual(threads);
+            // Less than one row of workgroups to spare.
+            expect((x * y - Math.ceil(threads / LINEAR_WORKGROUP_SIZE))).toBeLessThan(y);
+        }
+        expect(() => linearDispatch(64 * 50, 7)).toThrow(/maxComputeWorkgroupsPerDimension/);
     });
 });

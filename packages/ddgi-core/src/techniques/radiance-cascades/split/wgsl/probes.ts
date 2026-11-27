@@ -96,6 +96,10 @@ const SPLIT_RC_TABLE_ENTRIES = ${layout.tableEntries}u;
 // Per cascade: the most probes, and its first probe within the pool.
 const SPLIT_RC_CAPACITY = ${of((cascade) => cascade.capacity)};
 const SPLIT_RC_SLOT_OFFSET = ${of((cascade) => cascade.slotOffset)};
+// Per cascade: the directions of a probe, and the first direction of its first probe among all directions.
+// A probe's directions follow each other: slot × directions from the cascade's first.
+const SPLIT_RC_BINS = ${of((cascade) => cascade.bins)};
+const SPLIT_RC_BIN_OFFSET = ${of((cascade) => cascade.binOffset)};
 `;
 }
 

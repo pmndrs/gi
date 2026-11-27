@@ -73,10 +73,26 @@ export const LANE_WORKGROUP_SIDE = 8;
 /** Threads a workgroup of the passes that run once a probe slot. */
 export const RAY_SLOT_WORKGROUP_SIZE = 64;
 
+/** A ray as the buffers hold it, for every pass that reads or writes rays. */
+export const SPLIT_RC_RAY_WGSL = /* wgsl */ `
+// A ray as the transport takes it: two vec4f.
+struct SplitRcRay {
+    origin: vec3f,
+    tMin: f32,
+    direction: vec3f,
+    // 0 for a lane without a ray.
+    tMax: f32,
+}
+
+// A lane's source pixel when the lane has no ray this frame.
+const SPLIT_RC_NO_RAY = ${NO_RAY}u;
+`;
+
 /** The ray passes. Needs the store's shader head (math, layout, probe storage in group 0) before it. */
 export const SPLIT_RC_RAY_PASSES_WGSL = /* wgsl */ `
 ${splitRcPassWgsl(RAY_GROUP.pass)}
 ${splitRcScreenWgsl(RAY_GROUP.screen)}
+${SPLIT_RC_RAY_WGSL}
 
 // Which pixels trace: the screen in blocks of stride x stride pixels, one ray lane a block.
 struct SplitRcRayGrid {
@@ -98,17 +114,7 @@ struct SplitRcProbeRays {
     next: atomic<u32>,
 }
 
-// A ray as the transport takes it: two vec4f.
-struct SplitRcRay {
-    origin: vec3f,
-    tMin: f32,
-    direction: vec3f,
-    // 0 for a lane without a ray.
-    tMax: f32,
-}
-
 const NO_RUN = ${NO_RUN}u;
-const NO_RAY = ${NO_RAY}u;
 const RAY_ORIGIN_OFFSET = ${wgslFloat(RAY_ORIGIN_OFFSET)};
 const RAY_UNBOUNDED = ${wgslFloat(RAY_UNBOUNDED)};
 
@@ -119,7 +125,7 @@ const RAY_UNBOUNDED = ${wgslFloat(RAY_UNBOUNDED)};
 @group(${RAY_GROUP.rays}) @binding(${RAY_GROUP_BINDING.runCursor}) var<storage, read_write> runCursor: atomic<u32>;
 // One ray a lane, for the transport.
 @group(${RAY_GROUP.rays}) @binding(${RAY_GROUP_BINDING.rays}) var<storage, read_write> rays: array<SplitRcRay>;
-// The pixel each lane's ray starts from (y × screen width + x), or NO_RAY. The deposit reads the ray's surface from it.
+// The pixel each lane's ray starts from (y × screen width + x), or SPLIT_RC_NO_RAY. The deposit reads the ray's surface from it.
 @group(${RAY_GROUP.rays}) @binding(${RAY_GROUP_BINDING.raySources}) var<storage, read_write> raySources: array<u32>;
 
 // The pixel a lane's block traces from this frame (tracedPixel() in ray-grid.ts). It may lie off
@@ -165,10 +171,10 @@ fn laneRay(lane: u32) -> LaneRay {
     return ray;
 }
 
-// The lane of a thread of a pass that runs once a lane, or NO_RAY past the last lane.
+// The lane of a thread of a pass that runs once a lane, or SPLIT_RC_NO_RAY past the last lane.
 fn laneOf(id: vec3u) -> u32 {
     let lane = id.y * rayGrid.columns + id.x;
-    return select(lane, NO_RAY, id.x >= rayGrid.columns || lane >= rayGrid.lanes);
+    return select(lane, SPLIT_RC_NO_RAY, id.x >= rayGrid.columns || lane >= rayGrid.lanes);
 }
 
 // 1. A new frame: no probe has rays or a run yet. One thread a probe slot, of all cascades.
@@ -189,7 +195,7 @@ fn clearProbeRays(@builtin(global_invocation_id) id: vec3u) {
 @compute @workgroup_size(${LANE_WORKGROUP_SIDE}, ${LANE_WORKGROUP_SIDE})
 fn countRays(@builtin(global_invocation_id) id: vec3u) {
     let lane = laneOf(id);
-    if (lane == NO_RAY) {
+    if (lane == SPLIT_RC_NO_RAY) {
         return;
     }
     let ray = laneRay(lane);
@@ -265,14 +271,14 @@ fn assignRuns(@builtin(global_invocation_id) id: vec3u) {
 @compute @workgroup_size(${LANE_WORKGROUP_SIDE}, ${LANE_WORKGROUP_SIDE})
 fn generateRays(@builtin(global_invocation_id) id: vec3u) {
     let lane = laneOf(id);
-    if (lane == NO_RAY) {
+    if (lane == SPLIT_RC_NO_RAY) {
         return;
     }
     let ray = laneRay(lane);
     if (!ray.valid) {
         // A direction of unit length and no reach: the transport has nothing to trace.
         rays[lane] = SplitRcRay(vec3f(0.0), 0.0, vec3f(0.0, 1.0, 0.0), 0.0);
-        raySources[lane] = NO_RAY;
+        raySources[lane] = SPLIT_RC_NO_RAY;
         return;
     }
     let index = splitRcProbeIndex(0u, ray.slot);

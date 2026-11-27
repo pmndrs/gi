@@ -23,12 +23,12 @@ export function randomDirection(random: () => number): [number, number, number] 
     return [r * Math.cos(phi), r * Math.sin(phi), z];
 }
 
-/** Copies a buffer's contents to the CPU. */
-export async function readBuffer(device: GPUDevice, source: GPUBuffer, byteLength = source.size): Promise<ArrayBuffer> {
+/** Copies a buffer's contents to the CPU: all of it, or `byteLength` bytes from `byteOffset`. */
+export async function readBuffer(device: GPUDevice, source: GPUBuffer, byteLength = source.size, byteOffset = 0): Promise<ArrayBuffer> {
     const readback = device.createBuffer({ size: byteLength, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     try {
         const encoder = device.createCommandEncoder();
-        encoder.copyBufferToBuffer(source, 0, readback, 0, byteLength);
+        encoder.copyBufferToBuffer(source, byteOffset, readback, 0, byteLength);
         device.queue.submit([encoder.finish()]);
         await readback.mapAsync(GPUMapMode.READ);
         return readback.getMappedRange().slice(0);
