@@ -29,6 +29,7 @@
 import { cascadeOfDistance } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/cells.ts';
 import type { Vec3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
 import { SplitRadianceCascades, type SplitRcOptions } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/solver.ts';
+import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
 import { NO_RAY } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
 import { createRcTransport, type RcRGB, type RcTransport } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts';
 import { assert, runGpuTest } from '../../client.ts';
@@ -131,6 +132,7 @@ async function furnaceChecks(device: GPUDevice) {
             ...rectangle([low[0] + size[0], 0, low[2]], [0, 0, size[2]], [0, size[1], 0]),
         ];
         const transport = await createRcTransport(device, {
+            surfaceResults: true,
             meshes: [{ positions: Float32Array.from(positions) }],
             instances: [{ meshIndex: 0, instanceIndex: 0, objectToWorld: identity }],
             materials: [{ albedo: [0, 0, 0], emission: glow, side: 'double' }],
@@ -153,7 +155,7 @@ async function furnaceChecks(device: GPUDevice) {
             const hitsPerCascade = new Array<number>(solver.settings.cascades).fill(0);
             sources.forEach((source, lane) => {
                 if (source === NO_RAY) return;
-                const distance = traced[lane * 4 + 3];
+                const distance = traced[lane * (RESULT_BYTES / 4) + RESULT_FLOAT.distance];
                 assert(distance > 0, `${what}: a ray left the closed box (distance ${distance})`);
                 // The floor is in the first level of detail alone.
                 hitsPerCascade[cascadeOfDistance(solver.settings, 0, distance)] += 1;
@@ -186,6 +188,7 @@ async function skyChecks(device: GPUDevice) {
     const floor = rectangle([-200, 0, -200], [400, 0, 0], [0, 0, 400]);
     const cover = rectangle([0, height, -200], [400, 0, 0], [0, 0, 400]);
     const transport = await createRcTransport(device, {
+        surfaceResults: true,
         meshes: [{ positions: Float32Array.from(floor) }, { positions: Float32Array.from(cover) }],
         instances: [
             { meshIndex: 0, instanceIndex: 0, objectToWorld: identity },
@@ -269,6 +272,7 @@ async function skyChecks(device: GPUDevice) {
 async function lifeChecks(device: GPUDevice) {
     const sky: RcRGB = [0.25, 0.5, 0.125];
     const transport = await createRcTransport(device, {
+        surfaceResults: true,
         meshes: [{ positions: Float32Array.from(rectangle([-50, 0, -50], [100, 0, 0], [0, 0, 100])) }],
         instances: [{ meshIndex: 0, instanceIndex: 0, objectToWorld: identity }],
         materials: [{ albedo: [0.5, 0.5, 0.5], emission: [0, 0, 0], side: 'double' }],
@@ -293,8 +297,8 @@ async function lifeChecks(device: GPUDevice) {
                 const lanes = Math.ceil(side / 2) ** 2;
                 const { rays, total, ...parts } = solver.memory;
                 assert(solver.rays.grid?.stride === 2 && solver.rays.grid.lanes === lanes, `${side} x ${side}: the ray grid is ${JSON.stringify(solver.rays.grid)}, expected ${lanes} lanes`);
-                // 32 bytes a ray, 4 for its pixel and 16 for its result; then 12 bytes of ray counts a probe slot, the run cursor and the grid constants.
-                const expectedRays = lanes * 52 + solver.probes.layout.slots * 12 + 4 + 16;
+                // 32 bytes a ray, 4 for its pixel and 32 for its result; then 12 bytes of ray counts a probe slot, the run cursor and the grid constants.
+                const expectedRays = lanes * (32 + 4 + RESULT_BYTES) + solver.probes.layout.slots * 12 + 4 + 16;
                 assert(rays === expectedRays, `${side} x ${side}: the rays hold ${rays} bytes for ${lanes} lanes, expected ${expectedRays}`);
                 assert(total === rays + Object.values(parts).reduce((sum, bytes) => sum + bytes, 0), 'the memory total is not the sum of its parts');
                 memory.push(total);

@@ -1,4 +1,20 @@
-export const RC_TRANSPORT_WGSL = /* wgsl */ `
+import { SPLIT_RC_RESULT_WGSL } from './split/transport.ts';
+
+/**
+ * The transport's shading passes.
+ *
+ * @param surfaceResults Whether a result is Split RC's 32-byte record, with
+ * the hit's normal and albedo, or the dense solver's four floats.
+ */
+export function rcTransportWgsl(surfaceResults: boolean): string {
+    const resultType = surfaceResults ? 'SplitRcResult' : 'vec4f';
+    // What a ray brings back, in the result's format.
+    const store = surfaceResults
+        ? 'result[i] = SplitRcResult(radiance, distance, normal, splitRcPackAlbedo(albedo));'
+        : 'result[i] = vec4f(radiance, distance);';
+    const addDirect = surfaceResults ? 'result[i].radiance += direct[i].rgb;' : 'result[i] += direct[i];';
+    return /* wgsl */ `
+${surfaceResults ? SPLIT_RC_RESULT_WGSL : ''}
 struct Ray { origin: vec3f, lo: f32, direction: vec3f, hi: f32 }
 struct Material { albedo: vec3f, side: f32, emission: vec3f, pad: f32 }
 struct Light { position: vec3f, cutoff: f32, intensity: vec3f, decay: f32 }
@@ -7,7 +23,11 @@ struct Frame { sky: vec3f, lightCount: u32, seed: u32, bias: f32, pad: vec2u }
 @group(0) @binding(1) var<storage,read> hits: array<u32>;
 @group(0) @binding(2) var<storage,read> materials: array<Material>;
 @group(0) @binding(3) var<storage,read> lights: array<Light>;
-@group(0) @binding(4) var<storage,read_write> result: array<vec4f>;
+@group(0) @binding(4) var<storage,read_write> result: array<${resultType}>;
+
+fn storeResult(i: u32, radiance: vec3f, distance: f32, normal: vec3f, albedo: vec3f) {
+    ${store}
+}
 @group(0) @binding(5) var<storage,read_write> shadows: array<Ray>;
 @group(0) @binding(6) var<storage,read_write> direct: array<vec4f>;
 @group(0) @binding(7) var<uniform> frame: Frame;
@@ -28,15 +48,16 @@ fn shade(@builtin(global_invocation_id) invocation: vec3u, @builtin(num_workgrou
     let t = bitcast<f32>(hits[base]);
     direct[i] = vec4f(0);
     shadows[i] = Ray(vec3f(0), 0.0, vec3f(0, 0, 1), 0.0);
-    if (t < 0.0) { result[i] = vec4f(frame.sky, -1); return; }
+    if (t < 0.0) { storeResult(i, frame.sky, -1.0, vec3f(0), vec3f(0)); return; }
     let material = materials[hits[base + 6u]];
     let front = hits[base + 3u] != 0u;
     if ((!front && material.side == 0.0) || (front && material.side == 1.0)) {
-        result[i] = vec4f(0, 0, 0, t);
+        // A hidden face blocks the ray and sends nothing back, also no second bounce.
+        storeResult(i, vec3f(0), t, vec3f(0), vec3f(0));
         return;
     }
-    result[i] = vec4f(material.emission, t);
     let normal = vec3f(bitcast<f32>(hits[base+7u]), bitcast<f32>(hits[base+8u]), bitcast<f32>(hits[base+9u])) * select(-1.0, 1.0, front);
+    storeResult(i, material.emission, t, normal, material.albedo);
     let point = rays[i].origin + rays[i].direction * t;
     var total = 0.0;
     var sampleWeight = 0.0;
@@ -77,6 +98,7 @@ fn shade(@builtin(global_invocation_id) invocation: vec3u, @builtin(num_workgrou
 @compute @workgroup_size(64)
 fn resolve(@builtin(global_invocation_id) invocation: vec3u, @builtin(num_workgroups) groups: vec3u) {
     let i = invocation.x + invocation.y * groups.x * 64u;
-    if (i < arrayLength(&result) && visibility[i] != 0u) { result[i] += direct[i]; }
+    if (i < arrayLength(&result) && visibility[i] != 0u) { ${addDirect} }
 }
 `;
+}

@@ -31,6 +31,7 @@ import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatc
 import type { SplitRcHistorySettings } from '../history.ts';
 import { wgslFloat } from './math.ts';
 import { splitRcPassWgsl, splitRcScreenWgsl } from './probes.ts';
+import { SPLIT_RC_RESULT_WGSL } from '../transport.ts';
 import { SPLIT_RC_RAY_WGSL } from './rays.ts';
 
 /** The bind groups of the deposit passes. Group 0 is the probe storage in every Split RC pass. */
@@ -102,6 +103,7 @@ export function splitRcDepositPassesWgsl(history: SplitRcHistorySettings): strin
 ${splitRcPassWgsl(DEPOSIT_GROUP.pass)}
 ${splitRcScreenWgsl(DEPOSIT_GROUP.screen)}
 ${SPLIT_RC_RAY_WGSL}
+${SPLIT_RC_RESULT_WGSL}
 ${SPLIT_RC_LINEAR_DISPATCH_WGSL}
 ${splitRcHistoryWgsl(history)}
 
@@ -121,8 +123,8 @@ const BIN_RAYS = ${BIN_SUMS_FLOAT.rays}u;
 // One ray a lane, as the ray passes left them, and the pixel each starts from.
 @group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.rays}) var<storage, read> rays: array<SplitRcRay>;
 @group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.raySources}) var<storage, read> raySources: array<u32>;
-// What the transport found for each ray: radiance in rgb, hit distance in w, -1 for a ray that left the scene.
-@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.results}) var<storage, read> results: array<vec4f>;
+// What the transport found for each ray.
+@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.results}) var<storage, read> results: array<SplitRcResult>;
 
 // Adds to one of the sums. Other rays may be adding to it at this moment, so the new bits are
 // written only if the sum still holds the bits that were read. A write that loses, or that WGSL's
@@ -150,11 +152,11 @@ fn addRaySeen(probe: u32) {
     }
 }
 
-// Whether every component is a finite number. Tested on the bits: a shader compiler may assume
-// floats are finite and drop a test like x == x.
-fn isFiniteResult(result: vec4f) -> bool {
+// Whether a result's radiance and distance are finite numbers. Tested on the bits: a shader
+// compiler may assume floats are finite and drop a test like x == x.
+fn isFiniteResult(result: SplitRcResult) -> bool {
     let exponent = vec4u(0x7f800000u);
-    return all((bitcast<vec4u>(result) & exponent) != exponent);
+    return all((bitcast<vec4u>(vec4f(result.radiance, result.distance)) & exponent) != exponent);
 }
 
 // Adds a ray to its direction of one probe: its radiance if it hit inside the probe's cascade's
@@ -179,8 +181,8 @@ fn depositIntoProbe(cascade: u32, slot: u32, direction: vec3f, radiance: vec3f, 
 
 // Splits a ray among the cascades, for the probes of its surface's cell in one level of detail
 // (section 5; compute_deposit_ray() and deposit_split() in Chandra). 'result' is the transport's.
-fn depositRay(surface: SplitRcSurface, level: i32, direction: vec3f, result: vec4f) {
-    let hitCascade = splitRcCascadeOfDistance(level, result.w);
+fn depositRay(surface: SplitRcSurface, level: i32, direction: vec3f, result: SplitRcResult) {
+    let hitCascade = splitRcCascadeOfDistance(level, result.distance);
     // The cell of a cascade's probe is the cell around the one of the cascade below: the same walk
     // the probes took when they asked for each other.
     var cell = splitRcSurfaceCell(surface.position, surface.normal, level, 0u);
@@ -188,7 +190,7 @@ fn depositRay(surface: SplitRcSurface, level: i32, direction: vec3f, result: vec
         // A cascade whose pool was full may lack the probe. The ray still counts for the others.
         let slot = splitRcLookup(cascade, splitRcKeyOf(cell, level));
         if (slot != SPLIT_RC_NO_SLOT) {
-            depositIntoProbe(cascade, slot, direction, result.rgb, cascade == hitCascade);
+            depositIntoProbe(cascade, slot, direction, result.radiance, cascade == hitCascade);
         }
         cell = splitRcParentCell(cell);
     }

@@ -5,7 +5,7 @@
 
 import { linearDispatch } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/dispatch.ts';
 import type { SplitRcSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
-import type { SplitRcRayJob, SplitRcTransport } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
+import { SPLIT_RC_RESULT_WGSL, type SplitRcRayJob, type SplitRcTransport } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
 import { splitRcMathWgsl } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/math.ts';
 
 
@@ -37,11 +37,17 @@ const FIXTURE_WORKGROUP_SIZE = 64;
 function fixtureWgsl(settings: SplitRcSettings): string {
     return /* wgsl */ `
 ${splitRcMathWgsl(settings)}
+${SPLIT_RC_RESULT_WGSL}
 
 struct Ray { origin: vec3f, tMin: f32, direction: vec3f, tMax: f32 }
 struct Fixture { kind: u32, seed: u32, absurdRays: u32, first: vec4f, second: vec4f }
 @group(0) @binding(0) var<storage, read> rays: array<Ray>;
-@group(0) @binding(1) var<storage, read_write> results: array<vec4f>;
+@group(0) @binding(1) var<storage, read_write> results: array<SplitRcResult>;
+
+// A result with no surface to bounce off: the stand-in's hits have no normal and no albedo.
+fn bare(result: vec4f) -> SplitRcResult {
+    return SplitRcResult(result.rgb, result.w, vec3f(0.0), 0u);
+}
 @group(0) @binding(2) var<uniform> fixture: Fixture;
 
 fn unit(bits: u32) -> f32 {
@@ -101,19 +107,19 @@ fn trace(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) work
         return;
     }
     if (fixture.kind == ${FIXTURE_KIND.uniform}u) {
-        results[lane] = fixture.first;
+        results[lane] = bare(fixture.first);
     } else if (fixture.kind == ${FIXTURE_KIND.split}u) {
-        results[lane] = select(fixture.second, fixture.first, rays[lane].direction.x > 0.0);
+        results[lane] = bare(select(fixture.second, fixture.first, rays[lane].direction.x > 0.0));
     } else if (fixture.kind == ${FIXTURE_KIND.gradient}u) {
         // first: base, then the slope along x, y and z. second: the cell size, and in w the hit distance.
         let centre = (floor(rays[lane].origin / fixture.second.x) + 0.5) * fixture.second.x;
         let grey = fixture.first.x + dot(fixture.first.yzw, centre);
-        results[lane] = vec4f(vec3f(grey), fixture.second.w);
+        results[lane] = bare(vec4f(vec3f(grey), fixture.second.w));
     } else if (fixture.kind == ${FIXTURE_KIND.directional}u) {
         // first: base, then the vector the sky brightens towards. A miss.
-        results[lane] = vec4f(vec3f(fixture.first.x + dot(fixture.first.yzw, rays[lane].direction)), -1.0);
+        results[lane] = bare(vec4f(vec3f(fixture.first.x + dot(fixture.first.yzw, rays[lane].direction)), -1.0));
     } else {
-        results[lane] = mixedResult(lane);
+        results[lane] = bare(mixedResult(lane));
     }
 }
 `;

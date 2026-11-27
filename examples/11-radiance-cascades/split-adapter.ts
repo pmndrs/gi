@@ -38,7 +38,7 @@ export async function createSplitAdapter(renderer: THREE.WebGPURenderer, scene: 
     const backend = renderer.backend as unknown as RawBackend;
     const { device } = backend;
     const solver = await SplitRadianceCascades.create(device, options);
-    const geometry = await createIntervalScene(device, scene, { movingMeshes });
+    const geometry = await createIntervalScene(device, scene, { movingMeshes, surfaceResults: true });
     const positionPass = await device.createComputePipelineAsync({
         label: 'Split RC gallery world position',
         layout: 'auto',
