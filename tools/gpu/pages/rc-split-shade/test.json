@@ -1,4 +1,4 @@
 {
-    "description": "SRC.4 step 1.6: shading from the probes. Every texel of every probe's irradiance map, and every pixel's irradiance, equal the CPU version's; rc-native-core's four cases (uniform sky, near occluder, a hit exactly at an interval's end, rays split by direction) give the paper's answer at every pixel of a dense floor, also at its edges and where two levels of detail blend; a sky brighter to one side lights tilted surfaces by the cosine, where six axis values would not; pixels without a probe are marked unknown; and the default settings.",
+    "description": "SRC.4 step 1.6: shading from the probes. Every texel of every probe's irradiance map, and every pixel's irradiance, equal the CPU version's; four cases with a known answer (uniform sky, near occluder, a hit exactly at an interval's end, rays split by direction) give the paper's answer at every pixel of a dense floor, also at its edges and where two levels of detail blend; a sky brighter to one side lights tilted surfaces by the cosine, where six axis values would not; pixels without a probe are marked unknown; and the default settings.",
     "timeoutMs": 180000
 }

@@ -23,6 +23,9 @@ try {
     if (gpuAdapter) adapter = summarizeAdapter(gpuAdapter);
     const control = await waitForRailControl(frame);
     const first = await control.render({ frame: 140, frames: 1, camera: 'rail', view: 'direct', cue: 'amber', advance: false });
+    // No solver is named in the address: this is whatever the gallery starts with.
+    assert(first.backend === 'split', `the gallery's default solver should be the rebuilt one, it ran ${first.backend}`);
+    data.backend = first.backend;
     const moved = await control.render({ frames: 32, advance: true });
     const railDelta = meanPixelDifference(first, moved);
     data.rail = { startFrame: first.frame, endFrame: moved.frame, rgbMeanAbsoluteDifference: railDelta };
@@ -51,11 +54,12 @@ try {
     assert(amberMean.luma - offMean.luma > 1 / 255, 'the receiver stayed dark after the amber emitters switched on');
     const colourShift = (amberMean.red - amberMean.blue) - (blueMean.red - blueMean.blue);
     assert(colourShift > 2 / 255, `switching blue to amber did not warm the receiver (${colourShift})`);
-    // The hit buffer grows with ray lanes. Odd dimensions also exercise partial cells.
-    // Shrinking should preserve the larger allocation and valid secondary lighting.
+    // The tracer's per-ray memory grows with the rays. Odd dimensions also exercise partial cells.
+    // Shrinking should keep the larger allocation and valid lighting. How many bytes a ray takes
+    // is the solver's own business (the gallery's default solver, or the port with backend=three).
     const resizeCases = [[641, 359], [319, 181]] as const;
     const sizes = [];
-    let capacity = 0;
+    let largest = 0;
     for (const [width, height] of resizeCases) {
         frame.style.width = `${width}px`;
         frame.style.height = `${height}px`;
@@ -63,8 +67,10 @@ try {
         const m = capture.measurement;
         assert(m && m.renderWidth === width && m.renderHeight === height, 'RC canvas missed a viewport resize');
         const rays = Math.ceil(width / m.stride) * Math.ceil(height / m.stride);
-        if (rays > capacity) capacity = Math.ceil(1.25 * rays);
-        assert(m.hitScratchBytes === 32 * capacity, 'unexpected hit scratch allocation after resize');
+        assert(m.hitScratchBytes >= 32 * rays, `the tracer holds ${m.hitScratchBytes} bytes for ${rays} rays`);
+        assert(m.hitScratchBytes >= largest, `the tracer's memory shrank from ${largest} to ${m.hitScratchBytes} bytes on a smaller screen`);
+        if (largest > 0) assert(m.hitScratchBytes === largest, `a smaller screen changed the tracer's memory from ${largest} to ${m.hitScratchBytes} bytes`);
+        largest = m.hitScratchBytes;
         const luma = imageMean(capture, true).luma;
         assert(luma > 2 / 255, 'receiver lost indirect light after resize');
         sizes.push({ width, height, scratchBytes: m.hitScratchBytes, luma });

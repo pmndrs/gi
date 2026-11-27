@@ -67,9 +67,9 @@ The examples run from this repository: `pnpm install`, then `pnpm examples`. The
 
 ## Split Radiance Cascades experiment
 
-**▶ [Try it live](https://pmndrs.github.io/gi/11-radiance-cascades/)**: a lamp-lit gallery you can walk through. You can also watch [a shutter close over a lamp](https://pmndrs.github.io/gi/11-radiance-cascades/?scene=door&camera=receiver&view=indirect), follow [reflections on a polished floor](https://pmndrs.github.io/gi/11-radiance-cascades/?scene=polished), or compare [five floor finishes](https://pmndrs.github.io/gi/11-radiance-cascades/?scene=roughness).
+**▶ [Try it live](https://pmndrs.github.io/gi/11-radiance-cascades/)**: a lamp-lit gallery you can walk through. You can also watch [a shutter close over a lamp](https://pmndrs.github.io/gi/11-radiance-cascades/?scene=door&camera=receiver&view=indirect).
 
-Import `NativeRadianceCascades` from `@pmndrs/gi/radiance-cascades` for the engine-independent WebGPU solver. Its WGSL passes own the probe cache and produce linear diffuse irradiance. The example compares it with the Three.js reference on the same rail and offers temporal upscaling; locally it is at `/11-radiance-cascades/` under `pnpm examples`. [Project spec](docs/radiance-cascades/SPEC.md) · [Implementation plan](docs/radiance-cascades/PLAN.md) · [Research](research/radiance-cascades/README.md)
+Import `SplitRadianceCascades` from `@pmndrs/gi/radiance-cascades` for the engine-independent WebGPU solver. It follows the paper's structure: sparse probes in four cascades, with levels of detail around the camera. Its WGSL passes own the probes and write each pixel's diffuse irradiance. The example compares it with the Three.js port on the same rail and offers temporal upscaling; locally it is at `/11-radiance-cascades/` under `pnpm examples`. It has no reflections yet. [Project spec](docs/radiance-cascades/SPEC.md) · [Implementation plan](docs/radiance-cascades/PLAN.md) · [Research](research/radiance-cascades/README.md)
 
 ## Browser support
 

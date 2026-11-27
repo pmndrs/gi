@@ -138,7 +138,7 @@ async function main(): Promise<number> {
     if (pages.length === 0) throw new Error(`examples/dist is empty: run PAGES_BASE=${EXAMPLES_SITE_BASE} pnpm examples:build first.`);
     const compare = values['compare-backends'];
     const selected = compare
-        ? ['three', 'interval'].map(backend => `11-radiance-cascades/?scene=gallery&resolve=native&stride=2&backend=${backend}`)
+        ? ['three', 'split'].map(backend => `11-radiance-cascades/?scene=gallery&resolve=native&stride=2&backend=${backend}`)
         : [...pages, ...EXTRA_PAGES].filter((page) => page.includes(values.filter));
     if (selected.length === 0) throw new Error(`No example matched --filter "${values.filter}".`);
 

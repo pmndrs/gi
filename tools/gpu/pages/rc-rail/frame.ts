@@ -18,7 +18,7 @@ export interface RailCapture {
     pixels: Uint8ClampedArray;
     frame: number;
     renderedFrames: number;
-    backend: 'three' | 'interval' | 'split';
+    backend: 'three' | 'split';
     computeMs: number | null;
     reconstruction: ReconstructionState;
     occupancy?: { peakProbes: number[]; capacities: number[]; probeBytes: number };

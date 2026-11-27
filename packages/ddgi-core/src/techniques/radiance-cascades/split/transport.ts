@@ -3,8 +3,7 @@
  *
  * The solver makes the rays and stores what they bring back. Tracing them
  * and shading what they hit is the host's: a transport walks its own scene
- * and writes one result a ray. `../transport.ts` is one, when created with
- * `surfaceResults`.
+ * and writes one result a ray. `../transport.ts` is one.
  */
 
 /** Bytes of a ray's result (`SplitRcResult`). */

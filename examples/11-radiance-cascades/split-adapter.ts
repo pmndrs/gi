@@ -2,7 +2,12 @@ import * as THREE from 'three/webgpu';
 import { diffuseColor, mrt, normalWorld, output, screenUV, select, texture, uniform, vec4, velocity } from 'three/tsl';
 import { SHADED_FORMAT, SplitRadianceCascades, type SplitRcOptions, type SplitRcProbeStats } from '@pmndrs/gi/radiance-cascades';
 import { createIntervalScene } from './interval-scene.ts';
-import type { RawBackend } from './native-adapter.ts';
+
+/** What the adapter needs of three's WebGPU backend: the device, and the GPU texture behind a three texture. */
+export interface RawBackend {
+    device: GPUDevice;
+    get(texture: THREE.Texture): { texture: GPUTexture };
+}
 
 /**
  * The world position of every pixel, rebuilt from the raster depth buffer.
@@ -38,7 +43,7 @@ export async function createSplitAdapter(renderer: THREE.WebGPURenderer, scene: 
     const backend = renderer.backend as unknown as RawBackend;
     const { device } = backend;
     const solver = await SplitRadianceCascades.create(device, options);
-    const geometry = await createIntervalScene(device, scene, { movingMeshes, surfaceResults: true });
+    const geometry = await createIntervalScene(device, scene, { movingMeshes });
     const positionPass = await device.createComputePipelineAsync({
         label: 'Split RC gallery world position',
         layout: 'auto',
@@ -83,8 +88,6 @@ export async function createSplitAdapter(renderer: THREE.WebGPURenderer, scene: 
         renderSize: null as { x: number; y: number } | null,
         mode,
         intensity,
-        /** The reflection switch of the dense solver's adapter. Split RC has no reflections yet, so it does nothing. */
-        specularEnabled: uniform(0),
         get memory() {
             return solver.memory.total;
         },
@@ -94,7 +97,6 @@ export async function createSplitAdapter(renderer: THREE.WebGPURenderer, scene: 
         /** How full each cascade's probe pool was in the last frame. */
         readStats: (): Promise<SplitRcProbeStats> => solver.readStats(),
         getCompositeNode: () => composite,
-        getPrefilteredSpecularNode: () => null,
         getTextureNode: (name: 'depth' | 'velocity') => (name === 'depth' ? depthNode : motion),
         update(r: THREE.WebGPURenderer, input: THREE.Scene, camera: THREE.PerspectiveCamera) {
             const { x: width, y: height } = this.renderSize ?? r.getDrawingBufferSize(size);

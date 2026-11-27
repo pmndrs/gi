@@ -29,7 +29,7 @@
  *    very dim rays, results that are not finite numbers (dropped), new
  *    probes in slots other probes left, directions held and directions
  *    shrinking.
- * 2. **The step's check.** The cases of `rc-native-core`, in two levels of
+ * 2. **The step's check.** Four cases with a known answer, in two levels of
  *    detail and for every cascade, against the paper's rule stated directly
  *    (not through the CPU twin): a sky miss, a near occluder, a hit exactly
  *    at each interval's end and one float past it, a far hit, and rays split
@@ -599,13 +599,13 @@ async function ruleChecks(device: GPUDevice) {
 
             // Every ray the same: (name, result, the cascade the paper's rule gives the hit to).
             const uniform: [string, Result, number][] = [
-                // rc-native-core's uniform sky: a miss passes every interval but the last, which takes the sky.
+                // A uniform sky: a miss passes every interval but the last, which takes the sky.
                 ['a sky miss', [0.4, 0.2, 0.1, -1], last],
-                // rc-native-core's opaque near surface: the first interval is blocked, the others learn nothing.
+                // An opaque near surface: the first interval is blocked, the others learn nothing.
                 ['a near occluder', [0.05, 0.4, 0.1, ends[0] * 0.25], 0],
                 ['a hit far beyond the last interval\'s start', [0.3, 0.3, 0.9, ends[last - 1] * 100], last],
             ];
-            // rc-native-core's exact boundary: a hit at an interval's end belongs to that interval and no other.
+            // An exact boundary: a hit at an interval's end belongs to that interval and no other.
             ends.forEach((end, cascade) => {
                 uniform.push([`a hit exactly at the end of cascade ${cascade}`, [0.1, 0.6, 0.3, end], cascade]);
                 uniform.push([`a hit one float past the end of cascade ${cascade}`, [0.1, 0.6, 0.3, nextFloat(end)], cascade + 1]);
@@ -618,7 +618,7 @@ async function ruleChecks(device: GPUDevice) {
                 expectUniformHistory(`level ${level}, ${what}`, rig, state, result, hitCascade);
             }
 
-            // rc-native-core's split: near red towards +x, distant blue the other way.
+            // A split by direction: near red towards +x, distant blue the other way.
             const towardsX: Result = [0.6, 0, 0, ends[0] * 0.25];
             const away: Result = [0, 0, 0.4, ends[1] * 3];
             const state = await run('rays split between a near and a far surface', { kind: 'split', towardsX, away });

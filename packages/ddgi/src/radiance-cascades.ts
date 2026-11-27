@@ -1,4 +1,3 @@
-export * from '@pmndrs/ddgi-core/techniques/radiance-cascades/native';
 export * from '@pmndrs/ddgi-core/techniques/radiance-cascades/transport';
 export * from '@pmndrs/ddgi-core/techniques/radiance-cascades/split/solver';
 export type { SplitRcSettings } from '@pmndrs/ddgi-core/techniques/radiance-cascades/split/settings';

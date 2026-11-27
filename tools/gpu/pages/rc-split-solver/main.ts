@@ -132,7 +132,6 @@ async function furnaceChecks(device: GPUDevice) {
             ...rectangle([low[0] + size[0], 0, low[2]], [0, 0, size[2]], [0, size[1], 0]),
         ];
         const transport = await createRcTransport(device, {
-            surfaceResults: true,
             meshes: [{ positions: Float32Array.from(positions) }],
             instances: [{ meshIndex: 0, instanceIndex: 0, objectToWorld: identity }],
             materials: [{ albedo: [0, 0, 0], emission: glow, side: 'double' }],
@@ -188,7 +187,6 @@ async function skyChecks(device: GPUDevice) {
     const floor = rectangle([-200, 0, -200], [400, 0, 0], [0, 0, 400]);
     const cover = rectangle([0, height, -200], [400, 0, 0], [0, 0, 400]);
     const transport = await createRcTransport(device, {
-        surfaceResults: true,
         meshes: [{ positions: Float32Array.from(floor) }, { positions: Float32Array.from(cover) }],
         instances: [
             { meshIndex: 0, instanceIndex: 0, objectToWorld: identity },
@@ -272,7 +270,6 @@ async function skyChecks(device: GPUDevice) {
 async function lifeChecks(device: GPUDevice) {
     const sky: RcRGB = [0.25, 0.5, 0.125];
     const transport = await createRcTransport(device, {
-        surfaceResults: true,
         meshes: [{ positions: Float32Array.from(rectangle([-50, 0, -50], [100, 0, 0], [0, 0, 100])) }],
         instances: [{ meshIndex: 0, instanceIndex: 0, objectToWorld: identity }],
         materials: [{ albedo: [0.5, 0.5, 0.5], emission: [0, 0, 0], side: 'double' }],

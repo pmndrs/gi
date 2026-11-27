@@ -12,8 +12,8 @@
  *   and every pixel is `shade()` of the maps read back. A slot without a
  *   probe is untouched, and a pixel without a surface is all 0.
  * - **Against the answer, stated directly**, on a dense surface after eight
- *   frames of rays. These are `rc-native-core`'s four cases, in its units
- *   (irradiance over π):
+ *   frames of rays. Four cases with a known answer, in units of irradiance
+ *   over π:
  *   - a uniform sky gives the sky at every pixel, also at the surface's
  *     edge and where two levels of detail blend;
  *   - an opaque near surface gives its colour;
@@ -369,7 +369,7 @@ async function ruleChecks(device: GPUDevice) {
         const ends = intervalEnds(settings, 0);
         const errors: Record<string, number> = {};
 
-        // rc-native-core's cases where every ray brings the same light: the answer is that light.
+        // The cases where every ray brings the same light: the answer is that light.
         const flat: [string, Result, { pixels: Pixel[]; camera: Vec3 }][] = [
             ['a uniform sky', [0.4, 0.2, 0.1, -1], near],
             ['an opaque near surface', [0.05, 0.4, 0.1, ends[0] * 0.5], near],
@@ -383,7 +383,7 @@ async function ruleChecks(device: GPUDevice) {
             assert(errors[what] < FLAT_TOLERANCE, `${what}: a pixel is ${(errors[what] * 100).toFixed(2)}% off [${result.slice(0, 3)}]`);
         }
 
-        // rc-native-core's split: near red towards +x, distant blue the other way. A floor facing
+        // The split by direction: near red towards +x, distant blue the other way. A floor facing
         // up sees half of each, weighted alike by the cosine.
         const split = await run('rays split between near red and distant blue', { kind: 'split', towardsX: [0.6, 0, 0, ends[0] * 0.5], away: [0, 0, 0.4, ends[1] * 3] }, near);
         errors['rays split between near red and distant blue'] = largestError('rays split by direction', split, near.pixels, [0.3, 0, 0.2]);

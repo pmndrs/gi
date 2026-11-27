@@ -1,3 +1,4 @@
+import { RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
 import { createRcTransport } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts';
 import { assert, runGpuTest } from '../../client.ts';
 
@@ -21,10 +22,10 @@ await runGpuTest(async ({ device }) => {
         ],
         lights: [{ position: [-2, 0, 0], intensity: [32, 0, 0] }],
     });
-    const rays = device.createBuffer({ size: 96, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    const results = device.createBuffer({ size: 48, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-    const readback = device.createBuffer({ size: 48, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     const queryCount = 3;
+    const rays = device.createBuffer({ size: 96, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    const results = device.createBuffer({ size: queryCount * RESULT_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const readback = device.createBuffer({ size: queryCount * RESULT_BYTES, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(rays, 0, Float32Array.from([0, -1, 3].flatMap(x => [x, 0, 0, 0, 0, 0, 1, 100])));
     async function trace() {
         transport.beginFrame();
@@ -33,25 +34,39 @@ await runGpuTest(async ({ device }) => {
         encoder.copyBufferToBuffer(results, 0, readback, 0, readback.size);
         device.queue.submit([encoder.finish()]);
         await readback.mapAsync(GPUMapMode.READ);
-        const actual = Array.from(new Float32Array(readback.getMappedRange()));
+        const data = readback.getMappedRange().slice(0);
         readback.unmap();
+        // Each result as eleven numbers: radiance, distance, the hit's normal, and its albedo unpacked.
+        const floats = new Float32Array(data);
+        const words = new Uint32Array(data);
+        const actual: number[] = [];
+        for (let ray = 0; ray < queryCount; ray++) {
+            const first = (ray * RESULT_BYTES) / 4;
+            actual.push(...floats.subarray(first, first + RESULT_FLOAT.albedo), ...unpackAlbedo(words[first + RESULT_FLOAT.albedo]));
+        }
         return actual;
     }
     function expectWords(name: string, actual: number[], expected: number[]) {
+        assert(actual.length === expected.length, name + ': ' + actual.length + ' numbers, expected ' + expected.length);
         expected.forEach((value, i) => {
-            assert(Math.abs(actual[i] - value) < 1e-4, name + ' word ' + i + ': expected ' + value + ', got ' + actual[i]);
+            assert(Math.abs(actual[i] - value) < 1e-4, name + ' number ' + i + ': expected ' + value + ', got ' + actual[i]);
         });
     }
+    // Both triangles face the rays, which travel along +z: the normal on the side a ray came from is -z.
+    const receiver = [0, 0, -1, 1, 1, 1];
+    const shutter = [0, 0, -1, 0, 0, 0];
+    // A miss has no surface: no normal and no albedo.
+    const miss = [0, 0, 0, -1, 0, 0, 0, 0, 0, 0];
     try {
         const closed = await trace();
-        expectWords('closed', closed, [0, 0.25, 0, 2, 0, 0, 1, 1, 0, 0, 0, -1]);
+        expectWords('closed', closed, [0, 0.25, 0, 2, ...receiver, 0, 0, 1, 1, ...shutter, ...miss]);
         const moved = [...identity];
         moved[12] = 6;
         transport.setTransform(1, moved);
         const open = await trace();
         // Unit-albedo Lambertian receiver, red point light of intensity 32, distance²=8, cosine=1/√2.
         const diffuse = 32 / (8 * Math.sqrt(2) * Math.PI);
-        expectWords('open', open, [diffuse, 0.25, 0, 2, 0, 0, 0, -1, 0, 0, 0, -1]);
+        expectWords('open', open, [diffuse, 0.25, 0, 2, ...receiver, ...miss, ...miss]);
         return { closed, open, expectedDiffuse: diffuse };
     } finally {
         transport.dispose();

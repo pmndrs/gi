@@ -109,7 +109,7 @@ let adapter: AdapterSummary | null = null;
 try {
     const gpuAdapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (gpuAdapter) adapter = summarizeAdapter(gpuAdapter);
-    for (const backend of ['three', 'interval']) {
+    for (const backend of ['three', 'split']) {
         progress.textContent = `Measuring the shutter on ${backend}…`;
         arms.push(await measure(backend));
     }

@@ -1,5 +1,7 @@
 # Split RC: audit of our solver against the paper and its source
 
+**The solver audited in sections 1 to 6 no longer exists.** It was removed on 2026-11-27 (SRC.4 step 1.9), once the rebuild in `split/` was complete; those sections describe it as it was at commit `c1ce9b7` and are kept as the record of why it was rebuilt. Section 7 is about the rebuilt solver.
+
 Rewritten 2026-11-27 by the lead (Mac, Fable 5.2) after Dennis asked for a full audit. The earlier version of this file compared us with Chandra only and did not re-read the paper. This one starts from the paper.
 
 **References, in order of authority**
@@ -140,7 +142,7 @@ Read from Chandra's source at `9af00e8` by two readers on 2026-11-27 (the lead, 
 | A ray starts 5% of the spacing in front of its surface | Port only | Not measured. Chandra's own offset depends on the world's origin, which is no better a rule. Kept for now |
 | One ray per block of pixels (`rayStride`) | Port only | 1 by default, which is the paper's |
 | 32-bit keys with 9 bits a coordinate, and the bucket hash | Port only | A storage matter, not the algorithm's: WGSL's atomics are 32-bit. Chandra's keys are 64-bit |
-| Pool sizes: a quarter of the probes a cascade | Chandra (`cache.rs:256-258`), and the port's larger table size | Read |
+| Pool sizes: each cascade holds 1.25 / 3 of the one before, where Chandra holds a quarter (`cache.rs:256-258`) | Port only | Not measured. The port's reason: at edges and on thin geometry a coarser cell holds fewer than four finer probes, so a quarter runs out first there. Kept: it only costs memory |
 | A pixel on a level's edge takes the finer level that has a probe; a probe without its surrounding probe draws a run of its own; a ray's radiance is bounded; results that are not finite are dropped; the output is clamped | Ours | Each has a check in its step's page |
 
 ## 8. Sources

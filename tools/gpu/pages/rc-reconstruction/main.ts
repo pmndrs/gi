@@ -140,27 +140,27 @@ try {
         halfSizeBilinear: compareEdges(low, reference),
         halfSizeTemporalUpscaler: compareEdges(images.get('upscale')!, reference),
     };
-    // Verify that the independent interval producer can supply the same depth
+    // Verify that the rebuilt solver's adapter can supply the same depth
     // and velocity interface to the temporal upscaler at a non-integer ratio.
     const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
     frame.style.width = '481px';
     frame.style.height = '271px';
-    frame.src = new URL(`${EXAMPLES_SITE_BASE}11-radiance-cascades/?verify=1&scene=gallery&backend=interval&resolve=upscale&ratio=1.5`, location.origin).href;
+    frame.src = new URL(`${EXAMPLES_SITE_BASE}11-radiance-cascades/?verify=1&scene=gallery&backend=split&resolve=upscale&ratio=1.5`, location.origin).href;
     await loaded;
-    const interval = await waitForRailControl(frame);
+    const split = await waitForRailControl(frame);
     const request = { frames: 8, camera: 'receiver', view: 'lit', cue: 'blue', advance: false } as const;
-    let intervalImage = await interval.render(request);
+    let splitImage = await split.render(request);
     const deadline = performance.now() + 120_000;
-    while (!intervalImage.reconstruction.ready && performance.now() < deadline) intervalImage = await interval.render(request);
-    assert(intervalImage.backend === 'interval' && intervalImage.reconstruction.ready, 'interval backend never presented a ready temporal upscale');
-    const settled = await interval.render({ ...request, frames: 24 });
-    const intervalState = settled.reconstruction;
-    const intervalLuma = imageMean(settled, true).luma;
-    data.intervalUpscale = { ...intervalState, receiverLuma: intervalLuma };
-    checkSize(intervalState, 481, 271, 1.5);
-    assert(intervalState.updates - intervalImage.reconstruction.updates === 24, 'interval producer did not update once per upscaled draw');
-    assert(intervalLuma > 2 / 255 && Math.hypot(intervalState.jitterX, intervalState.jitterY) > 0,
-        'interval backend produced a dark or unjittered temporal upscale');
+    while (!splitImage.reconstruction.ready && performance.now() < deadline) splitImage = await split.render(request);
+    assert(splitImage.backend === 'split' && splitImage.reconstruction.ready, 'the rebuilt solver never presented a ready temporal upscale');
+    const settled = await split.render({ ...request, frames: 24 });
+    const splitState = settled.reconstruction;
+    const splitLuma = imageMean(settled, true).luma;
+    data.splitUpscale = { ...splitState, receiverLuma: splitLuma };
+    checkSize(splitState, 481, 271, 1.5);
+    assert(splitState.updates - splitImage.reconstruction.updates === 24, 'the rebuilt solver did not update once per upscaled draw');
+    assert(splitLuma > 2 / 255 && Math.hypot(splitState.jitterX, splitState.jitterY) > 0,
+        'the rebuilt solver produced a dark or unjittered temporal upscale');
     reportGpuTest({ status: 'pass', data, adapter, startTime });
 } catch (error) {
     reportGpuTest({ status: 'fail', message: error instanceof Error ? error.message : String(error), data, adapter, startTime });

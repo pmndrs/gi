@@ -7,7 +7,7 @@ import {
 export async function createIntervalScene(
     device: GPUDevice,
     scene: THREE.Scene,
-    options: { movingMeshes?: readonly THREE.Mesh[]; /** Results in Split RC's format, see `RcTransportScene.surfaceResults`. */ surfaceResults?: boolean } = {},
+    options: { movingMeshes?: readonly THREE.Mesh[] } = {},
 ) {
     const movingSet = new Set(options.movingMeshes ?? []);
     const materials: THREE.MeshStandardMaterial[] = [];
@@ -70,7 +70,6 @@ export async function createIntervalScene(
     const used = parts.filter(part => part.ids.length > 0);
     const identity = new THREE.Matrix4();
     const transport = await createRcTransport(device, {
-        surfaceResults: options.surfaceResults,
         meshes: used.map(part => ({ positions: new Float32Array(part.positions), triangleMaterials: new Uint16Array(part.ids) })),
         instances: used.map((part, index) => ({ meshIndex: index, instanceIndex: index, objectToWorld: (part.mesh?.matrixWorld ?? identity).elements })),
         materials: materials.map(surface), lights: pointLights.map(light),

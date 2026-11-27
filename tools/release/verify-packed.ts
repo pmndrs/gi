@@ -126,12 +126,12 @@ if (!(technique instanceof ddgi.DDGITechnique)) throw new Error('DDGITechnique f
         // The platform and DDGI on a bare device, as in docs/api/platform.md.
         source: `import { createGI, requiredLimits } from '@pmndrs/gi/core';
 import { DDGITechnique, ddgiPreset, recommendPreset } from '@pmndrs/gi/ddgi';
-import { NativeRadianceCascades, createRcTransport, type NativeRcTransport, type RcTransportScene } from '@pmndrs/gi/radiance-cascades';
+import { SplitRadianceCascades, createRcTransport, type SplitRcTransport, type RcTransportScene } from '@pmndrs/gi/radiance-cascades';
 
-export async function makeTransport(device: GPUDevice, scene: RcTransportScene): Promise<NativeRcTransport> {
+export async function makeTransport(device: GPUDevice, scene: RcTransportScene): Promise<SplitRcTransport> {
     return createRcTransport(device, scene);
 }
-export const createCascades = NativeRadianceCascades.create;
+export const createCascades = SplitRadianceCascades.create;
 
 export async function start(adapter: GPUAdapter) {
     const device = await adapter.requestDevice({ requiredLimits: requiredLimits(adapter) });

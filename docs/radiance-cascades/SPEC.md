@@ -1,85 +1,115 @@
 # Split Radiance Cascades in GI
 
-## Question
+## What it is
 
-How much diffuse light survives a reduced ray budget when the camera uncovers a room or an emitter changes? A still image of Sponza hides two costs that matter in an interactive renderer: filling newly visible probes and retiring old light. The architectural rail repeats those events at the same poses and lighting cues.
+Diffuse global illumination from sparse probes, after Freeman and Sannikov, *Split Radiance Cascades: Real-Time Global Illumination via Sparse Radiance Probes*. Probes exist only where the screen shows a surface. They sit in four cascades: each cascade has probes twice as far apart, four times the directions, and rays four times as long as the one before. One ray a pixel is traced each frame; its hit distance decides which cascade's probes it lights, and the cascades are then merged from the farthest in. Farther from the camera everything is coarser, in levels of detail.
 
-The fixed receiver below has a dim direct lamp at the far end of the passage and blue emitters recessed beside the sculpture. Both captures use the same camera, cue, and exposure. The composite reveals the blue spill on the sculpture.
+The solver is `SplitRadianceCascades`, in [`packages/ddgi-core/src/techniques/radiance-cascades/split/`](../../packages/ddgi-core/src/techniques/radiance-cascades/split/), exported from `@pmndrs/gi/radiance-cascades`. It is plain WebGPU and WGSL and imports no engine. It is not yet a technique on the GI platform (that is phase 2 of [the plan](PLAN.md)), and it has no reflections (phase 3).
 
-| Direct lighting | Direct and indirect lighting |
-| --- | --- |
-| ![Direct lighting at the receiver](images/receiver-direct.png) | ![Blue indirect light reaches the sculpture](images/receiver-lit.png) |
+It replaced a first native version, a dense grid that did not follow the paper. [The audit](divergence.md) says why; that version was removed on 2026-11-27 and is in the repository's history at commit `c1ce9b7`.
 
-## Native solver
-
-The `@pmndrs/gi/radiance-cascades` entry takes a WebGPU device, a bounded world-space volume, two surface textures and an interval transport. GI owns the probes and their persistent directional history. The caller owns the device, command encoder and queue submission. With the pathtracer transport, submit each frame before encoding the next so its per-frame uniform ring can be reused. [Core implementation](../../packages/ddgi-core/src/techniques/radiance-cascades/native.ts)
-
-The solver launches one ray per stride-sized screen tile. Before the hit, a directional bin receives evidence of transmittance. The interval containing the hit receives outgoing radiance. The ray contributes no observation beyond the hit. A miss samples the environment in the last interval. The near, middle and far grids halve their dimensions at each step and store 24, 96 and 384 directional bins per cell. The solver accumulates observations, merges far to near using transmittance and gathers diffuse irradiance at each visible surface. The prototype uses dense bounded grids, three levels, one containing parent per merge, and a six-axis diffuse projection with trilinear spatial gather. Radiance is clamped to 64 per channel during accumulation. Bins expire after 120 unobserved ticks. [WGSL passes](../../packages/ddgi-core/src/techniques/radiance-cascades/shaders.ts)
-
-These choices differ from Chandra in probe size, merge, gather and bounces. [Where we differ from Chandra, and why](divergence.md) lists each difference, what was measured and what is still to try.
+## Using it
 
 ```ts
-import { NativeRadianceCascades, createRcTransport } from '@pmndrs/gi/radiance-cascades';
+import { SplitRadianceCascades, createRcTransport, SHADED_FORMAT } from '@pmndrs/gi/radiance-cascades';
 
 const transport = await createRcTransport(device, sceneData);
-const rc = await NativeRadianceCascades.create(device, {
-    bounds: { min: [-4, 0, -4], max: [4, 4, 4] },
-    grid: [16, 8, 16], firstInterval: 0.5, maxDistance: 12, rayStride: 2,
-});
-rc.resize(width, height);
-// Same-size GPUTextureViews. Position.w > 0 marks a surface.
-// Normals are signed world-space unit vectors. Update instance transforms before encode.
+const solver = await SplitRadianceCascades.create(device, { spacing: 0.1, levelDistance: 1.5, levels: 10, maxProbes: 4096 });
+
+// Each frame. worldPosition and worldNormal are views of textures the size of the screen:
+// position.w > 0 marks a surface, normals are unit vectors in world space.
+// shaded is a view of a SHADED_FORMAT texture of the same size with the STORAGE_BINDING usage.
 const encoder = device.createCommandEncoder();
-rc.encode(encoder, { worldPosition, worldNormal }, transport);
-device.queue.submit([encoder.finish()]);
-// Sample rc.outputTexture (linear rgba16float). Reflected radiance = albedo * E / pi.
-// Call rc.dispose() and transport.dispose() when the scene is released.
+solver.encode(encoder, { screen: { worldPosition, worldNormal, width, height }, camera: [x, y, z], transport, shaded });
+device.queue.submit([encoder.finish()]); // before the next encode
+
+// shaded.rgb is each pixel's irradiance E. A diffuse surface reflects albedo * E / pi.
+// shaded.a is 1 where the solver has light for the pixel and 0 where it has none yet.
 ```
 
-The gallery uses Three.js to rasterize direct light, surface attributes and depth, and optionally to reconstruct a reduced-resolution image. The native transport calls the pathtracer's closest-hit and visibility queues for opaque emissive or Lambertian surfaces with point lights. A custom transport only needs to implement `beginFrame` and `encode`. [Transport](../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts) · [Gallery adapter](../../examples/11-radiance-cascades/native-adapter.ts)
+The caller owns the device, the encoder and the queue. Call `solver.reset()` to forget every probe, `solver.readStats()` for how full each cascade is, `solver.memory` for the bytes held, and `solver.dispose()` when done.
 
-## Rough reflections
+World positions need 32-bit floats. At 16 bits they step by 7.8 mm between 8 and 16 m from the origin, which moves surfaces across the probes' cells.
 
-Set `roughSpecular: true` when creating the native solver. Supply perceptual roughness in the world-normal texture's alpha channel. The optional `specular` input to `encode` accepts a 16-byte uniform buffer containing a world-space camera position (w = 1) or an orthographic surface-to-camera direction (w = 0), plus an optional same-size `rgba16float` storage view. If the caller omits the output view, sample `rc.specularTexture` after encoding. Omitting the specular input skips the gather for that frame.
+## How a frame runs
 
-The query returns prefiltered incident radiance in RGB. The output adapter applies the material's specular reflectance. The broad lobe uses the merged directional field. At lower roughness a nine-direction cone reads the nearer and farther intervals and composes them using observed transmittance. The finite cone and the near cascade's 24 directions limit the detail available on polished surfaces. The gather reuses the rays already traced for diffuse lighting. [WGSL implementation](../../packages/ddgi-core/src/techniques/radiance-cascades/specular.ts) · [Analytical GPU fixture](../../tools/gpu/pages/rc-native-reflections/)
+Each stage is one file in `split/`, with its WGSL in `split/wgsl/` and, for the rules that can be worked out by hand, a CPU version the tests compare the GPU with.
 
-The polished gallery uses the original rail and lighting cues. The floor-strip example varies roughness under shared lighting. The reflection-motion example keeps the receiver camera fixed while a colored emitter moves above the viewport. [Experiment list and references](../../research/radiance-cascades/reflections.md)
+1. **Probes** (`probes.ts`, paper section 4). Every pixel asks for the first-cascade probe of its cell, in the one or two levels of detail it uses; every probe asks for the probe around it in the next cascade. Probes live in one hash table per cascade and keep their slot from frame to frame.
+2. **Rays** (`rays.ts`, section 5.1). One ray a pixel (or one per block of pixels). Each probe's rays take a run of a low-discrepancy sequence, and the runs of the probes inside a coarser probe follow each other, so the coarser probe's directions fill evenly too.
+3. **Trace.** The host's transport traces the rays and reports what each hit shows.
+4. **Deposit** (`deposits.ts`, sections 5 and 5.2). A ray lights the cascade its hit falls in, tells the nearer cascades it passed through them, and tells the farther ones nothing. Each direction keeps sums over the frames, which shrink by `decay` a frame.
+5. **Merge** (`merge.ts`, section 3.2). From the last cascade in: a direction's light is its own interval's, plus what lies beyond it wherever its rays passed, read from the eight probes around it in the next cascade.
+6. **Shading** (`shading.ts`, section 6). Each first-cascade probe gets a small map of its light by surface normal; each pixel reads the eight probes around it, in each level of detail it uses.
 
-## Reference and dynamic geometry
+With `secondBounce` on (`bounce.ts`, section 6), last frame's hits get probes of their own, two levels of detail coarser, and rays of their own; every ray that hits a surface then also brings the light that surface reflects. It uses no extra buffer and doubles the rays traced.
 
-The Three.js reference descends from Chandra via zalo's Three.js PR and the S5 upscaler example. Both solvers share camera, geometry, cues and exposure. The reference includes a secondary bounce. The native transport shades the closest hit with emission and shadowed direct illumination. The A/B compares end-to-end techniques at a matched primary stride. [Research and original implementations](../../research/radiance-cascades/README.md)
+## Settings
 
-The matched rail captures below use 640 × 360, native presentation, one primary ray per 2 × 2 tile and the same camera and emitter sequence. The direct-only images matched pixel for pixel. Both solvers picked up the color change; the native indirect image was darker on both poses.
+All are optional. The defaults are the paper's (section 7), and Chandra's where the paper gives none.
 
-| Rail tick | Native WebGPU | Three.js reference |
+| Setting | Default | What it is |
 | --- | --- | --- |
-| 183 · amber | ![Native WebGPU, amber gallery](images/rail-183-interval.png) | ![Three.js reference, amber gallery](images/rail-183-three.png) |
-| 359 · blue | ![Native WebGPU, blue gallery](images/rail-359-interval.png) | ![Three.js reference, blue gallery](images/rail-359-three.png) |
+| `spacing` | 0.0625 | Distance between first-cascade probes near the camera, in world units |
+| `cascades` | 4 | Cascades |
+| `directions` | 4 | Directions of the first cascade along one axis; 4 gives 8 × 4 = 32 |
+| `lengthScale` | 4 | How much longer each cascade's rays are |
+| `levelDistance` | 4 | How far from the camera the finest level of detail reaches. Each level doubles it |
+| `levels` | 16 | Levels of detail. Surfaces beyond the last get no light |
+| `blendingRadius` | 1.1 | How much two neighbouring levels overlap, to hide the seam |
+| `maxProbes` | 32,768 | Most first-cascade probes. The further cascades hold 13,654, 4,552 and 1,518 at this setting: each about a third of the one before, with a quarter spare |
+| `decay` | 0.97 | What a direction's history keeps each frame: about 33 frames of rays |
+| `heldRays` | 2 | Directions with this many rays or fewer keep them without shrinking |
+| `rayStride` | 1 | Pixels along each side of the block that traces one ray |
+| `secondBounce` | false | Whether light that bounced more than once is added |
 
-The recessed lamp stays on as the shutter travels for 30 ticks each way. The native transport retains static geometry and updates the shutter instance. The reference refits its BVH and retains probe history. The test measures a fixed receiver patch in scene-linear indirect light before exposure, tone mapping or temporal reconstruction. [Door and timeline](../../examples/11-radiance-cascades/door-scene.ts) · [Response test](../../tools/gpu/pages/rc-door-response/main.ts)
+## What the host provides
 
-![Normalized open-state receiver luminance as the shutter closes and reopens](images/shutter-response.png)
+- **The screen:** world positions and normals of what the camera sees, and the camera's position.
+- **A transport** ([`split/transport.ts`](../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts)): something with `beginFrame()` and `encode(encoder, { rays, results, count })` that writes, for every ray, 32 bytes: the radiance leaving the hit towards the ray's start (what the surface emits plus the direct light it reflects, or the sky's for a miss), the hit distance (−1 for a miss), and the hit's normal and albedo for the second bounce. `createRcTransport` ([`transport.ts`](../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts)) is one: opaque diffuse and emissive triangles, point lights with shadows, rigid instances that can move.
+- **A texture to write to**, in `SHADED_FORMAT` (`rgba16float`).
 
-Each trace uses its own open-state median. The native open receiver measured 0.135 linear luminance and the Three.js receiver measured 0.282. A separate CPU integration of the emitter’s single diffuse bounce gives 0.170 with the shutter open and zero with it closed. At 320 × 180 and stride 2, native retained 0.79% and Three.js retained 9.53% after closure. T90 after the end of closing travel was 2 frames for native and 58 for Three.js. After reopening it was 12 and 49 frames. The test requires eight consecutive samples past a threshold. [Per-frame measurements](../../bench/results/radiance-cascades-shutter.csv)
+## Memory
 
-## Reference hit scratch memory
+The history is the largest part: five floats for every direction of every probe. At the default settings it is 157 MiB, above the 128 MiB a WebGPU device binds unless it was created with a higher `maxStorageBufferBindingSize`; the merged light is 43 MiB and the irradiance maps 18 MiB. At the gallery's settings (4,096 probes) the solver holds 32 MiB in all. Reducing this is a phase 2 item.
 
-The reference port allocates two four-component vectors for every G-buffer pixel, including pixels that launch no ray. The gallery reference stores that position and normal once per dispatched ray lane. Secondary gather and trace consume the previous frame's lanes before primary trace overwrites them. The previous frame's grid and width recover its pixel seed. A new allocation invalidates secondary history for that frame, and partial cells clear their lane even if the sampled pixel lies outside the viewport.
+## The gallery
 
-Capacity grows to `ceil(1.25 × requiredRayLanes)` when needed. Probe tables, G-buffer textures and hit scratch are separate allocations. The paired test reports probe and scratch bytes individually and the resize test exercises both partial cells and capacity reuse.
+[`examples/11-radiance-cascades`](../../examples/11-radiance-cascades/) runs the solver in three.js on a lamp-lit passage with a camera rail, and on a chamber whose shutter closes over a lamp. three.js draws the direct light and the surfaces; [`split-adapter.ts`](../../examples/11-radiance-cascades/split-adapter.ts) hands the solver the screen and composites its irradiance. `?backend=three` runs the Three.js port of the authors' code on the same scene, for comparison; the port was converted by an agent and is a comparison, not a reference for what is right. [The plan](PLAN.md#running-it) lists the URL parameters.
 
-## Transport boundary
+At 640 × 360, one ray per 2 × 2 pixels, the same pose and cue, second bounce on, native presentation:
 
-The [interval experiment](../../experiments/rc-intervals/) checks the low-level tracer endpoint contract. The native depositor puts a hit exactly on an internal split into the next interval. The analytical GPU test covers an exact split, constant sky, a near occluder and a near/far directional mixture. [Core GPU test](../../tools/gpu/pages/rc-native-core/)
+| Rail tick | Rebuilt solver | Three.js port |
+| --- | --- | --- |
+| 183 · amber | ![Rebuilt solver, amber gallery](images/rail-183-split.png) | ![Three.js port, amber gallery](images/rail-183-three.png) |
+| 359 · blue | ![Rebuilt solver, blue gallery](images/rail-359-split.png) | ![Three.js port, blue gallery](images/rail-359-three.png) |
 
-The pathtracer's experimental neural radiance cache estimates outgoing radiance and adds training, history and memory costs. Consider it for secondary radiance when a visible lighting deficit justifies the additional training and GPU budget. A reduced G-buffer with depth and motion vectors can feed the upscaler. Report whether probe spacing uses display or render pixels. Consider the downsampler when a measured pass actually needs a depth pyramid.
+## What is measured
 
-## Acceptance
+On an Apple M5 Pro (Chrome, Metal), 2026-11-27. Windows is not run yet. The numbers and how they were taken are in [PROGRESS](../../PROGRESS.md).
 
-- A locked install serves the demo without downloading a model. Direct, indirect and composite views show the same pose and lighting event. A real WebGPU run verifies indirect light on a receiver and response to changed emission.
-- Record GPU, browser, drawing size, stride, probe budget, history state and timing scope. Separate cascade compute from full frame time. A speedup requires paired runs with corresponding image evidence.
-- Check an interval seam, a miss, and the distinction between transparent and unobserved intervals on the GPU. Verify hit distance and lighting on known geometry. Judge changes to the web renderer by measured frame cost, retained detail, leakage and settling on the moving rail and shutter. Differences from Chandra or S5 can help locate an artifact.
-- The moving-geometry gate is the sliding-shutter chamber. Every ray and raster pass must see the same transform. Both solvers must attenuate indirect light on closure and restore it after reopening.
+- **Against exact answers** (`rc-split-solver`, `rc-split-bounce`, with the real ray tracer). Inside a box that glows the same everywhere: within 0.06%. Under an open sky: within 0.01%. Under a ceiling over half the sky: within 6% (it moves between 3.8 and 5.6% from run to run). In a box whose faces glow and reflect half the light, with the second bounce: 2.0003 times the glow, where 2 is exact.
+- **Against the Three.js port** (`rc-split-gallery`, `rc-backends`, `rc-door-response`). Still receiver: brightness within 2%, frame-to-frame change 0.91 to 1.04 of the port's. Moving rail: the two images differ by 0.4 of 255 a pixel. Shutter: 9.2% of the open light is left when it closes, against the port's 9.5%, and both take 59 and 58 frames to fall 90% of the way.
+- **Every stage against its CPU version**, and its page against deliberate breakages: of 129 broken versions of the deposit, merge, shading, solver and bounce code, one passes its page (the output clamp, which Apple's Metal applies by itself).
 
-See [the plan](PLAN.md) for implementation order and [PROGRESS](../../PROGRESS.md) for verified results.
+Known limits:
+
+- **Light from a narrow part of the sky reads low**, about 19% in the test scene. A probe's 32 directions each hold the average light over a patch of the sphere, weighed by the cosine of the patch's middle. This is the paper's method, not a fault in this build; more first-cascade directions would shrink it.
+- **Light flattens at the edge of what the screen shows**, where a pixel has coarser probes on one side only.
+- **Speed.** The whole frame takes 2 to 3.5 times the port's in the gallery (about 4.5 ms against 2 ms on the moving rail). No pass is timed yet.
+- **Thin walls leak**, as the paper says, where a wall is thinner than a probe's cell.
+
+## Where it departs from the paper
+
+[divergence.md, section 7](divergence.md#7-where-the-rebuild-departs-from-the-papers-text) lists every departure with its reason, and section 7.1 says where each choice the paper leaves open comes from: the paper, Chandra's source, or the port alone.
+
+## Checks
+
+- **A locked install runs the gallery** without downloading anything, and a real WebGPU run of the rebuilt solver shows indirect light on a receiver that follows the lamps (`rc-rail`, `examples-site`).
+- **Every stage has a GPU page** that compares it with a CPU version and with answers stated directly, and that fails when the stage is broken on purpose: `rc-split-math`, `-probes`, `-rays`, `-deposit`, `-merge`, `-shade`, `-solver`, `-bounce`. `rc-transport` checks the ray tracer.
+- **Timing claims** need paired runs on the same adapter, with the GPU, browser, size, ray budget and probe budget recorded.
+- **Moving geometry** is judged on the shutter: every ray and raster pass must see the same transform, and the indirect light must fall on closing and return on opening.
+
+Proposed targets for phase 1, for Dennis to confirm: at matched settings and a still camera, mean indirect brightness within 10% of the Three.js port and frame-to-frame change no more than 1.5 times the port's. Both are met with room to spare.
+
+See [the plan](PLAN.md) for what comes next and [PROGRESS](../../PROGRESS.md) for verified results.
