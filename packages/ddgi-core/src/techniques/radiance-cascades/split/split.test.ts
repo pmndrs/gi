@@ -5,11 +5,11 @@ import {
 } from './cells.ts';
 import { binDirection, binOf, childBins, decodeDirection, encodeDirection, faceForward, parentBin, projectLine, type Vec3 } from './directions.ts';
 import { linearDispatch, LINEAR_WORKGROUP_SIZE } from './dispatch.ts';
-import {
-    accumulateBin, accumulateRaysSeen, DEFAULT_SPLIT_RC_HISTORY, MAX_BIN_RAYS, radianceSteps, radianceToSteps, resolveSplitRcHistory,
-    type BinDeposit, type BinSums,
-} from './history.ts';
+import { ageBin, ageRaysSeen, DEFAULT_SPLIT_RC_HISTORY, resolveSplitRcHistory, type BinSums } from './history.ts';
 import { cascadeCapacity, IRRADIANCE_TEXELS, splitRcLayout } from './layout.ts';
+import {
+    averageMerged, binInterval, farLight, mergeCascades, mergeDirection, MIN_FAR_WEIGHT, surroundingCells, type MergeProbe,
+} from './merge-rule.ts';
 import { rayGrid, tracedPixel } from './ray-grid.ts';
 import { frameJitter, r2Point, rayPoint, unitFraction } from './sequence.ts';
 import {
@@ -415,7 +415,7 @@ describe('Split RC shader text', () => {
         expect(new Set(Object.values(COUNTER)).size).toBe(COUNTER_KINDS);
         expect(countersPerFrame(splitRcLayout(resolveSplitRcSettings()))).toBe(COUNTER_KINDS * 4);
         // SplitRcProbe: a vec3i and four words, rounded up to the vec3i's 16-byte alignment.
-        expect(PROBE_WORD).toEqual({ cell: 0, level: 3, born: 4, alive: 5, expiry: 6 });
+        expect(PROBE_WORD).toEqual({ cell: 0, level: 3, born: 4, alive: 5, expiry: 6, raysSeen: 7 });
         expect(PROBE_BYTES).toBe(32);
         // SplitRcFrame: a vec3f, a word in its padding, and a vec2f, rounded up to 16 bytes.
         expect(FRAME_OFFSET).toEqual({ camera: 0, frame: 12, jitter: 16 });
@@ -469,73 +469,42 @@ describe('Split RC ray grid', () => {
 
 describe('Split RC history (section 5.2)', () => {
     const history = DEFAULT_SPLIT_RC_HISTORY;
-    const steps = radianceSteps(history.maxRadiance);
-    /** A frame's deposit whose radiance sums are `radianceSum` in every channel. */
-    const deposit = (radianceSum: number, passed: number, rays: number): BinDeposit => ({
-        radiance: [radianceSum * steps, radianceSum * steps, radianceSum * steps],
-        passed,
-        rays,
-    });
-    const nothing = deposit(0, 0, 0);
+    const sumsOf = (radiance: number, passed: number, rays: number): BinSums => ({ radiance: [radiance, radiance, radiance], passed, rays });
+    /** A frame: the sums age, then the frame's rays add to them. */
+    const frame = (previous: BinSums | null, added: BinSums): BinSums => {
+        const aged = ageBin(previous, history);
+        return {
+            radiance: [aged.radiance[0] + added.radiance[0], aged.radiance[1] + added.radiance[1], aged.radiance[2] + added.radiance[2]],
+            passed: aged.passed + added.passed,
+            rays: aged.rays + added.rays,
+        };
+    };
+    const nothing = sumsOf(0, 0, 0);
 
-    it('stores radiance in the finest power-of-two steps whose sums fit 32 bits', () => {
-        // The port's fixed numbers at its default cap.
-        expect(steps).toBe(2 ** 14);
-        for (const maxRadiance of [1e-3, 0.3, 1, 64, 500, 513, 1e4, 8388606]) {
-            const custom = resolveSplitRcHistory({ maxRadiance });
-            const perUnit = radianceSteps(maxRadiance);
-            expect(Number.isInteger(Math.log2(perUnit))).toBe(true);
-            // The most a frame can add to one sum: every ray at the cap.
-            const largestSum = MAX_BIN_RAYS * radianceToSteps(maxRadiance, custom);
-            expect(largestSum).toBeLessThanOrEqual(2 ** 32 - 1);
-            // Twice as fine would no longer fit.
-            expect(MAX_BIN_RAYS * maxRadiance * perUnit * 2).toBeGreaterThan(2 ** 32 - 1 - MAX_BIN_RAYS * 2);
-        }
-    });
-
-    it('rounds a ray\'s radiance to the nearest step and clamps it to the cap', () => {
-        expect(radianceToSteps(0, history)).toBe(0);
-        expect(radianceToSteps(1, history)).toBe(steps);
-        expect(radianceToSteps(0.25, history)).toBe(steps / 4);
-        expect(radianceToSteps(-3, history)).toBe(0);
-        expect(radianceToSteps(1e9, history)).toBe(history.maxRadiance * steps);
-        // Half a step rounds up, less than half is lost.
-        expect(radianceToSteps(0.5 / steps, history)).toBe(1);
-        expect(radianceToSteps(0.49 / steps, history)).toBe(0);
-        // The float just under half a step: in the shader's 32-bit floats, adding the half rounds up to 1.
-        const justUnderHalf = (0.5 / steps) * (1 - 2 ** -24);
-        expect(Math.fround(justUnderHalf)).toBe(justUnderHalf);
-        expect(radianceToSteps(justUnderHalf, history)).toBe(1);
-    });
-
-    it('rejects settings the sums cannot hold', () => {
+    it('rejects settings that make no history', () => {
         expect(() => resolveSplitRcHistory({ decay: 1 })).toThrow(RangeError);
         expect(() => resolveSplitRcHistory({ decay: -0.1 })).toThrow(RangeError);
         expect(() => resolveSplitRcHistory({ heldRays: -1 })).toThrow(RangeError);
-        expect(() => resolveSplitRcHistory({ maxRadiance: 0 })).toThrow(RangeError);
-        expect(() => resolveSplitRcHistory({ maxRadiance: 1e9 })).toThrow(RangeError);
         expect(resolveSplitRcHistory({ decay: 0.94 })).toEqual({ ...history, decay: 0.94 });
     });
 
     it('starts a new probe from nothing, whatever its slot held', () => {
-        const first = accumulateBin(null, { radiance: [3 * steps, 0, steps / 2], passed: 2, rays: 5 }, history);
-        expect(first).toEqual({ radiance: [3, 0, 0.5], passed: 2, rays: 5 });
-        expect(accumulateRaysSeen(null, 7, history)).toBe(7);
+        expect(ageBin(null, history)).toEqual(nothing);
+        expect(ageRaysSeen(null, history)).toBe(0);
     });
 
     it('holds a direction with two rays or fewer, and shrinks one with more', () => {
-        const few = accumulateBin(null, deposit(1, 1, 2), history);
-        expect(accumulateBin(few, nothing, history)).toEqual(few);
-        const many = accumulateBin(null, deposit(6, 1, 4), history);
-        const later = accumulateBin(many, nothing, history);
+        const few = sumsOf(1, 1, 2);
+        expect(ageBin(few, history)).toEqual(few);
+        const later = ageBin(sumsOf(6, 1, 4), history);
         expect(later.rays).toBeCloseTo(4 * history.decay, 12);
         expect(later.passed).toBeCloseTo(history.decay, 12);
         expect(later.radiance[0]).toBeCloseTo(6 * history.decay, 12);
     });
 
     it('stops shrinking a direction once it is down to the held rays', () => {
-        let sums: BinSums = accumulateBin(null, deposit(3, 0, 3), history);
-        for (let frame = 0; frame < 200; frame++) sums = accumulateBin(sums, nothing, history);
+        let sums = sumsOf(3, 0, 3);
+        for (let frames = 0; frames < 200; frames++) sums = ageBin(sums, history);
         expect(sums.rays).toBeLessThanOrEqual(history.heldRays);
         expect(sums.rays).toBeGreaterThan(history.heldRays * history.decay);
         // The mean radiance of its rays is unchanged by the shrinking.
@@ -544,25 +513,16 @@ describe('Split RC history (section 5.2)', () => {
 
     it('settles at 1 / (1 - decay) frames of rays, with the mean of what arrives', () => {
         let sums: BinSums | null = null;
-        for (let frame = 0; frame < 600; frame++) sums = accumulateBin(sums, { radiance: [6 * steps, 0, 0], passed: 1, rays: 4 }, history);
+        // Each frame: three rays hit with radiance 2, one passes.
+        for (let frames = 0; frames < 600; frames++) sums = frame(sums, { radiance: [6, 0, 0], passed: 1, rays: 4 });
         expect(sums!.rays).toBeCloseTo(4 / (1 - history.decay), 3);
-        // Three of four rays hit with radiance 2, one passed: mean radiance 1.5, transmittance 0.25.
         expect(sums!.radiance[0] / sums!.rays).toBeCloseTo(1.5, 9);
         expect(sums!.passed / sums!.rays).toBeCloseTo(0.25, 9);
     });
 
-    it('counts no more rays in a direction than its sums can hold', () => {
-        const flooded = accumulateBin(null, { radiance: [MAX_BIN_RAYS * steps, 0, 0], passed: 0, rays: 5000 }, history);
-        expect(flooded.rays).toBe(MAX_BIN_RAYS);
-        expect(flooded.radiance[0] / flooded.rays).toBe(1);
-    });
-
     it('shrinks a probe\'s rays seen every frame, held or not', () => {
-        let seen = accumulateRaysSeen(null, 1, history);
-        seen = accumulateRaysSeen(seen, 0, history);
-        expect(seen).toBeCloseTo(history.decay, 12);
-        seen = accumulateRaysSeen(seen, 10, history);
-        expect(seen).toBeCloseTo(history.decay ** 2 + 10, 12);
+        expect(ageRaysSeen(1, history)).toBeCloseTo(history.decay, 12);
+        expect(ageRaysSeen(ageRaysSeen(1, history) + 10, history)).toBeCloseTo((history.decay + 10) * history.decay, 12);
     });
 });
 
@@ -580,5 +540,108 @@ describe('Split RC dispatch', () => {
             expect((x * y - Math.ceil(threads / LINEAR_WORKGROUP_SIZE))).toBeLessThan(y);
         }
         expect(() => linearDispatch(64 * 50, 7)).toThrow(/maxComputeWorkgroupsPerDimension/);
+    });
+});
+
+describe('Split RC merge (Eq. 6 and 7)', () => {
+    const sums = (radiance: number, passed: number, rays: number): BinSums => ({ radiance: [radiance, radiance / 2, 0], passed, rays });
+
+    it('surrounds a probe with the eight probes of the next cascade around it, weighted by distance', () => {
+        for (const cell of [[0, 0, 0], [1, 0, 1], [5, -3, 8], [-7, -8, 2], [-1, 6, -4]] as const) {
+            const corners = surroundingCells(cell);
+            expect(corners).toHaveLength(8);
+            expect(corners.reduce((total, { weight }) => total + weight, 0)).toBeCloseTo(1, 12);
+            // Trilinear weights give back any straight-line function exactly: weighted by them, the
+            // surrounding probes' positions add up to the probe's own.
+            const own = probePosition(settings, cell, 2, 1);
+            for (let axis = 0; axis < 3; axis++) {
+                const interpolated = corners.reduce((total, corner) => total + corner.weight * probePosition(settings, corner.cell, 2, 2)[axis], 0);
+                expect(interpolated).toBeCloseTo(own[axis], 9);
+            }
+            // The probe of the cell that holds it is the nearest: 3/4 along each axis.
+            const nearest = corners.reduce((best, corner) => (corner.weight > best.weight ? corner : best));
+            expect(nearest.cell).toEqual(parentCell(cell));
+            expect(nearest.weight).toBeCloseTo(27 / 64, 12);
+            // The eight are a 2 x 2 x 2 block, each once.
+            expect(new Set(corners.map(({ cell: corner }) => corner.join())).size).toBe(8);
+        }
+    });
+
+    it('reads a direction\'s interval from its sums, and nothing from a direction without rays', () => {
+        // Four rays: three hit with radiance summing to 6, one passed.
+        expect(binInterval(sums(6, 1, 4))).toEqual({ radiance: [1.5, 0.75, 0], transmittance: 0.25 });
+        expect(binInterval(sums(0, 0, 0))).toBeNull();
+    });
+
+    it('adds the light from beyond an interval as far as the interval lets it through (Eq. 6)', () => {
+        const far = [{ weight: 1, merged: [4, 2, 1] as [number, number, number] }];
+        expect(mergeDirection({ radiance: [1, 1, 1], transmittance: 0.25 }, far)).toEqual([2, 1.5, 1.25]);
+        // A blocked interval shows only itself; a clear one shows only what is beyond.
+        expect(mergeDirection({ radiance: [1, 1, 1], transmittance: 0 }, far)).toEqual([1, 1, 1]);
+        expect(mergeDirection({ radiance: [0, 0, 0], transmittance: 1 }, far)).toEqual([4, 2, 1]);
+        // The last cascade has nothing beyond it, and a direction without rays has no light at all.
+        expect(mergeDirection({ radiance: [1, 2, 3], transmittance: 1 }, null)).toEqual([1, 2, 3]);
+        expect(mergeDirection(null, far)).toBeNull();
+    });
+
+    it('interpolates between the surrounding probes that have light, and renormalises', () => {
+        const bright: [number, number, number] = [8, 8, 8];
+        const dim: [number, number, number] = [2, 2, 2];
+        expect(farLight([{ weight: 0.75, merged: bright }, { weight: 0.25, merged: dim }])).toEqual([6.5, 6.5, 6.5]);
+        // A probe without light in the direction is left out, and the rest still add up to a whole.
+        expect(farLight([{ weight: 0.75, merged: null }, { weight: 0.25, merged: dim }])).toEqual([2, 2, 2]);
+        expect(farLight([{ weight: 0.1, merged: bright }])).toEqual([8, 8, 8]);
+        // A probe that has seen twice the rays counts twice.
+        expect(farLight([{ weight: 0.5 * 2, merged: bright }, { weight: 0.5 * 1, merged: dim }])).toEqual([6, 6, 6]);
+        // No probe with light: black. And a total weight under the floor fades towards black.
+        expect(farLight([{ weight: 1, merged: null }])).toEqual([0, 0, 0]);
+        expect(farLight([{ weight: MIN_FAR_WEIGHT / 2, merged: bright }])).toEqual([4, 4, 4]);
+    });
+
+    it('averages the directions inside a coarser direction that have light', () => {
+        expect(averageMerged([[4, 0, 0], null, [2, 2, 0], null])).toEqual([3, 1, 0]);
+        expect(averageMerged([null, null, null, null])).toBeNull();
+    });
+
+    it('carries the sky down through clear intervals, and stops at a blocked one', () => {
+        const sky = [0.4, 0.2, 0.1];
+        // One probe a cascade, each around the one below, every direction with one ray.
+        const chain = (blockedCascade: number): Map<number, MergeProbe>[] =>
+            [0, 1, 2, 3].map((cascade) => {
+                const directions = directionCount(settings, cascade);
+                const bins: BinSums[] = Array.from({ length: directions }, () => {
+                    if (cascade === blockedCascade) return { radiance: [1, 0, 0], passed: 0, rays: 1 };
+                    if (cascade === 3) return { radiance: [sky[0], sky[1], sky[2]], passed: 0, rays: 1 };
+                    return { radiance: [0, 0, 0], passed: 1, rays: 1 };
+                });
+                return new Map([[keyOf([0, 0, 0], 0), { cell: [0, 0, 0] as const, level: 0, raysSeen: directions, bins }]]);
+            });
+        const key = keyOf([0, 0, 0], 0);
+        const open = mergeCascades(settings, chain(-1));
+        expect(open.map((cascade) => cascade.get(key)!.length)).toEqual([32, 32, 128, 512]);
+        for (const value of open[0].get(key)!) {
+            expect(value).not.toBeNull();
+            value!.forEach((channel, index) => expect(channel).toBeCloseTo(sky[index], 12));
+        }
+        // A red wall in the second cascade's interval hides the sky from the first cascade's view.
+        const blocked = mergeCascades(settings, chain(1));
+        for (const value of blocked[0].get(key)!) expect(value).toEqual([1, 0, 0]);
+    });
+
+    it('leaves a direction dark beyond its interval when no surrounding probe has light there', () => {
+        const key = keyOf([0, 0, 0], 0);
+        const empty: BinSums = { radiance: [0, 0, 0], passed: 0, rays: 0 };
+        const passed: BinSums = { radiance: [0, 0, 0], passed: 1, rays: 1 };
+        const two = resolveSplitRcSettings({ cascades: 2 });
+        const cascades: Map<number, MergeProbe>[] = [
+            new Map([[key, { cell: [0, 0, 0], level: 0, raysSeen: 32, bins: Array.from({ length: 32 }, () => passed) }]]),
+            // The next cascade's probe has light in the four directions inside direction 0 only.
+            new Map([[key, { cell: [0, 0, 0], level: 0, raysSeen: 4, bins: Array.from({ length: 128 }, (_, bin) => (childBins(0, 4).includes(bin) ? { radiance: [3, 3, 3], passed: 0, rays: 1 } : empty)) }]]),
+        ];
+        const merged = mergeCascades(two, cascades);
+        expect(merged[1].get(key)![0]).toEqual([3, 3, 3]);
+        expect(merged[1].get(key)![1]).toBeNull();
+        expect(merged[0].get(key)![0]).toEqual([3, 3, 3]);
+        expect(merged[0].get(key)![1]).toEqual([0, 0, 0]);
     });
 });

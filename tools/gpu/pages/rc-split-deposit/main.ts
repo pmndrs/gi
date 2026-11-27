@@ -6,16 +6,17 @@
  * A fixture stands in for the transport: it writes a result for every ray
  * from a rule the page sets (every ray the same, split by direction, or
  * mixed per ray). The page reads the rays and the results back and works out
- * on the CPU what each ray should add to which direction of which probe. It
- * then reads back what the GPU stored, twice a frame:
+ * on the CPU what each ray should add to which direction of which probe.
+ * After the frame it reads back every direction's sums and every probe's
+ * count of rays seen, and checks:
  *
- * - **After the deposit**: the frame's sums of every direction of every
- *   probe slot, as whole numbers, and every probe's ray count. All must
- *   equal the CPU's.
- * - **After accumulating**: every direction's history must be last frame's
- *   (as the GPU held it) shrunk by the CPU's rule plus the frame's sums; a
- *   new probe's must start from nothing; a slot without a probe must be
- *   untouched; and the frame's sums must be empty again.
+ * - a living probe's sums are last frame's (as the GPU held them) aged by
+ *   the CPU's rule, plus the frame's rays. Ray counts are whole numbers and
+ *   must be exact for a new probe (a count that has shrunk is a fraction,
+ *   and is compared to the tolerance); radiance sums are floats added in
+ *   whatever order the threads ran, and must match to a tolerance;
+ * - a new probe's sums start from nothing, whatever its slot held;
+ * - a slot without a probe is untouched.
  *
  * A ray whose direction lies within a thousandth of a bin's edge could land
  * in either bin (the GPU's `atan2` may be a rounding step off). The bins it
@@ -24,8 +25,8 @@
  * Scenes:
  * 1. A room on four levels of detail with mixed results, seven frames with
  *    two camera moves, one ray a pixel and one per 3 x 3 pixels: hits in
- *    every cascade, misses, hits exactly at interval ends, rays brighter
- *    than the cap, results that are not finite numbers (dropped), new
+ *    every cascade, misses, hits exactly at interval ends, very bright and
+ *    very dim rays, results that are not finite numbers (dropped), new
  *    probes in slots other probes left, directions held and directions
  *    shrinking.
  * 2. **The step's check.** The cases of `rc-native-core`, in two levels of
@@ -34,11 +35,12 @@
  *    at each interval's end and one float past it, a far hit, and rays split
  *    by direction between a near and a far surface. Then a floor that blends
  *    two levels: every ray lands in both, in each level's own cascade.
- * 3. 65,536 rays into one probe: more than a direction's sums can hold.
+ * 3. 65,536 rays into one probe at once: every ray must be counted, though
+ *    thousands of threads add to the same sums.
  * 4. Pools too small: probes missing in the middle of a ray's cascades, and
  *    pixels without a first-cascade probe.
  * 5. One set of deposits through three screen sizes.
- * 6. The default settings, on a device with the larger buffers they need.
+ * 6. The default settings, on a device with the larger buffer they need.
  * 7. Passes with more threads than one row of workgroups: every thread gets
  *    its own number. The deposit passes only need rows beyond 4 million
  *    threads, so this scene asks for rows of 7 workgroups.
@@ -49,187 +51,21 @@
 
 import { GILimitError } from '../../../../packages/ddgi-core/src/platform/contract/errors.ts';
 import { cascadeOfDistance, intervalEnds, keyOf, levelsOf, parentCell, surfaceCell } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/cells.ts';
-import { depositBufferBytes, SplitRcDeposits } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/deposits.ts';
+import { binSumsBytes, SplitRcDeposits } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/deposits.ts';
 import { binOf, encodeDirection, type Vec3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
 import { LINEAR_WORKGROUP_SIZE, linearDispatch, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/dispatch.ts';
-import {
-    accumulateBin,
-    accumulateRaysSeen,
-    MAX_BIN_RAYS,
-    radianceSteps,
-    radianceToSteps,
-    type SplitRcHistorySettings,
-} from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/history.ts';
+import { ageBin, ageRaysSeen, type SplitRcHistorySettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/history.ts';
 import { splitRcLayout } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/layout.ts';
 import { SplitRcProbes } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/probes.ts';
 import { SplitRcRays } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/rays.ts';
 import { resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
-import { RESULT_BYTES, RESULT_FLOAT, type SplitRcRayJob, type SplitRcTransport } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
-import {
-    BIN_DEPOSIT_BYTES,
-    BIN_DEPOSIT_WORD,
-    BIN_SUMS_BYTES,
-    BIN_SUMS_FLOAT,
-    PROBE_LIGHT_BYTES,
-    PROBE_LIGHT_WORD,
-} from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/deposits.ts';
-import { splitRcMathWgsl } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/math.ts';
+import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
+import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT, MAX_RAY_RADIANCE } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/deposits.ts';
 import { NO_RAY, RAY_BYTES, RAY_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
+import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
 import { asFloats, floorCells, pixelProbes, readState, roomSurfaces, seenFrom, slotsByKey, TestScreen, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
 import { Mismatches, readBuffer, seededRandom } from '../rc-split-shared/util.ts';
-
-// ---------------------------------------------------------------------------
-// The fixture transport
-// ---------------------------------------------------------------------------
-
-/** A ray's result as the transport writes it: radiance in rgb, hit distance (-1 for a miss). */
-type Result = readonly [number, number, number, number];
-
-/** The rule the fixture makes its results by. */
-type FixtureRule =
-    /** Every ray gets the same result. */
-    | { kind: 'uniform'; result: Result }
-    /** Rays that point towards +x get one result, the others another. */
-    | { kind: 'split'; towardsX: Result; away: Result }
-    /** Each ray gets its own: a miss, a hit anywhere from 1 mm to 100 m, or a hit at an interval's end; dark, bright, far past the cap, or not a finite number. */
-    | { kind: 'mixed'; seed: number };
-
-const FIXTURE_KIND = { uniform: 0, split: 1, mixed: 2 } as const;
-const FIXTURE_BYTES = 48;
-const FIXTURE_WORKGROUP_SIZE = 64;
-
-function fixtureWgsl(settings: SplitRcSettings): string {
-    return /* wgsl */ `
-${splitRcMathWgsl(settings)}
-
-struct Ray { origin: vec3f, tMin: f32, direction: vec3f, tMax: f32 }
-struct Fixture { kind: u32, seed: u32, first: vec4f, second: vec4f }
-@group(0) @binding(0) var<storage, read> rays: array<Ray>;
-@group(0) @binding(1) var<storage, read_write> results: array<vec4f>;
-@group(0) @binding(2) var<uniform> fixture: Fixture;
-
-fn unit(bits: u32) -> f32 {
-    return f32(bits >> 8u) / 16777216.0;
-}
-
-fn mixedResult(lane: u32) -> vec4f {
-    let a = splitRcPcg3d(vec3u(lane, fixture.seed, 77u));
-    let b = splitRcPcg3d(vec3u(lane, fixture.seed, 78u));
-
-    // A hit from 1 mm to 100 m, spread evenly over the decades.
-    var distance = pow(10.0, unit(a.x) * 5.0 - 3.0);
-    let place = a.y % 8u;
-    if (place == 0u) {
-        distance = -1.0;
-    } else if (place <= 2u) {
-        // Exactly at the far end of a cascade's interval in one of the first four levels of
-        // detail, or one float step to either side of it.
-        var end = splitRcProbeSpacing(i32(a.z % 4u), 0u) * SPLIT_RC_INTERVAL_SCALE;
-        for (var cascade = 0u; cascade < (a.z >> 8u) % (SPLIT_RC_CASCADES - 1u); cascade++) {
-            end *= SPLIT_RC_LENGTH_SCALE;
-        }
-        distance = bitcast<f32>(bitcast<u32>(end) + (a.z >> 16u) % 3u - 1u);
-    }
-
-    var radiance = vec3f(unit(b.x), unit(b.y), unit(b.z)) * 2.0;
-    let brightness = (a.y >> 8u) % 16u;
-    if (brightness == 0u) {
-        // Far past the cap of 500.
-        radiance *= 1000.0;
-    } else if (brightness == 1u) {
-        radiance = vec3f(0.0);
-    } else if (brightness == 2u) {
-        // Nothing a transport should return, but the deposit must not wrap on it.
-        radiance.y = -radiance.y;
-    } else if (brightness == 3u) {
-        // Around half a step of the sums: some channels round to one step, some to none.
-        radiance *= 0.00003;
-    } else if (brightness == 4u) {
-        // Not a number, as a broken transport might return. Built from a runtime value: WGSL
-        // refuses a constant that is not finite.
-        radiance.z = bitcast<f32>(0x7fc00000u | (b.x & 1u));
-    } else if (brightness == 5u) {
-        // An infinite distance.
-        distance = bitcast<f32>(0x7f800000u | (b.x & 0u));
-    }
-    return vec4f(radiance, distance);
-}
-
-@compute @workgroup_size(${FIXTURE_WORKGROUP_SIZE})
-fn trace(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
-    let lane = id.y * workgroups.x * ${FIXTURE_WORKGROUP_SIZE}u + id.x;
-    if (lane >= arrayLength(&results)) {
-        return;
-    }
-    if (fixture.kind == ${FIXTURE_KIND.uniform}u) {
-        results[lane] = fixture.first;
-    } else if (fixture.kind == ${FIXTURE_KIND.split}u) {
-        results[lane] = select(fixture.second, fixture.first, rays[lane].direction.x > 0.0);
-    } else {
-        results[lane] = mixedResult(lane);
-    }
-}
-`;
-}
-
-/** A transport that traces nothing: it writes each ray's result from the rule last set. */
-class FixtureTransport implements SplitRcTransport {
-    /** Rays passed to the last `encode`, to check the job the solver hands over. */
-    lastJobCount = 0;
-
-    private constructor(
-        private readonly device: GPUDevice,
-        private readonly pipeline: GPUComputePipeline,
-        private readonly constants: GPUBuffer,
-    ) {}
-
-    static async create(device: GPUDevice, settings: SplitRcSettings): Promise<FixtureTransport> {
-        const pipeline = await device.createComputePipelineAsync({
-            layout: 'auto',
-            compute: { module: device.createShaderModule({ code: fixtureWgsl(settings) }), entryPoint: 'trace' },
-        });
-        const constants = device.createBuffer({ size: FIXTURE_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-        return new FixtureTransport(device, pipeline, constants);
-    }
-
-    set(rule: FixtureRule): void {
-        const data = new ArrayBuffer(FIXTURE_BYTES);
-        const words = new Uint32Array(data);
-        const floats = new Float32Array(data);
-        words[0] = FIXTURE_KIND[rule.kind];
-        if (rule.kind === 'uniform') floats.set(rule.result, 4);
-        if (rule.kind === 'split') {
-            floats.set(rule.towardsX, 4);
-            floats.set(rule.away, 8);
-        }
-        if (rule.kind === 'mixed') words[1] = rule.seed;
-        this.device.queue.writeBuffer(this.constants, 0, data);
-    }
-
-    beginFrame(): void {}
-
-    encode(encoder: GPUCommandEncoder, job: SplitRcRayJob): void {
-        this.lastJobCount = job.count;
-        const group = this.device.createBindGroup({
-            layout: this.pipeline.getBindGroupLayout(0),
-            entries: [
-                { binding: 0, resource: { buffer: job.rays } },
-                { binding: 1, resource: { buffer: job.results } },
-                { binding: 2, resource: { buffer: this.constants } },
-            ],
-        });
-        const pass = encoder.beginComputePass({ label: 'fixture transport' });
-        pass.setPipeline(this.pipeline);
-        pass.setBindGroup(0, group);
-        pass.dispatchWorkgroups(...linearDispatch(job.count, this.device.limits.maxComputeWorkgroupsPerDimension));
-        pass.end();
-    }
-
-    dispose(): void {
-        this.constants.destroy();
-    }
-}
 
 // ---------------------------------------------------------------------------
 // A solver up to the deposits, and a frame of it read back
@@ -258,16 +94,6 @@ function disposeRig(rig: Rig): void {
     rig.store.dispose();
 }
 
-/** What the probes hold after a frame is accumulated. The next frame's history starts from it. */
-interface LightState {
-    /** `SplitRcBinSums` of the directions read back (see `FrameState.firstBin`), as floats and as their bits. */
-    binSums: Float32Array;
-    binSumBits: Uint32Array;
-    /** `SplitRcProbeLight` of every probe slot, as words and as floats. */
-    probeLightWords: Uint32Array;
-    probeLightFloats: Float32Array;
-}
-
 interface FrameState {
     probes: StoreState;
     /** `SplitRcRay` of every lane, as floats. */
@@ -278,25 +104,21 @@ interface FrameState {
     results: Float32Array;
     /** The first direction read back. The default-size scene reads only the last cascade's. */
     firstBin: number;
-    /** `SplitRcBinDeposit` of the directions read back, after the deposit and before accumulating. */
-    binDeposits: Uint32Array;
-    /** `SplitRcProbeLight` of every probe slot at that point. */
-    probeLightAtDeposit: Uint32Array;
-    /** The frame's sums again, after accumulating. */
-    binDepositsAfter: Uint32Array;
-    after: LightState;
+    /** The sums of the directions read back, after the frame's deposits: as floats and as their bits. */
+    binSums: Float32Array;
+    binSumBits: Uint32Array;
+    /** Every probe slot's rays seen after the frame. */
+    raysSeen: Float32Array;
 }
 
-const depositWords = BIN_DEPOSIT_BYTES / 4;
 const sumFloats = BIN_SUMS_BYTES / 4;
-const lightWords = PROBE_LIGHT_BYTES / 4;
 const rayFloats = RAY_BYTES / 4;
 const resultFloats = RESULT_BYTES / 4;
 
 /**
  * A frame: rebuilds the probes for a screen, generates and "traces" its
- * rays, deposits them and reads the frame's sums back; then accumulates and
- * reads the history back. Directions are read from cascade `fromCascade` on.
+ * rays, ages the history and deposits the rays, then reads everything back.
+ * Directions are read from cascade `fromCascade` on.
  */
 async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], camera: Vec3, rule: FixtureRule, fromCascade = 0): Promise<FrameState> {
     const { device, store, rays, deposits, fixture } = rig;
@@ -305,6 +127,7 @@ async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], 
     const encoder = device.createCommandEncoder();
     store.rebuild(encoder, screen.screen, camera);
     rays.generate(encoder, screen.screen);
+    deposits.startFrame(encoder);
     fixture.beginFrame();
     deposits.deposit(encoder, screen.screen, fixture);
     device.queue.submit([encoder.finish()]);
@@ -315,41 +138,29 @@ async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], 
     assert(fixture.lastJobCount === rays.grid.lanes, `the transport was handed ${fixture.lastJobCount} rays for ${rays.grid.lanes} lanes`);
     assert(results.size === rays.grid.lanes * RESULT_BYTES, `the results buffer holds ${results.size} bytes for ${rays.grid.lanes} lanes`);
 
-    const firstBin = store.layout.cascades[fromCascade].binOffset;
-    const binCount = store.layout.bins - firstBin;
-    const readDeposits = () => readBuffer(device, deposits.buffers.binDeposits, binCount * BIN_DEPOSIT_BYTES, firstBin * BIN_DEPOSIT_BYTES);
-    const [rayData, sourceData, resultData, depositData, lightData] = await Promise.all([
+    const { layout } = store;
+    const firstBin = layout.cascades[fromCascade].binOffset;
+    const binCount = layout.bins - firstBin;
+    const [rayData, sourceData, resultData, sumsData] = await Promise.all([
         readBuffer(device, rayBuffers.rays),
         readBuffer(device, rayBuffers.raySources),
         readBuffer(device, results),
-        readDeposits(),
-        readBuffer(device, deposits.buffers.probeLight),
+        readBuffer(device, deposits.binSums, binCount * BIN_SUMS_BYTES, firstBin * BIN_SUMS_BYTES),
     ]);
     const probes = await readState(device, store);
-
-    const second = device.createCommandEncoder();
-    deposits.accumulate(second);
-    device.queue.submit([second.finish()]);
-    const [sumsData, lightAfter, depositsAfter] = await Promise.all([
-        readBuffer(device, deposits.buffers.binSums, binCount * BIN_SUMS_BYTES, firstBin * BIN_SUMS_BYTES),
-        readBuffer(device, deposits.buffers.probeLight),
-        readDeposits(),
-    ]);
+    const raysSeen = new Float32Array(layout.slots);
+    for (const [cascade, { slotOffset, capacity }] of layout.cascades.entries()) {
+        for (let slot = 0; slot < capacity; slot++) raysSeen[slotOffset + slot] = probes.cascades[cascade].record(slot).raysSeen;
+    }
     return {
         probes,
         rays: new Float32Array(rayData),
         sources: new Uint32Array(sourceData),
         results: new Float32Array(resultData),
         firstBin,
-        binDeposits: new Uint32Array(depositData),
-        probeLightAtDeposit: new Uint32Array(lightData),
-        binDepositsAfter: new Uint32Array(depositsAfter),
-        after: {
-            binSums: new Float32Array(sumsData),
-            binSumBits: new Uint32Array(sumsData),
-            probeLightWords: new Uint32Array(lightAfter),
-            probeLightFloats: new Float32Array(lightAfter),
-        },
+        binSums: new Float32Array(sumsData),
+        binSumBits: new Uint32Array(sumsData),
+        raysSeen,
     };
 }
 
@@ -360,8 +171,12 @@ async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], 
 /** How close, in bins, a direction may be to a bin's edge before the bins on both sides count as possible. */
 const BIN_MARGIN = 1e-3;
 
-/** How far a float the GPU computed in a few steps may be from the CPU's, relative to its size. */
-const FLOAT_TOLERANCE = 2e-6;
+/**
+ * How far a sum the GPU added up may be from the CPU's, relative to its
+ * size. The GPU adds 32-bit floats in whatever order its threads ran; a few
+ * dozen additions stay well inside this.
+ */
+const FLOAT_TOLERANCE = 1e-5;
 
 /**
  * The bins of a cascade a direction could land in: its bin by the CPU, first,
@@ -388,8 +203,8 @@ function candidateBins(direction: Vec3, theta: number): number[] {
     return rows.flatMap((r) => columns.map((c) => r * columnCount + c));
 }
 
-function isClose(gpu: number, cpu: number): boolean {
-    return Math.abs(gpu - cpu) <= FLOAT_TOLERANCE * Math.abs(cpu) + 1e-12;
+function isClose(gpu: number, cpu: number, tolerance = FLOAT_TOLERANCE): boolean {
+    return Math.abs(gpu - cpu) <= tolerance * Math.abs(cpu) + 1e-12;
 }
 
 interface FrameStats {
@@ -401,17 +216,20 @@ interface FrameStats {
     raysOnTwoLevels: number;
     /** Per cascade but the last: rays that hit exactly at its interval's far end, in their level. */
     hitsAtIntervalEnds: number[];
-    /** Rays clamped at the cap. */
-    raysPastTheCap: number;
+    /** Rays brighter than 500, the old cap, and rays dimmer than 1/16,384, the old step: both must be kept whole. */
+    veryBrightRays: number;
+    veryDimRays: number;
     /** Rays whose result was not a finite number, which deposit nothing. */
     raysDropped: number;
+    /** Rays brighter than `MAX_RAY_RADIANCE`, which add only that much. */
+    raysAtTheBound: number;
     /** Probes a ray should have deposited into that the cascade's full pool lacked. */
     missingProbes: number;
     /** Rays that skipped a missing probe and still deposited into a cascade above it. */
     depositsAboveAMissingProbe: number;
     /** Directions left out of the comparison because a ray was within `BIN_MARGIN` of their edge. */
     uncertainBins: number;
-    /** Directions of living probes compared after accumulating. */
+    /** Directions of living probes compared. */
     binsCompared: number;
     /** New probes whose slot held another probe's rays. */
     newProbesInUsedSlots: number;
@@ -424,12 +242,16 @@ interface FrameStats {
     mostRaysInABin: number;
 }
 
+/** Floats of what the frame's rays add to a direction, in the order of `SplitRcBinSums`. */
+const ADDED_RAYS = BIN_SUMS_FLOAT.rays;
+const ADDED_PASSED = BIN_SUMS_FLOAT.passed;
+const ADDED_RADIANCE = BIN_SUMS_FLOAT.radiance;
+
 /**
  * Checks a frame against the CPU functions (see the top of the file).
- * `previous` is what the probes held after the frame before, or null for a
- * first frame.
+ * `previous` is the frame before, or null for a first frame.
  */
-function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly Pixel[], camera: Vec3, state: FrameState, previous: LightState | null): FrameStats {
+function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly Pixel[], camera: Vec3, state: FrameState, previous: FrameState | null): FrameStats {
     const { settings, layout } = rig.store;
     const { history } = rig.deposits;
     const frameNumber = state.probes.frame;
@@ -444,8 +266,10 @@ function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly
         passedDeposits: new Array<number>(cascadeCount).fill(0),
         raysOnTwoLevels: 0,
         hitsAtIntervalEnds: new Array<number>(cascadeCount - 1).fill(0),
-        raysPastTheCap: 0,
+        veryBrightRays: 0,
+        veryDimRays: 0,
         raysDropped: 0,
+        raysAtTheBound: 0,
         missingProbes: 0,
         depositsAboveAMissingProbe: 0,
         uncertainBins: 0,
@@ -458,9 +282,9 @@ function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly
     };
 
     // ---- what the frame's rays should add ----
-    const expected = new Float64Array(binCount * depositWords);
+    const added = new Float64Array(binCount * sumFloats);
     const uncertain = new Uint8Array(binCount);
-    const expectedDeposited = new Uint32Array(layout.slots);
+    const raysOfProbe = new Uint32Array(layout.slots);
     for (let lane = 0; lane < state.sources.length; lane++) {
         const source = state.sources[lane];
         if (source === NO_RAY) continue;
@@ -470,14 +294,17 @@ function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly
         const rayBase = lane * rayFloats + RAY_FLOAT.direction;
         const direction: Vec3 = [state.rays[rayBase], state.rays[rayBase + 1], state.rays[rayBase + 2]];
         const resultBase = lane * resultFloats;
-        const radiance = [0, 1, 2].map((channel) => state.results[resultBase + RESULT_FLOAT.radiance + channel]);
+        const result = [0, 1, 2].map((channel) => state.results[resultBase + RESULT_FLOAT.radiance + channel]);
         const distance = state.results[resultBase + RESULT_FLOAT.distance];
-        if (![...radiance, distance].every(Number.isFinite)) {
+        if (![...result, distance].every(Number.isFinite)) {
             stats.raysDropped += 1;
             continue;
         }
-        const steps = radiance.map((channel) => radianceToSteps(channel, history));
-        if (radiance.some((channel) => channel > history.maxRadiance)) stats.raysPastTheCap += 1;
+        // Negative radiance takes no light away, and a ray adds no more than the bound that keeps sums finite.
+        const radiance = result.map((channel) => Math.min(Math.max(channel, 0), Math.fround(MAX_RAY_RADIANCE)));
+        if (result.some((channel) => channel > MAX_RAY_RADIANCE)) stats.raysAtTheBound += 1;
+        if (radiance.some((channel) => channel > 500)) stats.veryBrightRays += 1;
+        if (radiance.some((channel) => channel > 0 && channel < 1 / 16384)) stats.veryDimRays += 1;
 
         const levels = levelsOf(settings, surface.position, camera).filter(({ weight }) => weight > 0);
         if (levels.length === 2) stats.raysOnTwoLevels += 1;
@@ -498,7 +325,7 @@ function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly
                     continue;
                 }
                 if (missedBelow) stats.depositsAboveAMissingProbe += 1;
-                expectedDeposited[slotOffset + slot] += 1;
+                raysOfProbe[slotOffset + slot] += 1;
                 if (cascade === hitCascade) stats.radianceDeposits[cascade] += 1;
                 else stats.passedDeposits[cascade] += 1;
                 const firstOfProbe = binOffset + slot * bins - firstBin;
@@ -507,69 +334,54 @@ function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly
                 const candidates = candidateBins(direction, theta);
                 assert(candidates[0] === binOf(direction, theta), 'the first candidate bin should be the direction\'s own');
                 if (candidates.length > 1) for (const bin of candidates) uncertain[firstOfProbe + bin] = 1;
-                const base = (firstOfProbe + candidates[0]) * depositWords;
-                expected[base + BIN_DEPOSIT_WORD.rays] += 1;
+                const base = (firstOfProbe + candidates[0]) * sumFloats;
+                added[base + ADDED_RAYS] += 1;
                 if (cascade === hitCascade) {
-                    for (let channel = 0; channel < 3; channel++) expected[base + BIN_DEPOSIT_WORD.radiance + channel] += steps[channel];
+                    for (let channel = 0; channel < 3; channel++) added[base + ADDED_RADIANCE + channel] += radiance[channel];
                 } else {
-                    expected[base + BIN_DEPOSIT_WORD.passed] += 1;
+                    added[base + ADDED_PASSED] += 1;
                 }
             }
         }
     }
 
-    // ---- after the deposit: the frame's sums, and each probe's ray count ----
-    for (let bin = 0; bin < binCount; bin++) {
-        const base = bin * depositWords;
-        stats.mostRaysInABin = Math.max(stats.mostRaysInABin, expected[base + BIN_DEPOSIT_WORD.rays]);
-        if (uncertain[bin]) {
-            stats.uncertainBins += 1;
-            continue;
-        }
-        for (let word = 0; word < depositWords; word++) {
-            wrong.expect(state.binDeposits[base + word] === expected[base + word], () => `direction ${firstBin + bin}, word ${word} of the frame's sums: ${state.binDeposits[base + word]}, CPU ${expected[base + word]}`);
-        }
-    }
-    // The model above adds every ray; the GPU stops at the cap. These scenes must stay below it.
-    assert(stats.mostRaysInABin <= MAX_BIN_RAYS, `${what}: a direction got ${stats.mostRaysInABin} rays, more than the ${MAX_BIN_RAYS} this check can model`);
-    for (let probe = 0; probe < layout.slots; probe++) {
-        const deposited = state.probeLightAtDeposit[probe * lightWords + PROBE_LIGHT_WORD.deposited];
-        wrong.expect(deposited === expectedDeposited[probe], () => `probe slot ${probe} counts ${deposited} rays deposited, CPU ${expectedDeposited[probe]}`);
-    }
-    wrong.assertNone(`${what}: the frame's sums after the deposit`);
-
-    // ---- after accumulating: the history ----
-    wrong.expect(state.binDepositsAfter.every((word) => word === 0), () => 'the frame\'s sums are not empty after accumulating');
-    const { after } = state;
+    // ---- what every probe slot holds after the frame ----
     for (const [cascade, { slotOffset, capacity, binOffset, bins }] of layout.cascades.entries()) {
         for (let slot = 0; slot < capacity; slot++) {
             const probe = slotOffset + slot;
             const record = state.probes.cascades[cascade].record(slot);
             const alive = record.alive === frameNumber;
             const isNew = record.born === frameNumber;
-            const seenAt = probe * lightWords + PROBE_LIGHT_WORD.raysSeen;
-            const seenBefore = previous ? previous.probeLightFloats[seenAt] : 0;
-            wrong.expect(after.probeLightWords[probe * lightWords + PROBE_LIGHT_WORD.deposited] === 0, () => `probe slot ${probe}'s frame count is not empty after accumulating`);
-            if (alive) {
-                const seen = accumulateRaysSeen(isNew ? null : seenBefore, expectedDeposited[probe], history);
-                wrong.expect(isClose(after.probeLightFloats[seenAt], seen), () => `cascade ${cascade}, slot ${slot} has seen ${after.probeLightFloats[seenAt]} rays, CPU ${seen} (new: ${isNew}, before: ${seenBefore})`);
-                if (isNew && seenBefore > 0) stats.newProbesInUsedSlots += 1;
+            // A reset (the frame is 1 again) clears the probe records, and the rays seen with them.
+            const seenBefore = previous && frameNumber > 1 ? previous.raysSeen[probe] : 0;
+            const seen = state.raysSeen[probe];
+            if (!alive) {
+                wrong.expect(seen === seenBefore, () => `cascade ${cascade}, slot ${slot} holds no probe, but its rays seen changed from ${seenBefore} to ${seen}`);
+            } else if (isNew) {
+                // Whole numbers from nothing: exact.
+                wrong.expect(seen === raysOfProbe[probe], () => `cascade ${cascade}, slot ${slot} is new and has seen ${seen} rays, CPU ${raysOfProbe[probe]}`);
+                if (seenBefore > 0) stats.newProbesInUsedSlots += 1;
             } else {
-                wrong.expect(after.probeLightFloats[seenAt] === seenBefore, () => `cascade ${cascade}, slot ${slot} holds no probe, but its rays seen changed from ${seenBefore} to ${after.probeLightFloats[seenAt]}`);
+                const expected = ageRaysSeen(seenBefore, history) + raysOfProbe[probe];
+                wrong.expect(isClose(seen, expected), () => `cascade ${cascade}, slot ${slot} has seen ${seen} rays, CPU ${expected} (before: ${seenBefore})`);
             }
 
             const firstOfProbe = binOffset + slot * bins - firstBin;
             if (firstOfProbe < 0) continue;
             for (let bin = firstOfProbe; bin < firstOfProbe + bins; bin++) {
                 const base = bin * sumFloats;
+                stats.mostRaysInABin = Math.max(stats.mostRaysInABin, added[base + ADDED_RAYS]);
                 if (!alive) {
                     for (let float = 0; float < sumFloats; float++) {
                         const before = previous ? previous.binSumBits[base + float] : 0;
-                        wrong.expect(after.binSumBits[base + float] === before, () => `direction ${firstBin + bin} belongs to no probe, but its history changed`);
+                        wrong.expect(state.binSumBits[base + float] === before, () => `direction ${firstBin + bin} belongs to no probe, but its sums changed`);
                     }
                     continue;
                 }
-                if (uncertain[bin]) continue;
+                if (uncertain[bin]) {
+                    stats.uncertainBins += 1;
+                    continue;
+                }
                 stats.binsCompared += 1;
                 const held = !isNew && previous ? previous.binSums : null;
                 const before = held
@@ -582,25 +394,24 @@ function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly
                 if (before && before.rays > history.heldRays) stats.shrunkBins += 1;
                 else if (before && before.rays > 0) stats.heldBins += 1;
                 if (before && before.rays === history.heldRays) stats.binsAtTheHeldLimit += 1;
-                const depositBase = bin * depositWords;
-                const sums = accumulateBin(
-                    before,
-                    {
-                        radiance: [expected[depositBase + BIN_DEPOSIT_WORD.radiance], expected[depositBase + BIN_DEPOSIT_WORD.radiance + 1], expected[depositBase + BIN_DEPOSIT_WORD.radiance + 2]],
-                        passed: expected[depositBase + BIN_DEPOSIT_WORD.passed],
-                        rays: expected[depositBase + BIN_DEPOSIT_WORD.rays],
-                    },
-                    history,
-                );
-                const cpu = [sums.radiance[0], sums.radiance[1], sums.radiance[2], sums.passed, sums.rays];
-                const order = [BIN_SUMS_FLOAT.radiance, BIN_SUMS_FLOAT.radiance + 1, BIN_SUMS_FLOAT.radiance + 2, BIN_SUMS_FLOAT.passed, BIN_SUMS_FLOAT.rays];
-                order.forEach((float, index) => {
-                    wrong.expect(isClose(after.binSums[base + float], cpu[index]), () => `cascade ${cascade}, slot ${slot}, direction ${bin - firstOfProbe}, float ${float} of the history: ${after.binSums[base + float]}, CPU ${cpu[index]} (new: ${isNew}, rays before: ${before?.rays})`);
+                const aged = ageBin(before, history);
+                const cpu = [
+                    aged.radiance[0] + added[base + ADDED_RADIANCE],
+                    aged.radiance[1] + added[base + ADDED_RADIANCE + 1],
+                    aged.radiance[2] + added[base + ADDED_RADIANCE + 2],
+                    aged.passed + added[base + ADDED_PASSED],
+                    aged.rays + added[base + ADDED_RAYS],
+                ];
+                // The counts of a new probe are whole numbers from nothing: exact.
+                const exact = (float: number) => isNew && (float === BIN_SUMS_FLOAT.passed || float === BIN_SUMS_FLOAT.rays);
+                [BIN_SUMS_FLOAT.radiance, BIN_SUMS_FLOAT.radiance + 1, BIN_SUMS_FLOAT.radiance + 2, BIN_SUMS_FLOAT.passed, BIN_SUMS_FLOAT.rays].forEach((float, index) => {
+                    const gpu = state.binSums[base + float];
+                    wrong.expect(exact(float) ? gpu === cpu[index] : isClose(gpu, cpu[index]), () => `cascade ${cascade}, slot ${slot}, direction ${bin - firstOfProbe}, float ${float} of the sums: ${gpu}, CPU ${cpu[index]} (new: ${isNew}, rays before: ${before?.rays})`);
                 });
             }
         }
     }
-    wrong.assertNone(`${what}: the history after accumulating`);
+    wrong.assertNone(`${what}: the sums after the frame`);
     // The skipped directions must stay a small share, or the checks above cover little.
     assert(stats.uncertainBins < Math.max(binCount * 0.01, 1), `${what}: ${stats.uncertainBins} of ${binCount} directions left out as too close to a bin's edge`);
     return stats;
@@ -616,8 +427,10 @@ function addStats(total: FrameStats | null, frame: FrameStats): FrameStats {
         passedDeposits: sum(total.passedDeposits, frame.passedDeposits),
         raysOnTwoLevels: total.raysOnTwoLevels + frame.raysOnTwoLevels,
         hitsAtIntervalEnds: sum(total.hitsAtIntervalEnds, frame.hitsAtIntervalEnds),
-        raysPastTheCap: total.raysPastTheCap + frame.raysPastTheCap,
+        veryBrightRays: total.veryBrightRays + frame.veryBrightRays,
+        veryDimRays: total.veryDimRays + frame.veryDimRays,
         raysDropped: total.raysDropped + frame.raysDropped,
+        raysAtTheBound: total.raysAtTheBound + frame.raysAtTheBound,
         missingProbes: total.missingProbes + frame.missingProbes,
         depositsAboveAMissingProbe: total.depositsAboveAMissingProbe + frame.depositsAboveAMissingProbe,
         uncertainBins: total.uncertainBins + frame.uncertainBins,
@@ -646,12 +459,12 @@ async function roomChecks(device: GPUDevice, rayStride: number) {
         const home = asFloats([anchor[0], 0.9, anchor[2]]);
         const moved = asFloats([anchor[0] + 0.6, 0.9, anchor[2] + 0.35]);
         let total: FrameStats | null = null;
-        let previous: LightState | null = null;
+        let previous: FrameState | null = null;
         for (const [index, camera] of [home, home, home, moved, moved, home, home].entries()) {
             const pixels = seenFrom(rig.store.settings, surfaces, camera);
             const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 100 * rayStride + index });
             total = addStats(total, checkFrame(`room, stride ${rayStride}, frame ${index + 1}`, rig, screen, pixels, camera, state, previous));
-            previous = state.after;
+            previous = state;
         }
         assert(total, 'the room ran no frames');
         // The scene must reach every case the check is there for.
@@ -660,8 +473,9 @@ async function roomChecks(device: GPUDevice, rayStride: number) {
         assert(total.passedDeposits.slice(0, last).every((count) => count > 0), `some cascade below the last saw no ray pass: ${total.passedDeposits}`);
         assert(total.passedDeposits[last] === 0, `${total.passedDeposits[last]} rays "passed" the last cascade, which has no far end`);
         assert(total.raysOnTwoLevels > 0, 'no ray was deposited into two levels of detail');
-        assert(total.raysPastTheCap > 0, 'no ray was brighter than the cap');
+        assert(total.veryBrightRays > 0 && total.veryDimRays > 0, `the rays should include very bright and very dim ones: ${total.veryBrightRays} and ${total.veryDimRays}`);
         assert(total.raysDropped > 0, 'no ray had a result that was not a finite number');
+        assert(total.raysAtTheBound > 0, 'no ray was brighter than the bound that keeps sums finite');
         assert(total.newProbesInUsedSlots > 0, 'no new probe took a slot another probe had left');
         assert(total.heldBins > 0 && total.shrunkBins > 0, `the history should hold some directions and shrink others: ${total.heldBins} held, ${total.shrunkBins} shrunk`);
         assert(total.binsAtTheHeldLimit > 0, 'no direction held exactly the rays that may be held');
@@ -677,7 +491,7 @@ async function roomChecks(device: GPUDevice, rayStride: number) {
 // Scene 2: the paper's rule, case by case
 // ---------------------------------------------------------------------------
 
-/** The frame's sums of one cascade, added over all its directions. */
+/** One cascade's sums, added over all the directions of its living probes. */
 interface CascadeTotals {
     radiance: [number, number, number];
     passed: number;
@@ -685,57 +499,68 @@ interface CascadeTotals {
 }
 
 function cascadeTotals(rig: Rig, state: FrameState): CascadeTotals[] {
-    return rig.store.layout.cascades.map(({ binOffset, capacity, bins }) => {
+    return rig.store.layout.cascades.map(({ binOffset, capacity, bins }, cascade) => {
         const totals: CascadeTotals = { radiance: [0, 0, 0], passed: 0, rays: 0 };
-        for (let bin = binOffset; bin < binOffset + capacity * bins; bin++) {
-            const base = (bin - state.firstBin) * depositWords;
-            for (let channel = 0; channel < 3; channel++) totals.radiance[channel] += state.binDeposits[base + BIN_DEPOSIT_WORD.radiance + channel];
-            totals.passed += state.binDeposits[base + BIN_DEPOSIT_WORD.passed];
-            totals.rays += state.binDeposits[base + BIN_DEPOSIT_WORD.rays];
+        for (let slot = 0; slot < capacity; slot++) {
+            // A slot without a probe still holds the sums of the probe it last had.
+            if (state.probes.cascades[cascade].record(slot).alive !== state.probes.frame) continue;
+            for (let bin = 0; bin < bins; bin++) {
+                const base = (binOffset + slot * bins + bin - state.firstBin) * sumFloats;
+                for (let channel = 0; channel < 3; channel++) totals.radiance[channel] += state.binSums[base + BIN_SUMS_FLOAT.radiance + channel];
+                totals.passed += state.binSums[base + BIN_SUMS_FLOAT.passed];
+                totals.rays += state.binSums[base + BIN_SUMS_FLOAT.rays];
+            }
         }
         return totals;
     });
 }
 
 /** What a group of rays with one result must add to the cascades, by the paper's rule (section 5). */
-function addGroup(expected: CascadeTotals[], rays: number, result: Result, hitCascade: number, history: SplitRcHistorySettings): void {
+function addGroup(expected: CascadeTotals[], rays: number, result: Result, hitCascade: number): void {
     expected.forEach((totals, cascade) => {
         // A nearer cascade saw the ray pass. The hit's cascade gets its radiance. A farther one learns nothing.
         if (cascade > hitCascade) return;
         totals.rays += rays;
         if (cascade < hitCascade) totals.passed += rays;
-        else for (let channel = 0; channel < 3; channel++) totals.radiance[channel] += rays * radianceToSteps(result[channel], history);
+        else for (let channel = 0; channel < 3; channel++) totals.radiance[channel] += rays * Math.fround(result[channel]);
     });
+}
+
+/** Whether the cascades' sums are what the rule gives: ray counts exactly, radiance to the tolerance. */
+function totalsMatch(totals: CascadeTotals[], expected: CascadeTotals[]): boolean {
+    return totals.every(
+        (cascade, index) =>
+            cascade.rays === expected[index].rays &&
+            cascade.passed === expected[index].passed &&
+            cascade.radiance.every((channel, at) => isClose(channel, expected[index].radiance[at])),
+    );
 }
 
 /**
  * After a first frame in which every ray had the same result: every
- * direction that got rays holds that result's interval, exactly.
+ * direction that got rays holds that result's interval.
  */
 function expectUniformHistory(what: string, rig: Rig, state: FrameState, result: Result, hitCascade: number): void {
     const { layout } = rig.store;
-    const { history } = rig.deposits;
-    const steps = radianceSteps(history.maxRadiance);
-    const stored = [0, 1, 2].map((channel) => radianceToSteps(result[channel], history) / steps);
     const wrong = new Mismatches();
     for (const [cascade, { slotOffset, capacity, binOffset, bins }] of layout.cascades.entries()) {
         for (let slot = 0; slot < capacity; slot++) {
             if (state.probes.cascades[cascade].record(slot).alive !== state.probes.frame) continue;
-            const seen = state.after.probeLightFloats[(slotOffset + slot) * lightWords + PROBE_LIGHT_WORD.raysSeen];
+            const seen = state.raysSeen[slotOffset + slot];
             let raysOfProbe = 0;
             for (let bin = 0; bin < bins; bin++) {
                 const base = (binOffset + slot * bins + bin - state.firstBin) * sumFloats;
-                const rays = state.after.binSums[base + BIN_SUMS_FLOAT.rays];
+                const rays = state.binSums[base + BIN_SUMS_FLOAT.rays];
                 raysOfProbe += rays;
                 if (rays === 0) continue;
-                const radiance = [0, 1, 2].map((channel) => state.after.binSums[base + BIN_SUMS_FLOAT.radiance + channel] / rays);
-                const transmittance = state.after.binSums[base + BIN_SUMS_FLOAT.passed] / rays;
+                const radiance = [0, 1, 2].map((channel) => state.binSums[base + BIN_SUMS_FLOAT.radiance + channel] / rays);
+                const transmittance = state.binSums[base + BIN_SUMS_FLOAT.passed] / rays;
                 const where = `${what}: cascade ${cascade}, slot ${slot}, direction ${bin}`;
                 if (cascade < hitCascade) {
                     wrong.expect(transmittance === 1 && radiance.every((channel) => channel === 0), () => `${where} is before the hit: transmittance ${transmittance}, radiance ${radiance}`);
                 } else {
                     wrong.expect(transmittance === 0, () => `${where} holds the hit: transmittance ${transmittance}`);
-                    wrong.expect(radiance.every((channel, index) => isClose(channel, stored[index])), () => `${where} holds the hit: radiance ${radiance}, expected ${stored}`);
+                    wrong.expect(radiance.every((channel, index) => isClose(channel, Math.fround(result[index]))), () => `${where} holds the hit: radiance ${radiance}, expected ${result.slice(0, 3)}`);
                 }
             }
             // A probe's rays seen is the rays of all its directions; beyond the hit there are none.
@@ -750,7 +575,6 @@ async function ruleChecks(device: GPUDevice) {
     const rig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 1024 });
     const screen = new TestScreen(device, 48, 48);
     const { settings, layout } = rig.store;
-    const { history } = rig.deposits;
     const last = settings.cascades - 1;
     try {
         // A floor of 12 x 12 first-cascade cells of the first level, a pixel every quarter cell.
@@ -765,7 +589,8 @@ async function ruleChecks(device: GPUDevice) {
             }
         }
         const cases: string[] = [];
-        let previous: LightState | null = null;
+        let previous: FrameState | null = null;
+        const noTotals = (): CascadeTotals[] => layout.cascades.map(() => ({ radiance: [0, 0, 0], passed: 0, rays: 0 }));
         // From 0.3 m above the floor every pixel is in the first level alone; from 2.6 m, in the third.
         for (const [level, height] of [[0, 0.3], [2, 2.6]] as const) {
             const camera = asFloats([corner[0] + 0.75, height, corner[2] + 0.75]);
@@ -783,21 +608,20 @@ async function ruleChecks(device: GPUDevice) {
             };
 
             const run = async (what: string, rule: FixtureRule) => {
-                // Every case starts from nothing: after a reset every probe is new, so its history
-                // is the frame's rays alone. Slots the case leaves empty keep the case before's sums.
+                // Every case starts from nothing: after a reset every probe is new, so its sums are
+                // the frame's rays alone. Slots the case leaves empty keep the case before's sums.
                 rig.store.reset();
                 const state = await runFrame(rig, screen, pixels, camera, rule);
                 const stats = checkFrame(`level ${level}, ${what}`, rig, screen, pixels, camera, state, previous);
-                previous = state.after;
+                previous = state;
                 assert(stats.rays === pixels.length && stats.missingProbes === 0, `level ${level}, ${what}: ${stats.rays} rays for ${pixels.length} pixels, ${stats.missingProbes} probes missing`);
                 cases.push(`level ${level}, ${what}`);
                 return state;
             };
             const expectTotals = (what: string, state: FrameState, expected: CascadeTotals[]) => {
                 const totals = cascadeTotals(rig, state);
-                assert(JSON.stringify(totals) === JSON.stringify(expected), `level ${level}, ${what}: the cascades' sums are ${JSON.stringify(totals)}, the paper's rule gives ${JSON.stringify(expected)}`);
+                assert(totalsMatch(totals, expected), `level ${level}, ${what}: the cascades' sums are ${JSON.stringify(totals)}, the paper's rule gives ${JSON.stringify(expected)}`);
             };
-            const noTotals = (): CascadeTotals[] => layout.cascades.map(() => ({ radiance: [0, 0, 0], passed: 0, rays: 0 }));
 
             // Every ray the same: (name, result, the cascade the paper's rule gives the hit to).
             const uniform: [string, Result, number][] = [
@@ -815,7 +639,7 @@ async function ruleChecks(device: GPUDevice) {
             for (const [what, result, hitCascade] of uniform) {
                 const state = await run(what, { kind: 'uniform', result });
                 const expected = noTotals();
-                addGroup(expected, pixels.length, result, hitCascade, history);
+                addGroup(expected, pixels.length, result, hitCascade);
                 expectTotals(what, state, expected);
                 expectUniformHistory(`level ${level}, ${what}`, rig, state, result, hitCascade);
             }
@@ -830,8 +654,8 @@ async function ruleChecks(device: GPUDevice) {
             }
             assert(raysTowardsX > pixels.length * 0.3 && raysTowardsX < pixels.length * 0.7, `${raysTowardsX} of ${pixels.length} rays point towards +x`);
             const expected = noTotals();
-            addGroup(expected, raysTowardsX, towardsX, 0, history);
-            addGroup(expected, pixels.length - raysTowardsX, away, 2, history);
+            addGroup(expected, raysTowardsX, towardsX, 0);
+            addGroup(expected, pixels.length - raysTowardsX, away, 2);
             expectTotals('rays split between a near and a far surface', state, expected);
         }
 
@@ -855,12 +679,12 @@ async function ruleChecks(device: GPUDevice) {
             rig.store.reset();
             const state = await runFrame(rig, screen, pixels, camera, { kind: 'uniform', result });
             const stats = checkFrame(`two levels, ${what}`, rig, screen, pixels, camera, state, previous);
-            previous = state.after;
+            previous = state;
             assert(stats.rays === blended.length && stats.raysOnTwoLevels === blended.length && stats.missingProbes === 0, `two levels, ${what}: ${stats.rays} rays, ${stats.raysOnTwoLevels} on two levels, for ${blended.length} pixels`);
-            const expected: CascadeTotals[] = layout.cascades.map(() => ({ radiance: [0, 0, 0], passed: 0, rays: 0 }));
-            for (const hitCascade of hitCascades) addGroup(expected, blended.length, result, hitCascade, history);
+            const expected = noTotals();
+            for (const hitCascade of hitCascades) addGroup(expected, blended.length, result, hitCascade);
             const totals = cascadeTotals(rig, state);
-            assert(JSON.stringify(totals) === JSON.stringify(expected), `two levels, ${what}: the cascades' sums are ${JSON.stringify(totals)}, the paper's rule in both levels gives ${JSON.stringify(expected)}`);
+            assert(totalsMatch(totals, expected), `two levels, ${what}: the cascades' sums are ${JSON.stringify(totals)}, the paper's rule in both levels gives ${JSON.stringify(expected)}`);
             cases.push(`two levels, ${what}`);
         }
         return { cases: cases.length, raysPerCase: surfaces.length };
@@ -871,14 +695,20 @@ async function ruleChecks(device: GPUDevice) {
 }
 
 // ---------------------------------------------------------------------------
-// Scene 3: more rays than a direction's sums can hold
+// Scene 3: 65,536 rays into one probe at once
 // ---------------------------------------------------------------------------
 
-async function capChecks(device: GPUDevice) {
+/**
+ * How far a sum of thousands of additions in any order may be from the count
+ * times the value, for a value floats can't add exactly. Most of the scene's
+ * values are whole eighths, whose sums are exact and compared exactly.
+ */
+const FLOOD_TOLERANCE = 1e-3;
+
+async function floodChecks(device: GPUDevice) {
     const rig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 1024 });
     const screen = new TestScreen(device, 256, 256);
     const { settings, layout } = rig.store;
-    const { history } = rig.deposits;
     const last = settings.cascades - 1;
     try {
         const camera = asFloats([0.6, 0.3, -0.9]);
@@ -891,69 +721,58 @@ async function capChecks(device: GPUDevice) {
         assert(pixelProbes(settings, pixels, camera).size === 1, 'the pixels should share one first-cascade probe');
         const rayCount = pixels.length;
         const ends = intervalEnds(settings, 0);
-        const flooded: Record<string, number[]> = {};
+        const mostRaysInADirection: Record<string, number[]> = {};
 
         // A miss, which passes three cascades and lights the last; and a hit in the first interval
-        // twice as bright as the cap, with one channel below half a step.
+        // with one channel far brighter than the old cap of 500 and one far dimmer than its step.
         const cases: [string, Result, number][] = [
-            ['sky', [0.4, 0.2, 0.1, -1], last],
-            ['bright', [1000, 0.5, 0.00002, ends[0] * 0.25], 0],
+            ['sky', [0.5, 0.25, 0.125, -1], last],
+            ['bright and dim', [1000, 0.5, 0.00002, ends[0] * 0.25], 0],
         ];
         for (const [what, result, hitCascade] of cases) {
             rig.store.reset();
             const state = await runFrame(rig, screen, pixels, camera, { kind: 'uniform', result });
-            const steps = [0, 1, 2].map((channel) => radianceToSteps(result[channel], history));
             const wrong = new Mismatches();
-            flooded[what] = [];
+            mostRaysInADirection[what] = [];
             for (const [cascade, { slotOffset, capacity, binOffset, bins }] of layout.cascades.entries()) {
                 let probes = 0;
-                let directionsPastTheCap = 0;
+                let most = 0;
                 for (let slot = 0; slot < capacity; slot++) {
                     if (state.probes.cascades[cascade].record(slot).alive !== state.probes.frame) continue;
                     probes += 1;
-                    const light = (slotOffset + slot) * lightWords;
-                    const reached = cascade <= hitCascade;
                     let raysOfProbe = 0;
                     for (let bin = 0; bin < bins; bin++) {
-                        const index = binOffset + slot * bins + bin;
-                        const word = (offset: number) => state.binDeposits[index * depositWords + offset];
-                        const rays = word(BIN_DEPOSIT_WORD.rays);
+                        const base = (binOffset + slot * bins + bin) * sumFloats;
+                        const rays = state.binSums[base + BIN_SUMS_FLOAT.rays];
+                        const passed = state.binSums[base + BIN_SUMS_FLOAT.passed];
                         raysOfProbe += rays;
-                        if (rays > MAX_BIN_RAYS) directionsPastTheCap += 1;
-                        // Only the first MAX_BIN_RAYS rays count, in the frame's sums and in the history.
-                        const counted = Math.min(rays, MAX_BIN_RAYS);
+                        most = Math.max(most, rays);
                         const where = `${what}: cascade ${cascade}, direction ${bin} with ${rays} rays`;
-                        const expectedPassed = cascade < hitCascade ? counted : 0;
-                        wrong.expect(word(BIN_DEPOSIT_WORD.passed) === expectedPassed, () => `${where}: ${word(BIN_DEPOSIT_WORD.passed)} passed, expected ${expectedPassed}`);
+                        wrong.expect(Number.isInteger(rays), () => `${where}: not a whole number of rays`);
+                        // Counts are whole numbers, and adding 1 is exact: no ray may be lost or counted twice.
+                        const expectedPassed = cascade < hitCascade ? rays : 0;
+                        wrong.expect(passed === expectedPassed, () => `${where}: ${passed} passed, expected ${expectedPassed}`);
                         for (let channel = 0; channel < 3; channel++) {
-                            const expectedSum = cascade === hitCascade ? counted * steps[channel] : 0;
-                            wrong.expect(word(BIN_DEPOSIT_WORD.radiance + channel) === expectedSum, () => `${where}: channel ${channel} sums to ${word(BIN_DEPOSIT_WORD.radiance + channel)}, expected ${expectedSum}`);
-                        }
-                        const sums = index * sumFloats;
-                        wrong.expect(state.after.binSums[sums + BIN_SUMS_FLOAT.rays] === counted, () => `${where}: the history holds ${state.after.binSums[sums + BIN_SUMS_FLOAT.rays]} rays, expected ${counted}`);
-                        if (counted > 0 && cascade === hitCascade) {
-                            const red = state.after.binSums[sums + BIN_SUMS_FLOAT.radiance] / counted;
-                            const stored = steps[0] / radianceSteps(history.maxRadiance);
-                            wrong.expect(isClose(red, stored), () => `${where}: the history's mean red is ${red}, expected ${stored}`);
+                            const sum = state.binSums[base + BIN_SUMS_FLOAT.radiance + channel];
+                            const expectedSum = cascade === hitCascade ? rays * Math.fround(result[channel]) : 0;
+                            // Thousands of whole eighths add up exactly in a float, in any order: a lost add would show.
+                            const exact = Number.isInteger(result[channel] * 8);
+                            wrong.expect(exact ? sum === expectedSum : isClose(sum, expectedSum, FLOOD_TOLERANCE), () => `${where}: channel ${channel} sums to ${sum}, expected ${expectedSum}`);
                         }
                     }
-                    // Every ray is counted for its probe, also those past a direction's cap.
-                    const expectedRays = reached ? rayCount : 0;
+                    // Every ray is in exactly one direction of the probe, and counted once for the probe.
+                    const expectedRays = cascade <= hitCascade ? rayCount : 0;
                     wrong.expect(raysOfProbe === expectedRays, () => `${what}: cascade ${cascade}'s directions count ${raysOfProbe} rays, expected ${expectedRays}`);
-                    wrong.expect(state.probeLightAtDeposit[light + PROBE_LIGHT_WORD.deposited] === expectedRays, () => `${what}: cascade ${cascade}'s probe counts ${state.probeLightAtDeposit[light + PROBE_LIGHT_WORD.deposited]} rays, expected ${expectedRays}`);
-                    wrong.expect(state.after.probeLightFloats[light + PROBE_LIGHT_WORD.raysSeen] === expectedRays, () => `${what}: cascade ${cascade}'s probe has seen ${state.after.probeLightFloats[light + PROBE_LIGHT_WORD.raysSeen]} rays, expected ${expectedRays}`);
+                    wrong.expect(state.raysSeen[slotOffset + slot] === expectedRays, () => `${what}: cascade ${cascade}'s probe has seen ${state.raysSeen[slotOffset + slot]} rays, expected ${expectedRays}`);
                 }
                 wrong.expect(probes === 1, () => `${what}: cascade ${cascade} has ${probes} probes for one cell`);
-                flooded[what].push(directionsPastTheCap);
+                mostRaysInADirection[what].push(most);
             }
-            wrong.expect(state.binDepositsAfter.every((word) => word === 0), () => `${what}: the frame's sums are not empty after accumulating`);
-            wrong.assertNone(`more rays than a direction holds, ${what}`);
-            assert(flooded[what][0] > 0, `${what}: no direction of the first cascade got more than ${MAX_BIN_RAYS} rays`);
+            wrong.assertNone(`65,536 rays into one probe, ${what}`);
+            // The scene must really crowd a sum: thousands of rays on one direction of the first cascade.
+            assert(mostRaysInADirection[what][0] > 2000, `${what}: the busiest first-cascade direction got only ${mostRaysInADirection[what][0]} rays`);
         }
-        // The largest sum the cap allows: MAX_BIN_RAYS rays at the cap.
-        const largestSum = MAX_BIN_RAYS * radianceToSteps(history.maxRadiance, history);
-        assert(largestSum <= 2 ** 32 - 1 && largestSum > 2 ** 31, `the largest sum is ${largestSum}`);
-        return { rays: rayCount, directionsPastTheCapPerCascade: flooded, largestSum };
+        return { rays: rayCount, mostRaysInADirectionPerCascade: mostRaysInADirection };
     } finally {
         screen.destroy();
         disposeRig(rig);
@@ -984,11 +803,11 @@ async function fullPoolChecks(device: GPUDevice) {
             });
         }
         let total: FrameStats | null = null;
-        let previous: LightState | null = null;
+        let previous: FrameState | null = null;
         for (const frame of [1, 2]) {
             const state = await runFrame(rig, sparse, pixels, camera, { kind: 'mixed', seed: 40 + frame });
             total = addStats(total, checkFrame(`a full second cascade, frame ${frame}`, rig, sparse, pixels, camera, state, previous));
-            previous = state.after;
+            previous = state;
         }
         assert(total && total.missingProbes > 0, 'no ray lacked a probe');
         assert(total.depositsAboveAMissingProbe > 0, 'no ray deposited above a missing probe');
@@ -1024,14 +843,14 @@ async function resizeChecks(device: GPUDevice) {
     const camera = asFloats([anchor[0], 0.9, anchor[2]]);
     try {
         const rays: number[] = [];
-        let previous: LightState | null = null;
+        let previous: FrameState | null = null;
         for (const [index, [width, height]] of [[96, 64], [61, 37], [130, 70]].entries()) {
             const screen = new TestScreen(device, width, height);
             try {
                 const pixels = seenFrom(rig.store.settings, roomSurfaces(anchor, width, height), camera);
                 const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 60 + index });
                 const stats = checkFrame(`resized to ${width} x ${height}`, rig, screen, pixels, camera, state, previous);
-                previous = state.after;
+                previous = state;
                 rays.push(stats.rays);
             } finally {
                 screen.destroy();
@@ -1061,13 +880,11 @@ function denseFloor(settings: SplitRcSettings, width: number, height: number, ca
 
 async function defaultSizeChecks(defaultDevice: GPUDevice) {
     const settings = resolveSplitRcSettings();
-    const layout = splitRcLayout(settings);
-    const bytes = depositBufferBytes(layout);
-    const largest = Math.max(...Object.values(bytes));
+    const needed = binSumsBytes(splitRcLayout(settings));
 
-    // On a device with the standard limits the storage doesn't fit, and creating it must say so.
+    // On a device with the standard limits the sums don't fit one binding, and creating them must say so.
     let refusal = 'not tried: the test device already binds buffers this large';
-    if (defaultDevice.limits.maxStorageBufferBindingSize < largest) {
+    if (defaultDevice.limits.maxStorageBufferBindingSize < needed) {
         const store = await SplitRcProbes.create(defaultDevice);
         const rays = await SplitRcRays.create(defaultDevice, store);
         try {
@@ -1076,7 +893,7 @@ async function defaultSizeChecks(defaultDevice: GPUDevice) {
                 (thrown: unknown) => thrown,
             );
             assert(error instanceof GILimitError, `creating the default deposits on a device with standard limits should throw a GILimitError, got ${String(error)}`);
-            assert(error.limit === 'maxStorageBufferBindingSize' && error.needed === largest, `the error asks for ${error.limit} = ${error.needed}, expected maxStorageBufferBindingSize = ${largest}`);
+            assert(error.limit === 'maxStorageBufferBindingSize' && error.needed === needed, `the error asks for ${error.limit} = ${error.needed}, expected maxStorageBufferBindingSize = ${needed}`);
             refusal = error.message;
         } finally {
             rays.dispose();
@@ -1086,10 +903,10 @@ async function defaultSizeChecks(defaultDevice: GPUDevice) {
 
     const adapter = await navigator.gpu.requestAdapter();
     assert(adapter, 'no adapter for the default-size device');
-    if (adapter.limits.maxStorageBufferBindingSize < largest || adapter.limits.maxBufferSize < largest) {
-        return { refusal, skipped: `this adapter binds at most ${adapter.limits.maxStorageBufferBindingSize} bytes; the default settings need ${largest}` };
+    if (adapter.limits.maxStorageBufferBindingSize < needed || adapter.limits.maxBufferSize < needed) {
+        return { refusal, skipped: `this adapter binds at most ${adapter.limits.maxStorageBufferBindingSize} bytes; the default settings need ${needed}` };
     }
-    const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: largest, maxBufferSize: largest } });
+    const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: needed, maxBufferSize: needed } });
     const errors = watchDevice(device);
     try {
         const rig = await createRig(device, {});
@@ -1097,21 +914,21 @@ async function defaultSizeChecks(defaultDevice: GPUDevice) {
         try {
             const camera = asFloats([12.3, 1.6, -4.1]);
             const pixels = denseFloor(settings, screen.width, screen.height, camera);
-            // Only the last cascade's directions are read back (62 MB of each buffer's 165): they sit at the buffers' far end.
+            // Only the last cascade's directions are read back (59 of the buffer's 157 MiB): they sit at its far end.
             const lastCascade = settings.cascades - 1;
             let total: FrameStats | null = null;
-            let previous: LightState | null = null;
+            let previous: FrameState | null = null;
             for (const frame of [1, 2]) {
                 const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 70 + frame }, lastCascade);
                 total = addStats(total, checkFrame(`default settings, frame ${frame}`, rig, screen, pixels, camera, state, previous));
-                previous = state.after;
+                previous = state;
             }
             assert(total && total.rays > 40000 && total.radianceDeposits[lastCascade] > 0, 'the default-size frames deposited too little');
             await drainDevice(device);
             assert(errors.length === 0, `the default-size device reported: ${errors.join(' | ')}`);
             return {
                 refusal,
-                megabytesPerBuffer: Object.fromEntries(Object.entries(bytes).map(([name, size]) => [name, size / 2 ** 20])),
+                binSumsMegabytes: needed / 2 ** 20,
                 megabytes: rig.deposits.bytes / 2 ** 20,
                 rays: total.rays,
                 lastCascadeDirectionsCompared: total.binsCompared,
@@ -1215,10 +1032,10 @@ await runGpuTest(async ({ device }) => {
     const room = await roomChecks(device, 1);
     const roomEveryThirdPixel = await roomChecks(device, 3);
     const rule = await ruleChecks(device);
-    const cap = await capChecks(device);
+    const flood = await floodChecks(device);
     const fullPools = await fullPoolChecks(device);
     const resize = await resizeChecks(device);
     const defaultSize = await defaultSizeChecks(device);
     const dispatch = await dispatchChecks(device);
-    return { room, roomEveryThirdPixel, rule, cap, fullPools, resize, defaultSize, dispatch, floatTolerance: FLOAT_TOLERANCE, binMargin: BIN_MARGIN };
+    return { room, roomEveryThirdPixel, rule, flood, fullPools, resize, defaultSize, dispatch, floatTolerance: FLOAT_TOLERANCE, binMargin: BIN_MARGIN };
 });

@@ -39,8 +39,8 @@ export const FRAME_OFFSET = { camera: 0, frame: 12, jitter: 16 } as const;
 /** Bytes of a probe's record (`SplitRcProbe`). */
 export const PROBE_BYTES = 32;
 
-/** Word (4-byte) offsets of `SplitRcProbe`'s fields, for code that reads the records back. */
-export const PROBE_WORD = { cell: 0, level: 3, born: 4, alive: 5, expiry: 6 } as const;
+/** Word (4-byte) offsets of `SplitRcProbe`'s fields, for code that reads the records back. `raysSeen` holds a float's bits. */
+export const PROBE_WORD = { cell: 0, level: 3, born: 4, alive: 5, expiry: 6, raysSeen: 7 } as const;
 
 /**
  * What the rebuild counts, per cascade and per frame. Read back as
@@ -100,6 +100,9 @@ const SPLIT_RC_SLOT_OFFSET = ${of((cascade) => cascade.slotOffset)};
 // A probe's directions follow each other: slot × directions from the cascade's first.
 const SPLIT_RC_BINS = ${of((cascade) => cascade.bins)};
 const SPLIT_RC_BIN_OFFSET = ${of((cascade) => cascade.binOffset)};
+// Per cascade: the values a probe stores after the merge, and the first value of its first probe.
+const SPLIT_RC_MERGED_VALUES = ${of((cascade) => cascade.mergedValues)};
+const SPLIT_RC_MERGED_OFFSET = ${of((cascade) => cascade.mergedOffset)};
 `;
 }
 
@@ -132,6 +135,10 @@ struct SplitRcProbe {
     alive: u32,
     // The last frame the probe stays without a pixel asking for it. Only first-cascade probes use it.
     expiry: atomic<u32>,
+    // The rays deposited into the probe over the frames, shrinking by the history's decay: a float,
+    // kept as its bits so that rays can add to it atomically (wgsl/deposits.ts). The merge and the
+    // shading weigh a probe by it. It lives here, in the record's spare word, to save a buffer.
+    raysSeen: atomic<u32>,
 }
 
 const SPLIT_RC_NO_SLOT = ${NO_SLOT}u;
@@ -209,6 +216,11 @@ fn splitRcProbeIndex(cascade: u32, slot: u32) -> u32 {
 // Whether a slot of a cascade holds a probe this frame.
 fn splitRcIsAlive(cascade: u32, slot: u32) -> bool {
     return splitRcProbes[splitRcProbeIndex(cascade, slot)].alive == splitRcFrame.frame;
+}
+
+// The rays a probe has seen, see SplitRcProbe.
+fn splitRcRaysSeen(cascade: u32, slot: u32) -> f32 {
+    return bitcast<f32>(atomicLoad(&splitRcProbes[splitRcProbeIndex(cascade, slot)].raysSeen));
 }
 
 // Keeps a first-cascade probe for \`frames\` frames, counting this one, even if no pixel asks for it
@@ -414,6 +426,8 @@ fn assignSlots(@builtin(global_invocation_id) id: vec3u) {
     if (isNew) {
         splitRcProbes[index].born = splitRcFrame.frame;
         atomicStore(&splitRcProbes[index].expiry, 0u);
+        // A new probe has seen no rays: the bits of 0.0.
+        atomicStore(&splitRcProbes[index].raysSeen, 0u);
     }
     splitRcTableSlots[entry] = slot;
     atomicAdd(&splitRcCounters[counterIndex(COUNTER_PROBES, cascade, false)], 1u);

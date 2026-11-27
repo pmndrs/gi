@@ -131,6 +131,8 @@ export interface ProbeRecord extends Probe {
     born: number;
     alive: number;
     expiry: number;
+    /** The rays the probe has seen (a float; the deposit passes write it). */
+    raysSeen: number;
 }
 
 export interface CascadeState {
@@ -154,6 +156,7 @@ export async function readState(device: GPUDevice, store: SplitRcProbes): Promis
         await Promise.all([buffers.tableKeys, buffers.tableSlots, buffers.probes, buffers.freeList, buffers.counters].map((buffer) => readBuffer(device, buffer)))
     ).map((bytes) => new Uint32Array(bytes));
     const signedProbes = new Int32Array(probes.buffer);
+    const floatProbes = new Float32Array(probes.buffer);
     const probeWords = PROBE_BYTES / 4;
     // A frame's tables and counters are at the half its number's lowest bit names.
     const half = frame & 1;
@@ -182,6 +185,7 @@ export async function readState(device: GPUDevice, store: SplitRcProbes): Promis
                         born: probes[base + PROBE_WORD.born],
                         alive: probes[base + PROBE_WORD.alive],
                         expiry: probes[base + PROBE_WORD.expiry],
+                        raysSeen: floatProbes[base + PROBE_WORD.raysSeen],
                     };
                 },
             };

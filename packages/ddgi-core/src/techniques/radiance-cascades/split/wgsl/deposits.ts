@@ -12,16 +12,23 @@
  * no far end and takes the sky's radiance.
  *
  * Two passes, in the order `deposits.ts` runs them:
- * 1. every ray adds itself to its directions' sums for this frame. WGSL adds
- *    atomically only to integers, so radiance is summed in whole steps
- *    (`radianceSteps()` in `history.ts`);
- * 2. every direction of every living probe folds the frame's sums into its
- *    history, and empties them for the next frame. `history.ts` has the
- *    rule and its reasons.
+ * 1. every direction of every living probe ages: its sums shrink by the
+ *    decay unless they are held, and a probe new in its slot starts empty
+ *    (`history.ts` has the rule and its reasons);
+ * 2. every ray adds itself to its directions' sums ("atomically add the
+ *    radiance and transmittance contributions, and increment the count",
+ *    section 5).
+ *
+ * The sums are floats, and many rays add to one sum at once. WGSL has atomic
+ * adds for integers only, so a sum is kept as a float's bits in an integer
+ * and added to with compare-and-swap: read the bits, add as floats, write
+ * back if no other ray wrote in between, else try again. The rays add
+ * straight into the history this way, with no second copy of it for the
+ * frame.
  */
 
 import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatch.ts';
-import { MAX_BIN_RAYS, radianceSteps, type SplitRcHistorySettings } from '../history.ts';
+import type { SplitRcHistorySettings } from '../history.ts';
 import { wgslFloat } from './math.ts';
 import { splitRcPassWgsl, splitRcScreenWgsl } from './probes.ts';
 import { SPLIT_RC_RAY_WGSL } from './rays.ts';
@@ -31,29 +38,30 @@ export const DEPOSIT_GROUP = { probes: 0, pass: 1, light: 2, screen: 3 } as cons
 
 /**
  * Bindings of the group with the deposit passes' own data. The pass that
- * deposits binds the first five, the pass that accumulates the last three:
- * a pipeline may bind eight storage buffers in all, and group 0 has three.
+ * ages the history binds only the sums.
  */
-export const LIGHT_GROUP_BINDING = { rays: 0, raySources: 1, results: 2, binDeposits: 3, probeLight: 4, binSums: 5 } as const;
+export const LIGHT_GROUP_BINDING = { binSums: 0, rays: 1, raySources: 2, results: 3 } as const;
 
-/** Bytes of what a frame adds to a direction (`SplitRcBinDeposit`), and the word offsets of its fields. */
-export const BIN_DEPOSIT_BYTES = 20;
-export const BIN_DEPOSIT_WORD = { radiance: 0, passed: 3, rays: 4 } as const;
-
-/** Bytes of a direction's history (`SplitRcBinSums`), and the float offsets of its fields. */
+/** Bytes of a direction's sums: five floats. `BIN_SUMS_FLOAT` gives the float offsets of its fields. */
 export const BIN_SUMS_BYTES = 20;
 export const BIN_SUMS_FLOAT = { radiance: 0, passed: 3, rays: 4 } as const;
 
-/** Bytes of a probe's ray counts (`SplitRcProbeLight`), and the word offsets of its fields. */
-export const PROBE_LIGHT_BYTES = 8;
-export const PROBE_LIGHT_WORD = { deposited: 0, raysSeen: 1 } as const;
+/**
+ * The most radiance a ray adds to a sum, per colour channel. Not a limit on
+ * light: no real radiance comes near it. It keeps a sum finite. Two rays of
+ * 2e38 would add up past the largest float to infinity, which never shrinks
+ * again and turns the merge's products into not-a-number. A sum stops
+ * growing by itself near 2²⁴ times its largest ray (a float has 24 bits), so
+ * with this bound it stays under 2e37.
+ */
+export const MAX_RAY_RADIANCE = 1e30;
 
 /**
- * The most threads that share one probe's directions in the accumulate
- * pass. A slot without a probe then costs 64 threads that stop at once, not
- * one thread a direction (the port's arrangement).
+ * The most threads that share one probe's directions in the ageing pass. A
+ * slot without a probe then costs 64 threads that stop at once, not one
+ * thread a direction (the port's arrangement).
  */
-export const ACCUMULATE_THREADS_PER_PROBE = 64;
+export const AGE_THREADS_PER_PROBE = 64;
 
 /** The history settings as WGSL constants. A change of settings means new shaders. */
 export function splitRcHistoryWgsl(history: SplitRcHistorySettings): string {
@@ -62,13 +70,28 @@ export function splitRcHistoryWgsl(history: SplitRcHistorySettings): string {
 const SPLIT_RC_DECAY = ${wgslFloat(history.decay)};
 // A direction's sums do not shrink while they hold this many rays or fewer.
 const SPLIT_RC_HELD_RAYS = ${wgslFloat(history.heldRays)};
-// A ray's radiance is clamped to this, and summed in whole steps of 1 / SPLIT_RC_RADIANCE_STEPS.
-const SPLIT_RC_MAX_RADIANCE = ${wgslFloat(history.maxRadiance)};
-const SPLIT_RC_RADIANCE_STEPS = ${wgslFloat(radianceSteps(history.maxRadiance))};
-// The most rays a direction takes in a frame: with the two constants above, as many as a 32-bit sum holds.
-const SPLIT_RC_MAX_BIN_RAYS = ${MAX_BIN_RAYS}u;
 `;
 }
+
+/**
+ * A direction's sums as a pass reads them that does not add to them (the
+ * merge, the shading). The deposit passes bind the same buffer as bare
+ * integers holding these floats' bits, to add to them atomically.
+ */
+export const SPLIT_RC_BIN_SUMS_WGSL = /* wgsl */ `
+// A direction's history: sums over the frames (BinSums in history.ts). Five plain floats, since a
+// vec3f would pad the record from 20 bytes to 32.
+struct SplitRcBinSums {
+    // Radiance of the rays that hit inside the cascade's interval.
+    red: f32,
+    green: f32,
+    blue: f32,
+    // Rays that passed the interval. Over 'rays', the interval's transmittance.
+    passed: f32,
+    // Rays the sums hold. A fraction once the sums have shrunk.
+    rays: f32,
+}
+`;
 
 /**
  * The deposit passes. Needs the store's shader head (math, layout, probe
@@ -82,49 +105,50 @@ ${SPLIT_RC_RAY_WGSL}
 ${SPLIT_RC_LINEAR_DISPATCH_WGSL}
 ${splitRcHistoryWgsl(history)}
 
-// What this frame's rays added to one direction of one probe. Whole numbers: WGSL has no atomic
-// add for floats.
-struct SplitRcBinDeposit {
-    // Radiance of the rays that hit inside the cascade's interval, summed in steps, per colour channel.
-    radiance: array<atomic<u32>, 3>,
-    // Rays that passed the interval without a hit.
-    passed: atomic<u32>,
-    // All rays that arrived. Those past SPLIT_RC_MAX_BIN_RAYS added to nothing else.
-    rays: atomic<u32>,
-}
+const AGE_THREADS_PER_PROBE = ${AGE_THREADS_PER_PROBE}u;
+// The most a ray adds to a sum, so that sums stay finite (MAX_RAY_RADIANCE in wgsl/deposits.ts).
+const MAX_RAY_RADIANCE = ${wgslFloat(MAX_RAY_RADIANCE)};
 
-// A direction's history: sums over the frames (BinSums in history.ts). Five plain floats, since a
-// vec3f would pad the record from 20 bytes to 32.
-struct SplitRcBinSums {
-    // Radiance of the rays that hit inside the cascade's interval.
-    red: f32,
-    green: f32,
-    blue: f32,
-    // Rays that passed the interval. Over 'rays', the interval's transmittance.
-    passed: f32,
-    // Rays the sums hold. A fraction once the sums have shrunk.
-    rays: f32,
-}
+// Floats a direction's sums take, and where each sum is among them (SplitRcBinSums, as bits).
+const BIN_SUMS_FLOATS = ${BIN_SUMS_BYTES / 4}u;
+const BIN_RADIANCE = ${BIN_SUMS_FLOAT.radiance}u;
+const BIN_PASSED = ${BIN_SUMS_FLOAT.passed}u;
+const BIN_RAYS = ${BIN_SUMS_FLOAT.rays}u;
 
-struct SplitRcProbeLight {
-    // Rays deposited into any of the probe's directions this frame.
-    deposited: atomic<u32>,
-    // The same over the frames, shrinking by the decay. The merge and the shading weigh a probe by it.
-    raysSeen: f32,
-}
-
-const ACCUMULATE_THREADS_PER_PROBE = ${ACCUMULATE_THREADS_PER_PROBE}u;
-
+// The sums of every direction of every probe slot of every cascade, each float as its bits:
+// BIN_SUMS_FLOATS a direction, and SPLIT_RC_BIN_OFFSET and SPLIT_RC_BINS say where a probe's are.
+@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.binSums}) var<storage, read_write> binSums: array<atomic<u32>>;
 // One ray a lane, as the ray passes left them, and the pixel each starts from.
 @group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.rays}) var<storage, read> rays: array<SplitRcRay>;
 @group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.raySources}) var<storage, read> raySources: array<u32>;
 // What the transport found for each ray: radiance in rgb, hit distance in w, -1 for a ray that left the scene.
 @group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.results}) var<storage, read> results: array<vec4f>;
-// One record a direction of every probe slot of every cascade: SPLIT_RC_BIN_OFFSET and SPLIT_RC_BINS say where.
-@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.binDeposits}) var<storage, read_write> binDeposits: array<SplitRcBinDeposit>;
-@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.binSums}) var<storage, read_write> binSums: array<SplitRcBinSums>;
-// One record a probe slot, in the order of the probe records.
-@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.probeLight}) var<storage, read_write> probeLight: array<SplitRcProbeLight>;
+
+// Adds to one of the sums. Other rays may be adding to it at this moment, so the new bits are
+// written only if the sum still holds the bits that were read. A write that loses, or that WGSL's
+// weak exchange refuses for no reason, is tried again with the bits now there.
+fn addToSum(sum: u32, amount: f32) {
+    var held = atomicLoad(&binSums[sum]);
+    loop {
+        let exchange = atomicCompareExchangeWeak(&binSums[sum], held, bitcast<u32>(bitcast<f32>(held) + amount));
+        if (exchange.exchanged) {
+            break;
+        }
+        held = exchange.old_value;
+    }
+}
+
+// Counts a ray for its probe, the same way (SplitRcProbe.raysSeen).
+fn addRaySeen(probe: u32) {
+    var held = atomicLoad(&splitRcProbes[probe].raysSeen);
+    loop {
+        let exchange = atomicCompareExchangeWeak(&splitRcProbes[probe].raysSeen, held, bitcast<u32>(bitcast<f32>(held) + 1.0));
+        if (exchange.exchanged) {
+            break;
+        }
+        held = exchange.old_value;
+    }
+}
 
 // Whether every component is a finite number. Tested on the bits: a shader compiler may assume
 // floats are finite and drop a test like x == x.
@@ -133,30 +157,22 @@ fn isFiniteResult(result: vec4f) -> bool {
     return all((bitcast<vec4u>(result) & exponent) != exponent);
 }
 
-// A ray's radiance as the whole steps a frame sums (radianceToSteps() in history.ts).
-fn radianceToSteps(radiance: vec3f) -> vec3u {
-    return vec3u(clamp(radiance, vec3f(0.0), vec3f(SPLIT_RC_MAX_RADIANCE)) * SPLIT_RC_RADIANCE_STEPS + 0.5);
-}
-
 // Adds a ray to its direction of one probe: its radiance if it hit inside the probe's cascade's
 // interval, or that it passed.
-fn depositIntoProbe(cascade: u32, slot: u32, direction: vec3f, radiance: vec3u, hitInside: bool) {
-    atomicAdd(&probeLight[splitRcProbeIndex(cascade, slot)].deposited, 1u);
+fn depositIntoProbe(cascade: u32, slot: u32, direction: vec3f, radiance: vec3f, hitInside: bool) {
+    addRaySeen(splitRcProbeIndex(cascade, slot));
     let bin = splitRcBinOf(direction, splitRcPolarResolution(cascade));
-    let index = SPLIT_RC_BIN_OFFSET[cascade] + slot * SPLIT_RC_BINS[cascade] + bin;
-    // Every thread is told a different count of rays before it, so at most SPLIT_RC_MAX_BIN_RAYS
-    // get past here, and the sums below cannot overflow.
-    if (atomicAdd(&binDeposits[index].rays, 1u) >= SPLIT_RC_MAX_BIN_RAYS) {
-        return;
-    }
+    let first = (SPLIT_RC_BIN_OFFSET[cascade] + slot * SPLIT_RC_BINS[cascade] + bin) * BIN_SUMS_FLOATS;
+    addToSum(first + BIN_RAYS, 1.0);
     if (!hitInside) {
-        atomicAdd(&binDeposits[index].passed, 1u);
+        addToSum(first + BIN_PASSED, 1.0);
         return;
     }
     for (var channel = 0u; channel < 3u; channel++) {
-        // Most rays of a dark scene carry no light in some channel, and an atomic add of 0 still costs.
-        if (radiance[channel] > 0u) {
-            atomicAdd(&binDeposits[index].radiance[channel], radiance[channel]);
+        // Only light is added. Most rays of a dark scene carry none in some channel, and an add of 0
+        // still costs; and a negative value, which a transport should not return, must not take light away.
+        if (radiance[channel] > 0.0) {
+            addToSum(first + BIN_RADIANCE + channel, min(radiance[channel], MAX_RAY_RADIANCE));
         }
     }
 }
@@ -165,7 +181,6 @@ fn depositIntoProbe(cascade: u32, slot: u32, direction: vec3f, radiance: vec3u, 
 // (section 5; compute_deposit_ray() and deposit_split() in Chandra). 'result' is the transport's.
 fn depositRay(surface: SplitRcSurface, level: i32, direction: vec3f, result: vec4f) {
     let hitCascade = splitRcCascadeOfDistance(level, result.w);
-    let radiance = radianceToSteps(result.rgb);
     // The cell of a cascade's probe is the cell around the one of the cascade below: the same walk
     // the probes took when they asked for each other.
     var cell = splitRcSurfaceCell(surface.position, surface.normal, level, 0u);
@@ -173,13 +188,55 @@ fn depositRay(surface: SplitRcSurface, level: i32, direction: vec3f, result: vec
         // A cascade whose pool was full may lack the probe. The ray still counts for the others.
         let slot = splitRcLookup(cascade, splitRcKeyOf(cell, level));
         if (slot != SPLIT_RC_NO_SLOT) {
-            depositIntoProbe(cascade, slot, direction, radiance, cascade == hitCascade);
+            depositIntoProbe(cascade, slot, direction, result.rgb, cascade == hitCascade);
         }
         cell = splitRcParentCell(cell);
     }
 }
 
-// 1. Every ray adds itself to the probes of its surface, in each level of detail the surface uses.
+// 1, for every cascade, before the frame's rays: ages each living probe's directions and its rays
+// seen (ageBin() and ageRaysSeen() in history.ts). Up to AGE_THREADS_PER_PROBE threads a slot, each
+// with every that-many-th direction. No ray adds while this runs, so plain loads and stores do.
+@compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
+fn ageHistory(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
+    let cascade = splitRcPass.cascade;
+    let bins = SPLIT_RC_BINS[cascade];
+    let threadsPerProbe = min(bins, AGE_THREADS_PER_PROBE);
+    let thread = splitRcThreadNumber(id, workgroups);
+    let slot = thread / threadsPerProbe;
+    if (slot >= SPLIT_RC_CAPACITY[cascade] || !splitRcIsAlive(cascade, slot)) {
+        return;
+    }
+    let probe = splitRcProbeIndex(cascade, slot);
+    // A probe that took its slot this frame starts empty: the slot still holds its last probe's sums.
+    let isNew = splitRcProbes[probe].born == splitRcFrame.frame;
+    let firstBin = SPLIT_RC_BIN_OFFSET[cascade] + slot * bins;
+    let firstOfThread = thread % threadsPerProbe;
+
+    for (var bin = firstOfThread; bin < bins; bin += threadsPerProbe) {
+        let first = (firstBin + bin) * BIN_SUMS_FLOATS;
+        // Sums that hold few rays are held: they stay as they are.
+        let shrinks = bitcast<f32>(atomicLoad(&binSums[first + BIN_RAYS])) > SPLIT_RC_HELD_RAYS;
+        if (!isNew && !shrinks) {
+            continue;
+        }
+        for (var sum = first; sum < first + BIN_SUMS_FLOATS; sum++) {
+            // The bits of 0.0 for a new probe, whatever the slot held.
+            var bits = 0u;
+            if (!isNew) {
+                bits = bitcast<u32>(bitcast<f32>(atomicLoad(&binSums[sum])) * SPLIT_RC_DECAY);
+            }
+            atomicStore(&binSums[sum], bits);
+        }
+    }
+
+    // One thread of the probe's also shrinks its count of rays. A new probe's count is already 0.
+    if (firstOfThread == 0u) {
+        atomicStore(&splitRcProbes[probe].raysSeen, bitcast<u32>(splitRcRaysSeen(cascade, slot) * SPLIT_RC_DECAY));
+    }
+}
+
+// 2. Every ray adds itself to the probes of its surface, in each level of detail the surface uses.
 // One thread a ray lane.
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn depositRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
@@ -209,62 +266,6 @@ fn depositRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups
         if (levels.weight[i] > 0.0) {
             depositRay(surface, levels.level[i], rays[lane].direction, result);
         }
-    }
-}
-
-// 2, for every cascade: folds the frame's sums into the history of each living probe's directions,
-// and the frame's ray count into the probe's rays seen (accumulateBin() and accumulateRaysSeen()
-// in history.ts). Up to ACCUMULATE_THREADS_PER_PROBE threads a slot, each with every
-// that-many-th direction.
-@compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
-fn accumulate(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
-    let cascade = splitRcPass.cascade;
-    let bins = SPLIT_RC_BINS[cascade];
-    let threadsPerProbe = min(bins, ACCUMULATE_THREADS_PER_PROBE);
-    let thread = splitRcThreadNumber(id, workgroups);
-    let slot = thread / threadsPerProbe;
-    if (slot >= SPLIT_RC_CAPACITY[cascade] || !splitRcIsAlive(cascade, slot)) {
-        return;
-    }
-    let probe = splitRcProbeIndex(cascade, slot);
-    // A probe that took its slot this frame starts empty: the slot still holds its last probe's sums.
-    let isNew = splitRcProbes[probe].born == splitRcFrame.frame;
-    let firstBin = SPLIT_RC_BIN_OFFSET[cascade] + slot * bins;
-    let firstOfThread = thread % threadsPerProbe;
-
-    for (var bin = firstOfThread; bin < bins; bin += threadsPerProbe) {
-        let index = firstBin + bin;
-        var sums = SplitRcBinSums(0.0, 0.0, 0.0, 0.0, 0.0);
-        if (!isNew) {
-            sums = binSums[index];
-            if (sums.rays > SPLIT_RC_HELD_RAYS) {
-                sums.red *= SPLIT_RC_DECAY;
-                sums.green *= SPLIT_RC_DECAY;
-                sums.blue *= SPLIT_RC_DECAY;
-                sums.passed *= SPLIT_RC_DECAY;
-                sums.rays *= SPLIT_RC_DECAY;
-            }
-        }
-        // Reading the count also empties it for the next frame. The other sums are only touched
-        // where a ray arrived: most directions of most probes get none in a frame.
-        let arrived = min(atomicExchange(&binDeposits[index].rays, 0u), SPLIT_RC_MAX_BIN_RAYS);
-        if (arrived > 0u) {
-            sums.red += f32(atomicExchange(&binDeposits[index].radiance[0], 0u)) / SPLIT_RC_RADIANCE_STEPS;
-            sums.green += f32(atomicExchange(&binDeposits[index].radiance[1], 0u)) / SPLIT_RC_RADIANCE_STEPS;
-            sums.blue += f32(atomicExchange(&binDeposits[index].radiance[2], 0u)) / SPLIT_RC_RADIANCE_STEPS;
-            sums.passed += f32(atomicExchange(&binDeposits[index].passed, 0u));
-            sums.rays += f32(arrived);
-        }
-        binSums[index] = sums;
-    }
-
-    // One thread of the probe's also keeps its count of rays.
-    if (firstOfThread == 0u) {
-        var seen = 0.0;
-        if (!isNew) {
-            seen = probeLight[probe].raysSeen * SPLIT_RC_DECAY;
-        }
-        probeLight[probe].raysSeen = seen + f32(atomicExchange(&probeLight[probe].deposited, 0u));
     }
 }
 `;

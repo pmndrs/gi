@@ -1,8 +1,8 @@
 /**
  * What the rays bring back, on the GPU: the frame's rays are traced by the
- * host's transport, split among the cascades of their probes, and folded
- * into each direction's history. `wgsl/deposits.ts` explains the scheme and
- * holds the shaders; `history.ts` has the history's rule.
+ * host's transport and added to the history of their probes' directions.
+ * `wgsl/deposits.ts` explains the scheme and holds the shaders; `history.ts`
+ * has the history's rule.
  */
 
 import { GILimitError } from '../../../platform/contract/errors.ts';
@@ -13,43 +13,26 @@ import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import { rayGrid } from './ray-grid.ts';
 import type { SplitRcRays } from './rays.ts';
 import { RESULT_BYTES, type SplitRcTransport } from './transport.ts';
-import {
-    ACCUMULATE_THREADS_PER_PROBE,
-    BIN_DEPOSIT_BYTES,
-    BIN_SUMS_BYTES,
-    DEPOSIT_GROUP,
-    LIGHT_GROUP_BINDING,
-    PROBE_LIGHT_BYTES,
-    splitRcDepositPassesWgsl,
-} from './wgsl/deposits.ts';
-
-/** The buffers that hold the probes' light. All can be copied from, for the merge's checks and debug views. */
-export interface SplitRcDepositBuffers {
-    /** `SplitRcBinDeposit` a direction: what this frame's rays added. Empty again once the frame is accumulated. */
-    binDeposits: GPUBuffer;
-    /** `SplitRcBinSums` a direction: its history. What the merge reads. */
-    binSums: GPUBuffer;
-    /** `SplitRcProbeLight` a probe slot: the rays it has seen. */
-    probeLight: GPUBuffer;
-}
+import { AGE_THREADS_PER_PROBE, BIN_SUMS_BYTES, DEPOSIT_GROUP, LIGHT_GROUP_BINDING, splitRcDepositPassesWgsl } from './wgsl/deposits.ts';
 
 /**
- * Bytes of each deposit buffer for a layout. The two with a record a
- * direction are large: 165 MB each at the default settings, above the 128 MB
- * a device binds unless more is asked for. Use this to request
+ * Bytes of the buffer that holds every direction's sums for a layout. It is
+ * the solver's largest: 157 MiB at the default settings, above the 128 MiB a
+ * device binds unless more is asked for. Use this to request
  * `maxStorageBufferBindingSize` and `maxBufferSize` when creating the device.
  */
-export function depositBufferBytes(layout: SplitRcLayout): Record<keyof SplitRcDepositBuffers, number> {
-    return {
-        binDeposits: layout.bins * BIN_DEPOSIT_BYTES,
-        binSums: layout.bins * BIN_SUMS_BYTES,
-        probeLight: layout.slots * PROBE_LIGHT_BYTES,
-    };
+export function binSumsBytes(layout: SplitRcLayout): number {
+    return layout.bins * BIN_SUMS_BYTES;
+}
+
+/** Threads of a cascade's ageing pass: up to `AGE_THREADS_PER_PROBE` a probe slot. */
+function ageThreads(cascade: SplitRcLayout['cascades'][number]): number {
+    return cascade.capacity * Math.min(cascade.bins, AGE_THREADS_PER_PROBE);
 }
 
 interface DepositPipelines {
+    ageHistory: GPUComputePipeline;
     depositRays: GPUComputePipeline;
-    accumulate: GPUComputePipeline;
 }
 
 /** What follows the ray buffers, which are replaced when the screen size changes. */
@@ -67,16 +50,22 @@ export class SplitRcDeposits {
         private readonly probes: SplitRcProbes,
         private readonly rays: SplitRcRays,
         readonly history: SplitRcHistorySettings,
-        readonly buffers: SplitRcDepositBuffers,
+        /**
+         * Every direction's sums (`SplitRcBinSums` in `wgsl/deposits.ts`):
+         * the history, which the frame's rays add to and the merge reads.
+         * Can be copied from. A probe's count of rays seen is in its record
+         * in the probe store.
+         */
+        readonly binSums: GPUBuffer,
         private readonly depositGroupLayout: GPUBindGroupLayout,
-        private readonly accumulateGroup: GPUBindGroup,
+        private readonly ageGroup: GPUBindGroup,
         private readonly pipelines: DepositPipelines,
     ) {}
 
     /**
      * Creates the storage and compiles the passes for a probe store and its rays.
      *
-     * @throws RangeError for history settings the sums can't hold.
+     * @throws RangeError for history settings that make no history.
      * @throws GILimitError when the storage needs more than the device allows.
      */
     static async create(
@@ -86,16 +75,16 @@ export class SplitRcDeposits {
         partialHistory: Partial<SplitRcHistorySettings> = {},
     ): Promise<SplitRcDeposits> {
         const history = resolveSplitRcHistory(partialHistory);
-        const bytes = depositBufferBytes(probes.layout);
-        checkLimits(device, probes.layout, bytes);
+        const { layout } = probes;
+        const { limits } = device;
+        const bytes = binSumsBytes(layout);
+        if (bytes > limits.maxStorageBufferBindingSize) throw new GILimitError('maxStorageBufferBindingSize', bytes, limits.maxStorageBufferBindingSize);
+        if (bytes > limits.maxBufferSize) throw new GILimitError('maxBufferSize', bytes, limits.maxBufferSize);
+        // Throws if a cascade's ageing pass has more threads than a full grid of workgroups.
+        for (const cascade of layout.cascades) linearDispatch(ageThreads(cascade), limits.maxComputeWorkgroupsPerDimension);
 
-        // Zero: no direction has rays. A probe's first frame overwrites its history, so that needs no clearing.
-        const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC;
-        const buffers: SplitRcDepositBuffers = {
-            binDeposits: device.createBuffer({ label: 'Split RC bin deposits', size: bytes.binDeposits, usage: storage }),
-            binSums: device.createBuffer({ label: 'Split RC bin sums', size: bytes.binSums, usage: storage }),
-            probeLight: device.createBuffer({ label: 'Split RC probe light', size: bytes.probeLight, usage: storage }),
-        };
+        // No clearing needed: a probe's first frame empties its directions.
+        const binSums = device.createBuffer({ label: 'Split RC bin sums', size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
 
         const compute = GPUShaderStage.COMPUTE;
         const readOnly = { type: 'read-only-storage' } as const;
@@ -103,29 +92,20 @@ export class SplitRcDeposits {
         const depositGroupLayout = device.createBindGroupLayout({
             label: 'Split RC deposit',
             entries: [
+                { binding: LIGHT_GROUP_BINDING.binSums, visibility: compute, buffer: readWrite },
                 { binding: LIGHT_GROUP_BINDING.rays, visibility: compute, buffer: readOnly },
                 { binding: LIGHT_GROUP_BINDING.raySources, visibility: compute, buffer: readOnly },
                 { binding: LIGHT_GROUP_BINDING.results, visibility: compute, buffer: readOnly },
-                { binding: LIGHT_GROUP_BINDING.binDeposits, visibility: compute, buffer: readWrite },
-                { binding: LIGHT_GROUP_BINDING.probeLight, visibility: compute, buffer: readWrite },
             ],
         });
-        const accumulateGroupLayout = device.createBindGroupLayout({
-            label: 'Split RC accumulate',
-            entries: [
-                { binding: LIGHT_GROUP_BINDING.binDeposits, visibility: compute, buffer: readWrite },
-                { binding: LIGHT_GROUP_BINDING.probeLight, visibility: compute, buffer: readWrite },
-                { binding: LIGHT_GROUP_BINDING.binSums, visibility: compute, buffer: readWrite },
-            ],
+        const ageGroupLayout = device.createBindGroupLayout({
+            label: 'Split RC history',
+            entries: [{ binding: LIGHT_GROUP_BINDING.binSums, visibility: compute, buffer: readWrite }],
         });
-        const accumulateGroup = device.createBindGroup({
-            label: 'Split RC accumulate',
-            layout: accumulateGroupLayout,
-            entries: [
-                { binding: LIGHT_GROUP_BINDING.binDeposits, resource: { buffer: buffers.binDeposits } },
-                { binding: LIGHT_GROUP_BINDING.probeLight, resource: { buffer: buffers.probeLight } },
-                { binding: LIGHT_GROUP_BINDING.binSums, resource: { buffer: buffers.binSums } },
-            ],
+        const ageGroup = device.createBindGroup({
+            label: 'Split RC history',
+            layout: ageGroupLayout,
+            entries: [{ binding: LIGHT_GROUP_BINDING.binSums, resource: { buffer: binSums } }],
         });
 
         const depositGroups: GPUBindGroupLayout[] = [];
@@ -133,24 +113,24 @@ export class SplitRcDeposits {
         depositGroups[DEPOSIT_GROUP.pass] = probes.passGroupLayout;
         depositGroups[DEPOSIT_GROUP.light] = depositGroupLayout;
         depositGroups[DEPOSIT_GROUP.screen] = probes.screenGroupLayout;
-        // Accumulating reads no screen, so its layout ends before the screen's group, the last.
-        const accumulateGroups = depositGroups.slice(0, DEPOSIT_GROUP.screen);
-        accumulateGroups[DEPOSIT_GROUP.light] = accumulateGroupLayout;
+        // Ageing reads no screen, so its layout ends before the screen's group, the last.
+        const ageGroups = depositGroups.slice(0, DEPOSIT_GROUP.screen);
+        ageGroups[DEPOSIT_GROUP.light] = ageGroupLayout;
 
         const module = device.createShaderModule({ label: 'Split RC deposit passes', code: probes.shaderHead + splitRcDepositPassesWgsl(history) });
-        const [depositRays, accumulate] = await Promise.all([
+        const [ageHistory, depositRays] = await Promise.all([
+            device.createComputePipelineAsync({
+                label: 'Split RC ageHistory',
+                layout: device.createPipelineLayout({ label: 'Split RC history', bindGroupLayouts: ageGroups }),
+                compute: { module, entryPoint: 'ageHistory' },
+            }),
             device.createComputePipelineAsync({
                 label: 'Split RC depositRays',
                 layout: device.createPipelineLayout({ label: 'Split RC deposit', bindGroupLayouts: depositGroups }),
                 compute: { module, entryPoint: 'depositRays' },
             }),
-            device.createComputePipelineAsync({
-                label: 'Split RC accumulate',
-                layout: device.createPipelineLayout({ label: 'Split RC accumulate', bindGroupLayouts: accumulateGroups }),
-                compute: { module, entryPoint: 'accumulate' },
-            }),
         ]);
-        return new SplitRcDeposits(device, probes, rays, history, buffers, depositGroupLayout, accumulateGroup, { depositRays, accumulate });
+        return new SplitRcDeposits(device, probes, rays, history, binSums, depositGroupLayout, ageGroup, { ageHistory, depositRays });
     }
 
     /** The transport's results for the rays last passed to {@link deposit}: a `vec4f` a lane. Null before the first call. */
@@ -160,17 +140,33 @@ export class SplitRcDeposits {
 
     /** Bytes of GPU memory the deposits hold at the current screen size. */
     get bytes(): number {
-        return Object.values(this.buffers).reduce((total, buffer) => total + buffer.size, 0) + (this.sized?.results.size ?? 0);
+        return this.binSums.size + (this.sized?.results.size ?? 0);
     }
 
     /**
-     * Traces the frame's rays through the transport and adds each to its
-     * probes' sums for this frame. Call it after the rays' `generate` for the
-     * same screen, and call the transport's `beginFrame` before it.
-     *
-     * The sums it adds to are this frame's only. {@link accumulate} folds
-     * them into the history, and must run before the next frame's deposits
-     * and before the probe store is reset: only accumulating empties them.
+     * Starts a frame's history: every living probe's sums and its rays seen
+     * shrink by the decay (unless held), and a probe new in its slot starts
+     * empty. Call it once every frame, after the probe store's `rebuild` and
+     * before the frame's deposits: a new probe in a frame that skips this
+     * would keep the sums of the probe its slot held before.
+     */
+    startFrame(encoder: GPUCommandEncoder): void {
+        const pass = encoder.beginComputePass({ label: 'Split RC history' });
+        pass.setPipeline(this.pipelines.ageHistory);
+        pass.setBindGroup(DEPOSIT_GROUP.probes, this.probes.probeGroup);
+        pass.setBindGroup(DEPOSIT_GROUP.light, this.ageGroup);
+        for (const [index, cascade] of this.probes.layout.cascades.entries()) {
+            pass.setBindGroup(DEPOSIT_GROUP.pass, this.probes.passGroups[index]);
+            pass.dispatchWorkgroups(...linearDispatch(ageThreads(cascade), this.device.limits.maxComputeWorkgroupsPerDimension));
+        }
+        pass.end();
+    }
+
+    /**
+     * Traces the frame's rays through the transport and adds each to the
+     * sums of its probes. Call it after {@link startFrame} and after the
+     * rays' `generate` for the same screen, and call the transport's
+     * `beginFrame` before it.
      *
      * @throws Error when the rays were not generated yet, or for a screen of another size.
      */
@@ -197,27 +193,8 @@ export class SplitRcDeposits {
         pass.end();
     }
 
-    /**
-     * Folds the frame's deposits into every living probe's history, and
-     * empties them for the next frame. Call it once a frame, after all of
-     * the frame's deposits: a probe born in a frame that is never
-     * accumulated would keep the sums of the probe its slot held before.
-     */
-    accumulate(encoder: GPUCommandEncoder): void {
-        const pass = encoder.beginComputePass({ label: 'Split RC accumulate' });
-        pass.setPipeline(this.pipelines.accumulate);
-        pass.setBindGroup(DEPOSIT_GROUP.probes, this.probes.probeGroup);
-        pass.setBindGroup(DEPOSIT_GROUP.light, this.accumulateGroup);
-        for (const [cascade, { capacity, bins }] of this.probes.layout.cascades.entries()) {
-            pass.setBindGroup(DEPOSIT_GROUP.pass, this.probes.passGroups[cascade]);
-            const threads = capacity * Math.min(bins, ACCUMULATE_THREADS_PER_PROBE);
-            pass.dispatchWorkgroups(...linearDispatch(threads, this.device.limits.maxComputeWorkgroupsPerDimension));
-        }
-        pass.end();
-    }
-
     dispose(): void {
-        for (const buffer of Object.values(this.buffers)) buffer.destroy();
+        this.binSums.destroy();
         this.sized?.results.destroy();
         this.sized = null;
     }
@@ -241,28 +218,13 @@ export class SplitRcDeposits {
             label: 'Split RC deposit',
             layout: this.depositGroupLayout,
             entries: [
+                { binding: LIGHT_GROUP_BINDING.binSums, resource: { buffer: this.binSums } },
                 { binding: LIGHT_GROUP_BINDING.rays, resource: { buffer: rays } },
                 { binding: LIGHT_GROUP_BINDING.raySources, resource: { buffer: raySources } },
                 { binding: LIGHT_GROUP_BINDING.results, resource: { buffer: results } },
-                { binding: LIGHT_GROUP_BINDING.binDeposits, resource: { buffer: this.buffers.binDeposits } },
-                { binding: LIGHT_GROUP_BINDING.probeLight, resource: { buffer: this.buffers.probeLight } },
             ],
         });
         this.sized = { rays, results, group };
         return this.sized;
-    }
-}
-
-/** Throws when the storage or a pass's dispatch needs more than the device allows. */
-function checkLimits(device: GPUDevice, layout: SplitRcLayout, bytes: Record<keyof SplitRcDepositBuffers, number>): void {
-    const { limits } = device;
-    const largestBuffer = Math.max(...Object.values(bytes));
-    if (largestBuffer > limits.maxStorageBufferBindingSize) {
-        throw new GILimitError('maxStorageBufferBindingSize', largestBuffer, limits.maxStorageBufferBindingSize);
-    }
-    if (largestBuffer > limits.maxBufferSize) throw new GILimitError('maxBufferSize', largestBuffer, limits.maxBufferSize);
-    // Throws if a cascade's accumulate pass has more threads than a full grid of workgroups.
-    for (const { capacity, bins } of layout.cascades) {
-        linearDispatch(capacity * Math.min(bins, ACCUMULATE_THREADS_PER_PROBE), limits.maxComputeWorkgroupsPerDimension);
     }
 }
