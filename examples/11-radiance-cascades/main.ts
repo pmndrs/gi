@@ -50,6 +50,28 @@ const pose = select('camera');
 const cue = select('cue');
 const backend = select('backend'), scene = select('scene'), door = select('door');
 const resolve = select('resolve'), ratio = select('ratio'), outputSize = select('outputSize');
+// The solver's settings. A solver is created with them, so changing one starts a fresh one.
+const spacing = select('spacing'), probeBudget = select('probes'), levelDistance = select('levelDistance');
+const pixelsPerRay = select('stride'), bounce = select('bounce');
+const solverSettings = [spacing, probeBudget, levelDistance, pixelsPerRay, bounce];
+
+/** The rebuilt solver's passes, in the groups the panel shows. A pass in none of them counts as "other". */
+const PASS_GROUPS: [label: string, has: (pass: string) => boolean][] = [
+    ['trace', pass => pass.includes('/trace/')],
+    ['deposit', pass => pass.endsWith('/deposit')],
+    ['probes and rays', pass => pass.endsWith('/probes') || pass.endsWith('/rays')],
+    ['history and merge', pass => pass.endsWith('/history') || pass.endsWith('/merge')],
+    ['shading', pass => pass.endsWith('/shading')],
+];
+/** Frames of pass times the panel's medians are taken over. */
+const PASS_TIME_FRAMES = 90;
+/** Rendered frames between two readings of the probe counts and pass times. */
+const READOUT_INTERVAL = 30;
+
+function median(values: number[]): number {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted.length ? (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2 : 0;
+}
 const sharpness = document.querySelector<HTMLInputElement>('#sharpness')!;
 if (params.has('sharpness')) sharpness.value = params.get('sharpness')!;
 if (!verify && !params.has('resolve')) resolve.value = 'upscale';
@@ -93,11 +115,11 @@ async function start() {
     const chamber = scene.value === 'door' ? makeDoorChamber() : null;
     const passage = chamber ? null : makePassage();
     const world = chamber ?? passage!;
-    const stride = params.get('stride') === '1' ? 1 : 2;
+    const stride = Number(pixelsPerRay.value);
     const options = {
-        spacing: 0.10, levelDistance: 1.5, levels: 10, maxProbes: 4096,
+        spacing: Number(spacing.value), levelDistance: Number(levelDistance.value), levels: 10, maxProbes: Number(probeBudget.value),
         // `bounce=off` turns the second bounce off, in the port and in the rebuilt solver.
-        blendingRadius: 2, orientations: false, rayStride: stride, secondary: params.get('bounce') !== 'off',
+        blendingRadius: 2, orientations: false, rayStride: stride, secondary: bounce.value !== 'off',
         qualityDecay: 0.94, quality: 1, adaptiveLOD: false, adaptiveQuality: false, velocity: false,
     };
     const moving = chamber ? [chamber.door.mesh] : [];
@@ -109,8 +131,9 @@ async function start() {
     const native = reference ? null : await createSplitAdapter(renderer,world.scene,moving,{
         spacing: options.spacing, levelDistance: options.levelDistance, levels: options.levels, maxProbes: options.maxProbes,
         blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride, secondBounce: options.secondary },
-        // `passes=1` times every pass of the rebuilt solver, for a measured verification request.
-        params.get('passes') === '1');
+        // Every pass of the rebuilt solver is timed for the panel's readout, and for a measured
+        // verification request that asks with `passes=1`.
+        !verify || params.get('passes') === '1');
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;
@@ -137,6 +160,23 @@ async function start() {
     let intervals: number[] = [];
     let lastTime = 0;
     let lastHud = 0;
+    // The panel's readouts: probes alive in each cascade, what each cascade holds, and the last
+    // frames' pass times by group. Read every so often, off the frame.
+    let probeCounts: number[] = [];
+    let probeCapacities: number[] = reference?.capacities ?? [];
+    let passFrames: Record<string, number>[] = [];
+    let readingOut = false;
+
+    async function readOut() {
+        if (reference) {
+            probeCounts = await reference.readStats(renderer);
+            return;
+        }
+        const stats = await native!.readStats();
+        probeCounts = stats.cascades.map(cascade => cascade.probes);
+        probeCapacities = stats.cascades.map(cascade => cascade.capacity);
+        passFrames = [...passFrames, ...await native!.takePassTimings()].slice(-PASS_TIME_FRAMES);
+    }
 
     function timings() {
         if (!referenceTiming || !reference || pendingTiming) return;
@@ -164,6 +204,29 @@ async function start() {
         }
         renderedFrames++;
         if (readTiming) timings();
+        if (!verify && !readingOut && renderedFrames % READOUT_INTERVAL === 0) {
+            readingOut = true;
+            void readOut().catch(() => { probeCounts = []; }).finally(() => { readingOut = false; });
+        }
+    }
+    /** The panel's lines about probes and pass times. */
+    function readouts(): string {
+        const lanes = Math.ceil(reconstruction.renderWidth / stride) * Math.ceil(reconstruction.renderHeight / stride);
+        const lines = [`Rays ${(lanes * (options.secondary ? 2 : 1)).toLocaleString('en')} a frame${options.secondary ? ', half from the bounce' : ''}`];
+        if (probeCounts.length) {
+            lines.push(`Probes ${probeCounts.map(count => count.toLocaleString('en')).join(' / ')}`,
+                `   of ${probeCapacities.map(count => count.toLocaleString('en')).join(' / ')}${probeCounts.some((count, n) => count >= probeCapacities[n]) ? ' · a cascade is full' : ''}`);
+        }
+        if (passFrames.length) {
+            const groups = [...PASS_GROUPS, ['other', (pass: string) => !PASS_GROUPS.some(([, has]) => has(pass))] as const];
+            const sumOf = (frame: Record<string, number>, has: (pass: string) => boolean) =>
+                Object.entries(frame).reduce((sum, [pass, ms]) => sum + (has(pass) ? ms : 0), 0);
+            // At the display's rate a light frame lets the GPU lower its clock, so these read higher than
+            // the timing page's back-to-back numbers (NOTES).
+            lines.push(`Solver passes ${median(passFrames.map(frame => sumOf(frame, () => true))).toFixed(2)} ms of GPU at this frame rate`,
+                ...groups.map(([label, has]) => `   ${label} ${median(passFrames.map(frame => sumOf(frame, has))).toFixed(2)}`));
+        }
+        return lines.join('\n');
     }
     function hud() {
         play.textContent = playing ? 'Pause' : 'Play';
@@ -171,7 +234,7 @@ async function start() {
         const value = reference ? computeMs : queueMs;
         const ms = value === null ? '—' : `${value.toFixed(2)} ms`;
         status.textContent = `Frame ${frame} / ${REPLAY_FRAMES - 1} · ${lamp} · ${playing ? 'playing' : 'paused'}`;
-        metrics.textContent = `${reconstruction.renderWidth}×${reconstruction.renderHeight} → ${width}×${height} · 1 ray / ${stride * stride} px\nSolver storage ${(rc.memory / 2 ** 20).toFixed(1)} MiB\n${reference ? 'RC compute' : 'GPU frame span'} ${ms}\nFrame interval ${mean ? mean.toFixed(2) + ' ms' : '—'}`;
+        metrics.textContent = `${reconstruction.renderWidth}×${reconstruction.renderHeight} → ${width}×${height} · 1 ray / ${stride * stride} px\nSolver storage ${(rc.memory / 2 ** 20).toFixed(1)} MiB\n${reference ? 'RC compute' : 'GPU frame span'} ${ms}\nFrame interval ${mean ? mean.toFixed(2) + ' ms' : '—'}\n${readouts()}`;
     }
     function advance() { frame = (frame + 1) % REPLAY_FRAMES; }
     function stopClock() { playing = false; lastTime = 0; intervals = []; }
@@ -183,12 +246,13 @@ async function start() {
     step.onclick = () => { stopClock(); advance(); draw(); hud(); };
     replay.onclick = () => {
         const url = new URL(location.href);
-        for (const control of [view, pose, cue,backend,scene,door,resolve,ratio,sharpness,outputSize]) url.searchParams.set(control.id, control.value);
+        for (const control of [view, pose, cue,backend,scene,door,resolve,ratio,sharpness,outputSize, ...solverSettings]) url.searchParams.set(control.id, control.value);
         history.replaceState(null, '', url);
         // A new addon starts with empty probes, ray sequence and history. Keep inspection settings.
         location.reload();
     };
     scene.onchange = backend.onchange = () => replay.click();
+    for (const control of solverSettings) control.onchange = () => replay.click();
     const inspect = () => { reconstruction.resetHistory(); draw(); hud(); };
     for (const control of [pose,cue,view,door]) control.onchange = inspect;
     function reconfigure() { resize(); draw(); hud(); }

@@ -75,7 +75,7 @@ The history is the largest part: five floats for every direction of every probe.
 
 ## The gallery
 
-[`examples/11-radiance-cascades`](../../examples/11-radiance-cascades/) runs the solver in three.js on a lamp-lit passage with a camera rail, and on a chamber whose shutter closes over a lamp. three.js draws the direct light and the surfaces; [`split-adapter.ts`](../../examples/11-radiance-cascades/split-adapter.ts) hands the solver the screen and composites its irradiance. `?backend=three` runs the Three.js port of the authors' code on the same scene, for comparison; the port was converted by an agent and is a comparison, not a reference for what is right. [The plan](PLAN.md#running-it) lists the URL parameters.
+[`examples/11-radiance-cascades`](../../examples/11-radiance-cascades/) runs the solver in three.js on a lamp-lit passage with a camera rail, and on a chamber whose shutter closes over a lamp. three.js draws the direct light and the surfaces; [`split-adapter.ts`](../../examples/11-radiance-cascades/split-adapter.ts) hands the solver the screen and composites its irradiance. `?backend=three` runs the Three.js port of the authors' code on the same scene, for comparison; the port was converted by an agent and is a comparison, not a reference for what is right. Its panel has the solver's settings as controls (probe spacing, probe budget, how far the finest level reaches, pixels per ray, the second bounce) and shows the rays a frame, the probes alive in each cascade and the GPU time of the solver's passes. [The plan](PLAN.md#running-it) lists the URL parameters.
 
 At 640 × 360, one ray per 2 × 2 pixels, the same pose and cue, second bounce on, native presentation:
 
