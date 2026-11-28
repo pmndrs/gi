@@ -18,6 +18,12 @@
  * positions and the irradiance (`shaded`). The contract forbids reading back
  * within a frame, so `counters` holds only what the CPU knows; the solver's
  * asynchronous `readStats()` is kept for tools.
+ *
+ * Device limits: at the default settings (32,768 probes) the solver's history
+ * is 157 MiB in one buffer, above the 128 MiB a WebGPU device binds by
+ * default. Create the device with the platform's `requiredLimits`, which ask
+ * for the adapter's maximum, or lower `maxProbes`; otherwise `prepare` throws
+ * a `GILimitError` that says what was needed (DECISIONS 2026-11-28).
  */
 
 import type { FrameScreen } from '../../../platform/contract/frame.ts';

@@ -41,7 +41,7 @@ await gi.prepare();
 // Renderers read the irradiance through gi.shading (giIrradiance by screenUV).
 ```
 
-It needs depth and normals only (`screen: true`). Its whole frame runs in `encodeScreen`: world positions are rebuilt from the depth (`positions.ts`, the pass the gallery uses too), and one kernel traces and shades each ray with the platform's tracer, sky, lights and textured hit shading (`platform-transport.ts`) in place of the stand-alone transport.
+At the default settings the device must allow a storage buffer binding of 157 MiB, above WebGPU's default of 128: create it with the platform's `requiredLimits`, or lower `maxProbes` (see Memory below). It needs depth and normals only (`screen: true`). Its whole frame runs in `encodeScreen`: world positions are rebuilt from the depth (`positions.ts`, the pass the gallery uses too), and one kernel traces and shades each ray with the platform's tracer, sky, lights and textured hit shading (`platform-transport.ts`) in place of the stand-alone transport.
 
 World positions need 32-bit floats. At 16 bits they step by 7.8 mm between 8 and 16 m from the origin, which moves surfaces across the probes' cells.
 
@@ -120,7 +120,7 @@ Known limits:
 ## Checks
 
 - **A locked install runs the gallery** without downloading anything, and a real WebGPU run of the rebuilt solver shows indirect light on a receiver that follows the lamps (`rc-rail`, `examples-site`).
-- **Every stage has a GPU page** that compares it with a CPU version and with answers stated directly, and that fails when the stage is broken on purpose: `rc-split-math`, `-probes`, `-rays`, `-deposit`, `-merge`, `-shade`, `-solver`, `-bounce`. `rc-transport` checks the ray tracer. `rc-split-technique` runs the solver's scenes through `SplitRcTechnique` on the platform, with normals and depth stored both ways, and times its one-kernel trace against the stand-alone transport. `rc-split-timing` times every pass (`?passes=1` on the gallery does the same).
+- **Every stage has a GPU page** that compares it with a CPU version and with answers stated directly, and that fails when the stage is broken on purpose: `rc-split-math`, `-probes`, `-rays`, `-deposit`, `-merge`, `-shade`, `-solver`, `-bounce`. `rc-transport` checks the ray tracer. `rc-split-technique` runs the solver as a technique on the platform: the known-answer scenes again, the platform's trace ray by ray against numbers worked out in the test (a lit and a shadowed point, emitters, a miss), the second bounce in the reflecting box, and a floor lit only by reflected lamp light. `rc-split-technique` runs the solver's scenes through `SplitRcTechnique` on the platform, with normals and depth stored both ways, and times its one-kernel trace against the stand-alone transport. `rc-split-timing` times every pass (`?passes=1` on the gallery does the same).
 - **Timing claims** need paired runs on the same adapter, with the GPU, browser, size, ray budget and probe budget recorded.
 - **Moving geometry** is judged on the shutter: every ray and raster pass must see the same transform, and the indirect light must fall on closing and return on opening.
 
