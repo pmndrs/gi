@@ -109,7 +109,7 @@ interface Timed {
     passes: Record<string, number | null>;
     /** Median time between frames on the CPU: shows whether a run went at the display's rate. */
     frameIntervalMs: number | null;
-    /** Times the gallery updated the solver during the measured frames: one a frame when the frame clock ticks. */
+    /** Times the gallery updated the solver during the measured frames: one a frame, since back to back the gallery starts a frame of three's for every draw. */
     solverUpdates?: number;
 }
 
@@ -150,79 +150,6 @@ function summarizeFrames(measured: NonNullable<RailCapture['measurement']>): Tim
     };
 }
 
-/**
- * Ticks three's frame clock once for every back-to-back frame.
- *
- * Why: three advances its node frame (`nodeFrame.frameId`) only from its
- * animation loop, which runs on `requestAnimationFrame`. Under the temporal
- * upscaler the gallery updates the solver from inside the render-to-texture
- * that feeds the upscaler, and that texture is redrawn once per three frame.
- * Back to back, the gallery draws many frames between two display refreshes,
- * so measured on the M5 Pro the solver ran 1 or 2 times in 120 upscaled
- * frames (native, which updates the solver directly, ran 120 of 120).
- *
- * The gallery's back-to-back loop calls `queue.onSubmittedWorkDone()` once
- * before each frame. While ticking by hand, the iframe's animation-frame
- * callbacks are held back and run there instead, so three sees one frame per
- * drawn frame, as it would at the display's rate. Other callers of
- * `onSubmittedWorkDone` (the pass timer's readbacks) only add ticks between
- * frames, which change nothing a frame draws. The page cannot change the
- * gallery, so the fix lives here; the gallery itself should tick three's
- * frame in its back-to-back loop.
- */
-function installFrameClock(view: Window): { setTickedByHand(byHand: boolean): void } {
-    const scope = view as Window & typeof globalThis;
-    const displayRequest = scope.requestAnimationFrame.bind(scope);
-    const displayCancel = scope.cancelAnimationFrame.bind(scope);
-    /** Callbacks waiting for the next hand tick, by the (negative, so never a browser id) id handed out for them. */
-    const held = new Map<number, FrameRequestCallback>();
-    let nextHeldId = -1;
-    let byHand = false;
-
-    scope.requestAnimationFrame = (callback: FrameRequestCallback): number => {
-        if (!byHand) return displayRequest(callback);
-        const id = nextHeldId--;
-        held.set(id, callback);
-        return id;
-    };
-    scope.cancelAnimationFrame = (id: number): void => {
-        if (!held.delete(id)) displayCancel(id);
-    };
-
-    function tick() {
-        const callbacks = [...held.values()];
-        held.clear();
-        const now = scope.performance.now();
-        for (const callback of callbacks) {
-            try {
-                callback(now);
-            } catch (error) {
-                // As the browser would: report it as uncaught (the runner fails the page) and run the rest.
-                scope.reportError(error);
-            }
-        }
-    }
-
-    // The gallery's device lives in the iframe's realm, so its queue's methods come from the iframe's prototype.
-    const queuePrototype = scope.GPUQueue.prototype;
-    const submittedWorkDone = queuePrototype.onSubmittedWorkDone;
-    queuePrototype.onSubmittedWorkDone = function (this: GPUQueue) {
-        if (byHand) tick();
-        return submittedWorkDone.call(this);
-    };
-
-    return {
-        setTickedByHand(next: boolean) {
-            if (byHand && !next) {
-                // Hand the held callbacks back to the display, so nothing waits forever.
-                for (const callback of held.values()) displayRequest(callback);
-                held.clear();
-            }
-            byHand = next;
-        },
-    };
-}
-
 async function runArm(arm: Arm, round: number): Promise<ArmRun> {
     const expected = renderSizeOf(arm);
     const frame = document.createElement('iframe');
@@ -237,13 +164,10 @@ async function runArm(arm: Arm, round: number): Promise<ArmRun> {
     document.body.append(frame);
     try {
         const control: UpscaleControl = await waitForRailControl(frame);
-        const clock = installFrameClock(frame.contentWindow!);
         const pose = { camera: 'rail', cue: 'sequence', view: 'lit' } as const;
         // The solver-update count of the last request, so each measured run can say how often the solver ran.
         let lastUpdates = 0;
         const render = async (request: Parameters<RailControl['render']>[0]) => {
-            // Back-to-back frames never wait for the display, so three's frame clock has to be ticked by hand.
-            clock.setTickedByHand(request.backToBack === true);
             const capture = await control.render(request);
             lastUpdates = capture.reconstruction.updates;
             return capture;

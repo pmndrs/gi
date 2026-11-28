@@ -237,6 +237,19 @@ async function start() {
         metrics.textContent = `${reconstruction.renderWidth}×${reconstruction.renderHeight} → ${width}×${height} · 1 ray / ${stride * stride} px\nSolver storage ${(rc.memory / 2 ** 20).toFixed(1)} MiB\n${reference ? 'RC compute' : 'GPU frame span'} ${ms}\nFrame interval ${mean ? mean.toFixed(2) + ' ms' : '—'}\n${readouts()}`;
     }
     function advance() { frame = (frame + 1) % REPLAY_FRAMES; }
+    /**
+     * Starts a new frame of three's by hand, for frames drawn back to back.
+     * three starts one only from its animation loop, once a display refresh,
+     * and its node graph redraws a texture once per frame of its own: without
+     * this, the image the upscaler reads (and the solver's update inside it)
+     * ran once or twice in 120 back-to-back draws (SRC.5c). This is what the
+     * loop itself does at a refresh (`Animation.js` in three r187).
+     */
+    function tickThreeFrame() {
+        const three = renderer as unknown as { _nodes: { nodeFrame: { update(): void; frameId: number } }; info: { frame: number } };
+        three._nodes.nodeFrame.update();
+        three.info.frame = three._nodes.nodeFrame.frameId;
+    }
     function stopClock() { playing = false; lastTime = 0; intervals = []; }
     play.onclick = () => {
         if (playing) stopClock();
@@ -309,6 +322,7 @@ async function start() {
                     let tick: number;
                     if (request.backToBack) {
                         await device.queue.onSubmittedWorkDone();
+                        tickThreeFrame();
                         tick = performance.now();
                     } else {
                         tick = await nextFrame();
