@@ -2,6 +2,10 @@
 
 Settled choices, newest first. Each entry is short: the decision, why, and what would make us revisit it. Changing a threshold or target counts as a decision and goes here.
 
+## 2026-11-29
+
+- **Example X3 opens on Crytek Sponza, fetched in the visitor's browser** (Dennis, 2026-11-29). The page loads Khronos's glTF Sample Assets copy (`Models/Sponza`) from GitHub at run time. The site doesn't ship it, and the repo's asset tools still don't download it (`sources.json` keeps `sponza-khronos` skipped). The page credits it on screen as "© 2016 Crytek, under the CRYENGINE Limited License Agreement", with a link to the source and licence. It is the one example page that isn't procedural. Offline, it falls back to the procedural `courtyard`, and `?place=courtyard` opens on it directly. This settles NOTES' "Sponza license" hold for this use only. Shipping Sponza's files anywhere is still not decided.
+
 ## 2026-11-28
 
 - **The workspace is split into flat, technique-chained packages (PKG.1, closes #32)** (Dennis approved, 2026-11-28; the spec is the two 2026-11-27 entries). `packages/ddgi` became `packages/gi` (still `@pmndrs/gi`), then: `core` (`@pmndrs/gi-core`: `src/platform`), `ddgi` (`@pmndrs/gi-ddgi`), `cache` (`@pmndrs/gi-cache`: the radiance cache with its WGSL, world-cache, neural-cache, `licenses/` and tests), `three` (`@pmndrs/gi-three`) and `ddgi-three` (`@pmndrs/gi-ddgi-three`). The published subpaths re-export them (`/core` core, `/ddgi` ddgi, `/radiance-cache` cache, `/three` and `.` three plus ddgi-three); the exported names and the layer chunks are unchanged, and `verify:packed`'s consumers pass as they were. What was decided on the way:
