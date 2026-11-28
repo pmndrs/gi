@@ -5,10 +5,12 @@
  */
 
 import type { FrameCamera, FrameInput } from '../../../../packages/ddgi-core/src/platform/contract/frame.ts';
+import type { InstanceHandle, MaterialHandle } from '../../../../packages/ddgi-core/src/platform/contract/handles.ts';
 import type { SceneApi } from '../../../../packages/ddgi-core/src/platform/contract/scene.ts';
 import { GIPlatformImpl } from '../../../../packages/ddgi-core/src/platform/gi-platform.ts';
 import type { SplitRcOptions } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/solver.ts';
 import { SplitRcTechnique } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/technique.ts';
+import type { RcRGB } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts';
 import { assert } from '../../client.ts';
 import { halves, readTexture } from '../radiance-cache-probes/readback.ts';
 import { downPageView, PageScreen, pixelPoint, type DownView, type PageView, type ScreenStorage, type Vector } from './screen.ts';
@@ -28,13 +30,60 @@ export function soupMesh(scene: SceneApi, positions: number[], label: string) {
 }
 
 // ---------------------------------------------------------------------------
+// rc-split-solver's limits (see that page for why each is what it is)
+// ---------------------------------------------------------------------------
+
+/** A pixel's largest error where the light is the same from every direction: only rounding is in the way. */
+export const FLAT_TOLERANCE = 2e-3;
+/** The half-covered sky's largest and mean pixel error, as a share of the ceiling's light. */
+export const CEILING_TOLERANCE = 0.08;
+export const CEILING_MEAN_TOLERANCE = 0.015;
+/** Frames before the half-covered and open skies are checked. */
+export const CEILING_FRAMES = 60;
+
+// ---------------------------------------------------------------------------
+// rc-split-solver's floor under the sky, half covered by a glowing ceiling
+// ---------------------------------------------------------------------------
+
+export const SKY: RcRGB = [0.1, 0.3, 0.6];
+export const CEILING: RcRGB = [0.9, 0.5, 0.2];
+export const CEILING_HEIGHT = 1;
+
+/** The floor, 400 m wide, and a ceiling as wide that starts at x = 0 and covers x > 0. */
+export function describeSkyScene(scene: SceneApi): { ceiling: InstanceHandle; ceilingMaterial: MaterialHandle; floorMaterial: MaterialHandle } {
+    // Front faces up for the floor and down for the ceiling; both double-sided all the same.
+    const floor = soupMesh(scene, rectangle([-200, 0, -200], [0, 0, 400], [400, 0, 0]), 'floor');
+    const cover = soupMesh(scene, rectangle([0, CEILING_HEIGHT, -200], [400, 0, 0], [0, 0, 400]), 'ceiling');
+    const floorMaterial = scene.createMaterial({ albedo: [0.5, 0.5, 0.5], doubleSided: true, label: 'floor' });
+    const ceilingMaterial = scene.createMaterial({ albedo: [0, 0, 0], emissive: CEILING, emissiveIntensity: 1, doubleSided: true, label: 'ceiling' });
+    scene.createInstance({ mesh: floor, materials: [floorMaterial], transform: IDENTITY, label: 'floor' });
+    const ceiling = scene.createInstance({ mesh: cover, materials: [ceilingMaterial], transform: IDENTITY, label: 'ceiling' });
+    scene.setEnvironment({ type: 'color', color: SKY, intensity: 1 });
+    return { ceiling, ceilingMaterial, floorMaterial };
+}
+
+/** The share of the cosine-weighted sky the ceiling covers from a floor point at x: the edge is at x = 0. */
+export function shareOfCeiling(x: number): number {
+    return (1 - -x / Math.hypot(x, CEILING_HEIGHT)) / 2;
+}
+
+/** The half-covered sky's answer at a floor point: the ceiling's share of its light, the sky's the rest. */
+export function halfCoveredAnswer(point: Vector): number[] {
+    const share = shareOfCeiling(point[0]);
+    return [0, 1, 2].map((channel) => share * CEILING[channel] + (1 - share) * SKY[channel]);
+}
+
+// ---------------------------------------------------------------------------
 // A run: one platform, the technique, a screen
 // ---------------------------------------------------------------------------
 
 export interface Run {
     readonly platform: GIPlatformImpl;
     readonly technique: SplitRcTechnique;
+    /** The page's screen: replaced by `resize`, as a host makes new screen textures when its canvas changes size. */
     readonly screen: PageScreen;
+    /** A new screen of `side` × `side` pixels in place of the current one. */
+    resize(side: number): Promise<void>;
     /** Runs frames at the view: the host's encode, the page's screen, the platform's screen stage. */
     frames(view: DownView | PageView, count: number): Promise<void>;
     /** Frames of the platform alone until its trees are built, so the technique's next frame sees the scene as it is now. */
@@ -48,15 +97,23 @@ export async function startRun(device: GPUDevice, storage: ScreenStorage, settin
     platform.setOutput(technique);
     await platform.prepare();
     describe(platform.scene);
-    const screen = await PageScreen.create(platform, device, storage, side);
-    const reversed = storage.depth === 'depth32float';
+    let screen = await PageScreen.create(platform, device, storage, side);
+    const reversed = storage.reversedDepth;
     const input = (camera: FrameCamera): FrameInput => ({ deltaTime: 1 / 60, budget: { units: 0 }, camera });
     const run: Run = {
         platform,
         technique,
-        screen,
+        get screen() {
+            return screen;
+        },
+        async resize(newSide) {
+            await device.queue.onSubmittedWorkDone();
+            screen.dispose();
+            screen = await PageScreen.create(platform, device, storage, newSide);
+        },
         async frames(view, count) {
             const page = asPageView(view);
+            assert(page.side === screen.screen.width, `the view is ${page.side} pixels wide, the screen ${screen.screen.width}`);
             const camera = page.frameCamera(reversed);
             for (let frame = 0; frame < count; frame++) {
                 const encoder = device.createCommandEncoder({ label: 'rc-split-technique frame' });
@@ -102,9 +159,10 @@ export async function readIrradiance(device: GPUDevice, run: Run, side: number):
     return halves(await readTexture(device, texture, 8, side, side));
 }
 
-/** The largest difference of any pixel from its answer (irradiance over π), as a share of `scale`, and the mean. */
+/** The largest difference of any pixel from its answer (irradiance over π), as a share of `scale`, the pixel where it is, and the mean. */
 export function errors(what: string, shaded: Float32Array, view: DownView, answerAt: (point: Vector) => readonly number[], scale: number) {
     let largest = 0;
+    let worstPixel = [-1, -1];
     let sum = 0;
     let count = 0;
     for (let y = 0; y < view.side; y++) {
@@ -115,12 +173,13 @@ export function errors(what: string, shaded: Float32Array, view: DownView, answe
             for (let channel = 0; channel < 3; channel++) {
                 const error = Math.abs(shaded[index * 4 + channel] / Math.PI - answer[channel]) / scale;
                 assert(Number.isFinite(error), `${what}: pixel ${index} is not a finite number`);
+                if (error > largest) worstPixel = [x, y];
                 largest = Math.max(largest, error);
                 sum += error;
                 count += 1;
             }
         }
     }
-    return { largest, mean: sum / count };
+    return { largest, worstPixel, mean: sum / count };
 }
 

@@ -236,7 +236,8 @@ export async function bounceChecks(device: GPUDevice, storage: ScreenStorage, se
         // floor, so the hit rays that land there find no probe and bring no bounce; the series is cut
         // short and settles low (1.85 times the glow, measured). rc-split-bounce's screen shows all six
         // faces for the same reason. From two walls and the floor, pixel rays hit every face.
-        const view = lookPageView({ position: [0.02, 1.03, 0.04], target: [-1.5, 0, -1.5], fovYDeg: 90, side: SIDE });
+        // The far plane past the box's farthest corner, 2.4 m from the camera: a depth buffer would clamp what lies beyond it to the far value, a pixel with no surface.
+        const view = lookPageView({ position: [0.02, 1.03, 0.04], target: [-1.5, 0, -1.5], fovYDeg: 90, side: SIDE, far: 4 });
         await run.settle(view);
         run.technique.resetHistory();
         await run.frames(view, BOUNCE_FRAMES);

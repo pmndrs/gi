@@ -141,6 +141,8 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     encodeScreen(encoder: GPUCommandEncoder, frame: TechniqueScreenFrame): void {
         const context = this.context;
         const prepared = this.prepared;
+        // Checked first: a disposed technique has nothing prepared, and "prepare first" would send the host to a prepare that throws.
+        if (this.disposed) throw new Error('@pmndrs/gi: this Split RC technique was disposed');
         if (!context || !prepared) throw new Error('@pmndrs/gi: prepare Split RC before encodeScreen');
         const { screen, camera } = frame;
         const shaded = this.shadedFor(context.device, screen.width, screen.height);

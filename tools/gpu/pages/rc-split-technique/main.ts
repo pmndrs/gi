@@ -18,15 +18,28 @@
  *    first frame shows only the sky's colour, and after that every pixel
  *    gets the sky.
  *
- * Every scene runs twice: with signed-float normals and depth in a float
- * texture, and with 0..1 normals and a reversed depth buffer. Also checked:
- * the world positions against the floor points the camera sees, and the
- * shading module's `giIrradiance` against the irradiance texture it reads.
+ * Every scene runs eight times: normals as signed floats and as 0..1, each
+ * with depth 0 near and reversed, each in a float texture and in a depth
+ * buffer. Also checked: the world positions against the floor points the
+ * camera sees, and the shading module's `giIrradiance` against the
+ * irradiance texture it reads.
+ *
+ * In each of the eight (`screen-checks.ts`): the world positions under a
+ * perspective camera, unjittered and jittered, against the points of a
+ * tilted rectangle the pixels' rays meet, and the shading module where the
+ * sky's pixels have no light; and once, the module on a texture filled by
+ * hand.
  *
  * Then light on the platform (`light-checks.ts`): the platform transport
  * ray by ray against worked-out results, rc-split-bounce's glowing and
  * reflecting box with the second bounce on and off, and a lamp-lit floor
- * under a black sky, bare and under a white panel.
+ * under a black sky, bare and under a white panel; the box with the bounce
+ * and the lamp-lit floor again with 0..1 normals and a reversed depth
+ * buffer.
+ *
+ * Then the technique's life (`life-checks.ts`): a resize to a larger and a
+ * smaller screen, a reset, a second `prepare` with fewer probes, and use
+ * after `dispose`.
  *
  * Then the one-kernel trace is timed against the stand-alone transport's
  * four passes (nearest hit, shade, shadow rays, add the direct light) on the
@@ -36,127 +49,72 @@
  * `pnpm test:gpu --filter rc-split-technique`
  */
 
-import type { InstanceHandle, MaterialHandle } from '../../../../packages/ddgi-core/src/platform/contract/handles.ts';
-import type { SceneApi } from '../../../../packages/ddgi-core/src/platform/contract/scene.ts';
+import type { InstanceHandle } from '../../../../packages/ddgi-core/src/platform/contract/handles.ts';
 import type { GpuTimerScope } from '../../../../packages/ddgi-core/src/platform/contract/timing.ts';
 import { optionalFeatures, requiredLimits } from '../../../../packages/ddgi-core/src/platform/device-requirements.ts';
 import { GpuTimer } from '../../../../packages/ddgi-core/src/platform/timing/gpu-timer.ts';
 import { cascadeOfDistance } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/cells.ts';
 import type { SplitRcOptions } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/solver.ts';
-import { SPLIT_RC_SHADING_PARAMETER } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/technique-shading.ts';
+import { SplitRcTechnique } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/technique.ts';
 import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
 import { NO_RAY } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
 import { createRcTransport, type RcRGB } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts';
 import { assert, drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
-import { readTexture } from '../radiance-cache-probes/readback.ts';
 import { readBuffer } from '../rc-split-shared/util.ts';
+import { lifeChecks } from './life-checks.ts';
 import { bounceChecks, directLightChecks, transportChecks } from './light-checks.ts';
-import { errors, IDENTITY, readIrradiance, rectangle, soupMesh, startRun, type Run } from './run.ts';
-import { pixelPoint, type DownView, type ScreenStorage, type Vector } from './screen.ts';
+import {
+    CEILING,
+    CEILING_FRAMES,
+    CEILING_HEIGHT,
+    CEILING_MEAN_TOLERANCE,
+    CEILING_TOLERANCE,
+    describeSkyScene,
+    errors,
+    FLAT_TOLERANCE,
+    halfCoveredAnswer,
+    IDENTITY,
+    readIrradiance,
+    rectangle,
+    SKY,
+    soupMesh,
+    startRun,
+} from './run.ts';
+import { checkDownPositions, checkShadingModule, perspectiveChecks, shadingModuleByHand } from './screen-checks.ts';
+import type { DownView, ScreenStorage, Vector } from './screen.ts';
 
 // ---------------------------------------------------------------------------
-// rc-split-solver's settings and limits (see that page for why each is what it is)
+// rc-split-solver's settings (its limits are in run.ts)
 // ---------------------------------------------------------------------------
 
 /** Frames of rays before the box is checked. */
 const FRAMES = 10;
-/** A pixel's largest error where the light is the same from every direction: only rounding is in the way. */
-const FLAT_TOLERANCE = 2e-3;
-/** The half-covered sky's largest and mean pixel error, as a share of the ceiling's light. */
-const CEILING_TOLERANCE = 0.08;
-const CEILING_MEAN_TOLERANCE = 0.015;
-/** Frames before the half-covered and open skies are checked. */
-const CEILING_FRAMES = 60;
 const SETTINGS: SplitRcOptions = { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 1024 };
 
 /** Pixels along each side of the screen. */
 const SIDE = 48;
-/** How far a rebuilt world position may be from the floor point its pixel shows: depth's rounding, well under a millimetre. */
-const POSITION_TOLERANCE = 1e-4;
-
-/** The two ways of storing the screen each scene runs with. */
-const STORAGES: readonly ScreenStorage[] = [
-    { name: 'float depth, signed-float normals', normalEncoding: 'snorm-float', depth: 'r32float' },
-    { name: 'reversed depth buffer, 0..1 normals', normalEncoding: 'unorm', depth: 'depth32float' },
-];
-
-/** The world positions the technique rebuilt from depth, against the floor points the pixels show. */
-async function checkPositions(device: GPUDevice, run: Run, view: DownView, what: string): Promise<number> {
-    const texture = run.technique.worldPositions;
-    assert(texture, `${what}: no world positions`);
-    const bytes = await readTexture(device, texture, 16, view.side, view.side);
-    const positions = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
-    let largest = 0;
-    for (let y = 0; y < view.side; y++) {
-        for (let x = 0; x < view.side; x++) {
-            const index = (y * view.side + x) * 4;
-            assert(positions[index + 3] === 1, `${what}: pixel (${x}, ${y}) has no surface in the world positions`);
-            const point = pixelPoint(view, x, y);
-            largest = Math.max(largest, ...[0, 1, 2].map((axis) => Math.abs(positions[index + axis] - point[axis])));
-        }
-    }
-    assert(largest < POSITION_TOLERANCE, `${what}: a world position is ${(largest * 1000).toFixed(3)} mm from the floor point its pixel shows`);
-    return largest;
-}
 
 /**
- * The shading module's `giIrradiance` at every pixel's `screenUV`, through
- * its `globalsCode`, against the texture it reads: the texture's rgb where
- * alpha is 1 and nothing where it is 0. Also `giCoverage`, which is 1.
- * Returns how many pixels had no light known.
+ * Every way `FrameScreen` allows the page to store its screen: normals as
+ * signed floats or 0..1, depth 0 near or reversed, in a float texture or a
+ * depth buffer.
  */
-async function checkShadingModule(device: GPUDevice, run: Run, side: number, what: string): Promise<number> {
-    const module = run.technique.shading;
-    const texture = module.parameters[0].kind === 'texture' ? module.parameters[0].texture() : null;
-    assert(texture && texture === run.technique.irradiance, `${what}: the shading module should read the irradiance texture`);
-    const code = /* wgsl */ `
-${module.globalsCode(0)}
-@group(1) @binding(0) var<storage, read_write> pageOut: array<vec4f>;
-
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-    let size = textureDimensions(${SPLIT_RC_SHADING_PARAMETER});
-    if (any(id.xy >= size)) {
-        return;
-    }
-    let uv = (vec2f(id.xy) + 0.5) / vec2f(size);
-    let up = vec3f(0.0, 1.0, 0.0);
-    pageOut[id.y * size.x + id.x] = vec4f(giIrradianceAt(vec3f(0.0), up, -up, uv), giCoverageAt(vec3f(0.0), up));
-}
-`;
-    const textureLayout = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float' } }] });
-    const outputLayout = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } }] });
-    const pipeline = await device.createComputePipelineAsync({
-        layout: device.createPipelineLayout({ bindGroupLayouts: [textureLayout, outputLayout] }),
-        compute: { module: device.createShaderModule({ label: 'rc-split-technique shading module', code }), entryPoint: 'main' },
-    });
-    const output = device.createBuffer({ size: side * side * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-    try {
-        const encoder = device.createCommandEncoder();
-        const pass = encoder.beginComputePass();
-        pass.setPipeline(pipeline);
-        pass.setBindGroup(0, device.createBindGroup({ layout: textureLayout, entries: [{ binding: 0, resource: texture.createView() }] }));
-        pass.setBindGroup(1, device.createBindGroup({ layout: outputLayout, entries: [{ binding: 0, resource: { buffer: output } }] }));
-        pass.dispatchWorkgroups(Math.ceil(side / 8), Math.ceil(side / 8));
-        pass.end();
-        device.queue.submit([encoder.finish()]);
-        const read = new Float32Array(await readBuffer(device, output));
-        const stored = await readIrradiance(device, run, side);
-        let unknown = 0;
-        for (let pixel = 0; pixel < side * side; pixel++) {
-            const known = stored[pixel * 4 + 3] > 0;
-            if (!known) unknown += 1;
-            for (let channel = 0; channel < 3; channel++) {
-                const expected = known ? stored[pixel * 4 + channel] : 0;
-                assert(read[pixel * 4 + channel] === expected, `${what}: giIrradiance gives ${read[pixel * 4 + channel]} at pixel ${pixel}, channel ${channel}; the texture holds ${expected}`);
-            }
-            assert(read[pixel * 4 + 3] === 1, `${what}: giCoverage gives ${read[pixel * 4 + 3]} at pixel ${pixel}`);
-        }
-        return unknown;
-    } finally {
-        output.destroy();
-    }
-}
+const STORAGES: readonly ScreenStorage[] = (['snorm-float', 'unorm'] as const).flatMap((normalEncoding) =>
+    [false, true].flatMap((reversedDepth) =>
+        (['r32float', 'depth32float'] as const).map((depth) => ({
+            name: `${normalEncoding === 'unorm' ? '0..1' : 'signed-float'} normals, ${reversedDepth ? 'reversed' : '0-near'} depth in ${depth === 'r32float' ? 'a float texture' : 'a depth buffer'}`,
+            normalEncoding,
+            depth,
+            reversedDepth,
+        })),
+    ),
+);
+/** The first: signed-float normals, 0-near depth in a float texture, as the light checks have always run. */
+const FIRST_STORAGE = STORAGES[0];
+/** Different from the first in all three: 0..1 normals, reversed depth in a depth buffer. */
+const OTHER_STORAGE = STORAGES[STORAGES.length - 1];
+/** The life checks' storage, unlike either above: 0..1 normals, 0-near depth in a depth buffer. */
+const LIFE_STORAGE = STORAGES[5];
 
 // ---------------------------------------------------------------------------
 // 1. A closed box that glows the same everywhere
@@ -202,7 +160,7 @@ async function furnaceChecks(device: GPUDevice, storage: ScreenStorage) {
             const shaded = await readIrradiance(device, run, SIDE);
             const result = errors(what, shaded, view, () => glow, Math.max(...glow));
             assert(result.largest < FLAT_TOLERANCE, `${what}: a pixel is ${(result.largest * 100).toFixed(2)}% off the box's light`);
-            const positionError = await checkPositions(device, run, view, what);
+            const positionError = (await checkDownPositions(device, run, view, storage, what)).largestMetres;
 
             // Where the last frame's hits landed, from what the platform's trace wrote: every ray must
             // hit the box, and the cascades this height is here for must get hits.
@@ -234,28 +192,6 @@ async function furnaceChecks(device: GPUDevice, storage: ScreenStorage) {
 // 2 and 3. A floor under the sky, half covered and open
 // ---------------------------------------------------------------------------
 
-const SKY: RcRGB = [0.1, 0.3, 0.6];
-const CEILING: RcRGB = [0.9, 0.5, 0.2];
-const CEILING_HEIGHT = 1;
-
-/** The floor, 400 m wide, and a ceiling as wide that starts at x = 0 and covers x > 0. */
-function describeSkyScene(scene: SceneApi): { ceiling: InstanceHandle; floorMaterial: MaterialHandle } {
-    // Front faces up for the floor and down for the ceiling; both double-sided all the same.
-    const floor = soupMesh(scene, rectangle([-200, 0, -200], [0, 0, 400], [400, 0, 0]), 'floor');
-    const cover = soupMesh(scene, rectangle([0, CEILING_HEIGHT, -200], [400, 0, 0], [0, 0, 400]), 'ceiling');
-    const floorMaterial = scene.createMaterial({ albedo: [0.5, 0.5, 0.5], doubleSided: true, label: 'floor' });
-    const ceilingMaterial = scene.createMaterial({ albedo: [0, 0, 0], emissive: CEILING, emissiveIntensity: 1, doubleSided: true, label: 'ceiling' });
-    scene.createInstance({ mesh: floor, materials: [floorMaterial], transform: IDENTITY, label: 'floor' });
-    const ceiling = scene.createInstance({ mesh: cover, materials: [ceilingMaterial], transform: IDENTITY, label: 'ceiling' });
-    scene.setEnvironment({ type: 'color', color: SKY, intensity: 1 });
-    return { ceiling, floorMaterial };
-}
-
-/** The share of the cosine-weighted sky the ceiling covers from a floor point at x: the edge is at x = 0. */
-function shareOfCeiling(x: number): number {
-    return (1 - -x / Math.hypot(x, CEILING_HEIGHT)) / 2;
-}
-
 async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
     let ceiling: InstanceHandle | null = null;
     const run = await startRun(device, storage, { ...SETTINGS, maxProbes: 4096 }, SIDE, (scene) => {
@@ -269,16 +205,7 @@ async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
         await run.frames(view, CEILING_FRAMES);
         const covered = await readIrradiance(device, run, SIDE);
         const what = `${storage.name}: a half-covered sky`;
-        const halfCovered = errors(
-            what,
-            covered,
-            view,
-            (point) => {
-                const share = shareOfCeiling(point[0]);
-                return [0, 1, 2].map((channel) => share * CEILING[channel] + (1 - share) * SKY[channel]);
-            },
-            Math.max(...CEILING),
-        );
+        const halfCovered = errors(what, covered, view, halfCoveredAnswer, Math.max(...CEILING));
         assert(halfCovered.largest < CEILING_TOLERANCE, `${what}: a pixel is ${(halfCovered.largest * 100).toFixed(1)}% of the ceiling's light off`);
         assert(halfCovered.mean < CEILING_MEAN_TOLERANCE, `${what}: the pixels are ${(halfCovered.mean * 100).toFixed(2)}% of the ceiling's light off on average`);
         // Across the patch the ceiling's share goes from 9% to 91%: the pixels must follow it.
@@ -286,7 +213,7 @@ async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
         const farLeft = red(24 * SIDE);
         const farRight = red(24 * SIDE + SIDE - 1);
         assert(farRight - farLeft > 0.5, `${what}: the ceiling's light should grow across the patch: ${farLeft} at one side, ${farRight} at the other`);
-        const positionError = await checkPositions(device, run, view, what);
+        const positionError = (await checkDownPositions(device, run, view, storage, what)).largestMetres;
         await checkShadingModule(device, run, SIDE, what);
 
         // The ceiling 1 km away: an open sky. The probes are reset, as they hold the ceiling's light.
@@ -355,7 +282,7 @@ function median(values: readonly number[]): number {
 async function timeTraces(device: GPUDevice) {
     if (!device.features.has('timestamp-query')) return { skipped: 'the device has no timestamp-query' };
     const view: DownView = { centre: [0.03, 0, 0.02], height: 0.4, pitch: 3 / TIMING_SIDE, side: TIMING_SIDE };
-    const run = await startRun(device, STORAGES[0], { ...SETTINGS, maxProbes: 4096 }, TIMING_SIDE, (scene) => {
+    const run = await startRun(device, FIRST_STORAGE, { ...SETTINGS, maxProbes: 4096 }, TIMING_SIDE, (scene) => {
         describeSkyScene(scene);
         scene.createLight({ type: 'point', position: LIGHT_POSITION, color: [1, 1, 1], intensity: LIGHT_INTENSITY, range: 0, label: 'lamp' });
     });
@@ -437,24 +364,30 @@ try {
     deviceErrors = watchDevice(device);
     const results: Record<string, unknown> = {};
     for (const storage of STORAGES) {
-        results[storage.name] = { furnace: await furnaceChecks(device, storage), sky: await skyChecks(device, storage) };
+        results[storage.name] = { furnace: await furnaceChecks(device, storage), sky: await skyChecks(device, storage), perspective: await perspectiveChecks(device, storage) };
         await drainDevice(device);
         assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
     }
+    // The shading module's WGSL on a texture filled by hand: its code needs no prepared technique.
+    const shadingByHand = await shadingModuleByHand(device, new SplitRcTechnique().shading);
     // Light on the platform, against answers worked out in light-checks.ts.
     const light = {
-        transport: await transportChecks(device, STORAGES[0]),
-        boxWithBounce: await bounceChecks(device, STORAGES[0], true),
-        boxWithoutBounce: await bounceChecks(device, STORAGES[0], false),
-        directLight: await directLightChecks(device, STORAGES[0]),
+        transport: await transportChecks(device, FIRST_STORAGE),
+        boxWithBounce: await bounceChecks(device, FIRST_STORAGE, true),
+        boxWithoutBounce: await bounceChecks(device, FIRST_STORAGE, false),
+        directLight: await directLightChecks(device, FIRST_STORAGE),
+        otherStorage: { name: OTHER_STORAGE.name, boxWithBounce: await bounceChecks(device, OTHER_STORAGE, true), directLight: await directLightChecks(device, OTHER_STORAGE) },
     };
+    await drainDevice(device);
+    assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
+    const life = await lifeChecks(device, LIFE_STORAGE);
     await drainDevice(device);
     assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
     const timing = await timeTraces(device);
     await drainDevice(device);
     reportGpuTest({
         status: 'pass',
-        data: { results, light, timing, side: SIDE, tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE, positionMetres: POSITION_TOLERANCE } },
+        data: { results, shadingByHand, light, life, timing, side: SIDE, tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE, positionMetres: 'per pixel, from f32 rounding (screen-checks.ts, positionTolerance)' } },
         adapter: summarizeAdapterInfo(device.adapterInfo, device.features),
         deviceErrors,
         startTime,

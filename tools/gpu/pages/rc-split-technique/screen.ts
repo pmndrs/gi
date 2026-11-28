@@ -14,9 +14,16 @@
  *
  * - normals as signed floats (`rgba16float`, 'snorm-float') or as
  *   `n × 0.5 + 0.5` in `rgba8unorm` ('unorm');
- * - depth in an `r32float` texture with 0 near, or in a `depth32float`
- *   depth buffer with reversed-Z (1 near), copied there from the float
- *   texture by a draw that writes `frag_depth`.
+ * - depth in an `r32float` texture or in a `depth32float` depth buffer
+ *   (copied there from the float texture by a draw that writes
+ *   `frag_depth`), and in either 0 near or reversed (1 near).
+ *
+ * With `FrameCamera.jitter` the screen is drawn as a host drawing with the
+ * jittered projection `translate(jitter) × projection` would draw it: that
+ * projection puts a point at its unjittered NDC plus the jitter, so the pixel
+ * whose centre is at NDC `p` shows what the unjittered camera sees at
+ * `p − jitter`, and that is where the pixel's primary ray goes. The depth is
+ * projected with the jittered matrix (the translation leaves z and w alone).
  *
  * A test tool only.
  */
@@ -27,12 +34,14 @@ import type { GIPlatformImpl } from '../../../../packages/ddgi-core/src/platform
 
 export type Vector = [number, number, number];
 
-/** How the page stores its screen: the two ways of each `FrameScreen` allows. */
+/** How the page stores its screen: the ways `FrameScreen` allows for normals and depth. */
 export interface ScreenStorage {
     readonly name: string;
     readonly normalEncoding: 'snorm-float' | 'unorm';
-    /** `r32float`: a float colour texture, 0 near. `depth32float`: a depth buffer, reversed (1 near). */
+    /** `r32float`: a float colour texture. `depth32float`: a depth buffer. */
     readonly depth: 'r32float' | 'depth32float';
+    /** Reversed-Z: 1 near, 0 where nothing was drawn. */
+    readonly reversedDepth: boolean;
 }
 
 /** An orthographic view straight down onto the floor: `side` × `side` pixels `pitch` apart around `centre`. */
@@ -78,7 +87,8 @@ export function downCamera(view: DownView, reversedDepth: boolean): FrameCamera 
     return { position: eye, view: viewMatrix, projection, near: NEAR, far: FAR };
 }
 
-function multiply(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
+/** Column-major 4 × 4 product `a × b`, in f64. */
+export function multiply(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
     const out = new Array<number>(16).fill(0);
     for (let column = 0; column < 4; column++) {
         for (let row = 0; row < 4; row++) {
@@ -127,6 +137,18 @@ export interface LookView {
     readonly target: Vector;
     readonly fovYDeg: number;
     readonly side: number;
+    /** The near and far planes, metres; 1 mm and 2 m when not given. A depth buffer clamps what lies beyond the far plane to it, so it must hold the scene. */
+    readonly near?: number;
+    readonly far?: number;
+    /** `FrameCamera.jitter`: an offset in NDC, x right, y up. */
+    readonly jitter?: readonly [number, number];
+}
+
+/** The jittered projection as `FrameCamera.jitter` defines it: `translate(jitter.x, jitter.y, 0) × projection`. */
+export function jitteredProjection(camera: Pick<FrameCamera, 'projection' | 'jitter'>): number[] {
+    const [x, y] = camera.jitter ?? [0, 0];
+    const translate = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, 0, 1];
+    return multiply(translate, camera.projection);
 }
 
 const cross = (a: Vector, b: Vector): Vector => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -138,6 +160,8 @@ const normalize = (a: Vector): Vector => {
 /** A perspective `PageView`: a look-at view and WebGPU's 0..1-depth perspective, reversed (1 near) when asked. */
 export function lookPageView(look: LookView): PageView {
     const eye = look.position;
+    const near = look.near ?? NEAR;
+    const far = look.far ?? FAR;
     const forward = normalize([look.target[0] - eye[0], look.target[1] - eye[1], look.target[2] - eye[2]]);
     // Looking straight up or down, y can't be the up hint.
     const hint: Vector = Math.abs(forward[1]) > 0.999 ? [0, 0, -1] : [0, 1, 0];
@@ -149,10 +173,11 @@ export function lookPageView(look: LookView): PageView {
         frameCamera(reversedDepth) {
             const view = [right[0], up[0], -forward[0], 0, right[1], up[1], -forward[1], 0, right[2], up[2], -forward[2], 0, -dot(right, eye), -dot(up, eye), dot(forward, eye), 1];
             const f = 1 / tanHalf;
-            const projection = [f, 0, 0, 0, 0, f, 0, 0, 0, 0, FAR / (NEAR - FAR), -1, 0, 0, (NEAR * FAR) / (NEAR - FAR), 0];
+            const projection = [f, 0, 0, 0, 0, f, 0, 0, 0, 0, far / (near - far), -1, 0, 0, (near * far) / (near - far), 0];
             // Reversed-Z: depth' = 1 - depth, which in clip space is z' = w - z.
             const reverse = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 1, 1];
-            return { position: eye, view, projection: reversedDepth ? multiply(reverse, projection) : projection, near: NEAR, far: FAR };
+            const camera: FrameCamera = { position: eye, view, projection: reversedDepth ? multiply(reverse, projection) : projection, near, far };
+            return look.jitter ? { ...camera, jitter: look.jitter } : camera;
         },
         rays: { position: eye, forward, right, up, halfWidth: tanHalf, halfHeight: tanHalf, perspective: true },
     };
@@ -168,6 +193,8 @@ struct PageCamera {
     forward: vec4f,   // xyz: unit forward; w: the depth where nothing was hit
     // xy: the screen's size; z: 1 for perspective rays from the position, 0 for parallel ones.
     size: vec4u,
+    // xy: FrameCamera.jitter, in NDC (x right, y up).
+    jitter: vec4f,
 }
 @group(1) @binding(0) var<uniform> pageCamera: PageCamera;
 @group(1) @binding(1) var pageDepth: texture_storage_2d<r32float, write>;
@@ -181,8 +208,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     if (any(id.xy >= size)) {
         return;
     }
-    // Pixel centre in [-1, 1], y up; row 0 is the top.
-    let ndc = vec2f((f32(id.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(id.y) + 0.5) / f32(size.y) * 2.0);
+    // Pixel centre in [-1, 1], y up; row 0 is the top. The jittered projection draws there what the
+    // unjittered camera sees at the centre minus the jitter, so that is where the ray goes.
+    let pixelCentre = vec2f((f32(id.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(id.y) + 0.5) / f32(size.y) * 2.0);
+    let ndc = pixelCentre - pageCamera.jitter.xy;
     let across = pageCamera.right.xyz * ndc.x * pageCamera.right.w + pageCamera.up.xyz * ndc.y * pageCamera.up.w;
     let perspective = pageCamera.size.z != 0u;
     let origin = select(pageCamera.position.xyz + across, pageCamera.position.xyz, perspective);
@@ -219,7 +248,7 @@ fn fragmentMain(@builtin(position) position: vec4f) -> @builtin(frag_depth) f32 
 `;
 
 const STAGE_COMPUTE = 0x4;
-const UNIFORM_BYTES = 144;
+const UNIFORM_BYTES = 160;
 
 /** Draws the page's screen for a view, on the platform's tracer. */
 export class PageScreen {
@@ -250,7 +279,7 @@ export class PageScreen {
         });
         this.depthCopy = storage.depth === 'depth32float' ? createDepthCopy(device, this.depthColor, side) : null;
         const depth = this.depthCopy?.target ?? this.depthColor;
-        this.screen = { width: side, height: side, depth, normal, normalEncoding: storage.normalEncoding, reversedDepth: storage.depth === 'depth32float' };
+        this.screen = { width: side, height: side, depth, normal, normalEncoding: storage.normalEncoding, reversedDepth: storage.reversedDepth };
     }
 
     static async create(platform: GIPlatformImpl, device: GPUDevice, storage: ScreenStorage, side: number): Promise<PageScreen> {
@@ -280,9 +309,10 @@ export class PageScreen {
         const farDepth = this.screen.reversedDepth ? 0 : 1;
         const words = new ArrayBuffer(UNIFORM_BYTES);
         const floats = new Float32Array(words);
-        floats.set(multiply(camera.projection, camera.view), 0);
+        floats.set(multiply(jitteredProjection(camera), camera.view), 0);
         floats.set([...rays.position, 0, ...rays.right, rays.halfWidth, ...rays.up, rays.halfHeight, ...rays.forward, farDepth], 16);
         new Uint32Array(words, 128, 4).set([width, height, rays.perspective ? 1 : 0, 0]);
+        floats.set([...(camera.jitter ?? [0, 0]), 0, 0], 36);
         this.device.queue.writeBuffer(this.uniforms, 0, words);
         const pass = encoder.beginComputePass({ label: 'rc-split-technique screen' });
         this.kernel.bind(pass);
