@@ -3,6 +3,7 @@ import type { ProceduralScene, SceneInstanceData, SceneMeshData } from '../scene
 import { buildCabinetRow, PANEL_THICKNESS_M } from './cabinet-row';
 import { buildCornellBox, CORNELL_DEPTH_M, CORNELL_HEIGHT_M, CORNELL_WIDTH_M } from './cornell-box';
 import { buildDarkRoom, DARK_ROOM_SIZE_M, DRAG_BOX_NAME, DRAG_BOX_SIZE_M, DRAG_BOX_START } from './dark-room';
+import { buildEmissiveRoom, EMISSIVE_ROOM_MATERIALS } from './emissive-room';
 import {
     buildFurnaceRoom,
     FURNACE_ALBEDO,
@@ -149,6 +150,22 @@ describe('furnace-room', () => {
     });
 });
 
+describe('emissive-room', () => {
+    const scene = buildEmissiveRoom();
+
+    it('has no lights: the strips and the screen are its only light', () => {
+        expect(scene.lights).toEqual([]);
+        const emitters = scene.instances.filter((instance) => Math.max(...scene.materials[instance.material].emissive) > 0).map((instance) => instance.name);
+        expect(emitters.sort()).toEqual(['screen-panel', 'strip-east', 'strip-west']);
+    });
+
+    it('names the emitter materials as pages look them up', () => {
+        expect(scene.materials[findInstance(scene, 'strip-west').material].name).toBe(EMISSIVE_ROOM_MATERIALS.strip);
+        expect(scene.materials[findInstance(scene, 'strip-east').material].name).toBe(EMISSIVE_ROOM_MATERIALS.strip);
+        expect(scene.materials[findInstance(scene, 'screen-panel').material].name).toBe(EMISSIVE_ROOM_MATERIALS.screen);
+    });
+});
+
 describe('thin-wall', () => {
     it('has a partition 3 cm thick spanning the whole room, with a light on one side only', () => {
         const scene = buildThinWall();
@@ -206,6 +223,17 @@ describe('cabinet-row', () => {
         const doors = (scene: ProceduralScene) => scene.instances.filter((instance) => instance.name.endsWith('-door')).length;
         expect(doors(closed)).toBe(9);
         expect(doors(open)).toBe(0);
+    });
+
+    it('adds the shelf on legs and the small objects only with objects true, after everything else', () => {
+        const plain = buildCabinetRow();
+        const withObjects = buildCabinetRow({ objects: true });
+        expect(plain.instances.some((instance) => instance.name.startsWith('shelf-'))).toBe(false);
+        expect(withObjects.instances.filter((instance) => instance.name.startsWith('shelf-leg-'))).toHaveLength(4);
+        // The plain scene's instances and materials come first, unchanged, so its references still hold.
+        expect(withObjects.instances.slice(0, plain.instances.length)).toEqual(plain.instances);
+        expect(withObjects.materials.slice(0, plain.materials.length)).toEqual(plain.materials);
+        expect(() => buildCabinetRow({ objects: 'yes' })).toThrow(/objects/);
     });
 
     it('is a hollow volume: no board occupies the middle of a base unit', () => {
