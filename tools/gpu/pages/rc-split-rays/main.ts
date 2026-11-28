@@ -67,6 +67,7 @@ import {
     type Pixel,
     type StoreState,
 } from '../rc-split-shared/probes.ts';
+import { readLanes } from '../rc-split-shared/lanes.ts';
 import { Mismatches, readBuffer } from '../rc-split-shared/util.ts';
 
 /** The rays of a frame, read back from the GPU. */
@@ -103,16 +104,17 @@ async function frame(
     device.queue.submit([encoder.finish()]);
     const buffers = rays.buffers;
     assert(buffers, 'generate() should have made the ray buffers');
-    const [probeRays, cursor, rayFloats, sources] = await Promise.all(
-        [rays.probeRays, rays.runCursor, buffers.rays, buffers.raySources].map((buffer) => readBuffer(device, buffer)),
-    );
+    const [[probeRays, cursor, rayFloats], lanes] = await Promise.all([
+        Promise.all([rays.probeRays, rays.runCursor, buffers.rays].map((buffer) => readBuffer(device, buffer))),
+        readLanes(device, buffers.lanes),
+    ]);
     return {
         probes: await readState(device, store),
         rays: {
             probeRays: new Uint32Array(probeRays),
             cursor: new Uint32Array(cursor)[0],
             rays: new Float32Array(rayFloats),
-            sources: new Uint32Array(sources),
+            sources: lanes.sources,
         },
     };
 }

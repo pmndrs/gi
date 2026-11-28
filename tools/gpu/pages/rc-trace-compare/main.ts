@@ -36,7 +36,7 @@ import { BVHComputeData } from 'three-mesh-bvh/webgpu';
 import { RealtimeRadianceCascades } from '../../../../examples/11-radiance-cascades/RealtimeRadianceCascades.js';
 import { createIntervalScene } from '../../../../examples/11-radiance-cascades/interval-scene.ts';
 import { makePassage } from '../../../../examples/11-radiance-cascades/scene.ts';
-import { RESULT_BYTES } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
+import { LANE_BYTES } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
 // The tracer packages the transport uses, by path: they are dependencies of ddgi-core, not of the tools.
 import { buildCaps, RtIntervalTracer, sceneFormatOf } from '../../../../packages/ddgi-core/node_modules/@pmndrs/raytracer/dist/index.js';
 import { assembleTraceScene, createTinyBvhBuilder, uploadTraceScene } from '../../../../packages/ddgi-core/node_modules/@pmndrs/rc-bvh/dist/index.js';
@@ -281,7 +281,8 @@ try {
 
     // Ours, as the gallery runs it: the transport over the interval scene, all four passes.
     const gallery = await createIntervalScene(device, world.scene);
-    const transportResults = output(rays.count * RESULT_BYTES);
+    // Split RC's lane records, whose results the transport writes.
+    const transportResults = output(rays.count * LANE_BYTES);
 
     // Ours on its own, over the same triangles: quantized nodes (the transport's format) and f32 nodes.
     const builder = await createTinyBvhBuilder();

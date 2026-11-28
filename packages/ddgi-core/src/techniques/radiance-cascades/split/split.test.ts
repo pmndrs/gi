@@ -21,6 +21,8 @@ import {
     irradianceMap, octahedralDecode, octahedralEncode, octahedralTexel, shade, texelDirection, texelsAround, type IrradianceTexel, type ShadingProbe,
 } from './shading-rule.ts';
 import { COUNTER, COUNTER_KINDS, countersPerFrame, FRAME_BYTES, FRAME_OFFSET, PROBE_BYTES, PROBE_WORD, PROBE_WORDS, probeStorageLayout, splitRcLayoutWgsl } from './wgsl/probes.ts';
+import { LANE_BYTES, LANE_WORD, RESULT_BYTES, RESULT_FLOAT, SPLIT_RC_RESULT_WGSL } from './transport.ts';
+import { RAY_BYTES, RAY_FLOAT } from './wgsl/rays.ts';
 
 const settings = resolveSplitRcSettings();
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -424,6 +426,22 @@ describe('Split RC shader text', () => {
         // SplitRcFrame: a vec3f, a word in its padding, a vec2f and a word, rounded up to 16 bytes.
         expect(FRAME_OFFSET).toEqual({ camera: 0, frame: 12, jitter: 16, normalEncoding: 24 });
         expect(FRAME_BYTES).toBe(32);
+    });
+
+    it('lays a ray lane out as a packed ray and a record of its result and its source', () => {
+        // The ray stays two vec4f, 32 bytes apart: the stand-alone transport's tracer reads them so.
+        expect(RAY_FLOAT).toEqual({ origin: 0, tMin: 3, direction: 4, tMax: 7 });
+        expect(RAY_BYTES).toBe(32);
+        // The record: the result's eight words (SplitRcStoredResult, all 4-byte fields), then the source.
+        expect(RESULT_FLOAT).toEqual({ radiance: 0, distance: 3, normal: 4, albedo: 7 });
+        expect(RESULT_BYTES).toBe(32);
+        expect(LANE_WORD).toEqual({ result: 0, source: RESULT_BYTES / 4 });
+        expect(LANE_BYTES).toBe(RESULT_BYTES + 4);
+        // No vec3f in the stored forms: one would align the record to 16 bytes and pad it to 48.
+        const stored = (name: string) => SPLIT_RC_RESULT_WGSL.slice(SPLIT_RC_RESULT_WGSL.indexOf(`struct ${name} {`)).split('}')[0];
+        expect(stored('SplitRcStoredResult')).not.toContain('vec');
+        expect(stored('SplitRcLane')).not.toContain('vec');
+        expect(stored('SplitRcLane').indexOf('result: SplitRcStoredResult')).toBeLessThan(stored('SplitRcLane').indexOf('source: u32'));
     });
 
     it('lays the probe storage out as ranges one after another', () => {

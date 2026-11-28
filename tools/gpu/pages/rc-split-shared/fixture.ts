@@ -52,7 +52,12 @@ ${SPLIT_RC_RESULT_WGSL}
 struct Ray { origin: vec3f, tMin: f32, direction: vec3f, tMax: f32 }
 struct Fixture { kind: u32, seed: u32, absurdRays: u32, first: vec4f, second: vec4f }
 @group(0) @binding(0) var<storage, read> rays: array<Ray>;
-@group(0) @binding(1) var<storage, read_write> results: array<SplitRcResult>;
+// The lanes' records: like a real transport, the stand-in writes their results and leaves their sources alone.
+@group(0) @binding(1) var<storage, read_write> lanes: array<SplitRcLane>;
+
+fn store(lane: u32, result: SplitRcResult) {
+    lanes[lane].result = splitRcStoredResult(result);
+}
 
 // A result with no surface to bounce off: the stand-in's hits have no normal and no albedo.
 fn bare(result: vec4f) -> SplitRcResult {
@@ -113,21 +118,21 @@ fn mixedResult(lane: u32) -> vec4f {
 @compute @workgroup_size(${FIXTURE_WORKGROUP_SIZE})
 fn trace(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
     let lane = id.y * workgroups.x * ${FIXTURE_WORKGROUP_SIZE}u + id.x;
-    if (lane >= arrayLength(&results)) {
+    if (lane >= arrayLength(&lanes)) {
         return;
     }
     if (fixture.kind == ${FIXTURE_KIND.uniform}u) {
-        results[lane] = bare(fixture.first);
+        store(lane, bare(fixture.first));
     } else if (fixture.kind == ${FIXTURE_KIND.split}u) {
-        results[lane] = bare(select(fixture.second, fixture.first, rays[lane].direction.x > 0.0));
+        store(lane, bare(select(fixture.second, fixture.first, rays[lane].direction.x > 0.0)));
     } else if (fixture.kind == ${FIXTURE_KIND.gradient}u) {
         // first: base, then the slope along x, y and z. second: the cell size, and in w the hit distance.
         let centre = (floor(rays[lane].origin / fixture.second.x) + 0.5) * fixture.second.x;
         let grey = fixture.first.x + dot(fixture.first.yzw, centre);
-        results[lane] = bare(vec4f(vec3f(grey), fixture.second.w));
+        store(lane, bare(vec4f(vec3f(grey), fixture.second.w)));
     } else if (fixture.kind == ${FIXTURE_KIND.directional}u) {
         // first: base, then the vector the sky brightens towards. A miss.
-        results[lane] = bare(vec4f(vec3f(fixture.first.x + dot(fixture.first.yzw, rays[lane].direction)), -1.0));
+        store(lane, bare(vec4f(vec3f(fixture.first.x + dot(fixture.first.yzw, rays[lane].direction)), -1.0)));
     } else if (fixture.kind == ${FIXTURE_KIND.surfaces}u) {
         // first: base, then the vector the light brightens towards. second: the albedo, and in w the distance.
         let direction = rays[lane].direction;
@@ -141,9 +146,9 @@ fn trace(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) work
             // Made from the seed, which is 1 here: WGSL refuses a constant that is not a number.
             distance = bitcast<f32>(0x7fbfffffu + fixture.seed);
         }
-        results[lane] = SplitRcResult(radiance, distance, -direction, splitRcPackAlbedo(fixture.second.xyz));
+        store(lane, SplitRcResult(radiance, distance, -direction, splitRcPackAlbedo(fixture.second.xyz)));
     } else {
-        results[lane] = bare(mixedResult(lane));
+        store(lane, bare(mixedResult(lane)));
     }
 }
 `;

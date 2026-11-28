@@ -60,7 +60,7 @@ import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/ddgi-core/src/t
 import { NO_RAY } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
 import { createRcTransport, type RcRGB } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts';
 import { assert, drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
-import { readBuffer } from '../rc-split-shared/util.ts';
+import { readLanes } from '../rc-split-shared/lanes.ts';
 import { lifeChecks } from './life-checks.ts';
 import { bounceChecks, directLightChecks, transportChecks } from './light-checks.ts';
 import {
@@ -165,9 +165,8 @@ async function furnaceChecks(device: GPUDevice, storage: ScreenStorage) {
             // Where the last frame's hits landed, from what the platform's trace wrote: every ray must
             // hit the box, and the cascades this height is here for must get hits.
             const solver = run.technique.solver;
-            assert(solver?.deposits.results && solver.rays.buffers, `${what}: the solver should have traced rays`);
-            const traced = new Float32Array(await readBuffer(device, solver.deposits.results));
-            const sources = new Uint32Array(await readBuffer(device, solver.rays.buffers.raySources));
+            assert(solver?.rays.buffers, `${what}: the solver should have traced rays`);
+            const { results: traced, sources } = await readLanes(device, solver.rays.buffers.lanes);
             const hitsPerCascade = new Array<number>(solver.settings.cascades).fill(0);
             sources.forEach((source, lane) => {
                 if (source === NO_RAY) return;

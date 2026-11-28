@@ -13,7 +13,7 @@ import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import { rayGrid } from './ray-grid.ts';
 import type { SplitRcRays } from './rays.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
-import { RESULT_BYTES, type SplitRcRayJob, type SplitRcTransport } from './transport.ts';
+import type { SplitRcRayJob, SplitRcTransport } from './transport.ts';
 import { AGE_THREADS_PER_PROBE, BIN_SUMS_BYTES, DEPOSIT_GROUP, LIGHT_GROUP_BINDING, splitRcDepositPassesWgsl } from './wgsl/deposits.ts';
 
 /**
@@ -40,7 +40,6 @@ interface DepositPipelines {
 /** What follows the ray buffers, which are replaced when the screen size changes. */
 interface SizedForRays {
     rays: GPUBuffer;
-    results: GPUBuffer;
     group: GPUBindGroup;
 }
 
@@ -96,8 +95,7 @@ export class SplitRcDeposits {
             entries: [
                 { binding: LIGHT_GROUP_BINDING.binSums, visibility: compute, buffer: readWrite },
                 { binding: LIGHT_GROUP_BINDING.rays, visibility: compute, buffer: readOnly },
-                { binding: LIGHT_GROUP_BINDING.raySources, visibility: compute, buffer: readOnly },
-                { binding: LIGHT_GROUP_BINDING.results, visibility: compute, buffer: readOnly },
+                { binding: LIGHT_GROUP_BINDING.lanes, visibility: compute, buffer: readOnly },
             ],
         });
         const ageGroupLayout = device.createBindGroupLayout({
@@ -142,14 +140,9 @@ export class SplitRcDeposits {
         return new SplitRcDeposits(device, probes, rays, history, binSums, depositGroupLayout, ageGroup, { ageHistory, depositRays, depositHitRays });
     }
 
-    /** The transport's results for the frame's rays: a `SplitRcResult` a lane. Null before the first {@link rayJob}. */
-    get results(): GPUBuffer | null {
-        return this.sized?.results ?? null;
-    }
-
-    /** Bytes of GPU memory the deposits hold at the current screen size. */
+    /** Bytes of GPU memory the deposits hold. The rays' results are in the lanes' records, which the rays hold. */
     get bytes(): number {
-        return this.binSums.size + (this.sized?.results.size ?? 0);
+        return this.binSums.size;
     }
 
     /**
@@ -173,8 +166,8 @@ export class SplitRcDeposits {
 
     /**
      * The frame's rays and where their results go, for a transport's
-     * `encode`. The results buffer follows the ray buffers, which are
-     * replaced when the screen size changes.
+     * `encode`: the rays, and the lanes' records (`SplitRcLane`). Both are
+     * the rays' buffers, which are replaced when the screen size changes.
      *
      * @throws Error when no rays were generated yet.
      */
@@ -182,14 +175,14 @@ export class SplitRcDeposits {
         const rayBuffers = this.rays.buffers;
         const grid = this.rays.grid;
         if (!rayBuffers || !grid) throw new Error("Split RC has no rays yet: call the rays' generate() first");
-        const sized = this.sizeFor(rayBuffers.rays, rayBuffers.raySources, grid.lanes);
-        return { rays: rayBuffers.rays, results: sized.results, count: grid.lanes };
+        this.sizeFor(rayBuffers.rays, rayBuffers.lanes);
+        return { rays: rayBuffers.rays, results: rayBuffers.lanes, count: grid.lanes };
     }
 
     /**
-     * Has the transport trace the frame's rays: afterwards {@link results}
-     * holds what each ray found. Call the transport's `beginFrame` before
-     * the frame's first trace.
+     * Has the transport trace the frame's rays: afterwards the result of
+     * each lane's record holds what its ray found. Call the transport's
+     * `beginFrame` before the frame's first trace.
      */
     trace(encoder: GPUCommandEncoder, transport: SplitRcTransport, timer?: GpuTimerScope): void {
         transport.encode(encoder, { ...this.rayJob(), timer });
@@ -240,36 +233,22 @@ export class SplitRcDeposits {
 
     dispose(): void {
         this.binSums.destroy();
-        this.sized?.results.destroy();
         this.sized = null;
     }
 
-    /**
-     * The results buffer and bind group for the current ray buffers, made
-     * again only when the rays' are (a new screen size). Like the ray
-     * buffers, the old results buffer is destroyed at once: passes encoded
-     * for the old size must be submitted first.
-     */
-    private sizeFor(rays: GPUBuffer, raySources: GPUBuffer, lanes: number): SizedForRays {
+    /** The bind group for the current ray buffers, made again only when they are (a new screen size). */
+    private sizeFor(rays: GPUBuffer, lanes: GPUBuffer): SizedForRays {
         if (this.sized && this.sized.rays === rays) return this.sized;
-        this.sized?.results.destroy();
-        // As many results as rays, and the rays' buffer passed the device's limits at twice the size.
-        const results = this.device.createBuffer({
-            label: 'Split RC ray results',
-            size: lanes * RESULT_BYTES,
-            usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
-        });
         const group = this.device.createBindGroup({
             label: 'Split RC deposit',
             layout: this.depositGroupLayout,
             entries: [
                 { binding: LIGHT_GROUP_BINDING.binSums, resource: { buffer: this.binSums } },
                 { binding: LIGHT_GROUP_BINDING.rays, resource: { buffer: rays } },
-                { binding: LIGHT_GROUP_BINDING.raySources, resource: { buffer: raySources } },
-                { binding: LIGHT_GROUP_BINDING.results, resource: { buffer: results } },
+                { binding: LIGHT_GROUP_BINDING.lanes, resource: { buffer: lanes } },
             ],
         });
-        this.sized = { rays, results, group };
+        this.sized = { rays, group };
         return this.sized;
     }
 }

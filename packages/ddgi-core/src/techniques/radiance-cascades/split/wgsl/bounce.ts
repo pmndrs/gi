@@ -31,8 +31,8 @@ import { RAY_ORIGIN_OFFSET, RAY_UNBOUNDED, SPLIT_RC_RAY_WGSL } from './rays.ts';
 /** The bind groups of the bounce passes. Group 0 is the probe storage in every Split RC pass. */
 export const BOUNCE_GROUP = { probes: 0, rays: 1 } as const;
 
-/** Bindings of the group with the frame's rays, their results, and last frame's merged light. */
-export const BOUNCE_GROUP_BINDING = { rays: 0, raySources: 1, results: 2, merged: 3 } as const;
+/** Bindings of the group with the frame's rays, their lanes' records, and last frame's merged light. */
+export const BOUNCE_GROUP_BINDING = { rays: 0, lanes: 1, merged: 2 } as const;
 
 /**
  * The least total cosine a hit's light is divided by. Only there to keep a
@@ -56,10 +56,9 @@ const MIN_BOUNCE_WEIGHT = ${wgslFloat(MIN_BOUNCE_WEIGHT)};
 
 // One ray a lane and what it found. Between frames these hold last frame's rays from the pixels.
 @group(${BOUNCE_GROUP.rays}) @binding(${BOUNCE_GROUP_BINDING.rays}) var<storage, read_write> rays: array<SplitRcRay>;
-// Each lane's source: the pixel a ray from the screen starts at, the key of its probe for a ray
-// from a hit, or SPLIT_RC_NO_RAY.
-@group(${BOUNCE_GROUP.rays}) @binding(${BOUNCE_GROUP_BINDING.raySources}) var<storage, read_write> raySources: array<u32>;
-@group(${BOUNCE_GROUP.rays}) @binding(${BOUNCE_GROUP_BINDING.results}) var<storage, read_write> results: array<SplitRcResult>;
+// Each lane's record: its source (the pixel a ray from the screen starts at, the key of its probe
+// for a ray from a hit, or SPLIT_RC_NO_RAY) and its ray's result.
+@group(${BOUNCE_GROUP.rays}) @binding(${BOUNCE_GROUP_BINDING.lanes}) var<storage, read_write> lanes: array<SplitRcLane>;
 // What the merge stored last frame: this frame's merge runs after the deposits.
 @group(${BOUNCE_GROUP.rays}) @binding(${BOUNCE_GROUP_BINDING.merged}) var<storage, read> merged: array<vec4f>;
 
@@ -75,10 +74,10 @@ struct Hit {
 fn hitOf(lane: u32) -> Hit {
     var hit: Hit;
     hit.valid = false;
-    if (raySources[lane] == SPLIT_RC_NO_RAY) {
+    if (lanes[lane].source == SPLIT_RC_NO_RAY) {
         return hit;
     }
-    let result = results[lane];
+    let result = splitRcResultOf(lanes[lane].result);
     // A surface is a hit (a miss has a distance of -1) with a normal (the transport gives none for
     // what reflects nothing it can describe), and a place only if the numbers are numbers.
     if (!splitRcAreFinite(vec4f(result.normal, result.distance)) || result.distance < 0.0 || dot(result.normal, result.normal) < 0.5) {
@@ -114,7 +113,7 @@ fn secondaryProbeAt(position: vec3f, normal: vec3f) -> SecondaryProbe {
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn requestHitProbes(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
     let lane = splitRcThreadNumber(id, workgroups);
-    if (lane >= arrayLength(&raySources)) {
+    if (lane >= arrayLength(&lanes)) {
         return;
     }
     let hit = hitOf(lane);
@@ -133,7 +132,7 @@ fn requestHitProbes(@builtin(global_invocation_id) id: vec3u, @builtin(num_workg
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn generateHitRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
     let lane = splitRcThreadNumber(id, workgroups);
-    if (lane >= arrayLength(&raySources)) {
+    if (lane >= arrayLength(&lanes)) {
         return;
     }
     let hit = hitOf(lane);
@@ -145,7 +144,7 @@ fn generateHitRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgr
     // Only a hit whose probe got a slot traces: a ray without a probe would have nowhere to go.
     if (!probe.valid || splitRcLookup(0u, probe.key) == SPLIT_RC_NO_SLOT) {
         rays[lane] = SplitRcRay(vec3f(0.0), 0.0, vec3f(0.0, 1.0, 0.0), 0.0);
-        raySources[lane] = SPLIT_RC_NO_RAY;
+        lanes[lane].source = SPLIT_RC_NO_RAY;
         return;
     }
     // A random direction on the hit's side. Algorithm 3's evenly spread runs are for rays counted
@@ -156,7 +155,7 @@ fn generateHitRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgr
     // own level's, not its coarser probe's.
     let lift = splitRcProbeSpacing(splitRcLevelOf(hit.position, splitRcFrame.camera, 0.0), 0u) * RAY_ORIGIN_OFFSET;
     rays[lane] = SplitRcRay(hit.position + hit.normal * lift, 0.0, direction, RAY_UNBOUNDED);
-    raySources[lane] = probe.key;
+    lanes[lane].source = probe.key;
 }
 
 // The average light over the cosine lobe of a normal at a surface point, from the merged light its
@@ -192,13 +191,14 @@ fn secondaryLight(position: vec3f, normal: vec3f) -> vec3f {
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn addBounceLight(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
     let lane = splitRcThreadNumber(id, workgroups);
-    if (lane >= arrayLength(&raySources)) {
+    if (lane >= arrayLength(&lanes)) {
         return;
     }
     let hit = hitOf(lane);
     if (!hit.valid || all(hit.albedo == vec3f(0.0))) {
         return;
     }
-    results[lane].radiance += hit.albedo * secondaryLight(hit.position, hit.normal);
+    let radiance = splitRcVectorOf(lanes[lane].result.radiance) + hit.albedo * secondaryLight(hit.position, hit.normal);
+    lanes[lane].result.radiance = splitRcStoredVector(radiance);
 }
 `;

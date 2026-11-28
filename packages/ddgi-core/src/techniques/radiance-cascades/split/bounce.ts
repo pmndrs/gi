@@ -12,7 +12,6 @@ import type { SplitRcDeposits } from './deposits.ts';
 import { linearDispatch } from './dispatch.ts';
 import type { SplitRcMerge } from './merge.ts';
 import type { SplitRcProbes } from './probes.ts';
-import type { SplitRcRays } from './rays.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
 import { BOUNCE_GROUP, BOUNCE_GROUP_BINDING, SPLIT_RC_BOUNCE_PASSES_WGSL } from './wgsl/bounce.ts';
 
@@ -29,7 +28,6 @@ export class SplitRcBounce {
     private constructor(
         private readonly device: GPUDevice,
         private readonly probes: SplitRcProbes,
-        private readonly rays: SplitRcRays,
         private readonly deposits: SplitRcDeposits,
         private readonly merge: SplitRcMerge,
         private readonly groupLayout: GPUBindGroupLayout,
@@ -37,15 +35,14 @@ export class SplitRcBounce {
     ) {}
 
     /** Compiles the bounce passes for a solver's stages. */
-    static async create(device: GPUDevice, probes: SplitRcProbes, rays: SplitRcRays, deposits: SplitRcDeposits, merge: SplitRcMerge): Promise<SplitRcBounce> {
+    static async create(device: GPUDevice, probes: SplitRcProbes, deposits: SplitRcDeposits, merge: SplitRcMerge): Promise<SplitRcBounce> {
         const compute = GPUShaderStage.COMPUTE;
-        // One layout for the three passes. Each writes one of the first three buffers and reads the others.
+        // One layout for the three passes. Each writes the rays or the lanes' records and reads the others.
         const groupLayout = device.createBindGroupLayout({
             label: 'Split RC bounce',
             entries: [
                 { binding: BOUNCE_GROUP_BINDING.rays, visibility: compute, buffer: { type: 'storage' } },
-                { binding: BOUNCE_GROUP_BINDING.raySources, visibility: compute, buffer: { type: 'storage' } },
-                { binding: BOUNCE_GROUP_BINDING.results, visibility: compute, buffer: { type: 'storage' } },
+                { binding: BOUNCE_GROUP_BINDING.lanes, visibility: compute, buffer: { type: 'storage' } },
                 { binding: BOUNCE_GROUP_BINDING.merged, visibility: compute, buffer: { type: 'read-only-storage' } },
             ],
         });
@@ -61,7 +58,7 @@ export class SplitRcBounce {
             pipeline('generateHitRays'),
             pipeline('addBounceLight'),
         ]);
-        return new SplitRcBounce(device, probes, rays, deposits, merge, groupLayout, { requestHitProbes, generateHitRays, addBounceLight });
+        return new SplitRcBounce(device, probes, deposits, merge, groupLayout, { requestHitProbes, generateHitRays, addBounceLight });
     }
 
     /**
@@ -109,8 +106,7 @@ export class SplitRcBounce {
                     layout: this.groupLayout,
                     entries: [
                         { binding: BOUNCE_GROUP_BINDING.rays, resource: { buffer: job.rays } },
-                        { binding: BOUNCE_GROUP_BINDING.raySources, resource: { buffer: this.rays.buffers!.raySources } },
-                        { binding: BOUNCE_GROUP_BINDING.results, resource: { buffer: job.results } },
+                        { binding: BOUNCE_GROUP_BINDING.lanes, resource: { buffer: job.results } },
                         { binding: BOUNCE_GROUP_BINDING.merged, resource: { buffer: this.merge.merged } },
                     ],
                 }),

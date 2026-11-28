@@ -35,7 +35,7 @@ import { createRcTransport, type RcRGB, type RcTransport } from '../../../../pac
 import { assert, runGpuTest } from '../../client.ts';
 import { asFloats, type Pixel } from '../rc-split-shared/probes.ts';
 import { ShadedScreen } from '../rc-split-shared/shaded.ts';
-import { readBuffer } from '../rc-split-shared/util.ts';
+import { readLanes } from '../rc-split-shared/lanes.ts';
 
 const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
@@ -153,9 +153,8 @@ async function furnaceChecks(device: GPUDevice) {
 
             // Where the last frame's hits landed, from what the tracer wrote: every ray must hit
             // the box, and the cascades this height is here for must get hits.
-            assert(solver.deposits.results && solver.rays.buffers, 'the solver should have traced rays');
-            const traced = new Float32Array(await readBuffer(device, solver.deposits.results));
-            const sources = new Uint32Array(await readBuffer(device, solver.rays.buffers.raySources));
+            assert(solver.rays.buffers, 'the solver should have traced rays');
+            const { results: traced, sources } = await readLanes(device, solver.rays.buffers.lanes);
             const hitsPerCascade = new Array<number>(solver.settings.cascades).fill(0);
             sources.forEach((source, lane) => {
                 if (source === NO_RAY) return;
@@ -300,7 +299,7 @@ async function lifeChecks(device: GPUDevice) {
                 const lanes = Math.ceil(side / 2) ** 2;
                 const { rays, total, ...parts } = solver.memory;
                 assert(solver.rays.grid?.stride === 2 && solver.rays.grid.lanes === lanes, `${side} x ${side}: the ray grid is ${JSON.stringify(solver.rays.grid)}, expected ${lanes} lanes`);
-                // 32 bytes a ray, 4 for its pixel and 32 for its result; then 12 bytes of ray counts a probe slot, the run cursor and the grid constants.
+                // 32 bytes a ray, and its lane's record: 4 for its pixel and 32 for its result; then 12 bytes of ray counts a probe slot, the run cursor and the grid constants.
                 const expectedRays = lanes * (32 + 4 + RESULT_BYTES) + solver.probes.layout.slots * 12 + 4 + 16;
                 assert(rays === expectedRays, `${side} x ${side}: the rays hold ${rays} bytes for ${lanes} lanes, expected ${expectedRays}`);
                 assert(total === rays + Object.values(parts).reduce((sum, bytes) => sum + bytes, 0), 'the memory total is not the sum of its parts');

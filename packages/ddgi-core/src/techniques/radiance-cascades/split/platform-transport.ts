@@ -18,6 +18,8 @@
  *   keeps it inside the 10 bits a channel the result packs it in.
  * - A ray with no reach (the solver's lane without a ray) is skipped: the
  *   solver marks its lane and never reads its result.
+ * - It writes only the result of a lane's record (`SplitRcLane`), never its
+ *   source, which is the solver's.
  *
  * Textures are read at the mip a ray's cone covers (`giSurfaceAtCone`). A ray
  * that lands in the last cascade stands for one of that cascade's
@@ -33,13 +35,13 @@ import { LIGHT_GROUP_COUNT } from '../../../platform/contract/scene.ts';
 import type { TechniqueContext } from '../../../platform/contract/technique.ts';
 import type { ComputeKernel } from '../../../platform/contract/wgsl.ts';
 import { LINEAR_WORKGROUP_SIZE, linearDispatch, SPLIT_RC_LINEAR_DISPATCH_WGSL } from './dispatch.ts';
-import { RESULT_BYTES, SPLIT_RC_RESULT_WGSL, type SplitRcRayJob, type SplitRcTransport } from './transport.ts';
+import { LANE_BYTES, SPLIT_RC_RESULT_WGSL, type SplitRcRayJob, type SplitRcTransport } from './transport.ts';
 import { wgslFloat } from './wgsl/math.ts';
 import { SPLIT_RC_FRAME_WGSL } from './wgsl/probes.ts';
 import { RAY_BYTES, SPLIT_RC_RAY_WGSL } from './wgsl/rays.ts';
 
 /** The kernel's own bindings, in its group 1 (the platform's modules are group 0). */
-const TRACE_BINDING = { rays: 0, results: 1, frame: 2 } as const;
+const TRACE_BINDING = { rays: 0, lanes: 1, frame: 2 } as const;
 
 /** `GPUShaderStage.COMPUTE`, as a number: a unit test may import this file in Node, which has no `GPUShaderStage`. */
 const COMPUTE = 0x4;
@@ -48,7 +50,7 @@ const TRACE_GROUP: GPUBindGroupLayoutDescriptor = {
     label: 'split-rc/trace group 1',
     entries: [
         { binding: TRACE_BINDING.rays, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
-        { binding: TRACE_BINDING.results, visibility: COMPUTE, buffer: { type: 'storage' } },
+        { binding: TRACE_BINDING.lanes, visibility: COMPUTE, buffer: { type: 'storage' } },
         { binding: TRACE_BINDING.frame, visibility: COMPUTE, buffer: { type: 'uniform' } },
     ],
 };
@@ -66,7 +68,8 @@ ${SPLIT_RC_LINEAR_DISPATCH_WGSL}
 ${SPLIT_RC_FRAME_WGSL}
 
 @group(1) @binding(${TRACE_BINDING.rays}) var<storage, read> splitRcRays: array<SplitRcRay>;
-@group(1) @binding(${TRACE_BINDING.results}) var<storage, read_write> splitRcResults: array<SplitRcResult>;
+// The lanes' records: the kernel writes each traced lane's result and leaves its source alone.
+@group(1) @binding(${TRACE_BINDING.lanes}) var<storage, read_write> splitRcLanes: array<SplitRcLane>;
 // The solver's frame constants: the frame number the direct light's random numbers follow.
 @group(1) @binding(${TRACE_BINDING.frame}) var<uniform> splitRcFrame: SplitRcFrame;
 
@@ -91,13 +94,13 @@ fn ${ENTRY_POINT}(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgro
     let ray = GiRay(stored.origin, stored.tMin, stored.direction, stored.tMax);
     let hit = giTraceClosest(ray);
     if (hit.t < 0.0) {
-        splitRcResults[lane] = SplitRcResult(giSkyRadiance(ray.direction), SPLIT_RC_MISS_DISTANCE, vec3f(0.0), 0u);
+        splitRcLanes[lane].result = splitRcStoredResult(SplitRcResult(giSkyRadiance(ray.direction), SPLIT_RC_MISS_DISTANCE, vec3f(0.0), 0u));
         return;
     }
     let surface = giSurfaceAtCone(ray, hit, SPLIT_RC_RAY_CONE_SPREAD);
     let direct = giDirectIrradiance(surface, SPLIT_RC_ALL_LIGHT_GROUPS, giDirectRandom(lane, splitRcFrame.frame));
     let radiance = surface.emission + surface.albedo * SPLIT_RC_INV_PI * direct;
-    splitRcResults[lane] = SplitRcResult(radiance, hit.t, surface.normal, splitRcPackAlbedo(giBounceAlbedo(surface)));
+    splitRcLanes[lane].result = splitRcStoredResult(SplitRcResult(radiance, hit.t, surface.normal, splitRcPackAlbedo(giBounceAlbedo(surface))));
 }
 `;
 }
@@ -154,7 +157,7 @@ export class SplitRcPlatformTransport implements SplitRcTransport {
     private groupFor(job: SplitRcRayJob): GPUBindGroup {
         const bound = this.bound;
         if (bound && bound.rays === job.rays && bound.results === job.results && bound.count === job.count) return bound.group;
-        if (job.count * RAY_BYTES > job.rays.size || job.count * RESULT_BYTES > job.results.size) {
+        if (job.count * RAY_BYTES > job.rays.size || job.count * LANE_BYTES > job.results.size) {
             throw new RangeError(`Split RC: a job of ${job.count} rays is larger than its buffers`);
         }
         const group = this.device.createBindGroup({
@@ -163,7 +166,7 @@ export class SplitRcPlatformTransport implements SplitRcTransport {
             entries: [
                 // Bound to the job's rays exactly: arrayLength() is the ray count.
                 { binding: TRACE_BINDING.rays, resource: { buffer: job.rays, size: job.count * RAY_BYTES } },
-                { binding: TRACE_BINDING.results, resource: { buffer: job.results, size: job.count * RESULT_BYTES } },
+                { binding: TRACE_BINDING.lanes, resource: { buffer: job.results, size: job.count * LANE_BYTES } },
                 { binding: TRACE_BINDING.frame, resource: { buffer: this.frameConstants } },
             ],
         });

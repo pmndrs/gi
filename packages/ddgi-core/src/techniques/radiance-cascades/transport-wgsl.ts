@@ -2,8 +2,9 @@ import { SPLIT_RC_RESULT_WGSL } from './split/transport.ts';
 
 /**
  * The transport's shading passes. A ray's result is Split RC's 32-byte
- * record (`SplitRcResult` in `split/transport.ts`): radiance, distance, and
- * the hit's normal and albedo for the second bounce.
+ * result (`SplitRcResult` in `split/transport.ts`): radiance, distance, and
+ * the hit's normal and albedo for the second bounce. It goes into the result
+ * of the ray's lane record (`SplitRcLane`), whose source the passes leave alone.
  */
 export const RC_TRANSPORT_WGSL = /* wgsl */ `
 ${SPLIT_RC_RESULT_WGSL}
@@ -15,10 +16,10 @@ struct Frame { sky: vec3f, lightCount: u32, seed: u32, bias: f32, pad: vec2u }
 @group(0) @binding(1) var<storage,read> hits: array<u32>;
 @group(0) @binding(2) var<storage,read> materials: array<Material>;
 @group(0) @binding(3) var<storage,read> lights: array<Light>;
-@group(0) @binding(4) var<storage,read_write> result: array<SplitRcResult>;
+@group(0) @binding(4) var<storage,read_write> lanes: array<SplitRcLane>;
 
 fn storeResult(i: u32, radiance: vec3f, distance: f32, normal: vec3f, albedo: vec3f) {
-    result[i] = SplitRcResult(radiance, distance, normal, splitRcPackAlbedo(albedo));
+    lanes[i].result = splitRcStoredResult(SplitRcResult(radiance, distance, normal, splitRcPackAlbedo(albedo)));
 }
 @group(0) @binding(5) var<storage,read_write> shadows: array<Ray>;
 @group(0) @binding(6) var<storage,read_write> direct: array<vec4f>;
@@ -34,7 +35,7 @@ fn random(index: u32) -> f32 {
 @compute @workgroup_size(64)
 fn shade(@builtin(global_invocation_id) invocation: vec3u, @builtin(num_workgroups) groups: vec3u) {
     let i = invocation.x + invocation.y * groups.x * 64u;
-    if (i >= arrayLength(&result)) { return; }
+    if (i >= arrayLength(&lanes)) { return; }
     // RtIntervalTracer full hit ABI is ten words; geometric normals face the authored winding.
     let base = i * 10u;
     let t = bitcast<f32>(hits[base]);
@@ -90,6 +91,8 @@ fn shade(@builtin(global_invocation_id) invocation: vec3u, @builtin(num_workgrou
 @compute @workgroup_size(64)
 fn resolve(@builtin(global_invocation_id) invocation: vec3u, @builtin(num_workgroups) groups: vec3u) {
     let i = invocation.x + invocation.y * groups.x * 64u;
-    if (i < arrayLength(&result) && visibility[i] != 0u) { result[i].radiance += direct[i].rgb; }
+    if (i < arrayLength(&lanes) && visibility[i] != 0u) {
+        lanes[i].result.radiance = splitRcStoredVector(splitRcVectorOf(lanes[i].result.radiance) + direct[i].rgb);
+    }
 }
 `;

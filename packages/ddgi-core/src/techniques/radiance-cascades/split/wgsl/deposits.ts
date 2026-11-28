@@ -45,7 +45,7 @@ export const DEPOSIT_GROUP = { probes: 0, pass: 1, light: 2, screen: 3 } as cons
  * Bindings of the group with the deposit passes' own data. The pass that
  * ages the history binds only the sums.
  */
-export const LIGHT_GROUP_BINDING = { binSums: 0, rays: 1, raySources: 2, results: 3 } as const;
+export const LIGHT_GROUP_BINDING = { binSums: 0, rays: 1, lanes: 2 } as const;
 
 /** Bytes of a direction's sums: five floats. `BIN_SUMS_FLOAT` gives the float offsets of its fields. */
 export const BIN_SUMS_BYTES = 20;
@@ -134,11 +134,10 @@ const BIN_RAYS = ${BIN_SUMS_FLOAT.rays}u;
 // The sums of every direction of every probe slot of every cascade, each float as its bits:
 // BIN_SUMS_FLOATS a direction, and SPLIT_RC_BIN_OFFSET and SPLIT_RC_BINS say where a probe's are.
 @group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.binSums}) var<storage, read_write> binSums: array<atomic<u32>>;
-// One ray a lane, as the ray passes left them, and the pixel each starts from.
+// One ray a lane, as the ray passes left them.
 @group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.rays}) var<storage, read> rays: array<SplitRcRay>;
-@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.raySources}) var<storage, read> raySources: array<u32>;
-// What the transport found for each ray.
-@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.results}) var<storage, read> results: array<SplitRcResult>;
+// One record a lane: where its ray starts from, and what the transport found for it.
+@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.lanes}) var<storage, read> lanes: array<SplitRcLane>;
 
 // Adds to one of the sums. Other rays may be adding to it at this moment, so the new bits are
 // written only if the sum still holds the bits that were read. A write that loses, or that WGSL's
@@ -258,10 +257,10 @@ fn ageHistory(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups)
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn depositRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
     let lane = splitRcThreadNumber(id, workgroups);
-    if (lane >= arrayLength(&raySources)) {
+    if (lane >= arrayLength(&lanes)) {
         return;
     }
-    let source = raySources[lane];
+    let source = lanes[lane].source;
     if (source == SPLIT_RC_NO_RAY) {
         return;
     }
@@ -272,7 +271,7 @@ fn depositRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups
     }
     // The transport promises finite results. One that is not would sit in a direction's sums for
     // dozens of frames, so the ray is dropped.
-    let result = results[lane];
+    let result = splitRcResultOf(lanes[lane].result);
     if (!isFiniteResult(result)) {
         return;
     }
@@ -294,14 +293,14 @@ fn depositRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn depositHitRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
     let lane = splitRcThreadNumber(id, workgroups);
-    if (lane >= arrayLength(&raySources)) {
+    if (lane >= arrayLength(&lanes)) {
         return;
     }
-    let key = raySources[lane];
+    let key = lanes[lane].source;
     if (key == SPLIT_RC_NO_RAY) {
         return;
     }
-    let result = results[lane];
+    let result = splitRcResultOf(lanes[lane].result);
     if (!isFiniteResult(result)) {
         return;
     }

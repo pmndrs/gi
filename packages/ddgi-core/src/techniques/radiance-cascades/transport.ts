@@ -4,7 +4,7 @@ import {
 } from '@pmndrs/rc-bvh';
 import { buildCaps, dispatchGrid, RtIntervalTracer, sceneFormatOf } from '@pmndrs/raytracer';
 import type { GpuTimerScope } from './split/timing.ts';
-import { RESULT_BYTES } from './split/transport.ts';
+import { LANE_BYTES } from './split/transport.ts';
 import { RC_TRANSPORT_WGSL } from './transport-wgsl.ts';
 
 export type RcRGB = readonly [number, number, number];
@@ -31,9 +31,12 @@ export interface RcTransportScene {
     shadowBias?: number;
 }
 export interface RcRayJob {
-    /** 32 B per ray: origin.xyz, tMin, unit direction.xyz, tMax. */
+    /** 32 B per ray, packed: origin.xyz, tMin, unit direction.xyz, tMax. The interval tracer reads them as they are. */
     rays: GPUBuffer;
-    /** 32 B per result, a `SplitRcResult` (`split/transport.ts`): linear outgoing RGB, first-hit distance (-1 for a miss), and the hit's normal and albedo. */
+    /**
+     * A `SplitRcLane` record per ray (`split/transport.ts`). The transport writes each record's result (linear outgoing RGB,
+     * first-hit distance (-1 for a miss), and the hit's normal and albedo) and leaves its source alone.
+     */
     results: GPUBuffer;
     count: number;
     /** Times the four passes of a trace when the host measures the frame. */
@@ -140,7 +143,7 @@ export async function createRcTransport(device: GPUDevice, input: RcTransportSce
         if (cached?.count === job.count) return cached;
         const entry = (binding: number, buffer: GPUBuffer, size = buffer.size): GPUBindGroupEntry => ({ binding, resource: { buffer, size } });
         // The result binding also bounds the dispatch's final partial workgroup.
-        const output = entry(4, job.results, job.count * RESULT_BYTES);
+        const output = entry(4, job.results, job.count * LANE_BYTES);
         const next = { count: job.count,
             shade: device.createBindGroup({ layout: shade.getBindGroupLayout(0), entries: [
                 entry(0, job.rays, job.count * 32), entry(1, hits), entry(2, materialBuffer), entry(3, lightBuffer),
@@ -183,7 +186,7 @@ export async function createRcTransport(device: GPUDevice, input: RcTransportSce
             visibility.beginFrame();
         },
         encode(encoder: GPUCommandEncoder, job: RcRayJob) {
-            if (!Number.isSafeInteger(job.count) || job.count < 0 || job.count * 32 > job.rays.size || job.count * RESULT_BYTES > job.results.size) throw new RangeError('RC ray job exceeds its buffer capacity.');
+            if (!Number.isSafeInteger(job.count) || job.count < 0 || job.count * 32 > job.rays.size || job.count * LANE_BYTES > job.results.size) throw new RangeError('RC ray job exceeds its buffer capacity.');
             if (job.count === 0) return;
             ensureScratch(job.count);
             const bind = groups(job);

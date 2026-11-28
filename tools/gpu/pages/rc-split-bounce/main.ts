@@ -70,6 +70,7 @@ import { candidateBins } from '../rc-split-shared/bins.ts';
 import { FixtureTransport, type FixtureRule } from '../rc-split-shared/fixture.ts';
 import { asFloats, countWhere, pixelProbes, readState, seenFrom, slotsByKey, TestScreen, toInteger, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
 import { ShadedScreen } from '../rc-split-shared/shaded.ts';
+import { readLanes } from '../rc-split-shared/lanes.ts';
 import { Mismatches, readBuffer } from '../rc-split-shared/util.ts';
 
 const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -120,8 +121,8 @@ const sumFloats = BIN_SUMS_BYTES / 4;
 
 async function readTraced(rig: Rig): Promise<Traced> {
     const buffers = rig.rays.buffers!;
-    const [rays, sources, results] = await Promise.all([buffers.rays, buffers.raySources, rig.deposits.results!].map((buffer) => readBuffer(rig.device, buffer)));
-    return { rays: new Float32Array(rays), sources: new Uint32Array(sources), results: new Float32Array(results), resultWords: new Uint32Array(results) };
+    const [rays, lanes] = await Promise.all([readBuffer(rig.device, buffers.rays), readLanes(rig.device, buffers.lanes)]);
+    return { rays: new Float32Array(rays), ...lanes };
 }
 
 /** A lane's hit, from its ray and result, or null when it has none with a surface. */
@@ -440,7 +441,7 @@ async function createRig(device: GPUDevice, maxProbes: number): Promise<Rig> {
     const rays = await SplitRcRays.create(device, store);
     const deposits = await SplitRcDeposits.create(device, store, rays);
     const merge = await SplitRcMerge.create(device, store, deposits);
-    const bounce = await SplitRcBounce.create(device, store, rays, deposits, merge);
+    const bounce = await SplitRcBounce.create(device, store, deposits, merge);
     const fixture = await FixtureTransport.create(device, store.settings);
     return { device, store, rays, deposits, merge, bounce, fixture };
 }

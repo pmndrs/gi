@@ -59,13 +59,14 @@ import { splitRcLayout } from '../../../../packages/ddgi-core/src/techniques/rad
 import { SplitRcProbes } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/probes.ts';
 import { SplitRcRays } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/rays.ts';
 import { resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
-import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
+import { LANE_BYTES, RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
 import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT, MAX_RAY_RADIANCE } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/deposits.ts';
 import { NO_RAY, RAY_BYTES, RAY_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
 import { BIN_MARGIN, candidateBins } from '../rc-split-shared/bins.ts';
 import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
 import { asFloats, floorCells, pixelProbes, readState, roomSurfaces, seenFrom, slotsByKey, TestScreen, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
+import { readLanes } from '../rc-split-shared/lanes.ts';
 import { Mismatches, readBuffer, seededRandom } from '../rc-split-shared/util.ts';
 
 // ---------------------------------------------------------------------------
@@ -135,18 +136,16 @@ async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], 
     device.queue.submit([encoder.finish()]);
 
     const rayBuffers = rays.buffers;
-    const results = deposits.results;
-    assert(rayBuffers && results && rays.grid, 'the frame should have made ray and result buffers');
+    assert(rayBuffers && rays.grid, 'the frame should have made ray and lane buffers');
     assert(fixture.lastJobCount === rays.grid.lanes, `the transport was handed ${fixture.lastJobCount} rays for ${rays.grid.lanes} lanes`);
-    assert(results.size === rays.grid.lanes * RESULT_BYTES, `the results buffer holds ${results.size} bytes for ${rays.grid.lanes} lanes`);
+    assert(rayBuffers.lanes.size === rays.grid.lanes * LANE_BYTES, `the lanes' buffer holds ${rayBuffers.lanes.size} bytes for ${rays.grid.lanes} lanes`);
 
     const { layout } = store;
     const firstBin = layout.cascades[fromCascade].binOffset;
     const binCount = layout.bins - firstBin;
-    const [rayData, sourceData, resultData, sumsData] = await Promise.all([
+    const [rayData, lanes, sumsData] = await Promise.all([
         readBuffer(device, rayBuffers.rays),
-        readBuffer(device, rayBuffers.raySources),
-        readBuffer(device, results),
+        readLanes(device, rayBuffers.lanes),
         readBuffer(device, deposits.binSums, binCount * BIN_SUMS_BYTES, firstBin * BIN_SUMS_BYTES),
     ]);
     const probes = await readState(device, store);
@@ -157,8 +156,8 @@ async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], 
     return {
         probes,
         rays: new Float32Array(rayData),
-        sources: new Uint32Array(sourceData),
-        results: new Float32Array(resultData),
+        sources: lanes.sources,
+        results: lanes.results,
         firstBin,
         binSums: new Float32Array(sumsData),
         binSumBits: new Uint32Array(sumsData),

@@ -79,7 +79,7 @@ export interface SplitRcFrameInput {
 export interface SplitRcMemory {
     /** The probe tables and records. */
     probes: number;
-    /** The rays, their per-probe counts, and the transport's results. Grows with the screen. */
+    /** The rays, their per-probe counts, and the lanes' records with the transport's results. Grows with the screen. */
     rays: number;
     /** Every direction's sums over the frames: the largest part. */
     history: number;
@@ -131,7 +131,7 @@ export class SplitRadianceCascades {
             const deposits = keep(await SplitRcDeposits.create(device, probes, rays, definedOnly({ decay, heldRays })));
             const merge = keep(await SplitRcMerge.create(device, probes, deposits));
             const shading = keep(await SplitRcShading.create(device, probes, merge));
-            const bounce = secondBounce ? keep(await SplitRcBounce.create(device, probes, rays, deposits, merge)) : null;
+            const bounce = secondBounce ? keep(await SplitRcBounce.create(device, probes, deposits, merge)) : null;
             return new SplitRadianceCascades(probes.settings, deposits.history, probes, rays, deposits, merge, shading, bounce);
         } catch (error) {
             for (const stage of made) stage.dispose();
@@ -148,7 +148,7 @@ export class SplitRadianceCascades {
     get memory(): SplitRcMemory {
         const parts = {
             probes: this.probes.bytes,
-            rays: this.rays.bytes + (this.deposits.results?.size ?? 0),
+            rays: this.rays.bytes,
             history: this.deposits.binSums.size,
             merged: this.merge.bytes,
             irradiance: this.shading.bytes,

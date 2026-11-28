@@ -1,6 +1,7 @@
-import { RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
+import { LANE_BYTES, RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
 import { createRcTransport } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts';
 import { assert, runGpuTest } from '../../client.ts';
+import { splitLanes } from '../rc-split-shared/lanes.ts';
 
 const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 function triangle(x: number, z: number, width: number) {
@@ -24,8 +25,9 @@ await runGpuTest(async ({ device }) => {
     });
     const queryCount = 3;
     const rays = device.createBuffer({ size: 96, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    const results = device.createBuffer({ size: queryCount * RESULT_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-    const readback = device.createBuffer({ size: queryCount * RESULT_BYTES, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    // The transport writes the results of Split RC's lane records.
+    const results = device.createBuffer({ size: queryCount * LANE_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+    const readback = device.createBuffer({ size: queryCount * LANE_BYTES, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(rays, 0, Float32Array.from([0, -1, 3].flatMap(x => [x, 0, 0, 0, 0, 0, 1, 100])));
     async function trace() {
         transport.beginFrame();
@@ -37,8 +39,7 @@ await runGpuTest(async ({ device }) => {
         const data = readback.getMappedRange().slice(0);
         readback.unmap();
         // Each result as eleven numbers: radiance, distance, the hit's normal, and its albedo unpacked.
-        const floats = new Float32Array(data);
-        const words = new Uint32Array(data);
+        const { results: floats, resultWords: words } = splitLanes(data);
         const actual: number[] = [];
         for (let ray = 0; ray < queryCount; ray++) {
             const first = (ray * RESULT_BYTES) / 4;

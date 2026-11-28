@@ -17,10 +17,10 @@
 import type { SceneApi } from '../../../../packages/ddgi-core/src/platform/contract/scene.ts';
 import { binDirection, decodeDirection } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
 import { polarResolution } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
-import { packAlbedo, RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
+import { LANE_BYTES, packAlbedo, RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
 import { RAY_BYTES, RAY_UNBOUNDED } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
 import { assert } from '../../client.ts';
-import { readBuffer } from '../rc-split-shared/util.ts';
+import { readLanes } from '../rc-split-shared/lanes.ts';
 import { readTexture } from '../radiance-cache-probes/readback.ts';
 import { IDENTITY, readIrradiance, rectangle, soupMesh, startRun } from './run.ts';
 import { lookPageView, pixelPoint, type DownView, type ScreenStorage, type Vector } from './screen.ts';
@@ -127,19 +127,17 @@ export async function transportChecks(device: GPUDevice, storage: ScreenStorage)
 
     const run = await startRun(device, storage, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 1024 }, 8, describeRayScene);
     const rayBuffer = device.createBuffer({ label: 'rc-split-technique hand-made rays', size: rays.length * RAY_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    const results = device.createBuffer({ label: 'rc-split-technique results', size: rays.length * RESULT_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+    const results = device.createBuffer({ label: 'rc-split-technique lanes', size: rays.length * LANE_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
     try {
         await run.settle({ centre: [0, 0, 0], height: 1, pitch: 0.1, side: 8 });
         const transport = run.technique.transport;
         assert(transport, 'the technique should have its transport after prepare');
         device.queue.writeBuffer(rayBuffer, 0, Float32Array.from(rays.flatMap(({ origin, direction, tMax }) => [...origin, 0, ...direction, tMax])));
-        device.queue.writeBuffer(results, 0, new Uint32Array((rays.length * RESULT_BYTES) / 4).fill(UNTOUCHED_WORD));
+        device.queue.writeBuffer(results, 0, new Uint32Array((rays.length * LANE_BYTES) / 4).fill(UNTOUCHED_WORD));
         const encoder = device.createCommandEncoder({ label: 'rc-split-technique hand-made rays' });
         transport.encode(encoder, { rays: rayBuffer, results, count: rays.length });
         device.queue.submit([encoder.finish()]);
-        const data = await readBuffer(device, results);
-        const floats = new Float32Array(data);
-        const words = new Uint32Array(data);
+        const { results: floats, resultWords: words } = await readLanes(device, results);
 
         const found: Record<string, unknown> = {};
         rays.forEach(({ what, direction, result }, ray) => {

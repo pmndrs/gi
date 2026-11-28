@@ -29,6 +29,7 @@
  */
 
 import { BLOCK_PLACE_SALT } from '../ray-grid.ts';
+import { SPLIT_RC_RESULT_WGSL } from '../transport.ts';
 import { wgslFloat } from './math.ts';
 import { splitRcPassWgsl, splitRcScreenWgsl } from './probes.ts';
 
@@ -36,7 +37,7 @@ import { splitRcPassWgsl, splitRcScreenWgsl } from './probes.ts';
 export const RAY_GROUP = { probes: 0, pass: 1, rays: 2, screen: 3 } as const;
 
 /** Bindings of the group with the ray passes' own data. */
-export const RAY_GROUP_BINDING = { grid: 0, probeRays: 1, runCursor: 2, rays: 3, raySources: 4 } as const;
+export const RAY_GROUP_BINDING = { grid: 0, probeRays: 1, runCursor: 2, rays: 3, lanes: 4 } as const;
 
 /** Bytes of the ray grid constants (`SplitRcRayGrid`), and the byte offsets of its fields. */
 export const RAY_GRID_BYTES = 16;
@@ -46,7 +47,7 @@ export const RAY_GRID_OFFSET = { stride: 0, columns: 4, lanes: 8 } as const;
 export const PROBE_RAYS_BYTES = 12;
 export const PROBE_RAYS_WORD = { count: 0, offset: 1, next: 2 } as const;
 
-/** Bytes of a ray (`SplitRcRay`), and the float offsets of its fields. */
+/** Bytes of a ray (`SplitRcRay`), and the float offsets of its fields. The rays are packed this far apart: the stand-alone transport's tracer reads them so. */
 export const RAY_BYTES = 32;
 export const RAY_FLOAT = { origin: 0, tMin: 3, direction: 4, tMax: 7 } as const;
 
@@ -98,6 +99,7 @@ export const SPLIT_RC_RAY_PASSES_WGSL = /* wgsl */ `
 ${splitRcPassWgsl(RAY_GROUP.pass)}
 ${splitRcScreenWgsl(RAY_GROUP.screen)}
 ${SPLIT_RC_RAY_WGSL}
+${SPLIT_RC_RESULT_WGSL}
 
 // Which pixels trace: the screen in blocks of stride x stride pixels, one ray lane a block.
 struct SplitRcRayGrid {
@@ -130,8 +132,9 @@ const RAY_UNBOUNDED = ${wgslFloat(RAY_UNBOUNDED)};
 @group(${RAY_GROUP.rays}) @binding(${RAY_GROUP_BINDING.runCursor}) var<storage, read_write> runCursor: atomic<u32>;
 // One ray a lane, for the transport.
 @group(${RAY_GROUP.rays}) @binding(${RAY_GROUP_BINDING.rays}) var<storage, read_write> rays: array<SplitRcRay>;
-// The pixel each lane's ray starts from (y × screen width + x), or SPLIT_RC_NO_RAY. The deposit reads the ray's surface from it.
-@group(${RAY_GROUP.rays}) @binding(${RAY_GROUP_BINDING.raySources}) var<storage, read_write> raySources: array<u32>;
+// One record a lane. These passes write its source: the pixel the lane's ray starts from (y × screen
+// width + x), or SPLIT_RC_NO_RAY. The deposit reads the ray's surface from it.
+@group(${RAY_GROUP.rays}) @binding(${RAY_GROUP_BINDING.lanes}) var<storage, read_write> lanes: array<SplitRcLane>;
 
 // The pixel a lane's block traces from this frame (tracedPixel() in ray-grid.ts). It may lie off
 // the screen for a block that hangs over the edge.
@@ -283,7 +286,7 @@ fn generateRays(@builtin(global_invocation_id) id: vec3u) {
     if (!ray.valid) {
         // A direction of unit length and no reach: the transport has nothing to trace.
         rays[lane] = SplitRcRay(vec3f(0.0), 0.0, vec3f(0.0, 1.0, 0.0), 0.0);
-        raySources[lane] = SPLIT_RC_NO_RAY;
+        lanes[lane].source = SPLIT_RC_NO_RAY;
         return;
     }
     let index = splitRcProbeIndex(0u, ray.slot);
@@ -292,6 +295,6 @@ fn generateRays(@builtin(global_invocation_id) id: vec3u) {
     let direction = splitRcFaceForward(line, ray.surface.normal);
     let origin = ray.surface.position + ray.surface.normal * (splitRcProbeSpacing(ray.level, 0u) * RAY_ORIGIN_OFFSET);
     rays[lane] = SplitRcRay(origin, 0.0, direction, RAY_UNBOUNDED);
-    raySources[lane] = ray.pixel.y * textureDimensions(splitRcWorldPosition).x + ray.pixel.x;
+    lanes[lane].source = ray.pixel.y * textureDimensions(splitRcWorldPosition).x + ray.pixel.x;
 }
 `;

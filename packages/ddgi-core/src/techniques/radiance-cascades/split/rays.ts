@@ -2,12 +2,16 @@
  * The frame's rays on the GPU: which pixels trace, which part of the R2
  * sequence each probe draws from, and the rays themselves, ready for the
  * transport. `wgsl/rays.ts` explains the scheme and holds the shaders.
+ *
+ * It also holds the lanes' records (`SplitRcLane` in `transport.ts`): the
+ * ray passes write each lane's source there, and the transport its result.
  */
 
 import { GILimitError } from '../../../platform/contract/errors.ts';
 import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import { rayGrid, type RayGrid } from './ray-grid.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
+import { LANE_BYTES } from './transport.ts';
 import {
     LANE_WORKGROUP_SIDE,
     PROBE_RAYS_BYTES,
@@ -33,8 +37,12 @@ export interface SplitRcRayOptions {
 export interface SplitRcRayBuffers {
     /** `SplitRcRay` a lane: origin and nearest distance, direction and farthest distance. What the transport traces. */
     rays: GPUBuffer;
-    /** The pixel each lane's ray starts from (y × width + x), or `NO_RAY`. */
-    raySources: GPUBuffer;
+    /**
+     * `SplitRcLane` a lane (`transport.ts`): the transport's result for the
+     * lane's ray, and the lane's source, the pixel its ray starts from
+     * (y × width + x) or `NO_RAY`. The transport's `results`.
+     */
+    lanes: GPUBuffer;
 }
 
 interface RayPipelines {
@@ -90,7 +98,7 @@ export class SplitRcRays {
                 { binding: RAY_GROUP_BINDING.probeRays, visibility: compute, buffer: { type: 'storage' } },
                 { binding: RAY_GROUP_BINDING.runCursor, visibility: compute, buffer: { type: 'storage' } },
                 { binding: RAY_GROUP_BINDING.rays, visibility: compute, buffer: { type: 'storage' } },
-                { binding: RAY_GROUP_BINDING.raySources, visibility: compute, buffer: { type: 'storage' } },
+                { binding: RAY_GROUP_BINDING.lanes, visibility: compute, buffer: { type: 'storage' } },
             ],
         });
         const groupLayouts: GPUBindGroupLayout[] = [];
@@ -130,7 +138,7 @@ export class SplitRcRays {
 
     /** Bytes of GPU memory the rays hold at the current screen size. */
     get bytes(): number {
-        const perScreen = this.sized ? this.sized.buffers.rays.size + this.sized.buffers.raySources.size : 0;
+        const perScreen = this.sized ? this.sized.buffers.rays.size + this.sized.buffers.lanes.size : 0;
         return this.gridConstants.size + this.probeRays.size + this.runCursor.size + perScreen;
     }
 
@@ -192,7 +200,7 @@ export class SplitRcRays {
 
     private destroySized(): void {
         this.sized?.buffers.rays.destroy();
-        this.sized?.buffers.raySources.destroy();
+        this.sized?.buffers.lanes.destroy();
         this.sized = null;
     }
 
@@ -202,10 +210,12 @@ export class SplitRcRays {
         const grid = rayGrid(width, height, this.rayStride);
         const { limits } = this.device;
         const rayBytes = grid.lanes * RAY_BYTES;
-        if (rayBytes > limits.maxStorageBufferBindingSize) {
-            throw new GILimitError('maxStorageBufferBindingSize', rayBytes, limits.maxStorageBufferBindingSize);
+        const laneBytes = grid.lanes * LANE_BYTES;
+        // The lanes' records are the larger of the two buffers: if they fit, so do the rays.
+        if (laneBytes > limits.maxStorageBufferBindingSize) {
+            throw new GILimitError('maxStorageBufferBindingSize', laneBytes, limits.maxStorageBufferBindingSize);
         }
-        if (rayBytes > limits.maxBufferSize) throw new GILimitError('maxBufferSize', rayBytes, limits.maxBufferSize);
+        if (laneBytes > limits.maxBufferSize) throw new GILimitError('maxBufferSize', laneBytes, limits.maxBufferSize);
 
         this.destroySized();
         const constants = new Uint32Array(RAY_GRID_BYTES / 4);
@@ -217,7 +227,7 @@ export class SplitRcRays {
         const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC;
         const buffers: SplitRcRayBuffers = {
             rays: this.device.createBuffer({ label: 'Split RC rays', size: rayBytes, usage: storage }),
-            raySources: this.device.createBuffer({ label: 'Split RC ray sources', size: grid.lanes * 4, usage: storage }),
+            lanes: this.device.createBuffer({ label: 'Split RC ray lanes', size: laneBytes, usage: storage }),
         };
         const group = this.device.createBindGroup({
             label: 'Split RC rays',
@@ -227,7 +237,7 @@ export class SplitRcRays {
                 { binding: RAY_GROUP_BINDING.probeRays, resource: { buffer: this.probeRays } },
                 { binding: RAY_GROUP_BINDING.runCursor, resource: { buffer: this.runCursor } },
                 { binding: RAY_GROUP_BINDING.rays, resource: { buffer: buffers.rays } },
-                { binding: RAY_GROUP_BINDING.raySources, resource: { buffer: buffers.raySources } },
+                { binding: RAY_GROUP_BINDING.lanes, resource: { buffer: buffers.lanes } },
             ],
         });
         this.sized = { width, height, grid, buffers, group };
