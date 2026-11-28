@@ -28,8 +28,8 @@ const DIAGRAM = `<svg viewBox="0 0 300 120" width="300" height="120" role="img" 
 
 showExplainer({
     seeing: [
-        "Sponza's atrium, the palace courtyard with two storeys of galleries round it. Balls 1 to 2 m across come in over a gallery's railing or the roof's edge, drop to the floor, bounce and roll; some roll on in under the ground-floor arcade at the ends. Half of them glow in a random colour, and some of those pulse or flicker. The rest have a random PBR material: colour, metalness and roughness. The physics is this page's own small sphere solver.",
-        "Sponza is Crytek's model, from Khronos's glTF samples, fetched from GitHub when the page opens; the site doesn't ship it. Offline, the page uses the repo's small procedural courtyard instead, and says so bottom left.",
+        "Sponza's atrium, the palace courtyard with two storeys of galleries round it. Balls 1 to 2 m across come in over the first-floor gallery's railing or the roof's edge, drop to the floor, bounce and roll. Some roll on through the open curtains into the ground-floor arcade, or under the arcades at the ends. Half of them glow in a random colour, and some of those pulse or flicker. The rest have a random PBR material: colour, metalness and roughness. The physics is this page's own small sphere solver.",
+        "Sponza is Intel's New Sponza with its curtains add-on, in a compressed copy the site serves; the credit is bottom left. If it can't load, the page uses the repo's small procedural courtyard instead, and says so there.",
         'The chart, bottom right, is the mean brightness of the picture over the last 240 frames, with a marker at each throw. It is this page\'s own reading, for whichever technique runs. "Settled in N frames" counts the frames until the mean stays within 3% of where it ends up, for 20 frames. It includes the ball\'s flight and bounces, not only GI catching up.',
     ],
     how: [
@@ -69,5 +69,10 @@ showExplainer({
         ],
     },
     api: API_PAGES.three,
-    more: [API_PAGES.radianceCache, docsLink('api/three.md#moving-adding-and-removing-objects', 'Moving, adding and removing objects'), SUMMARY],
+    more: [
+        API_PAGES.radianceCache,
+        docsLink('api/three.md#moving-adding-and-removing-objects', 'Moving, adding and removing objects'),
+        SUMMARY,
+        { label: 'Sponza: licence and changes', href: 'https://github.com/pmndrs/gi/blob/main/examples/public/assets/sponza/LICENSE.md' },
+    ],
 });

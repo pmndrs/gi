@@ -19,8 +19,9 @@
  * one platform and builds the next, as C3 does: two platforms can't share
  * one scene pass (their shading modules declare the same WGSL names).
  *
- * The scene is the repo's procedural courtyard, or Sponza's courtyard
- * loaded from Khronos's glTF at run time with `?place=sponza` (place.ts).
+ * The scene is Sponza's atrium: Intel's New Sponza with its curtains, from
+ * the site's compressed copy (place.ts). `?place=courtyard`, or a failed
+ * load, gives the repo's small procedural courtyard instead.
  * The physics is the page's own (physics.ts); the readouts are too
  * (readouts.ts).
  */
@@ -72,17 +73,17 @@ note.className = 'x3-place';
 document.body.append(note);
 const placeNote = (html: string): void => void (note.innerHTML = html);
 
-// The place: Sponza's atrium, loaded from GitHub; the repo's procedural courtyard if that fails (or with `?place=courtyard`).
+// The place: Sponza's atrium, from the site's compressed copy; the repo's procedural courtyard if that fails (or with `?place=courtyard`).
 let place: Place;
 if (params.get('place') !== 'courtyard') {
-    placeNote('Loading Sponza from GitHub (about 53 MB)…');
+    placeNote('Loading Sponza (about 27 MB)…');
     try {
-        place = await loadSponza(renderer, (share) => placeNote(`Loading Sponza from GitHub (about 53 MB)… ${Math.round(share * 100)}%`));
-        placeNote(`${SPONZA_CREDIT.text} <a href="${SPONZA_CREDIT.href}">Source and licence</a>`);
+        place = await loadSponza(renderer, (share) => placeNote(`Loading Sponza (about 27 MB)… ${Math.round(share * 100)}%`));
+        placeNote(`${SPONZA_CREDIT.text} <a href="${SPONZA_CREDIT.href}">Licence and changes</a>`);
     } catch (error) {
         console.warn('x3: Sponza could not be loaded; using the procedural courtyard.', error);
         place = proceduralCourtyard(renderer);
-        placeNote("Sponza couldn't be loaded (offline, or GitHub unreachable), so this is the repo's small procedural courtyard instead.");
+        placeNote("Sponza couldn't be loaded, so this is the repo's small procedural courtyard instead.");
     }
 } else {
     place = proceduralCourtyard(renderer);
@@ -182,7 +183,8 @@ function newMaterial(): { material: THREE.MeshStandardMaterial; glow: Glow | nul
     const hue = Math.random();
     if (Math.random() < 0.5) {
         const mode = (['steady', 'pulse', 'flicker'] as const)[Math.floor(Math.random() * 3)];
-        const glow: Glow = { base: random(1.2, 2.5), mode, rate: random(0.4, 1.2), phase: random(0, Math.PI * 2), level: 1, target: 1 };
+        // As bright on screen whatever the place's exposure (Sponza's is 4×, the courtyard's 1×).
+        const glow: Glow = { base: random(1.5, 3) / renderer.toneMappingExposure, mode, rate: random(0.4, 1.2), phase: random(0, Math.PI * 2), level: 1, target: 1 };
         const material = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.4, emissive: new THREE.Color().setHSL(hue, 0.95, 0.5), emissiveIntensity: settings.glow ? glow.base : 0 });
         return { material, glow };
     }

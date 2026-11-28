@@ -1,61 +1,65 @@
 /**
- * Where the balls land: Sponza's atrium, loaded at run time, or the repo's
- * small procedural `courtyard` when it can't be (offline) or with
- * `?place=courtyard`.
+ * Where the balls land: Sponza's atrium, served by the site, or the repo's
+ * small procedural `courtyard` when it can't be loaded (or with
+ * `?place=courtyard`).
  *
  * Each place gives the three scene, its camera, the DDGI box around it, the
  * boxes the physics collides with, and where a thrown ball comes from and
  * may land.
  *
- * **Sponza** is Crytek's model as the Khronos glTF Sample Assets repository
- * publishes it (`Models/Sponza`, 262,267 triangles, 69 textures, about
- * 53 MB), fetched from GitHub at a pinned commit. The site doesn't ship it.
- * Its licence: see SPONZA_CREDIT below and the PR notes.
+ * **Sponza** is Intel's New Sponza with its curtains add-on, as
+ * scenes/manifests/sponza.json combines them (both at the origin, in
+ * metres), in the compressed web copy under `public/assets/sponza/`
+ * (tools/assets/sponza-web.ts; DECISIONS 2026-11-29). Its sun, sky, probe
+ * box and exposure are the manifest's.
  *
- * Its collision boxes were measured from the glTF itself (node scale 0.008;
- * the file's units, about metres). Its triangles that cross the band 0.3 to
- * 2.4 m above the floor, mapped on a 0.1 m grid of the floor plan, give the
- * walls, columns and pots; the lowest triangle over each cell gives the
- * vaults. The ground floor, long axis along x:
- * - The floor is at y = −0.02. The outer walls' inner faces are at
- *   x = −11.4 and +10.4, z = −4.9 and +4.3.
- * - The atrium, open to the sky, is the strip between the two colonnades.
- *   Each colonnade (x −8.6 to +7.6) is six columns with a curtain hanging
- *   to the floor in each of its five bays: the curtains' faces are at
- *   z = −2.12 and +1.51 (the columns' backs at −2.55 and +1.96), and the
- *   column bases (to 1.8 m) stand 0.6 m into the atrium, their shafts
- *   0.2 m.
- * - The ground-floor arcade runs all round, under vaults whose lowest point
- *   is about 2.6 m: along both long sides behind the curtains, and across
- *   both ends, where it opens onto the atrium (the sky is open only over
- *   x −7.75 to +6.25). A ball can roll in under it at the ends, and round
- *   the corners behind the curtains.
- * - In the arcade: a big plant pot in each corner (1.3 m square), a
- *   fountain basin against each end wall (x −11.4 to −10.8 and +9.7 to
- *   +10.4, z −1.3 to +0.8), and pilasters on the end walls. The pilasters
- *   along the long walls stand out 0.1 to 0.2 m and are left out.
- * - Above: the first-floor gallery's floor is at about 4 m, the second's at
- *   about 7.4 m, and the roof's edge at about 10.3 to 10.9 m. The
- *   colonnades' boxes run up to 12 m: a ball can't leave the atrium.
+ * Its collision boxes were measured from the 1k conversion itself: its
+ * triangles that cross the band 0.3 to 2.4 m above the floor, mapped on a
+ * 0.1 m grid of the floor plan, give the walls and piers; the lowest
+ * triangle above the floor, per 0.1 m along each colonnade, gives the
+ * curtains' openings; the lowest triangle over each cell gives the vaults.
+ * The ground floor, long axis along x, floor at y = 0:
+ * - The atrium, open to the sky over x −7.5 to +7.75, is the strip between
+ *   the two colonnades (z −3.75 to −2.6 and +2.5 to +3.65, x −8.65 to
+ *   +8.9). Each colonnade is five piers, a column with a curtain drawn to
+ *   the floor on each side, and four bays between them. In each bay the
+ *   curtains hang open: about 1.0 m above the floor at the bay's sides, up
+ *   to about 2.9 m in its middle. A ball that fits rolls through into the
+ *   arcade behind.
+ * - The ground-floor arcade runs along both long sides (to the outer walls'
+ *   faces at z −6.0 and +5.85) and across both ends, under vaults whose
+ *   lowest point is about 3.8 to 4.8 m (taken as 4.2 m).
+ * - The west end: the arcade's end wall at x −11.0, with an opening
+ *   (z −2.55 to +2.5) into a bay that ends at x −15.7, where the lion-head
+ *   fountain stands (x −15.7 to −14.9, z −1.1 to +1.05, 3.55 m high).
+ * - The east end: curtains drawn across both sides of the atrium's end
+ *   (x 7.6 to 8.15, z −2.75 to −1.15 and +1.25 to +2.6), the middle open
+ *   into a hall that runs to x 19.0. Past x 14.6 on the south side and
+ *   past x 11.6 on the north are rooms: the balls stop there.
+ * - Above: the first-floor gallery's floor is at about 6 m, its railing
+ *   about 7 m; the roof's edge is at about 16 to 17 m. The colonnades'
+ *   boxes run up to 18 m, so a ball can't leave the atrium.
  */
 
 import * as THREE from 'three/webgpu';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { DDGIVolumeSettings } from '@pmndrs/gi/ddgi';
+import { manifestLightToSceneLight, type SceneManifest } from '../../../scenes/src/manifest.ts';
 import { lightToThree } from '../../../scenes/src/three-scene.ts';
+import sponzaManifest from '../../../scenes/manifests/sponza.json';
 import { COURTYARD_HALF_SIZE_M, COURTYARD_WALL_HEIGHT_M, COURTYARD_WALL_THICKNESS_M, GATEWAY_CENTRE_X_M, GATEWAY_HEIGHT_M, GATEWAY_WIDTH_M } from '../../../scenes/src/procedural/courtyard.ts';
 import { orbitCamera } from '../../shared/renderer.ts';
 import { loadScene } from '../../shared/scene.ts';
 import type { Box } from './physics.ts';
 
-/** Khronos glTF Sample Assets, pinned to the commit last touching `Models/Sponza` (2026-09-26). */
-const SPONZA_COMMIT = '4995a638c96dbc94376d3d6164e70fee3ac7f7a2';
-export const SPONZA_URL = `https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/${SPONZA_COMMIT}/Models/Sponza/glTF/Sponza.gltf`;
+/** The compressed copy the site serves (tools/assets/sponza-web.ts), and the credit its licence asks for. */
+const SPONZA_FILES = ['sponza-main.glb', 'sponza-curtains.glb'].map((file) => `${import.meta.env.BASE_URL}assets/sponza/${file}`);
 export const SPONZA_CREDIT = {
-    text: 'Sponza: © 2016 Crytek, under the CRYENGINE Limited License Agreement, from the Khronos glTF Sample Assets (Models/Sponza), loaded from GitHub when you open this page. Not part of this site.',
-    href: 'https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Sponza',
+    text: 'Sponza: Intel\'s New Sponza (2022) with its curtains add-on. Commissioned by Frank Meinl, sponsored by Anton Kaplanyan; curtains by the Sponza Addon Package Crew. Intel Sample Library, CC BY 4.0 with Intel\'s preface ("For personal use and educational use. Limited commercial use for marketing and print purposes."). Compressed for the web.',
+    href: 'https://github.com/pmndrs/gi/blob/main/examples/public/assets/sponza/LICENSE.md',
 };
 
 export interface Place {
@@ -77,100 +81,139 @@ const box = (min: [number, number, number], max: [number, number, number]): Box 
 const random = THREE.MathUtils.randFloat;
 
 /** Sponza's ground floor (see the comment at the top). */
-const SPONZA_FLOOR = -0.02;
-const SPONZA_CURTAINS_Z: readonly [number, number] = [-2.12, 1.51];
-const SPONZA_OPEN_X: readonly [number, number] = [-7.75, 6.25];
-const SPONZA_COLUMNS_X: ReadonlyArray<readonly [number, number]> = [
-    [-8.6, -7.4],
-    [-5.4, -4.5],
-    [-2.5, -1.5],
-    [0.4, 1.4],
-    [3.5, 4.4],
-    [6.4, 7.6],
+const TOP = 18;
+const VAULT = 4.2;
+const OPEN_X: readonly [number, number] = [-7.5, 7.75];
+/** The colonnades' faces on the atrium side. */
+const ATRIUM_Z: readonly [number, number] = [-2.6, 2.5];
+/** Each colonnade: its z extent, and its piers along x (a column and its drawn curtains, floor to top); the bays are the gaps. */
+const COLONNADES: ReadonlyArray<{ z: readonly [number, number]; piers: ReadonlyArray<readonly [number, number]> }> = [
+    {
+        z: [-3.75, -2.6],
+        piers: [
+            [-8.65, -6.85],
+            [-5.1, -3.3],
+            [-0.85, 1.25],
+            [3.1, 5.25],
+            [7.0, 8.9],
+        ],
+    },
+    {
+        z: [2.5, 3.65],
+        piers: [
+            [-8.65, -6.75],
+            [-5.05, -2.85],
+            [-1.05, 1.05],
+            [3.35, 5.35],
+            [7.05, 8.9],
+        ],
+    },
 ];
-const VAULT = 2.6;
-const TOP = 12;
-const SPONZA_BOXES: readonly Box[] = [
-    box([-13, -2, -7], [12, SPONZA_FLOOR, 6]), // the floor
-    // The outer walls.
-    box([-13, SPONZA_FLOOR, -7], [-11.4, TOP, 6]),
-    box([10.4, SPONZA_FLOOR, -7], [12, TOP, 6]),
-    box([-13, SPONZA_FLOOR, -7], [12, TOP, -4.9]),
-    box([-13, SPONZA_FLOOR, 4.3], [12, TOP, 6]),
-    // The two colonnades: columns and curtains, up through the galleries.
-    box([-8.6, SPONZA_FLOOR, -2.55], [7.6, TOP, SPONZA_CURTAINS_Z[0]]),
-    box([-8.6, SPONZA_FLOOR, SPONZA_CURTAINS_Z[1]], [7.6, TOP, 1.96]),
-    // The columns: their bases (to 1.8 m) stand 0.6 m into the atrium, their shafts 0.2 m.
-    ...SPONZA_COLUMNS_X.flatMap(([x0, x1]) => [
-        box([x0, SPONZA_FLOOR, -2.2], [x1, 1.8, -1.5]),
-        box([x0, SPONZA_FLOOR, 0.9], [x1, 1.8, 1.6]),
-        box([x0, SPONZA_FLOOR, -2.2], [x1, TOP, -1.92]),
-        box([x0, SPONZA_FLOOR, 1.34], [x1, TOP, 1.6]),
-    ]),
-    // The vaults over the arcade: everywhere but the open atrium.
-    box([-13, VAULT, -7], [SPONZA_OPEN_X[0], TOP, 6]),
-    box([SPONZA_OPEN_X[1], VAULT, -7], [12, TOP, 6]),
-    box([SPONZA_OPEN_X[0], VAULT, -7], [SPONZA_OPEN_X[1], TOP, SPONZA_CURTAINS_Z[0]]),
-    box([SPONZA_OPEN_X[0], VAULT, SPONZA_CURTAINS_Z[1]], [SPONZA_OPEN_X[1], TOP, 6]),
-    // The corner pots.
-    box([-10.3, SPONZA_FLOOR, -4.2], [-9.0, 1.6, -2.9]),
-    box([8.3, SPONZA_FLOOR, -4.2], [9.6, 1.6, -2.9]),
-    box([-10.3, SPONZA_FLOOR, 2.6], [-9.0, 1.6, 3.9]),
-    box([8.3, SPONZA_FLOOR, 2.6], [9.6, 1.6, 3.9]),
-    // The fountain basins and the end walls' pilasters.
-    box([-11.4, SPONZA_FLOOR, -1.3], [-10.8, 0.9, 0.8]),
-    box([9.7, SPONZA_FLOOR, -1.3], [10.4, 0.9, 0.8]),
-    box([-11.4, SPONZA_FLOOR, -2.7], [-11.1, TOP, -1.8]),
-    box([-11.4, SPONZA_FLOOR, 1.2], [-11.1, TOP, 1.9]),
-    box([10.1, SPONZA_FLOOR, -2.7], [10.4, TOP, -1.8]),
-    box([10.1, SPONZA_FLOOR, 1.2], [10.4, TOP, 1.9]),
-];
+/** A bay's curtains: their lowest edge at a share t of the way from the bay's side (0) to its middle (1), measured 1.0 m to 2.9 m. */
+const curtainEdge = (t: number): number => 1.0 + 1.9 * t * t;
+const BAY_STEP = 0.2;
 
-/** Sponza from Khronos's glTF, under the sky with a high sun that reaches the courtyard's floor. Throws if it can't be fetched. */
-export async function loadSponza(renderer: THREE.WebGPURenderer, onProgress: (share: number) => void): Promise<Place> {
-    const gltf = await new GLTFLoader().loadAsync(SPONZA_URL, (event) => {
-        if (event.lengthComputable) onProgress(event.loaded / event.total);
-    });
-    const scene = new THREE.Scene();
-    gltf.scene.traverse((object) => {
-        if (object instanceof THREE.Mesh) {
-            object.castShadow = true;
-            object.receiveShadow = true;
+/** A colonnade's boxes: its piers whole, and each bay's curtains as 0.2 m steps from their edge up. */
+function colonnadeBoxes({ z, piers }: (typeof COLONNADES)[number]): Box[] {
+    const boxes = piers.map(([x0, x1]) => box([x0, 0, z[0]], [x1, TOP, z[1]]));
+    for (let pier = 0; pier + 1 < piers.length; pier++) {
+        const [start, end] = [piers[pier][1], piers[pier + 1][0]];
+        const [middle, half] = [(start + end) / 2, (end - start) / 2];
+        for (let x = start; x < end - 1e-6; x += BAY_STEP) {
+            const right = Math.min(end, x + BAY_STEP);
+            const t = 1 - Math.abs((x + right) / 2 - middle) / half;
+            boxes.push(box([x, curtainEdge(t), z[0]], [right, TOP, z[1]]));
         }
-    });
-    scene.add(gltf.scene);
-    // The sun steep enough to reach the floor between 11 m walls 3.6 m apart, and the sky to match.
-    const sun = lightToThree({ type: 'directional', label: 'sun', color: [1, 0.95, 0.85], intensity: 3, direction: [0.4, -0.9, 0.12] }, { center: [-0.5, 5.2, -0.3], radius: 18 }) as THREE.DirectionalLight;
-    scene.add(sun, sun.target);
-    const sky = new SkyMesh();
-    sky.scale.setScalar(1000);
-    sky.turbidity.value = 3;
-    sky.sunPosition.value.set(-0.4, 0.9, -0.12).normalize();
-    scene.add(sky);
-    renderer.toneMappingExposure = 2;
+    }
+    return boxes;
+}
 
-    // From the first-floor gallery at the west end, down the atrium.
-    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 2000);
-    camera.position.set(-8.2, 5.2, -0.3);
-    const controls = orbitCamera(renderer, camera, new THREE.Vector3(3, 0.6, -0.3));
+const SPONZA_BOXES: readonly Box[] = [
+    box([-17, -2, -7], [21, 0, 7]), // the floor
+    // The outer walls, and the west end's wall with its opening.
+    box([-17, 0, -7], [21, TOP, -6.0]),
+    box([-17, 0, 5.85], [21, TOP, 7]),
+    box([-17, 0, -7], [-11.0, TOP, ATRIUM_Z[0] + 0.05]),
+    box([-17, 0, ATRIUM_Z[1]], [-11.0, TOP, 7]),
+    box([-17, 0, -7], [-15.7, TOP, 7]),
+    box([-15.7, 0, -1.1], [-14.9, 3.55, 1.05]), // the lion-head fountain
+    // The east end: the curtains across the atrium's end, and the rooms past the hall.
+    box([7.6, 0, -2.75], [8.15, VAULT, -1.15]),
+    box([7.6, 0, 1.25], [8.15, VAULT, 2.6]),
+    box([14.6, 0, -7], [21, TOP, -4.0]),
+    box([19.0, 0, -7], [21, TOP, 1.4]),
+    box([11.6, 0, 1.4], [21, TOP, 7]),
+    ...COLONNADES.flatMap(colonnadeBoxes),
+    // The vaults: everywhere but the open atrium.
+    box([-17, VAULT, -7], [OPEN_X[0], TOP, 7]),
+    box([OPEN_X[1], VAULT, -7], [21, TOP, 7]),
+    box([OPEN_X[0], VAULT, -7], [OPEN_X[1], TOP, ATRIUM_Z[0]]),
+    box([OPEN_X[0], VAULT, ATRIUM_Z[1]], [OPEN_X[1], TOP, 7]),
+];
+
+/** Sponza from the site's copy, lit as its manifest says. Throws if it can't be loaded. */
+export async function loadSponza(renderer: THREE.WebGPURenderer, onProgress: (share: number) => void): Promise<Place> {
+    const manifest = sponzaManifest as unknown as SceneManifest;
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const shares = SPONZA_FILES.map(() => 0);
+    const parts = await Promise.all(
+        SPONZA_FILES.map((url, index) =>
+            loader.loadAsync(url, (event) => {
+                if (!event.lengthComputable) return;
+                shares[index] = event.loaded / event.total;
+                onProgress(shares.reduce((sum, share) => sum + share, 0) / shares.length);
+            }),
+        ),
+    );
+    const scene = new THREE.Scene();
+    for (const part of parts) {
+        part.scene.traverse((object) => {
+            if (object instanceof THREE.Mesh) {
+                object.castShadow = true;
+                object.receiveShadow = true;
+            }
+        });
+        scene.add(part.scene);
+    }
+    // The manifest's sun (its arcade lamp is off) and procedural sky, and its exposure.
+    const sunLight = manifest.lights.find((light) => light.type === 'directional');
+    if (sunLight) {
+        const sun = lightToThree(manifestLightToSceneLight(sunLight), { center: [1.88, 8.81, 2.48], radius: 24 }) as THREE.DirectionalLight;
+        scene.add(sun, sun.target);
+    }
+    if (manifest.environment.type === 'procedural') {
+        const sky = new SkyMesh();
+        sky.scale.setScalar(1000);
+        sky.turbidity.value = manifest.environment.turbidity ?? 3;
+        sky.sunPosition.value.set(...manifest.environment.sunDirection).normalize();
+        scene.add(sky);
+    }
+    renderer.toneMappingExposure = 2 ** (manifest.exposureEv ?? 0);
+
+    // The manifest's `upper-gallery` bookmark: at the first-floor gallery's height over the atrium's west end, looking down the atrium.
+    const bookmark = manifest.cameras.find((entry) => entry.name === 'upper-gallery') ?? manifest.cameras[0];
+    const camera = new THREE.PerspectiveCamera(bookmark.fovYDeg, window.innerWidth / window.innerHeight, 0.05, 2000);
+    camera.position.set(...bookmark.position);
+    const controls = orbitCamera(renderer, camera, new THREE.Vector3(8, 1, 0)); // aimed lower than the bookmark, at the floor the balls land on
+    const { center, size, probeSpacing } = manifest.volume;
     return {
         name: 'sponza',
         scene,
         camera,
         controls,
-        // The ground floor, its arcades and the galleries above, a probe every metre.
-        probes: { center: [-0.5, 5.8, -0.2], size: [22.2, 11.8, 10.4], spacing: 1 },
+        // The manifest's probe box: the whole building, a probe every metre.
+        probes: { center, size, spacing: probeSpacing },
         boxes: SPONZA_BOXES,
-        floorY: SPONZA_FLOOR,
+        floorY: 0,
         throwPath(radius, aim) {
-            // Over the second-floor gallery's railing (about 8.6 m) or the roof's edge (about 11.6 m), on either side, down into the atrium.
-            const z = Math.random() < 0.5 ? SPONZA_CURTAINS_Z[0] + radius + 0.25 : SPONZA_CURTAINS_Z[1] - radius - 0.22;
-            const height = (Math.random() < 0.5 ? 8.6 : 11.6) + radius;
-            const inside = (x: number): number => THREE.MathUtils.clamp(x, SPONZA_OPEN_X[0] + radius, SPONZA_OPEN_X[1] - radius);
-            const to = new THREE.Vector3(inside(aim?.x ?? random(-6.5, 5)), SPONZA_FLOOR + radius, THREE.MathUtils.clamp(aim?.z ?? random(-1.4, 0.8), SPONZA_CURTAINS_Z[0] + radius, SPONZA_CURTAINS_Z[1] - radius));
-            // Thrown along the atrium too, so it lands rolling: some roll on in under the arcade at the ends.
+            // Over the first-floor gallery's railing (about 7 m) or the roof's edge (about 17 m), on either side, down into the atrium.
+            const z = Math.random() < 0.5 ? ATRIUM_Z[0] + radius + 0.05 : ATRIUM_Z[1] - radius - 0.05;
+            const height = (Math.random() < 0.6 ? 7.2 : 17.2) + radius;
+            const inside = (x: number): number => THREE.MathUtils.clamp(x, OPEN_X[0] + radius, OPEN_X[1] - radius);
+            const to = new THREE.Vector3(inside(aim?.x ?? random(-6.5, 6.5)), radius, THREE.MathUtils.clamp(aim?.z ?? random(-2, 2), ATRIUM_Z[0] + radius, ATRIUM_Z[1] - radius));
+            // Thrown across and along the atrium, so it lands rolling: some roll on through the curtains or under the end arcades.
             const from = new THREE.Vector3(inside(to.x + (Math.random() < 0.5 ? -1 : 1) * random(1, 4)), height, z);
-            return { from, to, seconds: Math.sqrt((2 * (height - to.y)) / 9.81) + 0.2 };
+            return { from, to, seconds: Math.sqrt((2 * (height - to.y)) / 9.81) + 0.25 };
         },
     };
 }

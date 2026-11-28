@@ -245,6 +245,7 @@
       },
       "attribution": "Sponza 2022 Scene commissioned by Frank Meinl, sponsored by Anton Kaplanyan. Intel Sample Library. License text in the package is CC BY 4.0, with the preface \"For personal use and educational use. Limited commercial use for marketing and print purposes.\"",
       "redistributable": false,
+      "webCopy": "A compressed web copy is committed for example X3: examples/public/assets/sponza/sponza-main.glb, rebuilt by tools/assets/sponza-web.ts (DECISIONS 2026-11-29). The package itself stays download-only.",
       "download": {
         "url": "https://cdrdv2.intel.com/v1/dl/getContent/830833",
         "file": "main_sponza.zip",
@@ -656,6 +657,7 @@
         "title": "Sponza is Intel's \"New Sponza\" (base package), download-only."
       },
       "redistributable": false,
+      "webCopy": "A compressed web copy is committed for example X3: examples/public/assets/sponza/sponza-curtains.glb, rebuilt by tools/assets/sponza-web.ts (DECISIONS 2026-11-29). The package itself stays download-only.",
       "extract": "zip",
       "download": {
         "url": "https://cdrdv2.intel.com/v1/dl/getContent/726650",

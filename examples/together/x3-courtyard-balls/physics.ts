@@ -41,7 +41,7 @@ const REST_SPEED = 0.4;
 /** Coulomb friction: the sliding speed a contact can take away, per unit of speed it took out of the normal. */
 const FRICTION = 0.35;
 /** Rolling drag on a ball resting on a floor, per second. */
-const ROLLING_DRAG = 0.6;
+const ROLLING_DRAG = 0.3;
 /** The rest threshold: slower than this (m/s) while supported, for `SLEEP_STEPS` sub-steps, and a ball sleeps. */
 const SLEEP_SPEED = 0.12;
 const SLEEP_STEPS = 45;
