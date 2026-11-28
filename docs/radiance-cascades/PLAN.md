@@ -86,7 +86,7 @@ What they answer (numbers in NOTES and PROGRESS, 2026-11-28): the second bounce 
 - **More directions where the light is narrow**: more first-cascade directions everywhere, or only in probes that see a narrow light. The stores compared in SRC.6a do not help here.
 - **Reservoirs (ReSTIR)**: lowest priority. The cascades fill directions evenly and are already low in noise; our error on narrow light is the width of a direction, not sampling. Worth a look only for choosing lights at ray hits in a scene with very many lights.
 
-Replacing the cascades themselves with a network is a different technique, not a mix: the network answers what leaves a surface, and the cascades' job is the gather that turns one ray a pixel into smooth light. It would sit beside Split RC on the platform.
+Replacing the cascades themselves with a network is a different technique, not a mix: the network answers what leaves a surface, and the cascades' job is the gather that turns one ray a pixel into smooth light. It would sit beside Split RC on the platform. Two later experiments, outside the active phases (Dennis, 2026-11-28), are written up as issues: a network that answers at the surface with no cascade steps ([#84](https://github.com/pmndrs/gi/issues/84)), and the cascades' steps kept with their contents learned ([#85](https://github.com/pmndrs/gi/issues/85)).
 
 ## How the work flows
 
