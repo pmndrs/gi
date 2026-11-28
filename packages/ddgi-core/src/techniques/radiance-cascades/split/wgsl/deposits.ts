@@ -25,7 +25,10 @@
  * and added to with compare-and-swap: read the bits, add as floats, write
  * back if no other ray wrote in between, else try again. The rays add
  * straight into the history this way, with no second copy of it for the
- * frame.
+ * frame. That is cheap while the rays spread over a probe's many sums. A
+ * probe's one count of rays seen is another matter: every ray of the probe
+ * adds to it, so it is counted as a whole number with a plain atomic add, in
+ * the probe's record, and folded into the float once a frame (`addRaySeen`).
  */
 
 import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatch.ts';
@@ -151,16 +154,13 @@ fn addToSum(sum: u32, amount: f32) {
     }
 }
 
-// Counts a ray for its probe, the same way (SplitRcProbe.raysSeen).
+// Counts a ray for its probe: one atomic add to the probe's whole-number count of this frame's
+// rays (SplitRcProbe.levelAndFrameRays), which the next frame's ageHistory folds into its rays seen.
+// It is not a compare-and-swap on the float, as the sums' adds are, because every ray of a probe
+// adds here: thousands at once in the last cascade, each retry making more retries. When this add
+// was a compare-and-swap it took over half of the solver's frame (NOTES, 2026-11-28).
 fn addRaySeen(probe: u32) {
-    var held = atomicLoad(&splitRcProbes[probe].raysSeen);
-    loop {
-        let exchange = atomicCompareExchangeWeak(&splitRcProbes[probe].raysSeen, held, bitcast<u32>(bitcast<f32>(held) + 1.0));
-        if (exchange.exchanged) {
-            break;
-        }
-        held = exchange.old_value;
-    }
+    atomicAdd(&splitRcProbes[probe].levelAndFrameRays, 1u << SPLIT_RC_PROBE_LEVEL_BITS);
 }
 
 // Whether a result's radiance and distance are finite numbers.
@@ -245,9 +245,11 @@ fn ageHistory(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups)
         }
     }
 
-    // One thread of the probe's also shrinks its count of rays. A new probe's count is already 0.
+    // One thread of the probe's also folds last frame's count of rays into its rays seen, shrinks
+    // the total, and starts this frame's count at 0. A new probe has no rays in either.
     if (firstOfThread == 0u) {
-        atomicStore(&splitRcProbes[probe].raysSeen, bitcast<u32>(splitRcRaysSeen(cascade, slot) * SPLIT_RC_DECAY));
+        splitRcProbes[probe].raysSeen = splitRcRaysSeen(cascade, slot) * SPLIT_RC_DECAY;
+        atomicAnd(&splitRcProbes[probe].levelAndFrameRays, SPLIT_RC_PROBE_LEVEL_MASK);
     }
 }
 

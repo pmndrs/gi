@@ -131,7 +131,7 @@ fn mergeCascade(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroup
     let probe = splitRcProbeIndex(cascade, slot);
     var far: array<FarProbe, 8>;
     if (cascade + 1u < SPLIT_RC_CASCADES) {
-        far = surroundingProbes(cascade, splitRcProbes[probe].cell, splitRcProbes[probe].level);
+        far = surroundingProbes(cascade, splitRcProbes[probe].cell, splitRcProbeLevel(probe));
     }
 
     for (var value = thread % threadsPerProbe; value < values; value += threadsPerProbe) {

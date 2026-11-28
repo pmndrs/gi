@@ -17,7 +17,7 @@ import {
 import type { Vec3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
 import type { SplitRcProbes, SplitRcScreen } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/probes.ts';
 import { probeSpacing, type SplitRcSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
-import { COUNTER, countersPerFrame, MAX_TABLE_STEPS, NO_SLOT, PROBE_BYTES, PROBE_WORD } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/probes.ts';
+import { COUNTER, countersPerFrame, MAX_TABLE_STEPS, NO_SLOT, PROBE_BYTES, PROBE_LEVEL_BITS, PROBE_WORD } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/probes.ts';
 import { assert } from '../../client.ts';
 import { readBuffer, seededRandom } from './util.ts';
 
@@ -179,13 +179,16 @@ export async function readState(device: GPUDevice, store: SplitRcProbes): Promis
                 },
                 record(slot: number): ProbeRecord {
                     const base = (slotOffset + slot) * probeWords;
+                    // The level and this frame's count of rays share a word (PROBE_LEVEL_BITS).
+                    const levelAndFrameRays = probes[base + PROBE_WORD.levelAndFrameRays];
                     return {
                         cell: [signedProbes[base + PROBE_WORD.cell], signedProbes[base + PROBE_WORD.cell + 1], signedProbes[base + PROBE_WORD.cell + 2]],
-                        level: signedProbes[base + PROBE_WORD.level],
+                        level: levelAndFrameRays & ((1 << PROBE_LEVEL_BITS) - 1),
                         born: probes[base + PROBE_WORD.born],
                         alive: probes[base + PROBE_WORD.alive],
                         expiry: probes[base + PROBE_WORD.expiry],
-                        raysSeen: floatProbes[base + PROBE_WORD.raysSeen],
+                        // The rays of the frames before, and this frame's.
+                        raysSeen: floatProbes[base + PROBE_WORD.raysSeen] + (levelAndFrameRays >>> PROBE_LEVEL_BITS),
                     };
                 },
             };

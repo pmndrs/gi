@@ -225,7 +225,7 @@ fn lookUp(@builtin(global_invocation_id) id: vec3u) {
                     continue;
                 }
                 let index = splitRcProbeIndex(cascade, slot);
-                if (splitRcIsAlive(cascade, slot) && all(splitRcProbes[index].cell == cell) && splitRcProbes[index].level == level) {
+                if (splitRcIsAlive(cascade, slot) && all(splitRcProbes[index].cell == cell) && splitRcProbeLevel(index) == level) {
                     count += 1u;
                 }
             }

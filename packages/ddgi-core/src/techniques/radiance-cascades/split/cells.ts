@@ -20,6 +20,8 @@ export const EMPTY_KEY = 0xffffffff;
 const CELL_BITS = 9;
 const CELL_MASK = (1 << CELL_BITS) - 1;
 const LEVEL_SHIFT = 3 * CELL_BITS;
+/** Bits a key has for the level of detail: the ones above the three coordinates. */
+export const KEY_LEVEL_BITS = 32 - LEVEL_SHIFT;
 
 /**
  * Surfaces pick their cells from a point this share of the first cascade's
