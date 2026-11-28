@@ -73,6 +73,21 @@ Experiments, each behind a setting and kept only on measured results.
 - Split RC as a denoiser input for `@pmndrs/denoiser` (section 7.1).
 - Bounced light on surfaces the screen's rays never hit. Second-bounce probes exist only at the pixels' rays' hits, so a ray that lands on a visible surface without one brings back no bounce (a floor seen from straight above, NOTES 2026-11-28). Where there is no second-bounce probe but the screen has a probe at the hit, read that one.
 
+### Mixing in other methods (Dennis, 2026-11-28)
+
+Dennis: "RC folks have their own way of doing things but I feel like theres opportunities by mixing with other methods." These are experiments like the ones above: each behind a setting, each kept only on measurements. They are ordered by how directly they answer something we measured.
+
+What they answer (numbers in NOTES and PROGRESS, 2026-11-28): the second bounce doubles the rays (0.86 ms of 1.91 at 640 x 360) and misses surfaces only bounce rays reach; the history is a flat decay, about 59 frames to fall 90%; rays follow pixels, up to 4 times more to near probes than far ones; tracing is over half the solver; a probe exists only where the screen shows a surface, so newly shown areas start dark; 32 directions read narrow light about 19% low, and no store fixes that.
+
+- **Another source for the bounce.** What leaves a hit can come from a world-space cache in place of the second-bounce probes: no second trace, light at hits the screen never saw, any number of bounces. The platform's bounce-source hook is the way in. Try, in this order: (1) the hash grid the radiance cache already has; (2) the pathtracer's network (`@pathtracer/mlp`, already loaded here for the radiance cache's neural tail). The pathtracer's own results (`bench/results/NRC.md` there) put a query at 11 ms a million on the M5 Pro and a training step at 0.51 ms, and found a hash grid within 2 to 4% of the network on diffuse scenes for less; so at our ray counts the network is not expected to be faster than today's bounce (about 0.6 ms of queries for 57,600 hits, plus training). Dennis wants it tried and shared all the same, and it is the natural partner for rough reflections, where the network won. Measure each against the reflecting box (exact answer known) and the gallery, with the cost and the lag after a light change.
+- **Seed a new probe from the world cache**, so an area the camera has just turned to does not start dark and wait for its history.
+- **A ray budget and a priority per probe, and updates rolled over frames**: more rays for new and changed probes, fewer for settled ones, with the platform's change events and its work budget (as DDGI is budgeted). The paper's future work names the first half; its ray ordering assumes rays are counted per probe beforehand, so uneven budgets must keep a probe's directions filled evenly.
+- **History that reacts**, the other half of the paper's future work: faster where the light or geometry changed, slower where it is settled.
+- **More directions where the light is narrow**: more first-cascade directions everywhere, or only in probes that see a narrow light. The stores compared in SRC.6a do not help here.
+- **Reservoirs (ReSTIR)**: lowest priority. The cascades fill directions evenly and are already low in noise; our error on narrow light is the width of a direction, not sampling. Worth a look only for choosing lights at ray hits in a scene with very many lights.
+
+Replacing the cascades themselves with a network is a different technique, not a mix: the network answers what leaves a surface, and the cascades' job is the gather that turns one ray a pixel into smooth light. It would sit beside Split RC on the platform.
+
 ## How the work flows
 
 The lead writes each step's design and reviews it. An implementer builds one step at a time. The gpu-tester measures. The reviewer re-runs the checks and reads the diff before a step is marked done. No step is reported as working from a build alone.
