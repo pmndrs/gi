@@ -21,6 +21,27 @@ Rules:
 
 ---
 
+## 2026-11-28 · SRC.5 · where the port is faster, kernel by kernel · an implementer agent, recorded by the lead
+Did: on Dennis's ask ("look at the flow and timing and see what the port is doing faster and what could the possible reason be"). The gallery's test mode takes `portKernels=1`, which hands three the port's kernels one at a time so each gets a timestamp (the port's file is unchanged), and `lights=off`. Two manual pages: `rc-port-kernels` (every kernel of the port beside every pass of ours, the rail, back to back, bounce off and on) and `rc-trace-compare` (the same rays through both tracers). Nothing in our solver changed.
+Verified: one clean run (Apple M5 Pro, metal-3, Chrome headless; rounds within 1 to 2%). The agent's three further runs and the lead's own re-run overlapped other GPU work on this machine and read 15% to 5 times high in some rounds; the medians over the first two runs barely move (ours 1.057, the port's group 0.720). Timing the port's kernels apart does not change its picture (against ours: lit 0.345 of 255 apart, 0.350 as one group) and adds 0.06 ms inside the kernels. `rc-backends`, `rc-rail`, `rc-split-timing` pass.
+Not verified: a second clean run; Windows; the moving-door scene; the cost of the port's per-pixel gather, which runs in its composite's fragment shader.
+Numbers (640 x 360, 57,600 rays, bounce off, GPU ms, median of 3 rounds):
+| Stage | Ours | The port, by kernel | The port, as one group (estimate) |
+|---|---|---|---|
+| Probe tables | 0.078 | 0.068 | 0.044 |
+| Ray counts and offsets | 0.054 | 0.049 | 0.034 |
+| Trace, shade, shadow, deposit | 0.704 (nearest hit 0.376, shade 0.019, shadow rays 0.187, add light 0.010, deposit 0.112) | 0.513 (one kernel) | 0.511 |
+| History | 0.056 | 0.080 | 0.072 |
+| Merge | 0.050 | 0.046 | 0.038 |
+| Shading | 0.102 | 0.019 | 0.016 |
+| All | 1.052 | 0.776 | 0.716 |
+With the bounce on: ours 1.919, the port 1.328 by kernel and 1.249 as a group; the rays from hits take ours 0.796 against the port's 0.507.
+What the 0.336 ms is made of, largest first: (1) about 0.10: the port makes the ray, shades the hit and adds it to the probes inside its trace kernel; ours does those in passes of their own, which read and write the ray buffers again. (2) 0.086 that is not a speed difference: the port's per-pixel gather runs in its composite's fragment shader (`RealtimeRadianceCascades.js:775`), outside its compute timestamp, and ours is counted. (3) 0.070: our nearest-hit walk is 1.23 times the port's on the same rays (0.396 against 0.322); 0.017 is explained, the rest is not. (4) 0.048: shadow rays and the light; our shadow walk is faster (0.183 against 0.203) but is a pass of its own with a resolve pass after it. (5) 0.034: in the probe tables the port skips a key its left neighbour already asked for, about half the inserts. (6) small: rays 0.020, merge 0.012, world positions 0.008; our history is 0.016 faster. Sum 0.338.
+**Dennis's question: the port does not skip robustness to go faster.** Nothing moves on the rail, so neither pays for motion; when the door moves the port rewrites the mesh on the CPU, refits and re-uploads the whole tree (`:885-920`) where ours rebuilds a small top level, and neither cost is in either solver's GPU time. Both walk a two-level tree. Both trace all 57,600 rays and shade a hit the same way; the port traces more shadow rays, not fewer. What the port leaves out is cheap: radiance capped at 500, at most 512 rays a direction a frame, fixed-point sums, no check for bad numbers, no check after a camera jump.
+Also found: our own per-pass timestamps cost 0.20 ms of whole frame (1.511 timed against 1.311 untimed), so the whole-frame figures recorded earlier (1.51 against 1.07) carry that.
+The full stage-by-stage flow table with file and line for both is in the session's scratchpad (`port-comparison/flow-table.md`), not in the repo.
+Next (for Dennis to weigh, PLAN "Speed"): fuse the deposit into the trace kernel on the platform path; skip probe requests a neighbour already made; run our walk on three-mesh-bvh's tree on the same rays to explain the last 0.05 ms.
+
 ## 2026-11-28 · SRC.5d · Split RC in the viewer, first build: it runs, and it is not usable yet · an implementer agent, checked and recorded by the lead
 Did: `apps/viewer` can pick Split RC (id `split-rc`): `techniques/split-rc-technique.ts`, `split-rc-settings.ts`, `stats/split-rc-stats.ts`, the panel's six settings, URL state, help text, and a manual page `tools/gpu/pages/viewer-split-rc`. Also (another agent) `rc-split-technique` gained the review's missing checks: positions under a perspective camera with jitter against hand-worked points, all eight forms of normals and depth, a resize, a second `prepare`, reset, use after `dispose`, the shading module with no light known.
 Verified (Apple M5 Pro, metal-3, Chrome headless): typecheck, lint, `pnpm test` (1,959), `rc-split-technique` and `viewer-baselines` (lead); the agent ran `viewer-textures` too. `rc-split-technique` passed 5 of 5 final runs; positions are within 3.9 micrometres against limits of 19 to 38 worked out from 32-bit rounding, and a flipped jitter sign is 224 times over the limit.

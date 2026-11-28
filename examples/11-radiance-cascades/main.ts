@@ -123,7 +123,34 @@ async function start() {
         qualityDecay: 0.94, quality: 1, adaptiveLOD: false, adaptiveQuality: false, velocity: false,
     };
     const moving = chamber ? [chamber.door.mesh] : [];
+    if (verify && params.get('lights') === 'off') {
+        // Measuring only: without point lights neither solver traces a shadow ray, so the
+        // difference against a run with them is what the shadow rays and the light sampling cost.
+        const pointLights: THREE.PointLight[] = [];
+        world.scene.traverse(object => { if (object instanceof THREE.PointLight) pointLights.push(object); });
+        for (const light of pointLights) light.removeFromParent();
+    }
     const reference = backend.value === 'three' ? new RealtimeRadianceCascades(options) : null;
+    // Measuring only (`portKernels=1` with a verification request): the port's frame is one
+    // `renderer.compute(array)` call, which three times as one group. Handing three its kernels
+    // one call at a time gives each a timestamp of its own. The kernels, their order and their
+    // inputs are the port's; only the grouping into passes and submits changes.
+    const timePortKernels = verify && reference !== null && timing && params.get('portKernels') === '1';
+    let portKernelUids: [name: string, uid: string][] = [];
+    if (timePortKernels) {
+        type Compute = (nodes: unknown, dispatchSize?: unknown) => unknown;
+        const computeTogether = (renderer.compute as Compute).bind(renderer);
+        const timestampUid = (node: unknown) => (renderer.backend as unknown as { getTimestampUID(node: unknown): string }).getTimestampUID(node);
+        (renderer as unknown as { compute: Compute }).compute = (nodes, dispatchSize) => {
+            const passes = (reference as unknown as { _passes: unknown })._passes;
+            if (nodes !== passes || !Array.isArray(nodes)) return computeTogether(nodes, dispatchSize);
+            for (const kernel of nodes as { name: string }[]) {
+                computeTogether(kernel);
+                portKernelUids.push([kernel.name, timestampUid(kernel)]);
+            }
+            return undefined;
+        };
+    }
     status.textContent = 'Preparing scene and cascade passes…';
     await nextFrame();
     reference?.setScene(renderer,world.scene,moving);
@@ -318,6 +345,27 @@ async function start() {
                     await native?.takePassTimings();
                 }
                 const untimedBefore = native?.untimedFrames ?? 0;
+                // With `portKernels=1`: each measured frame's kernel timestamps, then their times by kernel name.
+                const kernelFrames: [name: string, uid: string][][] = [];
+                const portKernelMs: Record<string, number>[] = [];
+                let untimedPortKernels = 0;
+                portKernelUids = [];
+                // three's compute pool holds 1,024 passes and forgets every time when it is read, so the
+                // kernels' times are read every few frames (the port runs up to 35 kernels a frame).
+                async function readPortKernels() {
+                    if (!kernelFrames.length) return;
+                    await renderer.resolveTimestampsAsync('compute');
+                    const pool = (renderer.backend as unknown as { timestampQueryPool: { compute?: { timestamps: Map<string, number> } } }).timestampQueryPool.compute;
+                    for (const kernels of kernelFrames.splice(0)) {
+                        const byName: Record<string, number> = {};
+                        for (const [name, uid] of kernels) {
+                            const ms = pool?.timestamps.get(uid);
+                            if (ms === undefined || !Number.isFinite(ms)) untimedPortKernels++;
+                            else byName[name] = (byName[name] ?? 0) + ms;
+                        }
+                        portKernelMs.push(byName);
+                    }
+                }
                 for (let i = 0; i < request.frames; i++) {
                     let tick: number;
                     if (request.backToBack) {
@@ -335,7 +383,10 @@ async function start() {
                     gpu?.begin(i);
                     draw(!measured);
                     gpu?.end(i);
-                    if (measured && referenceTiming) {
+                    if (measured && timePortKernels) {
+                        kernelFrames.push(portKernelUids.splice(0));
+                        if (kernelFrames.length === 16) await readPortKernels();
+                    } else if (measured && referenceTiming) {
                         // Same identifier used by the pinned addon's readGPUTime(). Resolve all frames in one batch.
                         const uid = (rc as unknown as { _timestampUID: string | null })._timestampUID;
                         if (uid !== null) queryIds.push(uid);
@@ -364,6 +415,7 @@ async function start() {
                     }
                 }
                 const gpuFrameMs = gpu ? await gpu.finish() : [];
+                await readPortKernels();
                 const passMs = measured && native ? await native.takePassTimings() : [];
                 const gpuComputeMs: number[] = [];
                 if (measured && referenceTiming) {
@@ -388,7 +440,8 @@ async function start() {
                     measurement: measured ? {
                         // Query-pool objects exist only after Three has instrumented a pass.
                         threeTimestampPools: Object.values((renderer.backend as unknown as { timestampQueryPool: Record<string, unknown> }).timestampQueryPool).filter(Boolean).length,
-                        frameIntervalsMs, gpuFrameMs, gpuComputeMs, passMs, untimedFrames: (native?.untimedFrames ?? 0) - untimedBefore, timestampSupported: timing, renderWidth: reconstruction.renderWidth, renderHeight: reconstruction.renderHeight,
+                        frameIntervalsMs, gpuFrameMs, gpuComputeMs, passMs, untimedFrames: (native?.untimedFrames ?? 0) - untimedBefore,
+                        portKernelMs, untimedPortKernels, timestampSupported: timing, renderWidth: reconstruction.renderWidth, renderHeight: reconstruction.renderHeight,
                         stride, probeBytes: rc.memory, hitScratchBytes: rc.hitScratchBytes,
                     } : undefined,
                 };
