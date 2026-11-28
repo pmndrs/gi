@@ -59,6 +59,16 @@ The solver (`SplitRadianceCascades`) stays as it is. A technique wraps it, and t
 
 Done when: a new engine-free page `rc-split-technique` (after `radiance-cache-probes`' set-up) runs the technique on the platform and passes `rc-split-solver`'s scenes with that page's limits (the box that glows the same everywhere, the open sky, the half-covered sky), with normals both ways and depth both ways; its shading module returns the texture's value; the gallery still passes its pages on the shared position pass; and the one-kernel trace is timed against the four-pass one. The viewer, Sponza and Bistro, and the Cycles accuracy page are the step after (SRC.5d).
 
+### One kernel for trace and deposit: the design (SRC.5e)
+
+Dennis, 2026-11-29, on the port comparison: fuse the deposit into the platform's trace kernel. It does not fit as the buffers stand. A compute stage may bind 8 storage buffers by default, and 10 on the Mac's adapter. The platform's tracer and scene take 5. The trace kernel adds the rays and the results: 7. The deposit needs five more (ray sources, table keys, table slots, probe records, the history): 12. The port fits its one kernel because it keeps its tables, records and sums as ranges of a few large buffers. So the buffers come first, which is also the direction of the extra-buffers limit.
+
+1. **The probe storage becomes one buffer** (SRC.5e.1). Table keys, table slots, probe records, free lists and counters are all 32-bit words; they become ranges of one `array<atomic<u32>>` with their offsets in the layout, read and written through the accessor functions the shaders already mostly use. Every stage then binds one buffer for the probes where it binds three to five: five buffers fewer in the solver, and four more bindings free in every pass. No behaviour changes: every `rc-split-*` page and the deliberate breakages must pass as they do, and `rc-split-timing` must not read slower.
+2. **A ray lane becomes one record** (SRC.5e.2): the ray, its source and its result, which are three buffers of the same length and lifetime. The stand-alone transport keeps its two-buffer interface by reading and writing fields of the record. Two buffers fewer.
+3. **The fused kernel** (SRC.5e.3), on the platform path only: trace, shade, shadow ray, the bounce's light and the deposit in one kernel, binding the platform's 5, the lanes, the probe storage, the history and last frame's merged light: 9. The stand-alone path keeps its passes, as the reference the fused kernel is checked against on the same scene.
+
+Each step is measured before and after with `rc-split-timing` and `rc-port-kernels`, back to back.
+
 ## Phase 3: better than the paper
 
 Experiments, each behind a setting and kept only on measured results.
