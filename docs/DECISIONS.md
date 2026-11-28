@@ -2,6 +2,10 @@
 
 Settled choices, newest first. Each entry is short: the decision, why, and what would make us revisit it. Changing a threshold or target counts as a decision and goes here.
 
+## 2026-11-29
+
+- **Split RC's fused trace-and-deposit kernel may bind 9 storage buffers, one over WebGPU's default of 8** (Dennis, 2026-11-29: "Yes, 9 is fine", on the lead's question for SRC.5e.3). The kernel binds the platform's tracer and scene (5), the probe storage, the lanes' records, the history and, with the second bounce, last frame's merged light. *Why:* getting to 8 would mean merging the history with the merged light, the two largest buffers, which differ in type; 9 fits the Mac's limit of 10 with one to spare. *Marked:* the platform's `requiredLimits` already asks for the adapter's maximum; on a device that allows fewer, `SplitRcTechnique` takes the separate passes (7 storage buffers in the trace) instead and says so, and without the second bounce the fused kernel needs only 8. As with the binding size (2026-11-28), fitting low-end devices is deferred to that work.
+
 ## 2026-11-28
 
 - **The Split RC technique has the second bounce on by default; the solver keeps it off** (Dennis, 2026-11-28, on the lead's proposal: "I like your on for the technique and the solver default as you mention"). `SplitRcTechnique` and the viewer default to `secondBounce: true`; `SplitRadianceCascades` stays at the paper's and Chandra's default, off. *Why:* with the bounce off a hit sends back only its own emission and the lamps' light it reflects, so in a scene lit by emitters whatever is lit second-hand is black (the Cornell box's ceiling, SRC.5d), and DDGI, which it stands beside in the viewer, bounces by default. *Cost:* as many rays again each frame. *Revisit:* with the ray budget for real scenes.
