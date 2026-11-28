@@ -16,7 +16,9 @@
  *
  * One resource, read with `textureLoad` (no sampler). It is a 1 × 1 texture
  * with no light until the first screen stage, and a new texture after a
- * resize (hosts re-read `texture()` each frame). `version` doesn't change.
+ * resize (hosts re-read `texture()` each frame). The texture it replaces
+ * stays valid until the next screen stage, for a host that draws once more
+ * before it notices. `version` doesn't change.
  *
  * Screen space only (`worldSpaceIrradiance: false`): it can't be another
  * technique's bounce source.

@@ -208,7 +208,13 @@ export class ThreeGI {
     }
 
     private currentLight: GILight;
-    private shadingSeen: { module: ShadingModule; version: number };
+    /**
+     * The module the current light was made for, and the module's textures
+     * as the light first bound them (null until the first `update` after
+     * the platform is ready, when they are first read: before `prepare`
+     * they may not exist).
+     */
+    private shadingSeen: { module: ShadingModule; version: number; textures: GPUTexture[] | null };
     private previousTime = -1;
     private readonly alwaysUpdateMatrixWorld: boolean;
     private renderTimeUpdate: boolean;
@@ -246,7 +252,7 @@ export class ThreeGI {
         this.sync.environment = options.environment ?? null;
         this.sync.sky = options.sky ?? null;
         const shading = gi.shading;
-        this.shadingSeen = { module: shading, version: shading.version };
+        this.shadingSeen = { module: shading, version: shading.version, textures: null };
         this.currentLight = new GILight(shading, options.light);
         this.currentLight.name = 'GI';
         this.connectRenderTimeUpdate(this.currentLight);
@@ -412,18 +418,38 @@ export class ThreeGI {
     }
 
     /**
-     * When the platform's output module changes shape (a new `version`, or
-     * another technique), the light's shader code must be rebuilt. three
-     * caches compiled shaders by material properties and light ids, so
-     * `material.needsUpdate` alone would reuse the old shader: the light is
-     * replaced by a new one (a new id), with the same settings, which
-     * recompiles every lit material once. Texture reallocation alone doesn't
-     * count; the light re-reads those each render.
+     * A new light (a new id, the same settings) when the light's materials
+     * must be built again, which rebuilds every lit material once:
+     *
+     * - **the platform's output module changed shape** (a new `version`, or
+     *   another technique): the light's shader code changes. three caches
+     *   compiled shaders by material properties and light ids, so
+     *   `material.needsUpdate` alone would reuse the old shader;
+     * - **the technique replaced one of the module's textures** (a screen
+     *   technique's first screen, or a resize). three r187 rebinds a texture
+     *   a light node reads only for objects whose materials it refreshes in
+     *   full, and for an unchanged plain material it doesn't: its render
+     *   objects keep the bind group made with the old texture, which the
+     *   technique has destroyed (NOTES, "A light's replaced texture"). A
+     *   light's texture object changing is a new cache key in three's own
+     *   lights (`LightsNode.customCacheKey` hashes a spot light's `map.id`),
+     *   so the GI light does the same with its id.
+     *
+     * The composite (composite.ts) needs no new build: its quad's material is
+     * made of nodes, which three refreshes in full every render, so its
+     * texture nodes' new values are bound at once.
      */
     private followShadingModule(): void {
         const shading = this.gi.shading;
-        if (shading === this.shadingSeen.module && shading.version === this.shadingSeen.version) return;
-        this.shadingSeen = { module: shading, version: shading.version };
+        const seen = this.shadingSeen;
+        if (shading === seen.module && shading.version === seen.version) {
+            if (seen.textures === null) {
+                seen.textures = moduleTextures(shading);
+                return;
+            }
+            if (!texturesReplaced(shading, seen.textures)) return;
+        }
+        this.shadingSeen = { module: shading, version: shading.version, textures: moduleTextures(shading) };
         const old = this.currentLight;
         const next = new GILight(shading, { intensity: old.intensity, priority: old.priority, replaceEnvironmentDiffuse: old.replaceEnvironmentDiffuse });
         next.name = old.name;
@@ -434,6 +460,24 @@ export class ThreeGI {
         old.dispose();
         this.currentLight = next;
     }
+}
+
+/** The module's textures, in parameter order. */
+function moduleTextures(shading: ShadingModule): GPUTexture[] {
+    const textures: GPUTexture[] = [];
+    for (const parameter of shading.parameters) if (parameter.kind === 'texture') textures.push(parameter.texture());
+    return textures;
+}
+
+/** Whether any of the module's textures is another object than `textures` holds (same order as {@link moduleTextures}); allocates nothing. */
+function texturesReplaced(shading: ShadingModule, textures: readonly GPUTexture[]): boolean {
+    let index = 0;
+    for (const parameter of shading.parameters) {
+        if (parameter.kind !== 'texture') continue;
+        if (parameter.texture() !== textures[index]) return true;
+        index++;
+    }
+    return false;
 }
 
 /** One scratch colour for the conversion, so a weight change allocates nothing. */

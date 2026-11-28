@@ -10,7 +10,13 @@
  *   (a `GILimitError` from the device's limits would show here);
  * - its irradiance (what the composite multiplies by `giAlbedo / π`) holds no
  *   NaN, infinite or negative value after frames 1, 30, 60 and 120, and some
- *   light by frame 120.
+ *   light by frame 120;
+ * - a resize of the canvas while it runs (smaller, then back) gives an
+ *   irradiance texture of the new size and no device error. Split RC
+ *   replaces its texture at its first screen and at every resize, and the
+ *   three adapter must stop binding the old one (`ThreeGI` replaces its
+ *   light): the device errors counted from frame 1 on cover the first
+ *   screen, this covers the resize.
  *
  * Recorded, not judged:
  * - how full each cascade is (`readStats`: probes alive, capacity, cells
@@ -56,6 +62,9 @@ const IMAGES = textFromEnv('VITE_SPLIT_RC_VIEWER_IMAGES') === '1';
 const SCAN_FRAMES = [1, 30, 60, 120];
 /** Frames drawn for each view before it is kept. */
 const FRAMES_PER_VIEW = 8;
+/** The resize step: this size, then back to WIDTH x HEIGHT. */
+const RESIZED_WIDTH = 960;
+const RESIZED_HEIGHT = 540;
 /** How long the techniques get to start, per scene (DDGI's warm-up on Sponza is the longest). */
 const START_TIMEOUT_MS = 600000;
 /** The cost measurement: rounds of GI off and GI on, alternating, each this many frames. */
@@ -239,6 +248,22 @@ try {
             await drawFrames(core, FRAMES_PER_VIEW);
             if (IMAGES && mode === 'only') sceneImages['split-rc gi-only'] = await capture(core, canvas);
             views.push(`split-rc gi ${mode} (device errors so far ${core.gpuErrors.length - errorsBefore})`);
+        }
+
+        // The resize: smaller, then back, GI on. The irradiance follows the drawing buffer's size.
+        core.setLayout({ giMode: 'on' });
+        for (const [width, height] of [
+            [RESIZED_WIDTH, RESIZED_HEIGHT],
+            [WIDTH, HEIGHT],
+        ]) {
+            core.resize(width, height);
+            await drawFrames(core, FRAMES_PER_VIEW);
+            const pixelRatio = core.renderer.getPixelRatio();
+            const expected = [Math.floor(width * pixelRatio), Math.floor(height * pixelRatio)];
+            const irradiance = technique.splitRc?.irradiance;
+            const size = irradiance ? [irradiance.width, irradiance.height] : null;
+            if (!size || size[0] !== expected[0] || size[1] !== expected[1]) failures.push(`${sceneId}: after a resize to ${width} x ${height} the irradiance is ${size ? size.join(' x ') : 'missing'}, not ${expected.join(' x ')}`);
+            views.push(`split-rc resized to ${width} x ${height}, irradiance ${size ? size.join(' x ') : 'missing'} (device errors so far ${core.gpuErrors.length - errorsBefore})`);
         }
         const splitRcCost = await giCost(core, 'split-rc');
 

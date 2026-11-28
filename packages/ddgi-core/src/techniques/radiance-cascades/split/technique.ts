@@ -71,6 +71,17 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     private prepared: Prepared | null = null;
     /** The irradiance the solver writes and the shading module reads: 1 × 1 with no light until the first screen. */
     private shaded: { texture: GPUTexture; view: GPUTextureView } | null = null;
+    /**
+     * The irradiance texture the latest screen replaced (the first screen's
+     * size, or a resize), destroyed at the next screen rather than at once.
+     * A renderer learns of the new texture only when it next reads the
+     * shading module's `texture()`, and may draw with the old one until then:
+     * the three adapter rebinds at its next update, which can run inside the
+     * next render (`updateOnRender`). That render is submitted before the
+     * next screen, as the texture store retires its replaced arrays
+     * (texture-store.ts).
+     */
+    private retiredShaded: GPUTexture | null = null;
     /** A view of the host's normals, made again only when the host hands over another texture. */
     private normal: { texture: GPUTexture; view: GPUTextureView } | null = null;
     private disposed = false;
@@ -149,6 +160,9 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         if (this.disposed) throw new Error('@pmndrs/gi: this Split RC technique was disposed');
         if (!context || !prepared) throw new Error('@pmndrs/gi: prepare Split RC before encodeScreen');
         const { screen, camera } = frame;
+        // The renders that could still bind it have been submitted by now (see `retiredShaded`).
+        this.retiredShaded?.destroy();
+        this.retiredShaded = null;
         const shaded = this.shadedFor(context.device, screen.width, screen.height);
         const worldPosition = prepared.positions.encode(encoder, {
             depth: screen.depth,
@@ -246,14 +260,16 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         this.prepared = null;
         this.shaded?.texture.destroy();
         this.shaded = null;
+        this.retiredShaded?.destroy();
+        this.retiredShaded = null;
         this.normal = null;
     }
 
-    /** The irradiance texture at the screen's size, made again only when the size changes. */
+    /** The irradiance texture at the screen's size, made again only when the size changes; the old one is retired (see `retiredShaded`). */
     private shadedFor(device: GPUDevice, width: number, height: number): { texture: GPUTexture; view: GPUTextureView } {
         const current = this.shaded;
         if (current && current.texture.width === width && current.texture.height === height) return current;
-        current?.texture.destroy();
+        if (current) this.retiredShaded = current.texture;
         this.shaded = createShaded(device, width, height);
         return this.shaded;
     }
