@@ -34,8 +34,35 @@ export const PROBE_WORKGROUP_SIZE = 64;
 /** Bytes of the frame constants (`SplitRcFrame`). */
 export const FRAME_BYTES = 32;
 
-/** Byte offsets of `SplitRcFrame`'s fields. */
-export const FRAME_OFFSET = { camera: 0, frame: 12, jitter: 16 } as const;
+/** Byte offsets of `SplitRcFrame`'s fields. `normalEncoding` sits in what was the struct's padding, so the size stays 32. */
+export const FRAME_OFFSET = { camera: 0, frame: 12, jitter: 16, normalEncoding: 24 } as const;
+
+/**
+ * How the screen's normals are stored, as `SplitRcFrame.normalEncoding`
+ * holds it (`SplitRcScreen.normalEncoding`): signed floats used as they are,
+ * or 0..1 values that map to -1..1, as the platform's `FrameScreen` allows.
+ */
+export const NORMAL_ENCODING = { snormFloat: 0, unorm: 1 } as const;
+
+/** What changes every frame, as WGSL: the probe storage binds it, and so does the platform's transport (`platform-transport.ts`). */
+export const SPLIT_RC_FRAME_WGSL = /* wgsl */ `
+struct SplitRcFrame {
+    // World position of the camera: the centre of the levels of detail.
+    camera: vec3f,
+    // Counts up from 1. A probe record's frame numbers start at 0, so nothing is alive before the first frame.
+    // 32 bits last 828 days at 60 frames a second; the count is not made to wrap.
+    frame: u32,
+    // This frame's shift of every ray's place in the R2 sequence (frameJitter() in sequence.ts).
+    jitter: vec2f,
+    // How the screen's normals are stored: SPLIT_RC_NORMALS_SNORM_FLOAT or SPLIT_RC_NORMALS_UNORM.
+    normalEncoding: u32,
+}
+
+// Normals stored as signed floats, used as they are.
+const SPLIT_RC_NORMALS_SNORM_FLOAT = ${NORMAL_ENCODING.snormFloat}u;
+// Normals stored as 0..1 values: n * 0.5 + 0.5.
+const SPLIT_RC_NORMALS_UNORM = ${NORMAL_ENCODING.unorm}u;
+`;
 
 /** Bytes of a probe's record (`SplitRcProbe`). */
 export const PROBE_BYTES = 32;
@@ -125,17 +152,7 @@ const SPLIT_RC_MERGED_OFFSET = ${of((cascade) => cascade.mergedOffset)};
  */
 export function splitRcProbeStorageWgsl(group: number): string {
     return /* wgsl */ `
-// What changes every frame.
-struct SplitRcFrame {
-    // World position of the camera: the centre of the levels of detail.
-    camera: vec3f,
-    // Counts up from 1. A probe record's frame numbers start at 0, so nothing is alive before the first frame.
-    // 32 bits last 828 days at 60 frames a second; the count is not made to wrap.
-    frame: u32,
-    // This frame's shift of every ray's place in the R2 sequence (frameJitter() in sequence.ts).
-    jitter: vec2f,
-}
-
+${SPLIT_RC_FRAME_WGSL}
 struct SplitRcProbe {
     // The probe's cell in its cascade.
     cell: vec3i,
@@ -277,15 +294,29 @@ struct SplitRcPass {
 }
 
 /**
- * The screen textures, and a pixel's surface read from them.
+ * The screen textures, and a pixel's surface read from them. Needs the
+ * probe storage before it: the frame constants say how normals are stored.
  *
  * @param group The bind group the pass puts them in.
  */
 export function splitRcScreenWgsl(group: number): string {
     return /* wgsl */ `
-// World position of each pixel's surface, with w > 0 where there is a surface, and its world normal.
+// World position of each pixel's surface, with w > 0 where there is a surface, and its world normal
+// (stored as splitRcFrame.normalEncoding says).
 @group(${group}) @binding(${SCREEN_GROUP_BINDING.worldPosition}) var splitRcWorldPosition: texture_2d<f32>;
 @group(${group}) @binding(${SCREEN_GROUP_BINDING.worldNormal}) var splitRcWorldNormal: texture_2d<f32>;
+
+// A stored normal as a world-space normal. Signed floats are used as they are, as before the
+// encoding was a setting. Values of 0..1 map back to -1..1 and are made unit length again, since
+// 8 bits a channel leave them a little off; the floor on the length keeps a background pixel's
+// mid-grey (a zero vector) from becoming NaN.
+fn splitRcDecodeNormal(stored: vec3f) -> vec3f {
+    if (splitRcFrame.normalEncoding != SPLIT_RC_NORMALS_UNORM) {
+        return stored;
+    }
+    let signed = stored * 2.0 - 1.0;
+    return signed * inverseSqrt(max(dot(signed, signed), 1e-12));
+}
 
 struct SplitRcSurface {
     position: vec3f,
@@ -302,7 +333,7 @@ fn splitRcPixelSurface(pixel: vec2u) -> SplitRcSurface {
     }
     let position = textureLoad(splitRcWorldPosition, pixel, 0);
     surface.position = position.xyz;
-    surface.normal = textureLoad(splitRcWorldNormal, pixel, 0).xyz;
+    surface.normal = splitRcDecodeNormal(textureLoad(splitRcWorldNormal, pixel, 0).xyz);
     surface.valid = position.w > 0.0;
     return surface;
 }

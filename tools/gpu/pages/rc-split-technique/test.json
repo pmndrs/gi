@@ -1,0 +1,4 @@
+{
+    "description": "SRC.5b: Split RC as a technique on the GI platform (`SplitRcTechnique`), engine-free: the platform's tracer and hit shading trace its rays in one kernel, and its world positions are rebuilt from depth. On rc-split-solver's scenes with known answers and limits (a box that glows the same everywhere, an open sky, a half-covered sky), each with signed-float normals and float depth and with 0..1 normals and a reversed depth buffer; the positions against the pixels the camera sees; the shading module against the irradiance texture. Times the one-kernel trace against the stand-alone transport's four passes on the same rays.",
+    "timeoutMs": 300000
+}

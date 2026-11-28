@@ -23,6 +23,7 @@ import {
     FRAME_BYTES,
     FRAME_OFFSET,
     NO_SLOT,
+    NORMAL_ENCODING,
     PASS_GROUP_BINDING,
     PROBE_BYTES,
     PROBE_GROUP_BINDING,
@@ -46,10 +47,18 @@ export interface SplitRcScreen {
      * moves surfaces across cell faces.
      */
     worldPosition: GPUTextureView;
-    /** World normal of each pixel's surface in rgb, unit length. */
+    /** World normal of each pixel's surface in rgb, stored as {@link normalEncoding} says. */
     worldNormal: GPUTextureView;
     width: number;
     height: number;
+    /**
+     * How `worldNormal` stores a normal, the two ways the GI platform's
+     * `FrameScreen` allows: `'snorm-float'` (the default), signed floats of
+     * unit length, used as they are; or `'unorm'`, `n × 0.5 + 0.5` in 0..1
+     * (an 8-bit colour target, say), which the solver maps back and makes
+     * unit length again.
+     */
+    normalEncoding?: 'snorm-float' | 'unorm';
 }
 
 /** What one cascade held in a frame. */
@@ -320,6 +329,7 @@ export class SplitRcProbes {
         new Float32Array(frameConstants, FRAME_OFFSET.camera, 3).set(camera);
         new Uint32Array(frameConstants, FRAME_OFFSET.frame, 1)[0] = this.frameNumber;
         new Float32Array(frameConstants, FRAME_OFFSET.jitter, 2).set(frameJitter(this.frameNumber));
+        new Uint32Array(frameConstants, FRAME_OFFSET.normalEncoding, 1)[0] = screen.normalEncoding === 'unorm' ? NORMAL_ENCODING.unorm : NORMAL_ENCODING.snormFloat;
         this.device.queue.writeBuffer(this.buffers.frame, 0, frameConstants);
 
         const { cascades, tableEntries } = this.layout;

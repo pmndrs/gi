@@ -1,0 +1,173 @@
+/**
+ * A `SplitRcTransport` on the GI platform: the platform's tracer, sky, lights
+ * and textured hit shading in place of the stand-alone transport
+ * (`../transport.ts`).
+ *
+ * One kernel a trace, as DDGI traces: each thread takes a ray, finds its
+ * nearest hit with `giTraceClosest`, and shades the hit in the same kernel.
+ *
+ * - A miss sees the sky (`giSkyRadiance`) and has a distance of -1.
+ * - A hit sends back `emission + albedo / pi × direct`, the direct light of
+ *   every light group with its shadow rays (`giDirectIrradiance`). That is
+ *   what the stand-alone transport's four passes give (nearest hit, shade,
+ *   shadow rays, add the direct light): emission plus the lights' reflected
+ *   light, no bounce. The solver adds the bounce itself (`bounce.ts`).
+ * - The result also carries the hit's shading normal, on the ray's side, and
+ *   its bounce albedo (`giBounceAlbedo`, capped by the platform's
+ *   `bounceAlbedoCap`, which is at most 1), for the second bounce; the cap
+ *   keeps it inside the 10 bits a channel the result packs it in.
+ * - A ray with no reach (the solver's lane without a ray) is skipped: the
+ *   solver marks its lane and never reads its result.
+ *
+ * Textures are read at the mip a ray's cone covers (`giSurfaceAtCone`). A ray
+ * that lands in the last cascade stands for one of that cascade's
+ * directions, 4 pi over their number steradians, which is the narrowest
+ * cone any ray is used for.
+ *
+ * The direct light's random numbers follow the ray's lane and the solver's
+ * frame (`giDirectRandom`), read from the solver's own frame constants: the
+ * kernel adds no buffer of its own.
+ */
+
+import { LIGHT_GROUP_COUNT } from '../../../platform/contract/scene.ts';
+import type { TechniqueContext } from '../../../platform/contract/technique.ts';
+import type { ComputeKernel } from '../../../platform/contract/wgsl.ts';
+import { LINEAR_WORKGROUP_SIZE, linearDispatch, SPLIT_RC_LINEAR_DISPATCH_WGSL } from './dispatch.ts';
+import { RESULT_BYTES, SPLIT_RC_RESULT_WGSL, type SplitRcRayJob, type SplitRcTransport } from './transport.ts';
+import { wgslFloat } from './wgsl/math.ts';
+import { SPLIT_RC_FRAME_WGSL } from './wgsl/probes.ts';
+import { RAY_BYTES, SPLIT_RC_RAY_WGSL } from './wgsl/rays.ts';
+
+/** The kernel's own bindings, in its group 1 (the platform's modules are group 0). */
+const TRACE_BINDING = { rays: 0, results: 1, frame: 2 } as const;
+
+/** `GPUShaderStage.COMPUTE`, as a number: a unit test may import this file in Node, which has no `GPUShaderStage`. */
+const COMPUTE = 0x4;
+
+const TRACE_GROUP: GPUBindGroupLayoutDescriptor = {
+    label: 'split-rc/trace group 1',
+    entries: [
+        { binding: TRACE_BINDING.rays, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: TRACE_BINDING.results, visibility: COMPUTE, buffer: { type: 'storage' } },
+        { binding: TRACE_BINDING.frame, visibility: COMPUTE, buffer: { type: 'uniform' } },
+    ],
+};
+
+/** Every light group's bit: every light reaches the probes. */
+const ALL_LIGHT_GROUPS = (1 << LIGHT_GROUP_COUNT) - 1;
+
+const ENTRY_POINT = 'splitRcPlatformTrace';
+
+function traceWgsl(coneSpread: number): string {
+    return /* wgsl */ `
+${SPLIT_RC_RESULT_WGSL}
+${SPLIT_RC_RAY_WGSL}
+${SPLIT_RC_LINEAR_DISPATCH_WGSL}
+${SPLIT_RC_FRAME_WGSL}
+
+@group(1) @binding(${TRACE_BINDING.rays}) var<storage, read> splitRcRays: array<SplitRcRay>;
+@group(1) @binding(${TRACE_BINDING.results}) var<storage, read_write> splitRcResults: array<SplitRcResult>;
+// The solver's frame constants: the frame number the direct light's random numbers follow.
+@group(1) @binding(${TRACE_BINDING.frame}) var<uniform> splitRcFrame: SplitRcFrame;
+
+const SPLIT_RC_ALL_LIGHT_GROUPS: u32 = ${ALL_LIGHT_GROUPS}u;
+const SPLIT_RC_INV_PI: f32 = 0.318309886183791;
+// The distance a ray that leaves the scene reports.
+const SPLIT_RC_MISS_DISTANCE: f32 = -1.0;
+// The cone one ray stands for, in radians: sqrt(4 pi / the last cascade's directions).
+const SPLIT_RC_RAY_CONE_SPREAD: f32 = ${wgslFloat(coneSpread)};
+
+@compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
+fn ${ENTRY_POINT}(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
+    let lane = splitRcThreadNumber(id, workgroups);
+    if (lane >= arrayLength(&splitRcRays)) {
+        return;
+    }
+    let stored = splitRcRays[lane];
+    // A lane without a ray this frame: no reach, nothing to trace, and its result is never read.
+    if (stored.tMax <= 0.0) {
+        return;
+    }
+    let ray = GiRay(stored.origin, stored.tMin, stored.direction, stored.tMax);
+    let hit = giTraceClosest(ray);
+    if (hit.t < 0.0) {
+        splitRcResults[lane] = SplitRcResult(giSkyRadiance(ray.direction), SPLIT_RC_MISS_DISTANCE, vec3f(0.0), 0u);
+        return;
+    }
+    let surface = giSurfaceAtCone(ray, hit, SPLIT_RC_RAY_CONE_SPREAD);
+    let direct = giDirectIrradiance(surface, SPLIT_RC_ALL_LIGHT_GROUPS, giDirectRandom(lane, splitRcFrame.frame));
+    let radiance = surface.emission + surface.albedo * SPLIT_RC_INV_PI * direct;
+    splitRcResults[lane] = SplitRcResult(radiance, hit.t, surface.normal, splitRcPackAlbedo(giBounceAlbedo(surface)));
+}
+`;
+}
+
+export interface SplitRcPlatformTransportOptions {
+    /** The solver's frame constants (`SplitRcFrame`, `SplitRcProbes.buffers.frame`). */
+    readonly frameConstants: GPUBuffer;
+    /** Directions of a probe of the solver's last cascade: each ray's cone for texture mips. */
+    readonly lastCascadeDirections: number;
+}
+
+export class SplitRcPlatformTransport implements SplitRcTransport {
+    /** The bind group of the latest job's buffers: a job's buffers change only with the screen's size. */
+    private bound: { rays: GPUBuffer; results: GPUBuffer; count: number; group: GPUBindGroup } | null = null;
+
+    private constructor(
+        private readonly device: GPUDevice,
+        /** The trace kernel, for tests that compile it and for timing. */
+        readonly kernel: ComputeKernel,
+        private readonly frameConstants: GPUBuffer,
+    ) {}
+
+    /**
+     * Compiles the trace kernel with the platform's hit shading (which brings
+     * the scene copy and the tracer with it).
+     *
+     * @throws GILimitError when the platform's modules and the kernel's own
+     * buffers need more storage buffers than the device allows.
+     */
+    static async create(context: TechniqueContext, options: SplitRcPlatformTransportOptions): Promise<SplitRcPlatformTransport> {
+        const coneSpread = Math.sqrt((4 * Math.PI) / options.lastCascadeDirections);
+        const kernel = await context.kernels.computeKernel({
+            label: 'split-rc/trace',
+            modules: [context.shade.module],
+            code: traceWgsl(coneSpread),
+            entryPoint: ENTRY_POINT,
+            ownGroups: [TRACE_GROUP],
+        });
+        return new SplitRcPlatformTransport(context.device, kernel, options.frameConstants);
+    }
+
+    /** Nothing to do: the platform updates its scene copy and tracer in its own `encode`. */
+    beginFrame(): void {}
+
+    encode(encoder: GPUCommandEncoder, job: SplitRcRayJob): void {
+        if (job.count === 0) return;
+        const pass = encoder.beginComputePass({ label: 'split-rc/trace', timestampWrites: job.timer?.computePass('trace') });
+        this.kernel.bind(pass);
+        pass.setBindGroup(1, this.groupFor(job));
+        pass.dispatchWorkgroups(...linearDispatch(job.count, this.device.limits.maxComputeWorkgroupsPerDimension));
+        pass.end();
+    }
+
+    private groupFor(job: SplitRcRayJob): GPUBindGroup {
+        const bound = this.bound;
+        if (bound && bound.rays === job.rays && bound.results === job.results && bound.count === job.count) return bound.group;
+        if (job.count * RAY_BYTES > job.rays.size || job.count * RESULT_BYTES > job.results.size) {
+            throw new RangeError(`Split RC: a job of ${job.count} rays is larger than its buffers`);
+        }
+        const group = this.device.createBindGroup({
+            label: 'split-rc/trace',
+            layout: this.kernel.ownLayouts[0],
+            entries: [
+                // Bound to the job's rays exactly: arrayLength() is the ray count.
+                { binding: TRACE_BINDING.rays, resource: { buffer: job.rays, size: job.count * RAY_BYTES } },
+                { binding: TRACE_BINDING.results, resource: { buffer: job.results, size: job.count * RESULT_BYTES } },
+                { binding: TRACE_BINDING.frame, resource: { buffer: this.frameConstants } },
+            ],
+        });
+        this.bound = { rays: job.rays, results: job.results, count: job.count, group };
+        return group;
+    }
+}

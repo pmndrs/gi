@@ -4,7 +4,7 @@
 
 Diffuse global illumination from sparse probes, after Freeman and Sannikov, *Split Radiance Cascades: Real-Time Global Illumination via Sparse Radiance Probes*. Probes exist only where the screen shows a surface. They sit in four cascades: each cascade has probes twice as far apart, four times the directions, and rays four times as long as the one before. One ray a pixel is traced each frame; its hit distance decides which cascade's probes it lights, and the cascades are then merged from the farthest in. Farther from the camera everything is coarser, in levels of detail.
 
-The solver is `SplitRadianceCascades`, in [`packages/ddgi-core/src/techniques/radiance-cascades/split/`](../../packages/ddgi-core/src/techniques/radiance-cascades/split/), exported from `@pmndrs/gi/radiance-cascades`. It is plain WebGPU and WGSL and imports no engine. It is not yet a technique on the GI platform (that is phase 2 of [the plan](PLAN.md)), and it has no reflections (phase 3).
+The solver is `SplitRadianceCascades`, in [`packages/ddgi-core/src/techniques/radiance-cascades/split/`](../../packages/ddgi-core/src/techniques/radiance-cascades/split/), exported from `@pmndrs/gi/radiance-cascades`. It is plain WebGPU and WGSL and imports no engine. `SplitRcTechnique` runs it as a technique on the GI platform (phase 2 of [the plan](PLAN.md)); it is not yet in the viewer. It has no reflections (phase 3).
 
 It replaced a first native version, a dense grid that did not follow the paper. [The audit](divergence.md) says why; that version was removed on 2026-11-27 and is in the repository's history at commit `c1ce9b7`.
 
@@ -28,6 +28,20 @@ device.queue.submit([encoder.finish()]); // before the next encode
 ```
 
 The caller owns the device, the encoder and the queue. Call `solver.reset()` to forget every probe, `solver.readStats()` for how full each cascade is, `solver.memory` for the bytes held, and `solver.dispose()` when done.
+
+On the GI platform the technique does all of this itself:
+
+```ts
+import { SplitRcTechnique } from '@pmndrs/gi/radiance-cascades';
+
+const technique = gi.addTechnique(new SplitRcTechnique({ spacing: 0.1, levelDistance: 1.5, levels: 10, maxProbes: 4096 }));
+gi.setOutput(technique);
+await gi.prepare();
+// Each frame: gi.encode(encoder, frame), draw depth and normals, gi.encodeScreen(encoder, screen).
+// Renderers read the irradiance through gi.shading (giIrradiance by screenUV).
+```
+
+It needs depth and normals only (`screen: true`). Its whole frame runs in `encodeScreen`: world positions are rebuilt from the depth (`positions.ts`, the pass the gallery uses too), and one kernel traces and shades each ray with the platform's tracer, sky, lights and textured hit shading (`platform-transport.ts`) in place of the stand-alone transport.
 
 World positions need 32-bit floats. At 16 bits they step by 7.8 mm between 8 and 16 m from the origin, which moves surfaces across the probes' cells.
 
@@ -65,7 +79,7 @@ All are optional. The defaults are the paper's (section 7), and Chandra's where 
 
 ## What the host provides
 
-- **The screen:** world positions and normals of what the camera sees, and the camera's position.
+- **The screen:** world positions and normals of what the camera sees, and the camera's position. Normals are signed floats, or `n × 0.5 + 0.5` with `normalEncoding: 'unorm'`.
 - **A transport** ([`split/transport.ts`](../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts)): something with `beginFrame()` and `encode(encoder, { rays, results, count })` that writes, for every ray, 32 bytes: the radiance leaving the hit towards the ray's start (what the surface emits plus the direct light it reflects, or the sky's for a miss), the hit distance (−1 for a miss), and the hit's normal and albedo for the second bounce. `createRcTransport` ([`transport.ts`](../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts)) is one: opaque diffuse and emissive triangles, point lights with shadows, rigid instances that can move.
 - **A texture to write to**, in `SHADED_FORMAT` (`rgba16float`).
 
@@ -106,7 +120,7 @@ Known limits:
 ## Checks
 
 - **A locked install runs the gallery** without downloading anything, and a real WebGPU run of the rebuilt solver shows indirect light on a receiver that follows the lamps (`rc-rail`, `examples-site`).
-- **Every stage has a GPU page** that compares it with a CPU version and with answers stated directly, and that fails when the stage is broken on purpose: `rc-split-math`, `-probes`, `-rays`, `-deposit`, `-merge`, `-shade`, `-solver`, `-bounce`. `rc-transport` checks the ray tracer. `rc-split-timing` times every pass (`?passes=1` on the gallery does the same).
+- **Every stage has a GPU page** that compares it with a CPU version and with answers stated directly, and that fails when the stage is broken on purpose: `rc-split-math`, `-probes`, `-rays`, `-deposit`, `-merge`, `-shade`, `-solver`, `-bounce`. `rc-transport` checks the ray tracer. `rc-split-technique` runs the solver's scenes through `SplitRcTechnique` on the platform, with normals and depth stored both ways, and times its one-kernel trace against the stand-alone transport. `rc-split-timing` times every pass (`?passes=1` on the gallery does the same).
 - **Timing claims** need paired runs on the same adapter, with the GPU, browser, size, ray budget and probe budget recorded.
 - **Moving geometry** is judged on the shutter: every ray and raster pass must see the same transform, and the indirect light must fall on closing and return on opening.
 

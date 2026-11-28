@@ -6,3 +6,7 @@ export type { SplitRcScreen, SplitRcProbeStats, SplitRcCascadeStats } from '@pmn
 export type { SplitRcTransport, SplitRcRayJob } from '@pmndrs/ddgi-core/techniques/radiance-cascades/split/transport';
 export { SHADED_FORMAT } from '@pmndrs/ddgi-core/techniques/radiance-cascades/split/wgsl/shading';
 export { binSumsBytes } from '@pmndrs/ddgi-core/techniques/radiance-cascades/split/deposits';
+export * from '@pmndrs/ddgi-core/techniques/radiance-cascades/split/technique';
+export { SplitRcPositions, POSITION_FORMAT, type SplitRcPositionCamera, type SplitRcPositionInput } from '@pmndrs/ddgi-core/techniques/radiance-cascades/split/positions';
+export { SplitRcPlatformTransport, type SplitRcPlatformTransportOptions } from '@pmndrs/ddgi-core/techniques/radiance-cascades/split/platform-transport';
+export { SplitRcShadingModule } from '@pmndrs/ddgi-core/techniques/radiance-cascades/split/technique-shading';

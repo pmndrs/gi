@@ -421,8 +421,8 @@ describe('Split RC shader text', () => {
         // SplitRcProbe: a vec3i and four words, rounded up to the vec3i's 16-byte alignment.
         expect(PROBE_WORD).toEqual({ cell: 0, levelAndFrameRays: 3, born: 4, alive: 5, expiry: 6, raysSeen: 7 });
         expect(PROBE_BYTES).toBe(32);
-        // SplitRcFrame: a vec3f, a word in its padding, and a vec2f, rounded up to 16 bytes.
-        expect(FRAME_OFFSET).toEqual({ camera: 0, frame: 12, jitter: 16 });
+        // SplitRcFrame: a vec3f, a word in its padding, a vec2f and a word, rounded up to 16 bytes.
+        expect(FRAME_OFFSET).toEqual({ camera: 0, frame: 12, jitter: 16, normalEncoding: 24 });
         expect(FRAME_BYTES).toBe(32);
     });
 });

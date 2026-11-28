@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { diffuseColor, mrt, normalWorld, output, screenUV, select, texture, uniform, vec4, velocity } from 'three/tsl';
-import { SHADED_FORMAT, SplitRadianceCascades, type SplitRcOptions, type SplitRcProbeStats } from '@pmndrs/gi/radiance-cascades';
+import { SHADED_FORMAT, SplitRadianceCascades, SplitRcPositions, type SplitRcOptions, type SplitRcProbeStats } from '@pmndrs/gi/radiance-cascades';
 import { GpuTimer } from '../../packages/ddgi-core/src/platform/timing/gpu-timer.ts';
 import { createIntervalScene } from './interval-scene.ts';
 
@@ -9,31 +9,6 @@ export interface RawBackend {
     device: GPUDevice;
     get(texture: THREE.Texture): { texture: GPUTexture };
 }
-
-/**
- * The world position of every pixel, rebuilt from the raster depth buffer.
- * Written as 32-bit floats: 16-bit floats step by 7.8 mm between 8 and 16 m
- * from the origin, which moves a surface across the solver's cell faces and
- * puts ray starts behind the surface they left.
- */
-const reconstruct = /* wgsl */ `
-@group(0) @binding(0) var depth: texture_depth_2d;
-@group(0) @binding(1) var position: texture_storage_2d<rgba32float, write>;
-@group(0) @binding(2) var<uniform> worldFromClip: mat4x4f;
-
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-    let size = textureDimensions(depth);
-    if (any(id.xy >= size)) {
-        return;
-    }
-    let pixel = vec2i(id.xy);
-    let z = textureLoad(depth, pixel, 0);
-    let uv = (vec2f(id.xy) + 0.5) / vec2f(size);
-    let world = worldFromClip * vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), z, 1.0);
-    // Alpha says whether the pixel has a surface: the far plane is background.
-    textureStore(position, pixel, select(vec4f(0.0), vec4f(world.xyz / world.w, 1.0), z < 1.0));
-}`;
 
 /**
  * Runs Split RC (`SplitRadianceCascades`) on the gallery's Three.js scene:
@@ -50,14 +25,9 @@ export async function createSplitAdapter(renderer: THREE.WebGPURenderer, scene: 
     const passTimer = timePasses && device.features.has('timestamp-query') ? new GpuTimer(device) : null;
     await passTimer?.ready;
     const geometry = await createIntervalScene(device, scene, { movingMeshes });
-    const positionPass = await device.createComputePipelineAsync({
-        label: 'Split RC gallery world position',
-        layout: 'auto',
-        compute: { module: device.createShaderModule({ code: reconstruct }) },
-    });
-    const matrix = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    const clipInverse = new THREE.Matrix4();
-    const packedMatrix = new Float32Array(16);
+    // World positions rebuilt from the raster depth buffer: the solver's own pass, which the GI
+    // platform's technique uses too (32-bit floats; see positions.ts).
+    const positions = await SplitRcPositions.create(device);
     const eye = new THREE.Vector3();
 
     // The G-buffer: lit colour, world normal, albedo and motion.
@@ -85,9 +55,8 @@ export async function createSplitAdapter(renderer: THREE.WebGPURenderer, scene: 
     const composite: THREE.Node = vec4(select(mode.equal(1), diffuse, beauty.rgb.add(diffuse)), 1);
 
     const size = new THREE.Vector2();
-    let positions: GPUTexture | undefined;
-    let positionBindings: GPUBindGroup;
-    let screen: { worldPosition: GPUTextureView; worldNormal: GPUTextureView; width: number; height: number };
+    let prepared = false;
+    let worldNormal: GPUTextureView;
     let shadedView: GPUTextureView;
     return {
         velocity: false,
@@ -128,7 +97,7 @@ export async function createSplitAdapter(renderer: THREE.WebGPURenderer, scene: 
         getTextureNode: (name: 'depth' | 'velocity') => (name === 'depth' ? depthNode : motion),
         update(r: THREE.WebGPURenderer, input: THREE.Scene, camera: THREE.PerspectiveCamera) {
             const { x: width, y: height } = this.renderSize ?? r.getDrawingBufferSize(size);
-            const resized = !positions || target.width !== width || target.height !== height;
+            const resized = !prepared || target.width !== width || target.height !== height;
             if (resized) {
                 target.setSize(width, height);
                 irradiance.setSize(width, height, 1);
@@ -145,36 +114,23 @@ export async function createSplitAdapter(renderer: THREE.WebGPURenderer, scene: 
                 r.setRenderTarget(previousTarget);
             }
             if (resized) {
-                positions?.destroy();
-                positions = device.createTexture({
-                    label: 'Split RC visible positions',
-                    size: [width, height],
-                    format: 'rgba32float',
-                    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING,
-                });
-                const positionView = positions.createView();
-                screen = { worldPosition: positionView, worldNormal: backend.get(target.textures[1]).texture.createView(), width, height };
+                worldNormal = backend.get(target.textures[1]).texture.createView();
                 shadedView = backend.get(irradiance).texture.createView({ baseMipLevel: 0, mipLevelCount: 1 });
-                positionBindings = device.createBindGroup({
-                    layout: positionPass.getBindGroupLayout(0),
-                    entries: [
-                        { binding: 0, resource: backend.get(depth).texture.createView() },
-                        { binding: 1, resource: positionView },
-                        { binding: 2, resource: { buffer: matrix } },
-                    ],
-                });
+                prepared = true;
             }
-            clipInverse.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse).toArray(packedMatrix);
-            device.queue.writeBuffer(matrix, 0, packedMatrix);
+            camera.getWorldPosition(eye);
             const encoder = device.createCommandEncoder({ label: 'Split RC gallery frame' });
             passTimer?.beginFrame();
-            const pass = encoder.beginComputePass({ label: 'Split RC gallery world position', timestampWrites: passTimer?.computePass('gallery/world-position') });
-            pass.setPipeline(positionPass);
-            pass.setBindGroup(0, positionBindings);
-            pass.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
-            pass.end();
+            // three's projection carries the view offset a temporal upscaler jitters with, so no jitter is added.
+            const worldPosition = positions.encode(encoder, {
+                depth: backend.get(depth).texture,
+                camera: { position: [eye.x, eye.y, eye.z], view: camera.matrixWorldInverse.elements, projection: camera.projectionMatrix.elements },
+                width,
+                height,
+                timestampWrites: passTimer?.computePass('gallery/world-position'),
+            });
             geometry.sync();
-            camera.getWorldPosition(eye);
+            const screen = { worldPosition, worldNormal, width, height };
             solver.encode(encoder, { screen, camera: [eye.x, eye.y, eye.z], transport: geometry.transport, shaded: shadedView, timer: passTimer ?? undefined });
             passTimer?.resolve(encoder);
             device.queue.submit([encoder.finish()]);
@@ -184,8 +140,7 @@ export async function createSplitAdapter(renderer: THREE.WebGPURenderer, scene: 
             solver.dispose();
             passTimer?.dispose();
             geometry.dispose();
-            positions?.destroy();
-            matrix.destroy();
+            positions.dispose();
             irradiance.dispose();
             target.dispose();
         },
