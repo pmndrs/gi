@@ -71,6 +71,7 @@ Experiments, each behind a setting and kept only on measured results.
 - The merge's floor on the total weight of the surrounding probes (the port's 1e-5): where probes' counts of rays seen have faded, the light from beyond fades with them instead of being divided through.
 - Which level of detail a pixel's ray is drawn in where it blends two. Phase 1 uses the finer one that has a probe, which is Chandra's choice except exactly on a level's edge; the port uses the one with the larger blend weight.
 - Split RC as a denoiser input for `@pmndrs/denoiser` (section 7.1).
+- Bounced light on surfaces the screen's rays never hit. Second-bounce probes exist only at the pixels' rays' hits, so a ray that lands on a visible surface without one brings back no bounce (a floor seen from straight above, NOTES 2026-11-28). Where there is no second-bounce probe but the screen has a probe at the hit, read that one.
 
 ## How the work flows
 

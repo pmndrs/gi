@@ -88,6 +88,76 @@ function multiply(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
     return out;
 }
 
+/**
+ * How the page's kernel makes each pixel's primary ray: from the camera's
+ * basis, either an orthographic view (parallel rays from a plane) or a
+ * perspective one (rays from the camera's position).
+ */
+export interface PrimaryRays {
+    readonly position: Vector;
+    readonly forward: Vector;
+    readonly right: Vector;
+    readonly up: Vector;
+    /** Orthographic: half the view's width and height in metres. Perspective: tan of half the field of view (square). */
+    readonly halfWidth: number;
+    readonly halfHeight: number;
+    readonly perspective: boolean;
+}
+
+/** A camera the page can draw its screen with: the `FrameCamera` it hands the platform, and its primary rays. */
+export interface PageView {
+    readonly side: number;
+    frameCamera(reversedDepth: boolean): FrameCamera;
+    readonly rays: PrimaryRays;
+}
+
+/** The look-down orthographic view as a `PageView`. */
+export function downPageView(view: DownView): PageView {
+    const halfSize = (view.side * view.pitch) / 2;
+    return {
+        side: view.side,
+        frameCamera: (reversedDepth) => downCamera(view, reversedDepth),
+        rays: { position: cameraPosition(view), forward: FORWARD, right: RIGHT, up: UP, halfWidth: halfSize, halfHeight: halfSize, perspective: false },
+    };
+}
+
+/** A perspective camera at `position` looking at `target`, square, `fovYDeg` wide. */
+export interface LookView {
+    readonly position: Vector;
+    readonly target: Vector;
+    readonly fovYDeg: number;
+    readonly side: number;
+}
+
+const cross = (a: Vector, b: Vector): Vector => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const normalize = (a: Vector): Vector => {
+    const length = Math.hypot(a[0], a[1], a[2]);
+    return [a[0] / length, a[1] / length, a[2] / length];
+};
+
+/** A perspective `PageView`: a look-at view and WebGPU's 0..1-depth perspective, reversed (1 near) when asked. */
+export function lookPageView(look: LookView): PageView {
+    const eye = look.position;
+    const forward = normalize([look.target[0] - eye[0], look.target[1] - eye[1], look.target[2] - eye[2]]);
+    // Looking straight up or down, y can't be the up hint.
+    const hint: Vector = Math.abs(forward[1]) > 0.999 ? [0, 0, -1] : [0, 1, 0];
+    const right = normalize(cross(forward, hint));
+    const up = cross(right, forward);
+    const tanHalf = Math.tan((look.fovYDeg * Math.PI) / 360);
+    return {
+        side: look.side,
+        frameCamera(reversedDepth) {
+            const view = [right[0], up[0], -forward[0], 0, right[1], up[1], -forward[1], 0, right[2], up[2], -forward[2], 0, -dot(right, eye), -dot(up, eye), dot(forward, eye), 1];
+            const f = 1 / tanHalf;
+            const projection = [f, 0, 0, 0, 0, f, 0, 0, 0, 0, FAR / (NEAR - FAR), -1, 0, 0, (NEAR * FAR) / (NEAR - FAR), 0];
+            // Reversed-Z: depth' = 1 - depth, which in clip space is z' = w - z.
+            const reverse = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 1, 1];
+            return { position: eye, view, projection: reversedDepth ? multiply(reverse, projection) : projection, near: NEAR, far: FAR };
+        },
+        rays: { position: eye, forward, right, up, halfWidth: tanHalf, halfHeight: tanHalf, perspective: true },
+    };
+}
+
 function screenWgsl(normalFormat: GPUTextureFormat, unorm: boolean): string {
     return /* wgsl */ `
 struct PageCamera {
@@ -96,6 +166,7 @@ struct PageCamera {
     right: vec4f,     // xyz: unit right; w: half the view's width
     up: vec4f,        // xyz: unit up; w: half its height
     forward: vec4f,   // xyz: unit forward; w: the depth where nothing was hit
+    // xy: the screen's size; z: 1 for perspective rays from the position, 0 for parallel ones.
     size: vec4u,
 }
 @group(1) @binding(0) var<uniform> pageCamera: PageCamera;
@@ -112,8 +183,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     // Pixel centre in [-1, 1], y up; row 0 is the top.
     let ndc = vec2f((f32(id.x) + 0.5) / f32(size.x) * 2.0 - 1.0, 1.0 - (f32(id.y) + 0.5) / f32(size.y) * 2.0);
-    let origin = pageCamera.position.xyz + pageCamera.right.xyz * ndc.x * pageCamera.right.w + pageCamera.up.xyz * ndc.y * pageCamera.up.w;
-    let ray = GiRay(origin, 0.0, pageCamera.forward.xyz, 1.0e27);
+    let across = pageCamera.right.xyz * ndc.x * pageCamera.right.w + pageCamera.up.xyz * ndc.y * pageCamera.up.w;
+    let perspective = pageCamera.size.z != 0u;
+    let origin = select(pageCamera.position.xyz + across, pageCamera.position.xyz, perspective);
+    let direction = select(pageCamera.forward.xyz, normalize(pageCamera.forward.xyz + across), perspective);
+    let ray = GiRay(origin, 0.0, direction, 1.0e27);
     let hit = giTraceClosest(ray);
     var depth = pageCamera.forward.w;
     var normal = vec3f(0.0);
@@ -201,15 +275,14 @@ export class PageScreen {
     }
 
     /** Records the primary rays for the camera (whose `FrameCamera` the page gives `encode`), then the depth buffer's copy. */
-    encode(encoder: GPUCommandEncoder, camera: FrameCamera, view: DownView): void {
+    encode(encoder: GPUCommandEncoder, camera: FrameCamera, rays: PrimaryRays): void {
         const { width, height } = this.screen;
-        const halfSize = (view.side * view.pitch) / 2;
         const farDepth = this.screen.reversedDepth ? 0 : 1;
         const words = new ArrayBuffer(UNIFORM_BYTES);
         const floats = new Float32Array(words);
         floats.set(multiply(camera.projection, camera.view), 0);
-        floats.set([...camera.position, 0, ...RIGHT, halfSize, ...UP, halfSize, ...FORWARD, farDepth], 16);
-        new Uint32Array(words, 128, 4).set([width, height, 0, 0]);
+        floats.set([...rays.position, 0, ...rays.right, rays.halfWidth, ...rays.up, rays.halfHeight, ...rays.forward, farDepth], 16);
+        new Uint32Array(words, 128, 4).set([width, height, rays.perspective ? 1 : 0, 0]);
         this.device.queue.writeBuffer(this.uniforms, 0, words);
         const pass = encoder.beginComputePass({ label: 'rc-split-technique screen' });
         this.kernel.bind(pass);
