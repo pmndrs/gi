@@ -321,7 +321,9 @@ export interface RadianceCacheSettings {
      * screen probes' history, not only the cells a ray reaches this frame. Where it fires, a cell
      * no ray reached takes this frame's fill (never kept as history) instead of keeping its old
      * light, and the off-screen probe cache's cells whose last ray crosses the change are dropped
-     * from the history gather (`ForgetCachedProbes`). Off (the default, D46): those keep the light
+     * from the history gather (`ForgetCachedProbes`). Only on the frame a change starts or stops:
+     * a change that goes on (a turning sun) re-arms every 8 frames, and resetting every probe there
+     * doubled its noise, so the re-arms keep D46's reset. Off (the default, D46): those keep the light
      * from before the change and the gather averages it back in every frame; in dark-room a light
      * switched off then lingers for 200-400 frames. Read every frame.
      */

@@ -19,7 +19,8 @@
  * change reset reaching the reprojected and cached history; `cellChangeResetIndirect: 'replace'`,
  * the world cache's second bounce replaced after a change); both; and the world cache's own pace
  * (`probeHistory` off, the screen probes keeping nothing, with the second bounce replaced).
- * `VITE_RC_COMPARE` sets every run's other settings.
+ * `VITE_RC_COMPARE` sets every run's other settings (each run sets both toggles, the defaults
+ * run to their defaults).
  *
  * Per stage and switch: frames to settle by C4's rule (within 5% of the final value, here the
  * mean of the last `FINAL_FRAMES`, held to the end), frames to come within 5% of the step, the
@@ -227,9 +228,11 @@ async function measure(device: GPUDevice, settings: Partial<RadianceCacheSetting
 
 /** The runs: the defaults, then with stages taken out. */
 const RUNS: Record<string, Partial<RadianceCacheSettings>> = {
-    [BASELINE_RUN]: {},
-    'probe reset all': { probeChangeResetAll: true },
-    'indirect replace': { cellChangeResetIndirect: 'replace' },
+    // The two toggles at their defaults, set here so `VITE_RC_COMPARE` can't turn them on in the
+    // run the gate compares with.
+    [BASELINE_RUN]: { probeChangeResetAll: false, cellChangeResetIndirect: 'one-sample' },
+    'probe reset all': { probeChangeResetAll: true, cellChangeResetIndirect: 'one-sample' },
+    'indirect replace': { probeChangeResetAll: false, cellChangeResetIndirect: 'replace' },
     [GATED_RUN]: { probeChangeResetAll: true, cellChangeResetIndirect: 'replace' },
     // The world cache's own pace: the screen probes keep no history.
     'world cache alone': { probeHistory: false, cellChangeResetIndirect: 'replace' },

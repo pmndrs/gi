@@ -558,6 +558,17 @@ export interface HistoryChanges {
 export const NO_HISTORY_CHANGES: HistoryChanges = Object.freeze({ everything: false, boxes: [] });
 
 /**
+ * Whether an event armed this frame starts or stops here (`probeChangeResetAll`, P6.5b): its
+ * epoch is its first frame, or the frame after its last. A change that goes on re-arms every
+ * `rearmFrames` in between; resetting every probe there kept a turning sun's probes at a few
+ * frames of samples (radiance-cache-change-noise: noise doubled, the end error worse), so the
+ * re-arms keep D46's reset only.
+ */
+export function armedAtChangeEdge(armed: readonly Pick<ChangeEvent, 'start' | 'last' | 'epoch'>[]): boolean {
+    return armed.some((event) => event.epoch === event.start || event.epoch > event.last);
+}
+
+/**
  * The changes the blend's running means forget at this frame (D46): the
  * change events whose epoch starts now (`ChangeEventTracker.armedEvents`: a
  * change's first frame, every re-arm while it goes on, and once when it

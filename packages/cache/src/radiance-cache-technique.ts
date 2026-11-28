@@ -57,7 +57,7 @@ import type { ComputeKernel, WgslModule } from '@pmndrs/gi-core/platform/contrac
 import { cameraRelativeInverseViewProjection, cameraRelativeViewProjection } from './camera.ts';
 import { RadianceCacheDenoiser } from './gi-denoiser.ts';
 import { ScreenIrradiance, screenProbeCellSize } from './screen-irradiance.ts';
-import { historyChangesFromEvents, historyChangesWords, ScreenProbeHistory, type HistoryChanges, type HistoryResources } from './screen-probe-history.ts';
+import { armedAtChangeEdge, historyChangesFromEvents, historyChangesWords, ScreenProbeHistory, type HistoryChanges, type HistoryResources } from './screen-probe-history.ts';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, PROBE_SPAWN_TILE_SIZE, SCREEN_HISTORY_SETTINGS, screenProbeLayout, type RadianceCacheSettings, type ScreenProbeLayout } from './settings.ts';
 import { RadianceCacheShadingModule } from './shading.ts';
 import { HashGridCache } from './world-cache/hash-grid-cache.ts';
@@ -421,7 +421,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.writeFrameUniforms(context.device, prepared, layout, frame);
         // D46 and the world cache's per-frame view (P6.1: the SHaRC cache lets go of its history
         // there): the events armed this frame. E8 and E9 read every event with its epoch.
-        const armed = historyChangesFromEvents(this.changeEvents.armedEvents(frame.frame));
+        const armedEvents = this.changeEvents.armedEvents(frame.frame);
+        const armed = historyChangesFromEvents(armedEvents);
         context.device.queue.writeBuffer(prepared.historyChanges, 0, historyChangesWords(armed));
         const changes: WorldCacheChanges = { events: this.changeEvents.events(frame.frame), everything: armed.everything, boxes: armed.boxes };
         const { kernels, history } = prepared;
@@ -445,7 +446,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             probeSH: resources.probeSH,
             probeSpawn: prepared.probeSpawn,
             historyChanges: prepared.historyChanges,
-            forgetCached: this.settings.probeChangeReset && this.settings.probeChangeResetAll && (armed.everything || armed.boxes.length > 0),
+            forgetCached: this.settings.probeChangeReset && this.settings.probeChangeResetAll && armedAtChangeEdge(armedEvents),
         });
 
         // 3: the spawn and its compaction (SpawnScreenProbes, gi1.cpp:2294-2310).
@@ -999,7 +1000,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         floats[word('fillHitDistance')] = rules.fillHitDistance;
         uints[word('probeChangeReset')] = rules.probeChangeReset;
         uints[word('rayGuidingCorrection')] = rules.rayGuidingCorrection;
-        uints[word('probeChangeResetAll')] = rules.probeChangeResetAll;
+        // Only where a change starts or stops (armedAtChangeEdge); its re-arms keep D46's reset.
+        uints[word('probeChangeResetAll')] = rules.probeChangeResetAll !== 0 && armedAtChangeEdge(this.changeEvents.armedEvents(frame.frame)) ? 1 : 0;
         // Where each array is in the history words (register D6).
         const history = historyWordsLayout({ probeTileCount: layout.probeCount[0] * layout.probeCount[1], atlasTexels: layout.atlasSize[0] * layout.atlasSize[1], maxRayCount: layout.maxRayCount, maxProbeSpawnCount: layout.maxProbeSpawnCount });
         uints[word('historyCachedTileLRU')] = history.cachedTileLRU;

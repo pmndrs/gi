@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cameraRelativeViewProjection } from './camera.ts';
-import { historyChangesFromEvents, historyChangesWords, NO_HISTORY_CHANGES } from './screen-probe-history.ts';
+import { armedAtChangeEdge, historyChangesFromEvents, historyChangesWords, NO_HISTORY_CHANGES } from './screen-probe-history.ts';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, PROBE_CELLS } from './settings.ts';
 import {
     blendProbeCells,
@@ -233,6 +233,15 @@ describe('scene changes for the running means (D46)', () => {
         expect(historyChangesFromEvents([{ box: box(0) }, { box: null }]).everything).toBe(true);
         expect(historyChangesFromEvents(Array.from({ length: MAX_HISTORY_CHANGE_BOXES + 1 }, (_, index) => ({ box: box(index) }))).everything).toBe(true);
         expect(historyChangesFromEvents([])).toBe(NO_HISTORY_CHANGES);
+    });
+
+    it('resets every probe (probeChangeResetAll) only where a change starts or stops, not at its re-arms', () => {
+        expect(armedAtChangeEdge([{ start: 10, last: 10, epoch: 10 }])).toBe(true); // a one-frame change
+        expect(armedAtChangeEdge([{ start: 10, last: 40, epoch: 10 }])).toBe(true); // a change starting
+        expect(armedAtChangeEdge([{ start: 10, last: 40, epoch: 18 }])).toBe(false); // a re-arm while it goes on
+        expect(armedAtChangeEdge([{ start: 10, last: 40, epoch: 41 }])).toBe(true); // once after it stops
+        expect(armedAtChangeEdge([{ start: 10, last: 40, epoch: 18 }, { start: 18, last: 18, epoch: 18 }])).toBe(true);
+        expect(armedAtChangeEdge([])).toBe(false);
     });
 
     it('writes RcHistoryChanges: the count, the flag, then each box as min and max', () => {
