@@ -184,7 +184,7 @@ function newMaterial(): { material: THREE.MeshStandardMaterial; glow: Glow | nul
     if (Math.random() < 0.5) {
         const mode = (['steady', 'pulse', 'flicker'] as const)[Math.floor(Math.random() * 3)];
         // As bright on screen whatever the place's exposure (Sponza's is 4×, the courtyard's 1×).
-        const glow: Glow = { base: random(1.5, 3) / renderer.toneMappingExposure, mode, rate: random(0.4, 1.2), phase: random(0, Math.PI * 2), level: 1, target: 1 };
+        const glow: Glow = { base: random(2.5, 5) / renderer.toneMappingExposure, mode, rate: random(0.4, 1.2), phase: random(0, Math.PI * 2), level: 1, target: 1 };
         const material = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.4, emissive: new THREE.Color().setHSL(hue, 0.95, 0.5), emissiveIntensity: settings.glow ? glow.base : 0 });
         return { material, glow };
     }
