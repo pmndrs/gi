@@ -21,6 +21,37 @@ Rules:
 
 ---
 
+## 2026-11-28 · SRC.5c and SRC.6b · what the upscaler buys, and a CPU study of reflection lookups · two implementer agents, recorded by the lead
+Did: SRC.5c: a manual page `tools/gpu/pages/rc-split-upscale` runs the gallery's moving rail on the rebuilt solver in a 960 x 540 display, native and upscaled at display / render ratios 1.5, 2 and 3, bounce on and off, three rotating rounds back to back and one at the display's rate. SRC.6b (CPU only, new files): `split/cone-lookup.ts` and `.test.ts` fill one probe's four cascades from analytic scenes, merge them with `merge-rule.ts`, and compare six ways of looking a reflection cone up with a brute-force cone average.
+Verified: SRC.5c passed twice on the Apple M5 Pro (metal-3, Chrome headless); its 640 x 360 arm matches `rc-split-timing` (1.05 / 1.90 against 1.05 / 1.91 ms). The lead ran SRC.6b's test file (7 pass) and read both modules' headers; neither study's numbers were re-derived by the lead.
+Not verified: image quality at each ratio (that is `rc-reconstruction`'s job and was not run here); Windows; the port; any other display size. SRC.6b has one probe, no blending between probes, no levels of detail, no glossy lobe shape.
+**Found (SRC.5c): under the upscaler the gallery's back-to-back mode does not run the solver every frame.** three advances its frame only from its animation loop, and the texture the upscaler reads is redrawn once per three frame, so 120 back-to-back frames ran the solver once or twice. The page works around it by holding the iframe's animation-frame callbacks and running them once per drawn frame; native reads the same with and without (4.37 against 4.40 ms). The right fix is in the gallery's back-to-back loop; `rc-split-timing` runs native and is not affected.
+Numbers (SRC.5c, back to back, median of three rounds, GPU ms; probes of 4,096 / 1,707 / 569 / 190):
+| Arm | Render | Rays | Probes | Solver | Trace | Shading | Whole frame |
+|---|---|---|---|---|---|---|---|
+| Native, bounce on | 960 x 540 | 259,200 | 1,378 / 399 / 131 / 57 | 3.76 | 2.54 | 0.21 | 4.37 |
+| 1.5, on | 640 x 360 | 115,200 | 1,347 / 386 / 127 / 55 | 1.90 | 1.24 | 0.11 | 2.73 |
+| 2, on | 480 x 270 | 64,800 | 1,333 / 386 / 126 / 54 | 1.22 | 0.75 | 0.07 | 1.99 |
+| 3, on | 320 x 180 | 28,800 | 1,310 / 382 / 124 / 54 | 0.74 | 0.40 | 0.05 | 1.49 |
+| Native, off | 960 x 540 | 129,600 | 1,002 / 310 / 101 / 43 | 2.00 | 1.20 | 0.20 | 2.59 |
+| 1.5, off | 640 x 360 | 57,600 | 980 / 299 / 96 / 40 | 1.05 | 0.59 | 0.10 | 1.78 |
+| 2, off | 480 x 270 | 32,400 | 975 / 300 / 96 / 39 | 0.70 | 0.35 | 0.07 | 1.39 |
+| 3, off | 320 x 180 | 14,400 | 959 / 297 / 94 / 39 | 0.45 | 0.19 | 0.04 | 1.11 |
+The solver's times agree within 1% between the two runs; the upscaled arms' whole frame read up to 11% higher in the second. At ratio 3 the probes are 4 to 9% fewer than native and the rays 11% of native's. History and merge stay about 0.11 ms at every ratio; the frame outside the solver stays 0.6 to 0.8 ms.
+Numbers (SRC.6b; mean / largest error as % of the emitter's radiance, by cone half-angle). A: first cascade, nearest direction. B: the cascade whose directions are as wide as the cone, nearest direction. C: B with blending between directions. D: C blended across two cascades. E: the authors' way, the last cascade's own light with every nearer cascade composed in front. F: C with the nearer cascades composed in front.
+| Scene, cone | A | B | C | D | E | F |
+|---|---|---|---|---|---|---|
+| Far emitter, 2 degrees | 25 / 95 | 12 / 47 | 10 / 37 | 10 / 37 | 12 / 47 | 10 / 37 |
+| Far emitter, 10 | 8 / 15 | 2 / 19 | 5 / 11 | 4 / 11 | 18 / 49 | 5 / 11 |
+| Far emitter, 40 | 2 / 4 | 2 / 4 | 1 / 3 | 1 / 3 | 20 / 68 | 1 / 3 |
+| Near emitter, 2 | 25 / 95 | 26 / 100 | 26 / 100 | 26 / 100 | 25 / 95 | 25 / 95 |
+| Near emitter, 10 | 8 / 15 | 11 / 19 | 11 / 19 | 11 / 19 | 8 / 15 | 8 / 15 |
+| Near occluder, 2 | 29 / 83 | 13 / 100 | 18 / 100 | 18 / 100 | 24 / 83 | 23 / 83 |
+| Near occluder, 40 | 11 / 35 | 11 / 35 | 6 / 20 | 6 / 20 | 13 / 50 | 6 / 20 |
+| Two colours, 5 | 27 / 72 | 22 / 74 | 23 / 75 | 23 / 75 | 14 / 55 | 18 / 56 |
+| Two colours, 40 | 3 / 4 | 3 / 4 | 2 / 4 | 2 / 4 | 24 / 76 | 2 / 4 |
+Next: fix the gallery's back-to-back loop under the upscaler and drop the page's workaround (lead, when the GPU is free). Run `rc-reconstruction` for the quality side of the upscaler trade. For phase 3's reflections: F is the candidate to build; what is nearer than the first cascade's reach needs another source (a screen-space march or a traced ray).
+
 ## 2026-11-28 · SRC.5a and SRC.6a · gallery controls, and a CPU study of irradiance stores · lead (main session, Fable 5.2) and an implementer agent
 Did: SRC.5a (lead), on Dennis's ask for finer controls on the bench. `examples/11-radiance-cascades` has the solver's settings as controls that restart the solver through the URL (`spacing`, `probes`, `levelDistance`, `stride` 1 to 4, `bounce`), for the rebuilt solver and the port alike, and its panel reads out, every 30 frames, the rays a frame, the probes alive in each cascade against capacity (and says when a cascade is full), and the solver's pass times in five groups from the pass timer (`index.html`, `main.ts`). The pass timer is on whenever the gallery is not in test mode. SRC.6a (implementer agent, new files only): `split/irradiance-storage.ts` and `.test.ts` compare, for one probe on the CPU, octahedral maps of any size, nine spherical-harmonic coefficients, and the 32 directions read directly.
 Verified (Apple M5 Pro, Chrome 158, metal-3): typecheck and lint; on the rebuilt site `examples-site`, `rc-rail`, `rc-backends`, `rc-door-response` and `rc-split-timing` pass. In the app's browser pane on the dev server: the rebuilt solver at spacing 0.2 m, 1,024 probes, level distance 3 m, 9 pixels a ray, bounce off showed 19,200 rays, probes 952 / 270 / 79 / 30 of 1,024 / 427 / 143 / 64 and 9.0 MiB; the port at 0.15 m, 2,048 probes, 3 m, 9 pixels a ray, bounce on showed 38,400 rays and probes 1,870 / 521 / 148 / 49 of 2,048 / 854 / 285 / 95. The lead ran SRC.6a's test file (7 tests pass) and read its module; its comparison is its own and was not checked number by number.
