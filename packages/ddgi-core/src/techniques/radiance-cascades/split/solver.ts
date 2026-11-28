@@ -31,6 +31,7 @@ import { SplitRcMerge } from './merge.ts';
 import { SplitRcProbes, type SplitRcProbeStats, type SplitRcScreen } from './probes.ts';
 import { SplitRcRays } from './rays.ts';
 import type { SplitRcSettings } from './settings.ts';
+import { prefixedTimer, SPLIT_RC_TIMER_PREFIX, type GpuTimerScope } from './timing.ts';
 import { SplitRcShading } from './shading.ts';
 import type { SplitRcTransport } from './transport.ts';
 
@@ -66,6 +67,12 @@ export interface SplitRcFrameInput {
      * See `SplitRcShading.shade` for what it holds.
      */
     shaded: GPUTextureView;
+    /**
+     * Times every pass of the frame, the transport's included, under names
+     * that start with `split-rc/` (`timing.ts`). The passes of the second
+     * bounce's rays start with `split-rc/hits/`.
+     */
+    timer?: GpuTimerScope;
 }
 
 /** Bytes of GPU memory the solver holds, by what holds them. */
@@ -160,27 +167,30 @@ export class SplitRadianceCascades {
     encode(encoder: GPUCommandEncoder, input: SplitRcFrameInput): void {
         const { screen, camera, transport, shaded } = input;
         const { bounce } = this;
+        const timer = prefixedTimer(input.timer, SPLIT_RC_TIMER_PREFIX);
+        // The rays from last frame's hits run the same passes as the rays from the pixels: told apart by name.
+        const hitsTimer = prefixedTimer(timer, 'hits/');
         // The ray buffers hold last frame's hits only if that frame was for a screen of this size:
         // a new size replaces the buffers, and a first frame or a reset leaves nothing to bounce off.
         const hasLastHits = bounce !== null && this.tracedScreen?.width === screen.width && this.tracedScreen.height === screen.height;
 
-        this.probes.rebuild(encoder, screen, camera, hasLastHits ? (pass) => bounce.requestProbes(pass) : undefined);
-        this.deposits.startFrame(encoder);
+        this.probes.rebuild(encoder, screen, camera, hasLastHits ? (pass) => bounce.requestProbes(pass) : undefined, timer);
+        this.deposits.startFrame(encoder, timer);
         transport.beginFrame();
         if (hasLastHits) {
             // The lanes still hold last frame's rays: they become the rays from its hits, in place.
-            bounce.generateRays(encoder);
-            this.deposits.trace(encoder, transport);
-            bounce.addLight(encoder);
-            this.deposits.depositHits(encoder);
+            bounce.generateRays(encoder, hitsTimer);
+            this.deposits.trace(encoder, transport, hitsTimer);
+            bounce.addLight(encoder, hitsTimer);
+            this.deposits.depositHits(encoder, hitsTimer);
         }
-        this.rays.generate(encoder, screen);
-        this.deposits.trace(encoder, transport);
-        bounce?.addLight(encoder);
-        this.deposits.deposit(encoder, screen);
+        this.rays.generate(encoder, screen, timer);
+        this.deposits.trace(encoder, transport, timer);
+        bounce?.addLight(encoder, timer);
+        this.deposits.deposit(encoder, screen, timer);
         this.tracedScreen = { width: screen.width, height: screen.height };
-        this.merge.merge(encoder);
-        this.shading.shade(encoder, screen, shaded);
+        this.merge.merge(encoder, timer);
+        this.shading.shade(encoder, screen, shaded, timer);
     }
 
     /** Forgets every probe and its light. The next {@link encode} is frame 1 again. */

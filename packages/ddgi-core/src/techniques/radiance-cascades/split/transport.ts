@@ -7,6 +7,8 @@
  */
 
 /** Bytes of a ray's result (`SplitRcResult`). */
+import type { GpuTimerScope } from './timing.ts';
+
 export const RESULT_BYTES = 32;
 
 /**
@@ -80,6 +82,12 @@ export interface SplitRcRayJob {
     results: GPUBuffer;
     /** Rays in the buffers. */
     count: number;
+    /**
+     * Times the transport's passes when the host measures the frame. A
+     * transport gets its `timestampWrites` from it, one call a pass, and may
+     * ignore it.
+     */
+    timer?: GpuTimerScope;
 }
 
 export interface SplitRcTransport {

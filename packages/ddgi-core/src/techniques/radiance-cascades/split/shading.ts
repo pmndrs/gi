@@ -9,6 +9,7 @@ import { linearDispatch } from './dispatch.ts';
 import { IRRADIANCE_TEXELS } from './layout.ts';
 import type { SplitRcMerge } from './merge.ts';
 import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
+import { beginPass, type GpuTimerScope } from './timing.ts';
 import {
     IRRADIANCE_TEXEL_BYTES,
     SHADE_WORKGROUP_SIDE,
@@ -122,8 +123,8 @@ export class SplitRcShading {
      * sends on), and in alpha 1 where a probe around the surface has light
      * and 0 where none has, or where the pixel has no surface.
      */
-    shade(encoder: GPUCommandEncoder, screen: SplitRcScreen, shaded: GPUTextureView): void {
-        const pass = encoder.beginComputePass({ label: 'Split RC shading' });
+    shade(encoder: GPUCommandEncoder, screen: SplitRcScreen, shaded: GPUTextureView, timer?: GpuTimerScope): void {
+        const pass = beginPass(encoder, 'Split RC shading', timer, 'shading');
         pass.setBindGroup(SHADING_GROUP.probes, this.probes.probeGroup);
         // Neither pass reads a cascade number: both work on the first cascade. The layout still wants the group.
         pass.setBindGroup(SHADING_GROUP.pass, this.probes.passGroups[0]);

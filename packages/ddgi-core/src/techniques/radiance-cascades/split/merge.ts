@@ -9,6 +9,7 @@ import type { SplitRcDeposits } from './deposits.ts';
 import { linearDispatch } from './dispatch.ts';
 import type { SplitRcLayout } from './layout.ts';
 import type { SplitRcProbes } from './probes.ts';
+import { beginPass, type GpuTimerScope } from './timing.ts';
 import { MERGE_GROUP, MERGE_GROUP_BINDING, MERGE_THREADS_PER_PROBE, MERGED_BYTES, SPLIT_RC_MERGE_PASS_WGSL } from './wgsl/merge.ts';
 
 /** Threads of a cascade's merge pass: up to `MERGE_THREADS_PER_PROBE` a probe slot. */
@@ -87,9 +88,9 @@ export class SplitRcMerge {
      * Merges the cascades. Call it once a frame, after all of the frame's
      * deposits.
      */
-    merge(encoder: GPUCommandEncoder): void {
+    merge(encoder: GPUCommandEncoder, timer?: GpuTimerScope): void {
         const { cascades } = this.probes.layout;
-        const pass = encoder.beginComputePass({ label: 'Split RC merge' });
+        const pass = beginPass(encoder, 'Split RC merge', timer, 'merge');
         pass.setPipeline(this.pipeline);
         pass.setBindGroup(MERGE_GROUP.probes, this.probes.probeGroup);
         pass.setBindGroup(MERGE_GROUP.light, this.group);

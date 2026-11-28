@@ -20,6 +20,13 @@ interface VerifyOptions {
     captureSize?: 'display';
     linearReceiver?: boolean;
     door?: DoorMode;
+    /**
+     * Draws each frame as soon as the GPU has finished the one before, without
+     * waiting for the display. At the display's rate a light frame leaves the
+     * GPU idle most of the time and it lowers its clock, so GPU times then
+     * depend on how hard the frame works it (NOTES, "at 60 Hz with a light load").
+     */
+    backToBack?: boolean;
 }
 
 const params = new URLSearchParams(location.search);
@@ -101,7 +108,9 @@ async function start() {
     // The rebuilt solver runs the port's settings, from the same object, so the two arms can be compared.
     const native = reference ? null : await createSplitAdapter(renderer,world.scene,moving,{
         spacing: options.spacing, levelDistance: options.levelDistance, levels: options.levels, maxProbes: options.maxProbes,
-        blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride, secondBounce: options.secondary });
+        blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride, secondBounce: options.secondary },
+        // `passes=1` times every pass of the rebuilt solver, for a measured verification request.
+        params.get('passes') === '1');
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;
@@ -228,13 +237,23 @@ async function start() {
                     // Start with empty pools, including queries queued during asynchronous warm-up reads.
                     await pendingTiming;
                     await drainTimers();
+                    // Drop the pass times of the frames before the measured ones.
+                    await native?.takePassTimings();
                 }
+                const untimedBefore = native?.untimedFrames ?? 0;
                 for (let i = 0; i < request.frames; i++) {
-                    const tick = await nextFrame();
+                    let tick: number;
+                    if (request.backToBack) {
+                        await device.queue.onSubmittedWorkDone();
+                        tick = performance.now();
+                    } else {
+                        tick = await nextFrame();
+                    }
                     firstTick ??= tick;
                     if (measured && previousTick !== null) frameIntervalsMs.push(tick - previousTick);
                     previousTick = tick;
                     if (request.advance !== false && (request.frame === undefined || i > 0)) advance();
+                    if (measured) await native?.waitForPassTimer();
                     gpu?.begin(i);
                     draw(!measured);
                     gpu?.end(i);
@@ -267,6 +286,7 @@ async function start() {
                     }
                 }
                 const gpuFrameMs = gpu ? await gpu.finish() : [];
+                const passMs = measured && native ? await native.takePassTimings() : [];
                 const gpuComputeMs: number[] = [];
                 if (measured && referenceTiming) {
                     await drainTimers();
@@ -290,7 +310,7 @@ async function start() {
                     measurement: measured ? {
                         // Query-pool objects exist only after Three has instrumented a pass.
                         threeTimestampPools: Object.values((renderer.backend as unknown as { timestampQueryPool: Record<string, unknown> }).timestampQueryPool).filter(Boolean).length,
-                        frameIntervalsMs, gpuFrameMs, gpuComputeMs, timestampSupported: timing, renderWidth: reconstruction.renderWidth, renderHeight: reconstruction.renderHeight,
+                        frameIntervalsMs, gpuFrameMs, gpuComputeMs, passMs, untimedFrames: (native?.untimedFrames ?? 0) - untimedBefore, timestampSupported: timing, renderWidth: reconstruction.renderWidth, renderHeight: reconstruction.renderHeight,
                         stride, probeBytes: rc.memory, hitScratchBytes: rc.hitScratchBytes,
                     } : undefined,
                 };

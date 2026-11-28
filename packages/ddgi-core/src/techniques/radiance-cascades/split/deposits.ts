@@ -12,6 +12,7 @@ import type { SplitRcLayout } from './layout.ts';
 import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import { rayGrid } from './ray-grid.ts';
 import type { SplitRcRays } from './rays.ts';
+import { beginPass, type GpuTimerScope } from './timing.ts';
 import { RESULT_BYTES, type SplitRcRayJob, type SplitRcTransport } from './transport.ts';
 import { AGE_THREADS_PER_PROBE, BIN_SUMS_BYTES, DEPOSIT_GROUP, LIGHT_GROUP_BINDING, splitRcDepositPassesWgsl } from './wgsl/deposits.ts';
 
@@ -158,8 +159,8 @@ export class SplitRcDeposits {
      * before the frame's deposits: a new probe in a frame that skips this
      * would keep the sums of the probe its slot held before.
      */
-    startFrame(encoder: GPUCommandEncoder): void {
-        const pass = encoder.beginComputePass({ label: 'Split RC history' });
+    startFrame(encoder: GPUCommandEncoder, timer?: GpuTimerScope): void {
+        const pass = beginPass(encoder, 'Split RC history', timer, 'history');
         pass.setPipeline(this.pipelines.ageHistory);
         pass.setBindGroup(DEPOSIT_GROUP.probes, this.probes.probeGroup);
         pass.setBindGroup(DEPOSIT_GROUP.light, this.ageGroup);
@@ -190,8 +191,8 @@ export class SplitRcDeposits {
      * holds what each ray found. Call the transport's `beginFrame` before
      * the frame's first trace.
      */
-    trace(encoder: GPUCommandEncoder, transport: SplitRcTransport): void {
-        transport.encode(encoder, this.rayJob());
+    trace(encoder: GPUCommandEncoder, transport: SplitRcTransport, timer?: GpuTimerScope): void {
+        transport.encode(encoder, { ...this.rayJob(), timer });
     }
 
     /**
@@ -201,7 +202,7 @@ export class SplitRcDeposits {
      *
      * @throws Error when the rays were not generated yet, or for a screen of another size.
      */
-    deposit(encoder: GPUCommandEncoder, screen: SplitRcScreen): void {
+    deposit(encoder: GPUCommandEncoder, screen: SplitRcScreen, timer?: GpuTimerScope): void {
         const { count: lanes } = this.rayJob();
         const grid = this.rays.grid!;
         // A ray names its pixel by number, which means another pixel on a screen of another width.
@@ -209,7 +210,7 @@ export class SplitRcDeposits {
         if (forScreen.columns !== grid.columns || forScreen.rows !== grid.rows) {
             throw new Error(`Split RC deposit got a ${screen.width} x ${screen.height} screen, but the frame's rays were generated for another size`);
         }
-        const pass = encoder.beginComputePass({ label: 'Split RC deposit' });
+        const pass = beginPass(encoder, 'Split RC deposit', timer, 'deposit');
         pass.setPipeline(this.pipelines.depositRays);
         pass.setBindGroup(DEPOSIT_GROUP.probes, this.probes.probeGroup);
         // The pass works on every cascade at once and reads no cascade number; the layout still wants the group.
@@ -226,9 +227,9 @@ export class SplitRcDeposits {
      * and carry their probe's key where a pixel's ray carries its pixel.
      * Call it after {@link startFrame} and after those rays are traced.
      */
-    depositHits(encoder: GPUCommandEncoder): void {
+    depositHits(encoder: GPUCommandEncoder, timer?: GpuTimerScope): void {
         const { count: lanes } = this.rayJob();
-        const pass = encoder.beginComputePass({ label: 'Split RC deposit, from hits' });
+        const pass = beginPass(encoder, 'Split RC deposit, from hits', timer, 'deposit');
         pass.setPipeline(this.pipelines.depositHitRays);
         pass.setBindGroup(DEPOSIT_GROUP.probes, this.probes.probeGroup);
         pass.setBindGroup(DEPOSIT_GROUP.pass, this.probes.passGroups[0]);

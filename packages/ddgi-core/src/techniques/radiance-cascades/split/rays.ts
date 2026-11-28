@@ -7,6 +7,7 @@
 import { GILimitError } from '../../../platform/contract/errors.ts';
 import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import { rayGrid, type RayGrid } from './ray-grid.ts';
+import { beginPass, type GpuTimerScope } from './timing.ts';
 import {
     LANE_WORKGROUP_SIDE,
     PROBE_RAYS_BYTES,
@@ -148,10 +149,10 @@ export class SplitRcRays {
      *
      * @throws GILimitError when the screen needs more rays than the device's buffers can hold.
      */
-    generate(encoder: GPUCommandEncoder, screen: SplitRcScreen): void {
+    generate(encoder: GPUCommandEncoder, screen: SplitRcScreen, timer?: GpuTimerScope): void {
         const sized = this.sizeFor(screen.width, screen.height);
         const { cascades, slots } = this.probes.layout;
-        const pass = encoder.beginComputePass({ label: 'Split RC rays' });
+        const pass = beginPass(encoder, 'Split RC rays', timer, 'rays');
         const perSlot = (pipeline: GPUComputePipeline, slotCount: number) => {
             pass.setPipeline(pipeline);
             pass.dispatchWorkgroups(Math.ceil(slotCount / RAY_SLOT_WORKGROUP_SIZE));

@@ -56,8 +56,13 @@ const FLAT_TOLERANCE = 2e-3;
  * the ceiling's light. 32 directions stand in for the hemisphere, four
  * texels of a 6 x 6 map for the normal, and probes half a metre apart for
  * light a metre away.
+ *
+ * The worst pixel is the tail of 60 frames of random rays: over 21 runs on an
+ * Apple M5 Pro it was 3.9 to 6.3% off, so a limit of 6% failed one run in 21.
+ * The mean over the patch is steady, 0.85 to 0.96%, and is held tighter.
  */
-const CEILING_TOLERANCE = 0.06;
+const CEILING_TOLERANCE = 0.08;
+const CEILING_MEAN_TOLERANCE = 0.015;
 
 /**
  * Frames before the wide floor of scenes 2 and 3 is checked. It has one
@@ -223,6 +228,7 @@ async function skyChecks(device: GPUDevice) {
             Math.max(...ceiling),
         );
         assert(halfCovered.largest < CEILING_TOLERANCE, `a half-covered sky: a pixel is ${(halfCovered.largest * 100).toFixed(1)}% of the ceiling's light off`);
+        assert(halfCovered.mean < CEILING_MEAN_TOLERANCE, `a half-covered sky: the pixels are ${(halfCovered.mean * 100).toFixed(2)}% of the ceiling's light off on average`);
         // Across the patch the ceiling's share goes from 9% to 91%: the pixels must follow it, not sit at a half.
         const red = (index: number) => covered[index * 4] / Math.PI;
         const farLeft = red(24 * 48);
@@ -317,5 +323,5 @@ await runGpuTest(async ({ device }) => {
     const furnace = await furnaceChecks(device);
     const sky = await skyChecks(device);
     const life = await lifeChecks(device);
-    return { furnace, sky, life, frames: FRAMES, tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE } };
+    return { furnace, sky, life, frames: FRAMES, tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE } };
 });

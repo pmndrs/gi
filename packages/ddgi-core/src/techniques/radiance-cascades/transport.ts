@@ -3,6 +3,7 @@ import {
     type Mat4, type MeshGeometry, type TraceSceneInstance, type TraceInstance,
 } from '@pmndrs/rc-bvh';
 import { buildCaps, dispatchGrid, RtIntervalTracer, sceneFormatOf } from '@pmndrs/raytracer';
+import type { GpuTimerScope } from './split/timing.ts';
 import { RESULT_BYTES } from './split/transport.ts';
 import { RC_TRANSPORT_WGSL } from './transport-wgsl.ts';
 
@@ -35,6 +36,8 @@ export interface RcRayJob {
     /** 32 B per result, a `SplitRcResult` (`split/transport.ts`): linear outgoing RGB, first-hit distance (-1 for a miss), and the hit's normal and albedo. */
     results: GPUBuffer;
     count: number;
+    /** Times the four passes of a trace when the host measures the frame. */
+    timer?: GpuTimerScope;
 }
 export type RcTransport = Awaited<ReturnType<typeof createRcTransport>>;
 
@@ -185,18 +188,20 @@ export async function createRcTransport(device: GPUDevice, input: RcTransportSce
             ensureScratch(job.count);
             const bind = groups(job);
             const dispatch = dispatchGrid(job.count, 64, device.limits.maxComputeWorkgroupsPerDimension);
-            const run = (pipeline: GPUComputePipeline, group: GPUBindGroup) => {
-                const pass = encoder.beginComputePass({ label: pipeline.label });
+            const { timer } = job;
+            const run = (pipeline: GPUComputePipeline, group: GPUBindGroup, name: string) => {
+                const pass = encoder.beginComputePass({ label: pipeline.label, timestampWrites: timer?.computePass(name) });
                 pass.setPipeline(pipeline);
                 pass.setBindGroup(0, group);
                 pass.dispatchWorkgroups(...dispatch);
                 pass.end();
             };
-            closest.encode(encoder, scene, { source: job.rays, results: hits, count: job.count });
-            run(shade, bind.shade);
+            // Nearest hit of every ray, then what the hit sends back and a shadow ray towards a light.
+            closest.encode(encoder, scene, { source: job.rays, results: hits, count: job.count, timestampWrites: timer?.computePass('trace/nearest-hit') });
+            run(shade, bind.shade, 'trace/shade-hit');
             if (words[3]) {
-                visibility.encode(encoder, scene, { source: shadows, results: vis, count: job.count });
-                run(resolve, bind.resolve);
+                visibility.encode(encoder, scene, { source: shadows, results: vis, count: job.count, timestampWrites: timer?.computePass('trace/shadow-rays') });
+                run(resolve, bind.resolve, 'trace/add-direct-light');
             }
         },
         get scratchBytes() { return capacity * (40 + 32 + 16 + 4); },

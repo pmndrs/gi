@@ -13,6 +13,7 @@ import { linearDispatch } from './dispatch.ts';
 import type { SplitRcMerge } from './merge.ts';
 import type { SplitRcProbes } from './probes.ts';
 import type { SplitRcRays } from './rays.ts';
+import { beginPass, type GpuTimerScope } from './timing.ts';
 import { BOUNCE_GROUP, BOUNCE_GROUP_BINDING, SPLIT_RC_BOUNCE_PASSES_WGSL } from './wgsl/bounce.ts';
 
 interface BouncePipelines {
@@ -80,8 +81,8 @@ export class SplitRcBounce {
      * the transport trace them, {@link addLight}, and deposit them with the
      * deposits' `depositHits`.
      */
-    generateRays(encoder: GPUCommandEncoder): void {
-        const pass = encoder.beginComputePass({ label: 'Split RC bounce rays' });
+    generateRays(encoder: GPUCommandEncoder, timer?: GpuTimerScope): void {
+        const pass = beginPass(encoder, 'Split RC bounce rays', timer, 'rays');
         this.run(pass, this.pipelines.generateHitRays);
         pass.end();
     }
@@ -91,8 +92,8 @@ export class SplitRcBounce {
      * reflects from its second-bounce probe. Call it after each trace of a
      * frame and before that trace's deposit.
      */
-    addLight(encoder: GPUCommandEncoder): void {
-        const pass = encoder.beginComputePass({ label: 'Split RC bounce light' });
+    addLight(encoder: GPUCommandEncoder, timer?: GpuTimerScope): void {
+        const pass = beginPass(encoder, 'Split RC bounce light', timer, 'bounce-light');
         this.run(pass, this.pipelines.addBounceLight);
         pass.end();
     }

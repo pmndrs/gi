@@ -88,7 +88,7 @@ At 640 × 360, one ray per 2 × 2 pixels, the same pose and cue, second bounce o
 
 On an Apple M5 Pro (Chrome, Metal), 2026-11-27. Windows is not run yet. The numbers and how they were taken are in [PROGRESS](../../PROGRESS.md).
 
-- **Against exact answers** (`rc-split-solver`, `rc-split-bounce`, with the real ray tracer). Inside a box that glows the same everywhere: within 0.06%. Under an open sky: within 0.01%. Under a ceiling over half the sky: within 6% (it moves between 3.8 and 5.6% from run to run). In a box whose faces glow and reflect half the light, with the second bounce: 2.0003 times the glow, where 2 is exact.
+- **Against exact answers** (`rc-split-solver`, `rc-split-bounce`, with the real ray tracer). Inside a box that glows the same everywhere: within 0.06%. Under an open sky: within 0.01%. Under a ceiling over half the sky: the worst pixel within 8% (3.9 to 6.3% over 21 runs), the mean within 1%. In a box whose faces glow and reflect half the light, with the second bounce: 2.0003 times the glow, where 2 is exact.
 - **Against the Three.js port** (`rc-split-gallery`, `rc-backends`, `rc-door-response`). Still receiver: brightness within 2%, frame-to-frame change 0.91 to 1.04 of the port's. Moving rail: the two images differ by 0.4 of 255 a pixel. Shutter: 9.2% of the open light is left when it closes, against the port's 9.5%, and both take 59 and 58 frames to fall 90% of the way.
 - **Every stage against its CPU version**, and its page against deliberate breakages: of 129 broken versions of the deposit, merge, shading, solver and bounce code, one passes its page (the output clamp, which Apple's Metal applies by itself).
 
@@ -96,7 +96,7 @@ Known limits:
 
 - **Light from a narrow part of the sky reads low**, about 19% in the test scene. A probe's 32 directions each hold the average light over a patch of the sphere, weighed by the cosine of the patch's middle. This is the paper's method, not a fault in this build; more first-cascade directions would shrink it.
 - **Light flattens at the edge of what the screen shows**, where a pixel has coarser probes on one side only.
-- **Speed.** The whole frame takes 2 to 3.5 times the port's in the gallery (about 4.5 ms against 2 ms on the moving rail). No pass is timed yet.
+- **Speed.** Timed back to back on the gallery's moving rail, the solver's passes take 2.0 ms against 0.7 ms for the port's whole solver, and 3.8 against 1.2 with the second bounce on (`rc-split-timing`, 2026-11-28). More than half is one pass, the deposit, which adds every ray to its probes' sums; the rest is about a third more than the port. [The plan](PLAN.md#phase-2-fit-our-system) has what comes next.
 - **Thin walls leak**, as the paper says, where a wall is thinner than a probe's cell.
 
 ## Where it departs from the paper
@@ -106,7 +106,7 @@ Known limits:
 ## Checks
 
 - **A locked install runs the gallery** without downloading anything, and a real WebGPU run of the rebuilt solver shows indirect light on a receiver that follows the lamps (`rc-rail`, `examples-site`).
-- **Every stage has a GPU page** that compares it with a CPU version and with answers stated directly, and that fails when the stage is broken on purpose: `rc-split-math`, `-probes`, `-rays`, `-deposit`, `-merge`, `-shade`, `-solver`, `-bounce`. `rc-transport` checks the ray tracer.
+- **Every stage has a GPU page** that compares it with a CPU version and with answers stated directly, and that fails when the stage is broken on purpose: `rc-split-math`, `-probes`, `-rays`, `-deposit`, `-merge`, `-shade`, `-solver`, `-bounce`. `rc-transport` checks the ray tracer. `rc-split-timing` times every pass (`?passes=1` on the gallery does the same).
 - **Timing claims** need paired runs on the same adapter, with the GPU, browser, size, ray budget and probe budget recorded.
 - **Moving geometry** is judged on the shutter: every ray and raster pass must see the same transform, and the indirect light must fall on closing and return on opening.
 

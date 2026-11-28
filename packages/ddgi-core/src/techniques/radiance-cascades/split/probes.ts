@@ -14,6 +14,7 @@ import type { Vec3 } from './directions.ts';
 import { splitRcLayout, type SplitRcLayout } from './layout.ts';
 import { frameJitter } from './sequence.ts';
 import { resolveSplitRcSettings, type SplitRcSettings } from './settings.ts';
+import { beginPass, type GpuTimerScope } from './timing.ts';
 import { splitRcMathWgsl } from './wgsl/math.ts';
 import {
     ALLOCATION_GROUP_BINDING,
@@ -313,7 +314,7 @@ export class SplitRcProbes {
      * head; a key the table has no room for is dropped without being
      * counted in `refusedRequests`.
      */
-    rebuild(encoder: GPUCommandEncoder, screen: SplitRcScreen, camera: Vec3, requestMore?: (pass: GPUComputePassEncoder) => void): void {
+    rebuild(encoder: GPUCommandEncoder, screen: SplitRcScreen, camera: Vec3, requestMore?: (pass: GPUComputePassEncoder) => void, timer?: GpuTimerScope): void {
         this.frameNumber += 1;
         const frameConstants = new ArrayBuffer(FRAME_BYTES);
         new Float32Array(frameConstants, FRAME_OFFSET.camera, 3).set(camera);
@@ -322,7 +323,7 @@ export class SplitRcProbes {
         this.device.queue.writeBuffer(this.buffers.frame, 0, frameConstants);
 
         const { cascades, tableEntries } = this.layout;
-        const pass = encoder.beginComputePass({ label: 'Split RC probe tables' });
+        const pass = beginPass(encoder, 'Split RC probe tables', timer, 'probes');
         const run = (pipeline: GPUComputePipeline, threads: number) => {
             pass.setPipeline(pipeline);
             pass.dispatchWorkgroups(Math.ceil(threads / PROBE_WORKGROUP_SIZE));

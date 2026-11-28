@@ -1,0 +1,5 @@
+{
+    "description": "GPU time of every pass of the rebuilt Split RC solver on the gallery's moving rail, with the second bounce on and off, next to the Three.js port's whole solver. Measures; asserts only that every frame was timed.",
+    "manual": true,
+    "timeoutMs": 600000
+}
