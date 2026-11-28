@@ -45,7 +45,7 @@ const SHADED_TEXEL_BYTES = 8;
 /**
  * The technique's settings: the solver's (`SplitRcOptions`). All take effect
  * at the next `prepare`, since each one shapes the solver's buffers or
- * pipelines.
+ * pipelines. One default differs from the solver's: `secondBounce` is on.
  */
 export type SplitRcTechniqueSettings = SplitRcOptions;
 
@@ -76,7 +76,11 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     private disposed = false;
 
     constructor(settings: Partial<SplitRcTechniqueSettings> = {}) {
-        this.settings = { ...settings };
+        // The second bounce is on unless the host turns it off (DECISIONS 2026-11-28). The solver's
+        // own default stays off, as the paper's and Chandra's is. A technique lights whole scenes:
+        // without the bounce a hit sends back only its own emission and the lamps' light it
+        // reflects, so what an emitter lights second-hand (a ceiling above a lit floor) stays black.
+        this.settings = { secondBounce: true, ...settings };
         this.shading = new SplitRcShadingModule(SPLIT_RC_TECHNIQUE_ID, () => {
             if (!this.shaded) throw new Error('@pmndrs/gi: Split RC has no irradiance texture before prepare');
             return this.shaded.texture;

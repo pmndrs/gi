@@ -93,7 +93,8 @@ export interface Run {
 
 export async function startRun(device: GPUDevice, storage: ScreenStorage, settings: SplitRcOptions, side: number, describe: (scene: SceneApi) => void): Promise<Run> {
     const platform = new GIPlatformImpl(device, { label: `rc-split-technique ${storage.name}` });
-    const technique = platform.addTechnique(new SplitRcTechnique(settings));
+    // The page's known answers are without the second bounce unless a check asks for it; the technique's own default is on.
+    const technique = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, ...settings }));
     platform.setOutput(technique);
     await platform.prepare();
     describe(platform.scene);

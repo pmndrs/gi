@@ -32,7 +32,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     levelDistance: DEFAULT_SPLIT_RC_SETTINGS.levelDistance,
     levels: DEFAULT_SPLIT_RC_SETTINGS.levels,
     rayStride: 1,
-    secondBounce: false,
+    // On, as the technique's default is: scenes lit by emitters need it (DECISIONS 2026-11-28).
+    secondBounce: true,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -87,6 +88,7 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     settings.rayStride = pick('splitstride', SPLIT_RC_RAY_STRIDE_CHOICES) ?? settings.rayStride;
     const bounce = params.get('splitbounce');
     if (bounce === '1') settings.secondBounce = true;
+    if (bounce === '0') settings.secondBounce = false;
     return settings;
 }
 

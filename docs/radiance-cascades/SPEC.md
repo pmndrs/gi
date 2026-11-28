@@ -75,7 +75,7 @@ All are optional. The defaults are the paper's (section 7), and Chandra's where 
 | `decay` | 0.97 | What a direction's history keeps each frame: about 33 frames of rays |
 | `heldRays` | 2 | Directions with this many rays or fewer keep them without shrinking |
 | `rayStride` | 1 | Pixels along each side of the block that traces one ray |
-| `secondBounce` | false | Whether light that bounced more than once is added |
+| `secondBounce` | false | Whether light that bounced more than once is added. The platform technique (`SplitRcTechnique`) turns it on by default |
 
 ## What the host provides
 
