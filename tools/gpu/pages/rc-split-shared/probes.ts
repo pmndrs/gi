@@ -17,7 +17,16 @@ import {
 import type { Vec3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
 import type { SplitRcProbes, SplitRcScreen } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/probes.ts';
 import { probeSpacing, type SplitRcSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
-import { COUNTER, countersPerFrame, MAX_TABLE_STEPS, NO_SLOT, PROBE_BYTES, PROBE_LEVEL_BITS, PROBE_WORD } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/probes.ts';
+import {
+    COUNTER,
+    countersPerFrame,
+    MAX_TABLE_STEPS,
+    NO_SLOT,
+    PROBE_BYTES,
+    PROBE_LEVEL_BITS,
+    PROBE_WORD,
+    type SplitRcStorageRange,
+} from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/probes.ts';
 import { assert } from '../../client.ts';
 import { readBuffer, seededRandom } from './util.ts';
 
@@ -151,12 +160,19 @@ export interface StoreState {
 }
 
 export async function readState(device: GPUDevice, store: SplitRcProbes): Promise<StoreState> {
-    const { buffers, layout, frame } = store;
-    const [keys, slots, probes, free, counters] = (
-        await Promise.all([buffers.tableKeys, buffers.tableSlots, buffers.probes, buffers.freeList, buffers.counters].map((buffer) => readBuffer(device, buffer)))
-    ).map((bytes) => new Uint32Array(bytes));
-    const signedProbes = new Int32Array(probes.buffer);
-    const floatProbes = new Float32Array(probes.buffer);
+    const { buffers, layout, frame, storageLayout } = store;
+    // The storage is one buffer of words; each part is a range of it (probeStorageLayout).
+    const words = new Uint32Array(await readBuffer(device, buffers.storage));
+    const range = ({ start, words: length }: SplitRcStorageRange) => words.subarray(start, start + length);
+    const [keys, slots, probes, free, counters] = [
+        storageLayout.tableKeys,
+        storageLayout.tableSlots,
+        storageLayout.probes,
+        storageLayout.freeList,
+        storageLayout.counters,
+    ].map(range);
+    const signedProbes = new Int32Array(probes.buffer, probes.byteOffset, probes.length);
+    const floatProbes = new Float32Array(probes.buffer, probes.byteOffset, probes.length);
     const probeWords = PROBE_BYTES / 4;
     // A frame's tables and counters are at the half its number's lowest bit names.
     const half = frame & 1;

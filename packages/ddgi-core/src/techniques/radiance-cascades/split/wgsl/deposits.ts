@@ -155,12 +155,12 @@ fn addToSum(sum: u32, amount: f32) {
 }
 
 // Counts a ray for its probe: one atomic add to the probe's whole-number count of this frame's
-// rays (SplitRcProbe.levelAndFrameRays), which the next frame's ageHistory folds into its rays seen.
+// rays (beside its level, SPLIT_RC_PROBE_LEVEL_AND_FRAME_RAYS), which the next frame's ageHistory folds into its rays seen.
 // It is not a compare-and-swap on the float, as the sums' adds are, because every ray of a probe
 // adds here: thousands at once in the last cascade, each retry making more retries. When this add
 // was a compare-and-swap it took over half of the solver's frame (NOTES, 2026-11-28).
 fn addRaySeen(probe: u32) {
-    atomicAdd(&splitRcProbes[probe].levelAndFrameRays, 1u << SPLIT_RC_PROBE_LEVEL_BITS);
+    atomicAdd(&splitRcStorage[splitRcProbeWord(probe, SPLIT_RC_PROBE_LEVEL_AND_FRAME_RAYS)], 1u << SPLIT_RC_PROBE_LEVEL_BITS);
 }
 
 // Whether a result's radiance and distance are finite numbers.
@@ -224,7 +224,7 @@ fn ageHistory(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups)
     }
     let probe = splitRcProbeIndex(cascade, slot);
     // A probe that took its slot this frame starts empty: the slot still holds its last probe's sums.
-    let isNew = splitRcProbes[probe].born == splitRcFrame.frame;
+    let isNew = splitRcProbeBorn(probe) == splitRcFrame.frame;
     let firstBin = SPLIT_RC_BIN_OFFSET[cascade] + slot * bins;
     let firstOfThread = thread % threadsPerProbe;
 
@@ -248,8 +248,8 @@ fn ageHistory(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups)
     // One thread of the probe's also folds last frame's count of rays into its rays seen, shrinks
     // the total, and starts this frame's count at 0. A new probe has no rays in either.
     if (firstOfThread == 0u) {
-        splitRcProbes[probe].raysSeen = splitRcRaysSeen(cascade, slot) * SPLIT_RC_DECAY;
-        atomicAnd(&splitRcProbes[probe].levelAndFrameRays, SPLIT_RC_PROBE_LEVEL_MASK);
+        splitRcSetRaysSeen(probe, splitRcRaysSeen(cascade, slot) * SPLIT_RC_DECAY);
+        atomicAnd(&splitRcStorage[splitRcProbeWord(probe, SPLIT_RC_PROBE_LEVEL_AND_FRAME_RAYS)], SPLIT_RC_PROBE_LEVEL_MASK);
     }
 }
 

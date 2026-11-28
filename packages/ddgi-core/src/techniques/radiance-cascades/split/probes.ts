@@ -17,22 +17,22 @@ import { resolveSplitRcSettings, type SplitRcSettings } from './settings.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
 import { splitRcMathWgsl } from './wgsl/math.ts';
 import {
-    ALLOCATION_GROUP_BINDING,
     COUNTER,
-    countersPerFrame,
     FRAME_BYTES,
     FRAME_OFFSET,
     NO_SLOT,
     NORMAL_ENCODING,
     PASS_GROUP_BINDING,
-    PROBE_BYTES,
     PROBE_GROUP_BINDING,
     PROBE_WORKGROUP_SIZE,
+    probeStorageLayout,
     REBUILD_GROUP,
     SCREEN_GROUP_BINDING,
     splitRcLayoutWgsl,
     splitRcProbePassesWgsl,
     splitRcProbeStorageWgsl,
+    type SplitRcProbeStorageLayout,
+    type SplitRcStorageRange,
 } from './wgsl/probes.ts';
 
 /** Threads along each side of a workgroup of the pass that runs once a pixel. */
@@ -81,20 +81,17 @@ export interface SplitRcProbeStats {
     cascades: SplitRcCascadeStats[];
 }
 
-/** The buffers of the probe storage. All can be copied from, for statistics and debug views. */
+/** The buffers of the probe store. Both can be copied from, for statistics and debug views. */
 export interface SplitRcProbeBuffers {
     /** `SplitRcFrame`: what changes every frame. */
     frame: GPUBuffer;
-    /** Keys of both frames' hash tables. */
-    tableKeys: GPUBuffer;
-    /** The slot of each table entry's probe. */
-    tableSlots: GPUBuffer;
-    /** `SplitRcProbe` records of all cascades. */
-    probes: GPUBuffer;
-    /** Per cascade, the slots that held no probe last frame. */
-    freeList: GPUBuffer;
-    /** Two frames of counters, see `COUNTER`. */
-    counters: GPUBuffer;
+    /**
+     * The probe storage: both frames' table keys and slots, the probe
+     * records, the free lists and both frames' counters, as ranges of one
+     * buffer of 32-bit words. {@link SplitRcProbes.storageLayout} says where
+     * each range starts.
+     */
+    storage: GPUBuffer;
 }
 
 interface ProbePipelines {
@@ -112,7 +109,7 @@ export class SplitRcProbes {
      * constants, the math, and the probe storage bound in group 0.
      */
     readonly shaderHead: string;
-    /** Layout and bind group of group 0: the frame constants, the tables and the probe records. */
+    /** Layout and bind group of group 0: the frame constants and the probe storage. */
     readonly probeGroupLayout: GPUBindGroupLayout;
     readonly probeGroup: GPUBindGroup;
     /** Layout of the group with a per-cascade pass's cascade, and one bind group per cascade. */
@@ -120,6 +117,8 @@ export class SplitRcProbes {
     readonly passGroups: readonly GPUBindGroup[];
     /** Layout of the group with the screen textures (`splitRcScreenWgsl`). */
     readonly screenGroupLayout: GPUBindGroupLayout;
+    /** Where each range of {@link SplitRcProbeBuffers.storage} starts, in words. */
+    readonly storageLayout: SplitRcProbeStorageLayout;
 
     private frameNumber = 0;
     private cachedScreenGroup: GPUBindGroup | null = null;
@@ -131,7 +130,6 @@ export class SplitRcProbes {
         readonly layout: SplitRcLayout,
         readonly buffers: SplitRcProbeBuffers,
         private readonly passConstants: readonly GPUBuffer[],
-        private readonly allocationGroup: GPUBindGroup,
         private readonly pipelines: ProbePipelines,
         groups: Pick<SplitRcProbes, 'shaderHead' | 'probeGroupLayout' | 'probeGroup' | 'passGroupLayout' | 'passGroups' | 'screenGroupLayout'>,
     ) {
@@ -141,6 +139,7 @@ export class SplitRcProbes {
         this.passGroupLayout = groups.passGroupLayout;
         this.passGroups = groups.passGroups;
         this.screenGroupLayout = groups.screenGroupLayout;
+        this.storageLayout = probeStorageLayout(layout);
     }
 
     /**
@@ -155,27 +154,21 @@ export class SplitRcProbes {
         checkLimits(device, layout);
 
         const contents = initialContents(layout);
-        const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
-        const createStorage = (label: string, bytes: number, initial?: Uint32Array) => {
-            const buffer = device.createBuffer({ label, size: bytes, usage: storage, mappedAtCreation: initial !== undefined });
-            if (initial) {
-                new Uint32Array(buffer.getMappedRange()).set(initial);
-                buffer.unmap();
-            }
-            return buffer;
-        };
+        const storage = device.createBuffer({
+            label: 'Split RC probe storage',
+            size: contents.byteLength,
+            usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
+            mappedAtCreation: true,
+        });
+        new Uint32Array(storage.getMappedRange()).set(contents);
+        storage.unmap();
         const buffers: SplitRcProbeBuffers = {
             frame: device.createBuffer({
                 label: 'Split RC frame constants',
                 size: FRAME_BYTES,
                 usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
             }),
-            tableKeys: createStorage('Split RC table keys', contents.tableKeys.byteLength, contents.tableKeys),
-            tableSlots: createStorage('Split RC table slots', contents.tableSlots.byteLength, contents.tableSlots),
-            // Zero: no probe is alive, since frames count from 1.
-            probes: createStorage('Split RC probes', layout.slots * PROBE_BYTES),
-            freeList: createStorage('Split RC free list', contents.freeList.byteLength, contents.freeList),
-            counters: createStorage('Split RC counters', contents.counters.byteLength, contents.counters),
+            storage,
         };
 
         // One small constant buffer per cascade, written once: a per-cascade pass binds its cascade's.
@@ -196,21 +189,12 @@ export class SplitRcProbes {
             label: 'Split RC probes',
             entries: [
                 { binding: PROBE_GROUP_BINDING.frame, visibility: compute, buffer: { type: 'uniform' } },
-                { binding: PROBE_GROUP_BINDING.tableKeys, visibility: compute, buffer: { type: 'storage' } },
-                { binding: PROBE_GROUP_BINDING.tableSlots, visibility: compute, buffer: { type: 'storage' } },
-                { binding: PROBE_GROUP_BINDING.probes, visibility: compute, buffer: { type: 'storage' } },
+                { binding: PROBE_GROUP_BINDING.storage, visibility: compute, buffer: { type: 'storage' } },
             ],
         });
         const passGroupLayout = device.createBindGroupLayout({
             label: 'Split RC pass',
             entries: [{ binding: PASS_GROUP_BINDING.pass, visibility: compute, buffer: { type: 'uniform' } }],
-        });
-        const allocationGroupLayout = device.createBindGroupLayout({
-            label: 'Split RC allocation',
-            entries: [
-                { binding: ALLOCATION_GROUP_BINDING.freeList, visibility: compute, buffer: { type: 'storage' } },
-                { binding: ALLOCATION_GROUP_BINDING.counters, visibility: compute, buffer: { type: 'storage' } },
-            ],
         });
         // 'unfilterable-float' takes 32-bit and 16-bit float textures alike; the passes only load texels.
         const screenGroupLayout = device.createBindGroupLayout({
@@ -226,9 +210,7 @@ export class SplitRcProbes {
             layout: probeGroupLayout,
             entries: [
                 { binding: PROBE_GROUP_BINDING.frame, resource: { buffer: buffers.frame } },
-                { binding: PROBE_GROUP_BINDING.tableKeys, resource: { buffer: buffers.tableKeys } },
-                { binding: PROBE_GROUP_BINDING.tableSlots, resource: { buffer: buffers.tableSlots } },
-                { binding: PROBE_GROUP_BINDING.probes, resource: { buffer: buffers.probes } },
+                { binding: PROBE_GROUP_BINDING.storage, resource: { buffer: buffers.storage } },
             ],
         });
         const passGroups = passConstants.map((buffer, cascade) =>
@@ -238,14 +220,6 @@ export class SplitRcProbes {
                 entries: [{ binding: PASS_GROUP_BINDING.pass, resource: { buffer } }],
             }),
         );
-        const allocationGroup = device.createBindGroup({
-            label: 'Split RC allocation',
-            layout: allocationGroupLayout,
-            entries: [
-                { binding: ALLOCATION_GROUP_BINDING.freeList, resource: { buffer: buffers.freeList } },
-                { binding: ALLOCATION_GROUP_BINDING.counters, resource: { buffer: buffers.counters } },
-            ],
-        });
 
         const shaderHead = splitRcMathWgsl(settings) + splitRcLayoutWgsl(layout) + splitRcProbeStorageWgsl(REBUILD_GROUP.probes);
         const module = device.createShaderModule({
@@ -256,7 +230,6 @@ export class SplitRcProbes {
         const groupLayouts: GPUBindGroupLayout[] = [];
         groupLayouts[REBUILD_GROUP.probes] = probeGroupLayout;
         groupLayouts[REBUILD_GROUP.pass] = passGroupLayout;
-        groupLayouts[REBUILD_GROUP.allocation] = allocationGroupLayout;
         groupLayouts[REBUILD_GROUP.screen] = screenGroupLayout;
         const withoutScreen = device.createPipelineLayout({
             label: 'Split RC rebuild',
@@ -284,7 +257,6 @@ export class SplitRcProbes {
             layout,
             buffers,
             passConstants,
-            allocationGroup,
             { clearTables, requestKeptProbes, requestPixelProbes, requestParentProbes, assignSlots, listFreeSlots },
             { shaderHead, probeGroupLayout, probeGroup, passGroupLayout, passGroups, screenGroupLayout },
         );
@@ -340,7 +312,6 @@ export class SplitRcProbes {
         };
         pass.setBindGroup(REBUILD_GROUP.probes, this.probeGroup);
         pass.setBindGroup(REBUILD_GROUP.pass, this.passGroups[0]);
-        pass.setBindGroup(REBUILD_GROUP.allocation, this.allocationGroup);
 
         run(this.pipelines.clearTables, tableEntries);
         run(this.pipelines.requestKeptProbes, cascades[0].capacity);
@@ -353,7 +324,6 @@ export class SplitRcProbes {
             requestMore(pass);
             // The caller's passes may have set other bind groups.
             pass.setBindGroup(REBUILD_GROUP.probes, this.probeGroup);
-            pass.setBindGroup(REBUILD_GROUP.allocation, this.allocationGroup);
         }
 
         // Bottom up: a cascade's probes must have their slots before they ask for the next cascade's.
@@ -368,13 +338,7 @@ export class SplitRcProbes {
 
     /** Forgets every probe. The next {@link rebuild} is frame 1 again. */
     reset(): void {
-        const contents = initialContents(this.layout);
-        const { queue } = this.device;
-        queue.writeBuffer(this.buffers.tableKeys, 0, contents.tableKeys);
-        queue.writeBuffer(this.buffers.tableSlots, 0, contents.tableSlots);
-        queue.writeBuffer(this.buffers.probes, 0, new Uint32Array(this.buffers.probes.size / 4));
-        queue.writeBuffer(this.buffers.freeList, 0, contents.freeList);
-        queue.writeBuffer(this.buffers.counters, 0, contents.counters);
+        this.device.queue.writeBuffer(this.buffers.storage, 0, initialContents(this.layout));
         this.frameNumber = 0;
     }
 
@@ -386,21 +350,22 @@ export class SplitRcProbes {
      */
     async readStats(): Promise<SplitRcProbeStats> {
         const frame = this.frameNumber;
-        const { counters } = this.buffers;
+        const { counters } = this.storageLayout;
+        const counterBytes = counters.words * 4;
         const readback = this.device.createBuffer({
             label: 'Split RC counters readback',
-            size: counters.size,
+            size: counterBytes,
             usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
         });
         try {
             const encoder = this.device.createCommandEncoder({ label: 'Split RC counters readback' });
-            encoder.copyBufferToBuffer(counters, 0, readback, 0, counters.size);
+            encoder.copyBufferToBuffer(this.buffers.storage, counters.start * 4, readback, 0, counterBytes);
             this.device.queue.submit([encoder.finish()]);
             await readback.mapAsync(GPUMapMode.READ);
             const words = new Uint32Array(readback.getMappedRange());
             const cascadeCount = this.layout.cascades.length;
             // The counters of a frame are at the half its number's lowest bit names, like its tables.
-            const base = (frame & 1) * countersPerFrame(this.layout);
+            const base = (frame & 1) * (counters.words / 2);
             const counter = (kind: number, cascade: number) => words[base + kind * cascadeCount + cascade];
             return {
                 frame,
@@ -441,13 +406,20 @@ export class SplitRcProbes {
     }
 }
 
-/** What the buffers hold before the first frame: empty tables, and every slot free. */
-function initialContents(layout: SplitRcLayout): Record<'tableKeys' | 'tableSlots' | 'freeList' | 'counters', Uint32Array<ArrayBuffer>> {
-    const tableKeys = new Uint32Array(layout.tableEntries * 2).fill(EMPTY_KEY);
-    const tableSlots = new Uint32Array(layout.tableEntries * 2).fill(NO_SLOT);
-    const freeList = new Uint32Array(layout.slots);
-    const perFrame = countersPerFrame(layout);
-    const counters = new Uint32Array(perFrame * 2);
+/**
+ * What the probe storage holds before the first frame: empty tables, no
+ * probe, and every slot free.
+ */
+function initialContents(layout: SplitRcLayout): Uint32Array<ArrayBuffer> {
+    const storage = probeStorageLayout(layout);
+    const words = new Uint32Array(storage.words);
+    const range = ({ start, words: length }: SplitRcStorageRange) => words.subarray(start, start + length);
+    range(storage.tableKeys).fill(EMPTY_KEY);
+    range(storage.tableSlots).fill(NO_SLOT);
+    // The records stay zero: no probe is alive, since frames count from 1.
+    const freeList = range(storage.freeList);
+    const counters = range(storage.counters);
+    const perFrame = storage.counters.words / 2;
     for (const [cascade, { capacity, slotOffset }] of layout.cascades.entries()) {
         for (let slot = 0; slot < capacity; slot++) freeList[slotOffset + slot] = slot;
         // Both halves say every slot is free, so whichever half "last frame" names first is right.
@@ -455,18 +427,19 @@ function initialContents(layout: SplitRcLayout): Record<'tableKeys' | 'tableSlot
         counters[free] = capacity;
         counters[perFrame + free] = capacity;
     }
-    return { tableKeys, tableSlots, freeList, counters };
+    return words;
 }
 
 /** Throws when the storage or a pass's dispatch needs more than the device allows. */
 function checkLimits(device: GPUDevice, layout: SplitRcLayout): void {
     const { limits } = device;
-    const largestBuffer = Math.max(layout.tableEntries * 2 * 4, layout.slots * PROBE_BYTES);
-    if (largestBuffer > limits.maxStorageBufferBindingSize) {
-        throw new GILimitError('maxStorageBufferBindingSize', largestBuffer, limits.maxStorageBufferBindingSize);
+    // The storage is the store's one storage buffer, bound whole.
+    const storageBytes = probeStorageLayout(layout).words * 4;
+    if (storageBytes > limits.maxStorageBufferBindingSize) {
+        throw new GILimitError('maxStorageBufferBindingSize', storageBytes, limits.maxStorageBufferBindingSize);
     }
-    if (largestBuffer > limits.maxBufferSize) {
-        throw new GILimitError('maxBufferSize', largestBuffer, limits.maxBufferSize);
+    if (storageBytes > limits.maxBufferSize) {
+        throw new GILimitError('maxBufferSize', storageBytes, limits.maxBufferSize);
     }
     // The longest dispatch clears one frame's tables, a thread an entry.
     const workgroups = Math.ceil(layout.tableEntries / PROBE_WORKGROUP_SIZE);

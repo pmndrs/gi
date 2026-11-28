@@ -20,7 +20,7 @@ import { splitRcSettingsWgsl, wgslFloat, wgslUintArray } from './wgsl/math.ts';
 import {
     irradianceMap, octahedralDecode, octahedralEncode, octahedralTexel, shade, texelDirection, texelsAround, type IrradianceTexel, type ShadingProbe,
 } from './shading-rule.ts';
-import { COUNTER, COUNTER_KINDS, countersPerFrame, FRAME_BYTES, FRAME_OFFSET, PROBE_BYTES, PROBE_WORD, splitRcLayoutWgsl } from './wgsl/probes.ts';
+import { COUNTER, COUNTER_KINDS, countersPerFrame, FRAME_BYTES, FRAME_OFFSET, PROBE_BYTES, PROBE_WORD, PROBE_WORDS, probeStorageLayout, splitRcLayoutWgsl } from './wgsl/probes.ts';
 
 const settings = resolveSplitRcSettings();
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -418,12 +418,33 @@ describe('Split RC shader text', () => {
     it('gives every counter and record field its own place', () => {
         expect(new Set(Object.values(COUNTER)).size).toBe(COUNTER_KINDS);
         expect(countersPerFrame(splitRcLayout(resolveSplitRcSettings()))).toBe(COUNTER_KINDS * 4);
-        // SplitRcProbe: a vec3i and four words, rounded up to the vec3i's 16-byte alignment.
+        // A probe record keeps the words of the struct it was: a vec3i and five words, 32 bytes.
         expect(PROBE_WORD).toEqual({ cell: 0, levelAndFrameRays: 3, born: 4, alive: 5, expiry: 6, raysSeen: 7 });
         expect(PROBE_BYTES).toBe(32);
         // SplitRcFrame: a vec3f, a word in its padding, a vec2f and a word, rounded up to 16 bytes.
         expect(FRAME_OFFSET).toEqual({ camera: 0, frame: 12, jitter: 16, normalEncoding: 24 });
         expect(FRAME_BYTES).toBe(32);
+    });
+
+    it('lays the probe storage out as ranges one after another', () => {
+        const layout = splitRcLayout(resolveSplitRcSettings());
+        const storage = probeStorageLayout(layout);
+        const ranges = [storage.tableKeys, storage.tableSlots, storage.probes, storage.freeList, storage.counters];
+        expect(ranges.map(range => range.words)).toEqual([
+            layout.tableEntries * 2,
+            layout.tableEntries * 2,
+            layout.slots * PROBE_WORDS,
+            layout.slots,
+            countersPerFrame(layout) * 2,
+        ]);
+        expect(storage.tableKeys.start).toBe(0);
+        for (let index = 1; index < ranges.length; index++) {
+            expect(ranges[index].start).toBe(ranges[index - 1].start + ranges[index - 1].words);
+        }
+        expect(storage.words).toBe(storage.counters.start + storage.counters.words);
+        const constants = splitRcLayoutWgsl(layout);
+        expect(constants).toContain(`SPLIT_RC_PROBES_START = ${storage.probes.start}u;`);
+        expect(constants).toContain(`SPLIT_RC_COUNTERS_START = ${storage.counters.start}u;`);
     });
 });
 

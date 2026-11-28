@@ -227,7 +227,7 @@ fn sumRaysIntoParents(@builtin(global_invocation_id) id: vec3u) {
     if (count == 0u) {
         return;
     }
-    let parent = splitRcLookup(cascade, splitRcKeyOf(splitRcParentCell(splitRcProbes[index].cell), splitRcProbeLevel(index)));
+    let parent = splitRcLookup(cascade, splitRcKeyOf(splitRcParentCell(splitRcProbeCell(index)), splitRcProbeLevel(index)));
     if (parent != SPLIT_RC_NO_SLOT) {
         atomicAdd(&probeRays[splitRcProbeIndex(cascade, parent)].count, count);
     }
@@ -257,7 +257,7 @@ fn assignRuns(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let finer = cascade - 1u;
-    let cell = splitRcProbes[index].cell;
+    let cell = splitRcProbeCell(index);
     let level = splitRcProbeLevel(index);
     for (var corner = 0u; corner < 8u; corner++) {
         let inside = cell * 2 + vec3i(vec3u(corner, corner >> 1u, corner >> 2u) & vec3u(1u));

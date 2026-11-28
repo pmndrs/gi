@@ -170,7 +170,7 @@ fn secondaryLight(position: vec3f, normal: vec3f) -> vec3f {
     // A probe that took its slot this frame has no light yet: the slot's merged values are still
     // those of the probe that held it before. (Chandra has no such test: there a new probe
     // reflects its slot's old light for a frame, until the merge writes its own.)
-    if (slot == SPLIT_RC_NO_SLOT || splitRcProbes[splitRcProbeIndex(0u, slot)].born == splitRcFrame.frame) {
+    if (slot == SPLIT_RC_NO_SLOT || splitRcProbeBorn(splitRcProbeIndex(0u, slot)) == splitRcFrame.frame) {
         return vec3f(0.0);
     }
     let theta = splitRcPolarResolution(0u);
