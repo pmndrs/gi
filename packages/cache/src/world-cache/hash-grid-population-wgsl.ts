@@ -91,7 +91,7 @@ THE SOFTWARE.
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import { CAPSAICIN_WGSL } from '../wgsl/capsaicin.ts';
 import type { HashGridCacheBufferLayout } from './capacity.ts';
-import { CELL_CHANGE_RESET_BIT, CELL_CHANGES_BINDING, CELL_CHANGES_WGSL, CELL_SHADING_COMMON_WGSL, cellShadingListLayout, type CellShadingListLayout } from './cell-shading-common.ts';
+import { CELL_CHANGE_RESET_BIT, CELL_CHANGED_COUNT, CELL_CHANGES_BINDING, CELL_CHANGES_WGSL, CELL_SHADING_COMMON_WGSL, cellShadingListLayout, type CellShadingListLayout } from './cell-shading-common.ts';
 import { HASH_GRID_KERNEL_GROUP, hashGridCacheWgsl, multibounceWgsl } from './hash-grid-wgsl.ts';
 import { TEMPORAL_FEEDBACK_WGSL } from './temporal-feedback.ts';
 import { WORLD_CACHE_PROBE_RAYS_WGSL } from './world-cache.ts';
@@ -129,8 +129,12 @@ export const RAY_LISTS_UNIFORM_BYTES = 80;
 
 /** Word of `HashGridCacheRayLists` that says how cells are lit: bit 0 budgeted (lever E8), bit 1 per-hit change reset (E9). Written every frame. */
 export const RAY_LISTS_CELL_SHADING_WORD = 14;
-/** Bits of that word; bits 8-15 hold E9's history kept (`cellChangeResetHistory`). */
-export const CELL_SHADING_FLAG = { budgeted: 1, changeReset: 2, historyShift: 8 } as const;
+/**
+ * Bits of that word; bits 8-15 hold E9's history kept (`cellChangeResetHistory`). `indirectReplace`:
+ * E9's marked cells drop their indirect samples of the marking frame and the next frame's replace
+ * the indirect value (`cellChangeResetIndirect: 'replace'`).
+ */
+export const CELL_SHADING_FLAG = { budgeted: 1, changeReset: 2, indirectReplace: 4, historyShift: 8 } as const;
 
 /** Words of a reservoir: the light, its weight (f32 bits), the point on the light (two unorm16). */
 export const RESERVOIR_WORDS = 3;
@@ -365,6 +369,16 @@ fn HashGridCache_ChangeResetPerHit() -> bool {
 fn HashGridCache_ChangeResetHistory() -> f32 {
     return f32((g_HashGridCache_RayLists.cell_shading >> ${CELL_SHADING_FLAG.historyShift}u) & 0xffu);
 }
+
+// E9 with cellChangeResetIndirect 'replace': a marked cell's indirect value is replaced by its next
+// frame's samples, not cut to one sample of the old mean.
+fn HashGridCache_ChangeResetIndirectReplace() -> bool {
+    return (g_HashGridCache_RayLists.cell_shading & ${CELL_SHADING_FLAG.indirectReplace}u) != 0u;
+}
+
+// The indirect count of a cell waiting for that replacement: its old mean is kept (read as before,
+// so nothing goes dark) until samples come. Not a whole number, so no sum of samples reaches it.
+const HASHGRIDCACHE_INDIRECT_REPLACE_COUNT: f32 = ${CELL_CHANGED_COUNT};
 
 // E9's mark in a cell's direct scratch count (PopulateCells sets it, UpdateTiles takes it off).
 const HASHGRIDCACHE_CHANGE_RESET_BIT: u32 = ${CELL_CHANGE_RESET_BIT}u;
@@ -1034,16 +1048,29 @@ fn ${POPULATION_ENTRY_POINT.updateTiles}(
         // Capsaicin's blend.
         if (g_HashGridCacheConstants.use_multibounce != 0u) {
             var previous_indirect_radiance = HashGridCache_UnpackRadiance(g_HashGridCache_CellValues[HASHGRIDCACHE_VALUEINDIRECTBUFFER + cell_index]);
+            let indirect_replace = HashGridCache_ChangeResetIndirectReplace();
             // E9: the second bounce's history is cut to one sample (its mean kept), so it follows too.
             // One whatever the direct value keeps: its samples come at about 0.3 a frame per hit,
             // and kept as 3 samples the furnace's second bounce followed no faster than per hit.
-            if (change_reset && previous_indirect_radiance.w > 1.0) {
+            if (change_reset && !indirect_replace && previous_indirect_radiance.w > 1.0) {
                 previous_indirect_radiance = vec4f(previous_indirect_radiance.rgb / previous_indirect_radiance.w, 1.0);
             }
             let new_indirect_samples = UpdateTiles_TakeScratch(HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell_index);
             var indirect_radiance = previous_indirect_radiance;
-            if (new_indirect_samples.w > 0.0) {
-                indirect_radiance = UpdateTiles_Accumulate(previous_indirect_radiance, new_indirect_samples, g_HashGridCacheConstants.max_multibounce_sample_count);
+            let max_indirect = g_HashGridCacheConstants.max_multibounce_sample_count;
+            if (change_reset && indirect_replace) {
+                // cellChangeResetIndirect 'replace': this scratch was filled last frame, before the cell
+                // saw the change, so it is dropped; the old mean stays only until samples come, and the
+                // first frame of them replaces it. Cut to one sample instead, the blend's 1 / count is
+                // back at 1 / 16 once a frame's samples fill the count, and the old light fades by 1/16
+                // a frame: about 46 frames to 5% of a step.
+                let mean = previous_indirect_radiance.rgb / max(previous_indirect_radiance.w, 1.0);
+                indirect_radiance = select(vec4f(0.0), vec4f(mean * HASHGRIDCACHE_INDIRECT_REPLACE_COUNT, HASHGRIDCACHE_INDIRECT_REPLACE_COUNT), previous_indirect_radiance.w > 0.0);
+            } else if (new_indirect_samples.w > 0.0 && indirect_replace && previous_indirect_radiance.w == HASHGRIDCACHE_INDIRECT_REPLACE_COUNT) {
+                let count = min(new_indirect_samples.w, max_indirect);
+                indirect_radiance = vec4f(new_indirect_samples.rgb / new_indirect_samples.w * count, count);
+            } else if (new_indirect_samples.w > 0.0) {
+                indirect_radiance = UpdateTiles_Accumulate(previous_indirect_radiance, new_indirect_samples, max_indirect);
             }
             let packed_indirect_radiance = HashGridCache_PackRadiance(indirect_radiance);
             lds_UpdateTiles_ValueIndirectBuffer[group_thread_id.x][group_thread_id.y] = packed_indirect_radiance;

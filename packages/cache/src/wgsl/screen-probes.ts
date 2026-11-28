@@ -223,6 +223,9 @@ struct RcFrame {
     historyExpectedRays: u32,
     historyProbeSpawnProbes: u32,
     historyEvictedRadiance: u32,
+    // 1: where the change reset fires, a cell no ray reached becomes a fill rather than keeping its
+    // old light, and ForgetCachedProbes drops the cached tiles' cells across the change (P6.5b).
+    probeChangeResetAll: u32,
 }
 @group(1) @binding(0) var<uniform> rcFrame: RcFrame;
 `;
@@ -261,6 +264,7 @@ export const FRAME_UNIFORM_OFFSETS = {
     historyExpectedRays: 300,
     historyProbeSpawnProbes: 304,
     historyEvictedRadiance: 308,
+    probeChangeResetAll: 312,
 } as const;
 
 /** The host's depth (`FrameScreen.depth`) and the reads Capsaicin makes of its own depth buffer. */
@@ -469,6 +473,10 @@ fn rcComputeRadianceBackup(localId: u32) {
  * (D47).
  */
 export const HISTORY_WGSL = /* wgsl */ `
+// A cached tile cell's count after ForgetCachedProbes found its last ray across a scene change
+// (probeChangeResetAll): the gathers skip it until a probe writes the tile again.
+const RC_FORGOTTEN_COUNT: u32 = 0xffffffffu;
+
 // A texel of the probe atlas (and of the cached tiles' atlas) as an index into the count buffers.
 fn rcAtlasIndex(pos: vec2u) -> u32 {
     return pos.y * rcFrame.probeCount.x * RC_PROBE_SIZE + pos.x;
@@ -1073,7 +1081,11 @@ fn ${ENTRY_POINT.sample}(
                         }
                         let cachedCell = cachedProbe * RC_PROBE_SIZE + cell;
                         let cachedProbeRadiance = textureLoad(rcCachedTileBuffer, cachedCell, 0);
-                        _ = rcReuseCell(cachedProbeRadiance, cachedProbePosition, cachedProbeNormal, cell, worldPosition, normal, true, rcHistoryWords[rcCachedCellCountWord(rcAtlasIndex(cachedCell))]);
+                        let cachedCount = rcHistoryWords[rcCachedCellCountWord(rcAtlasIndex(cachedCell))];
+                        // A cell ForgetCachedProbes dropped (probeChangeResetAll) is no history.
+                        if (cachedCount != RC_FORGOTTEN_COUNT) {
+                            _ = rcReuseCell(cachedProbeRadiance, cachedProbePosition, cachedProbeNormal, cell, worldPosition, normal, true, cachedCount);
+                        }
                     }
 
                     if (previousProbeMask != RC_INVALID_ID) {
@@ -1306,14 +1318,15 @@ export const HISTORY_CHANGES_BYTES = 16 + MAX_HISTORY_CHANGE_BOXES * 32;
  * whose last ray crossed one forgets its count, so its next sample replaces it
  * rather than joining the running mean.
  */
-const HISTORY_CHANGES_WGSL = /* wgsl */ `
+export function historyChangesWgsl(binding: number): string {
+    return /* wgsl */ `
 struct RcHistoryChanges {
     boxCount: u32,
     everything: u32,          // 1: a change with no bounds, every cell forgets its count
     reserved: vec2u,
     boxes: array<vec4f, ${2 * MAX_HISTORY_CHANGE_BOXES}>, // min then max of each box (xyz)
 }
-@group(1) @binding(17) var<uniform> rcChanges: RcHistoryChanges;
+@group(1) @binding(${binding}) var<uniform> rcChanges: RcHistoryChanges;
 
 // Whether the segment from origin along direction for length crosses box i (slab test).
 fn rcSegmentCrossesBox(origin: vec3f, direction: vec3f, length: f32, box: u32) -> bool {
@@ -1342,6 +1355,8 @@ fn rcCellLightingChanged(origin: vec3f, direction: vec3f, hitDistance: f32) -> b
     return false;
 }
 `;
+}
+export const HISTORY_CHANGES_WGSL = historyChangesWgsl(17);
 
 export const BLEND_WGSL = /* wgsl */ `
 ${CAPSAICIN_WGSL}
@@ -1445,13 +1460,18 @@ fn ${ENTRY_POINT.blend}(
     let previousRadiance = textureLoad(rcPreviousProbeBuffer, pos, 0);
     let hasHistory = previousRadiance.w > 0.0;
     var historyCount = select(0u, rcPreviousCellCounts[atlasIndex], hasHistory);
-    if (historyCount > 0u && rcFrame.probeChangeReset != 0u) {
+    var lightingChanged = false;
+    if (hasHistory && rcFrame.probeChangeReset != 0u && (historyCount > 0u || rcFrame.probeChangeResetAll != 0u)) {
         let probePosition = rcTransformPointProjection((vec2f(seed) + 0.5) / vec2f(rcFrame.bufferDimensions), rcLoadDepth(seed));
         let cellDirection = rcFromProbeFrame(rcMapToHemiOctahedron((vec2f(cell) + 0.5) / f32(RC_PROBE_SIZE)), normal);
         if (rcCellLightingChanged(probePosition, cellDirection, previousRadiance.w)) {
             historyCount = 0u;
+            lightingChanged = true;
         }
     }
+    // probeChangeResetAll (P6.5b): a changed cell no ray reaches this frame takes the fill below (this
+    // frame's light, never kept as history), not its old light, which would stay until a ray came.
+    let keepsHistory = hasHistory && !(lightingChanged && rcFrame.probeChangeResetAll != 0u);
 
     var radiance: vec4f;
     var count = 0u;
@@ -1473,7 +1493,7 @@ fn ${ENTRY_POINT.blend}(
         } else {
             radiance = select(mix(previousRadiance, frameMean, weight), frameMean, historyCount == 0u);
         }
-    } else if (hasHistory && rcFrame.capsaicinEmptyCells == 0u) {
+    } else if (keepsHistory && rcFrame.capsaicinEmptyCells == 0u) {
         radiance = previousRadiance; // no ray this frame: the cell keeps what it held (D41)
         count = historyCount;
         // Under D64 the count is frames since the history began, reached or not: if it only grew when

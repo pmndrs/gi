@@ -444,6 +444,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             probeMask: resources.probeMask,
             probeSH: resources.probeSH,
             probeSpawn: prepared.probeSpawn,
+            historyChanges: prepared.historyChanges,
+            forgetCached: this.settings.probeChangeReset && this.settings.probeChangeResetAll && (armed.everything || armed.boxes.length > 0),
         });
 
         // 3: the spawn and its compaction (SpawnScreenProbes, gi1.cpp:2294-2310).
@@ -997,6 +999,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         floats[word('fillHitDistance')] = rules.fillHitDistance;
         uints[word('probeChangeReset')] = rules.probeChangeReset;
         uints[word('rayGuidingCorrection')] = rules.rayGuidingCorrection;
+        uints[word('probeChangeResetAll')] = rules.probeChangeResetAll;
         // Where each array is in the history words (register D6).
         const history = historyWordsLayout({ probeTileCount: layout.probeCount[0] * layout.probeCount[1], atlasTexels: layout.atlasSize[0] * layout.atlasSize[1], maxRayCount: layout.maxRayCount, maxProbeSpawnCount: layout.maxProbeSpawnCount });
         uints[word('historyCachedTileLRU')] = history.cachedTileLRU;
@@ -1046,6 +1049,7 @@ export function temporalRuleUniforms(settings: Readonly<RadianceCacheSettings>):
     fillHitDistance: number;
     probeChangeReset: number;
     rayGuidingCorrection: number;
+    probeChangeResetAll: number;
 } {
     return {
         historySampleCap: Math.max(1, Math.round(settings.historySampleCap)),
@@ -1055,6 +1059,7 @@ export function temporalRuleUniforms(settings: Readonly<RadianceCacheSettings>):
         fillHitDistance: settings.backupFillsAsHistory ? LARGEST_HALF : FILL_HIT_DISTANCE,
         probeChangeReset: settings.probeChangeReset ? 1 : 0,
         rayGuidingCorrection: settings.rayGuidingCorrection ? 1 : 0,
+        probeChangeResetAll: settings.probeChangeReset && settings.probeChangeResetAll ? 1 : 0,
     };
 }
 

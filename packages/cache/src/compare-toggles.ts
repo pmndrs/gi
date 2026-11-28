@@ -236,6 +236,16 @@ export const RADIANCE_CACHE_COMPARE_TOGGLES: readonly CompareToggle[] = [
     }),
     toggle<CompareBooleanToggle>({
         kind: 'boolean',
+        setting: 'probeChangeResetAll',
+        group: 'screen-probes',
+        label: 'Forget cached and unreached history too',
+        urlName: 'rcresetall',
+        register: 'D46',
+        capsaicin: false,
+        help: "With the reset above: also drop the old light the reset doesn't reach, in cells no ray reached this frame and in the off-screen probe cache the history is gathered from. Off, a light switched off lingers for hundreds of frames (the default until compared). Capsaicin has no reset (off).",
+    }),
+    toggle<CompareBooleanToggle>({
+        kind: 'boolean',
         setting: 'interpolationJitter',
         group: 'screen-probes',
         label: 'Jitter the probe lookup',
@@ -476,6 +486,20 @@ export const RADIANCE_CACHE_COMPARE_TOGGLES: readonly CompareToggle[] = [
         max: 15,
         step: 1,
         help: "When a cell forgets its history after a change: how many samples of the old average it keeps beside the new frame's (ours 0, follows at once; 3 is a little calmer and takes about 19 frames for a doubled sun). Not in Capsaicin.",
+    }),
+    toggle<CompareChoiceToggle>({
+        kind: 'choice',
+        setting: 'cellChangeResetIndirect',
+        group: 'world-cache',
+        label: 'Second bounce when a cell forgets',
+        urlName: 'rccellindirect',
+        register: 'E9',
+        choices: [
+            { value: 'one-sample', label: 'Cut to one sample (E9)' },
+            { value: 'replace', label: "Replaced by the next frame's samples" },
+        ],
+        capsaicin: 'one-sample',
+        help: "When a cell forgets after a change, its second-bounce light: cut to one sample of the old average and blended on, so a light switched off fades out of it over about 46 frames (E9, the default); or replaced by the next frame's samples, the change frame's own (made before the change) dropped. Capsaicin has no reset; with the reset off this does nothing.",
     }),
     toggle<CompareChoiceToggle>({
         kind: 'choice',

@@ -217,6 +217,16 @@ export interface RadianceCacheSettings {
      */
     cellChangeResetHistory: number;
     /**
+     * With `cellChangeReset`: what a marked cell's second-bounce (indirect) value does
+     * (TASKS P6.5b, the switch-off lag). `'one-sample'` (E9's, the default): cut to one sample
+     * of its mean, then averaged with that frame's samples (made the frame before, so before the
+     * change) and later ones; once a frame's samples fill the count again the blend's step is
+     * 1/16, and a light switched off fades out of the indirect values over about 46 frames to
+     * 5% of the step. `'replace'`: that frame's samples are dropped and the next frame's replace
+     * the value (the old mean is read until they come). Read every frame.
+     */
+    cellChangeResetIndirect: 'one-sample' | 'replace';
+    /**
      * Experiment E10 (P6.3; not Capsaicin's): where the world cache's second
      * bounce comes from with `useMultibounce` on. `'auto'` (default; lead
      * decision 2026-11-19): from the technique stacked under this one
@@ -307,6 +317,16 @@ export interface RadianceCacheSettings {
      */
     probeChangeReset: boolean;
     /**
+     * With `probeChangeReset` (TASKS P6.5b, the switch-off lag): the reset reaches the whole of the
+     * screen probes' history, not only the cells a ray reaches this frame. Where it fires, a cell
+     * no ray reached takes this frame's fill (never kept as history) instead of keeping its old
+     * light, and the off-screen probe cache's cells whose last ray crosses the change are dropped
+     * from the history gather (`ForgetCachedProbes`). Off (the default, D46): those keep the light
+     * from before the change and the gather averages it back in every frame; in dark-room a light
+     * switched off then lingers for 200-400 frames. Read every frame.
+     */
+    probeChangeResetAll: boolean;
+    /**
      * The screen probes keep their history from frame to frame (true, as Capsaicin).
      * False drops it before every frame, so each frame runs as the first does: for
      * comparing, not a product setting. The world cache keeps its cells either way.
@@ -374,6 +394,7 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     cellShadingBudget: 20000,
     cellChangeReset: true,
     cellChangeResetHistory: 0,
+    cellChangeResetIndirect: 'one-sample',
     secondBounce: 'auto',
     fallbackIndirectSampleCount: 4,
     cacheFeedback: false,
@@ -387,6 +408,7 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     rayGuidingUniformShare: 0.125,
     rayGuidingCorrection: true,
     probeChangeReset: true,
+    probeChangeResetAll: false,
     probeHistory: true,
     neuralCache: 'off',
     neural: Object.freeze({}),

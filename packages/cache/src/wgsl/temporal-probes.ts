@@ -53,6 +53,8 @@ import { CAPSAICIN_WGSL } from './capsaicin.ts';
 import {
     COUNTERS_WGSL,
     FRAME_WGSL,
+    HISTORY_CHANGES_WGSL,
+    historyChangesWgsl,
     LAYOUT,
     previousScreenWgsl,
     HISTORY_WGSL,
@@ -77,6 +79,7 @@ export const TEMPORAL_ENTRY_POINT = {
     scatter: 'ScatterScreenProbes',
     patch: 'PatchScreenProbes',
     reorder: 'ReorderScreenProbes',
+    forgetCached: 'ForgetCachedProbes',
 } as const;
 
 /** Workgroup sizes, as Capsaicin's `[numthreads]`. */
@@ -150,6 +153,8 @@ export const REPROJECT_GROUP: GPUBindGroupLayoutDescriptor = {
         storage(13, 'storage'),
         storage(14, 'read-only-storage'),
         storage(15, 'storage'),
+        // RcHistoryChanges: this frame's armed scene changes (probeChangeResetAll).
+        { binding: 16, visibility: COMPUTE, buffer: { type: 'uniform' } },
     ],
 };
 
@@ -181,6 +186,7 @@ ${RADIANCE_BACKUP_WGSL}
 // the history words).
 @group(1) @binding(14) var<storage, read> rcPreviousCellCounts: array<u32>;
 ${historyWordsWgsl(15)}
+${historyChangesWgsl(16)}
 
 // lds_ScreenProbes_Reprojection: the best pixel's score (half of distance / cell size in the
 // high 16 bits) and its lane (the low 16). One 8 x 8 probe per workgroup, so one segment.
@@ -284,7 +290,15 @@ fn ${TEMPORAL_ENTRY_POINT.reproject}(
             // Kept in the probe: a direction on the square's far edge would give cell 8 (D45).
             let remapCell = min(vec2u(rcMapToHemiOctahedronInverse(rcToProbeFrame(reprojectedDir, seedNormal)) * f32(RC_PROBE_SIZE)), vec2u(RC_PROBE_SIZE - 1u));
             let remapCellIndex = remapCell.x + remapCell.y * RC_PROBE_SIZE;
-            rcAccumulateRadiance(remapCellIndex, rcQuantizeRadiance(vec4f(probeRadiance.xyz, min(reprojectedLen, RC_LARGEST_HALF))), rcPreviousCellCounts[rcAtlasIndex(probeCell)]);
+            // probeChangeResetAll (P6.5b): the change reset reaches the probes moved here, not only the
+            // ones spawned this frame (about one tile in four): a cell whose last ray crosses a change
+            // armed this frame comes with no count, so its tile's next blend replaces it. Without it a
+            // tile blends about every fourth frame at 1/8, and the old light fades over ~30 frames a step.
+            var count = rcPreviousCellCounts[rcAtlasIndex(probeCell)];
+            if (rcFrame.probeChangeResetAll != 0u && rcCellLightingChanged(probePos, probeDirection, probeRadiance.w)) {
+                count = 0u;
+            }
+            rcAccumulateRadiance(remapCellIndex, rcQuantizeRadiance(vec4f(probeRadiance.xyz, min(reprojectedLen, RC_LARGEST_HALF))), count);
         }
     }
     workgroupBarrier();
@@ -503,6 +517,65 @@ fn ${TEMPORAL_ENTRY_POINT.reorder}(@builtin(workgroup_id) workgroup: vec3u, @bui
     // Every offset is below count when the flags and the MRU order agree, which the GPU page checks.
     if (cachedTileOffset < count) {
         rcNextCachedTileLRU[cachedTileOffset] = cachedTileIndex;
+    }
+}
+`;
+
+// ---- ForgetCachedProbes (not Capsaicin's; P6.5b, probeChangeResetAll) ------------------------------
+
+export const FORGET_CACHED_GROUP: GPUBindGroupLayoutDescriptor = {
+    label: 'radiance-cache/ForgetCachedProbes group 1',
+    entries: [
+        UNIFORM_ENTRY,
+        storage(1, 'storage'),
+        storage(2, 'read-only-storage'),
+        texture(3),
+        { binding: 17, visibility: COMPUTE, buffer: { type: 'uniform' } },
+    ],
+};
+
+/**
+ * On a frame whose scene changes are armed (the change events' epochs, as the blend's reset reads
+ * them), every cell of the off-screen probe cache whose last ray crosses a changed box is marked
+ * forgotten (its count `RC_FORGOTTEN_COUNT`), and SampleScreenProbes' gather skips it until a probe
+ * writes the tile again. Without it the cache's tiles keep the light from before a change and the
+ * gather averages them into every probe near them, frame after frame: a light switched off lingers
+ * on screen for hundreds of frames (dark-room, P6.5b). One thread per cached cell.
+ */
+export const FORGET_CACHED_WGSL = /* wgsl */ `
+${CAPSAICIN_WGSL}
+${FRAME_WGSL}
+${LINEAR_INDEX_WGSL}
+${historyWordsWgsl(1)}
+${HISTORY_WGSL}
+@group(1) @binding(2) var<storage, read> rcCachedTileIndex: array<vec4u>;
+@group(1) @binding(3) var rcCachedTileBuffer: texture_2d<f32>;
+${HISTORY_CHANGES_WGSL}
+
+@compute @workgroup_size(64)
+fn ${TEMPORAL_ENTRY_POINT.forgetCached}(@builtin(workgroup_id) workgroup: vec3u, @builtin(num_workgroups) workgroups: vec3u, @builtin(local_invocation_index) localIndex: u32) {
+    let did = rcLinearIndex(workgroup, workgroups, localIndex);
+    let slot = did / (RC_PROBE_SIZE * RC_PROBE_SIZE);
+    if (slot >= rcProbeTileCount()) {
+        return; // out of bounds
+    }
+    let cellIndex = did % (RC_PROBE_SIZE * RC_PROBE_SIZE);
+    let cell = vec2u(cellIndex % RC_PROBE_SIZE, cellIndex / RC_PROBE_SIZE);
+    let cachedCell = vec2u(slot % rcFrame.probeCount.x, slot / rcFrame.probeCount.x) * RC_PROBE_SIZE + cell;
+    let countWord = rcCachedCellCountWord(rcAtlasIndex(cachedCell));
+    if (rcHistoryWords[countWord] == RC_FORGOTTEN_COUNT) {
+        return;
+    }
+    let radiance = textureLoad(rcCachedTileBuffer, cachedCell, 0);
+    if (radiance.w < 0.0) {
+        return; // a fill: never read as history
+    }
+    let entry = rcCachedTileIndex[slot];
+    let position = bitcast<vec3f>(entry.xyz);
+    let normal = normalize(rcUnpackNormal(entry.w));
+    let direction = rcFromProbeFrame(rcMapToHemiOctahedron((vec2f(cell) + 0.5) / f32(RC_PROBE_SIZE)), normal);
+    if (rcCellLightingChanged(position, direction, radiance.w)) {
+        rcHistoryWords[countWord] = RC_FORGOTTEN_COUNT;
     }
 }
 `;
