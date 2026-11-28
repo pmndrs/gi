@@ -11,6 +11,15 @@ import { TONE_MAPPERS, type ToneMappingName } from '../core/viewer-core';
 import type { NavigationMode } from '../controls/camera-rig';
 import { TECHNIQUE_LABELS, type GiTechniqueId, type TechniqueId, type UpscaleQuality } from '../techniques/types';
 import type { DDGIPresetName } from '../../../../packages/ddgi-core/src/techniques/ddgi/presets';
+import {
+    formatMetres,
+    SPLIT_RC_LEVEL_CHOICES,
+    SPLIT_RC_LEVEL_DISTANCE_CHOICES,
+    SPLIT_RC_PROBE_CHOICES,
+    SPLIT_RC_RAY_STRIDE_CHOICES,
+    SPLIT_RC_SPACING_CHOICES,
+    type SplitRcViewerSettings,
+} from '../techniques/split-rc-settings';
 import { h } from './dom';
 import { DEFAULT_HELP, HELP, type HelpKey } from './help-text';
 import {
@@ -61,6 +70,8 @@ export interface PanelHandlers {
     onDdgiRestart(): void;
     /** The radiance cache's debug view, or null for its normal picture. */
     onRadianceCacheDebug(view: RadianceCacheScreenViewName | null): void;
+    /** Split RC's settings (each change starts it over). */
+    onSplitRcSettings(settings: SplitRcViewerSettings): void;
     /** Save the probes to a file (a download). */
     onDdgiSaveBake(): void;
     /** Load probes from a file the user picked. */
@@ -100,6 +111,7 @@ export interface PanelState {
     ddgi: DdgiPanelSettings;
     /** The radiance cache's debug view, or null. */
     radianceCacheDebug: RadianceCacheScreenViewName | null;
+    splitRc: SplitRcViewerSettings;
     probeBounces: number;
     maxProbes: number;
     vxgiBounces: number;
@@ -175,11 +187,17 @@ const STATS_LINES: ReadonlyArray<readonly [string, HelpKey]> = [
     ['adapter (CPU)', 'statsSync'],
     ['recompiles', 'statsRecompiles'],
     ['active, off, not updated yet', 'statsStates'],
+    ['Split radiance cascades', 'statsSplitRc'],
 ];
 
 /** Every technique, in the order the selectors list them. */
-const WIPE_CHOICES: readonly TechniqueId[] = ['ddgi', 'rc', 'lpg', 'vxgi', 'none', 'cycles'];
-const GI_CHOICES: readonly GiTechniqueId[] = ['ddgi', 'rc', 'lpg', 'vxgi'];
+const WIPE_CHOICES: readonly TechniqueId[] = ['ddgi', 'rc', 'split-rc', 'lpg', 'vxgi', 'none', 'cycles'];
+const GI_CHOICES: readonly GiTechniqueId[] = ['ddgi', 'rc', 'split-rc', 'lpg', 'vxgi'];
+
+/** Split RC's pixels per ray, by the side of the block of pixels that traces one ray. */
+function rayStrideLabel(stride: number): string {
+    return stride === 1 ? '1 (one ray a pixel, the paper)' : `${stride * stride} (one ray per ${stride} × ${stride} pixels)`;
+}
 
 /** The budget slider's step, in milliseconds. */
 const BUDGET_STEP_MS = 0.25;
@@ -244,6 +262,13 @@ export class Panel {
     private readonly vxgiSettings = h('div', { className: 'group' });
     private readonly radianceCacheSettings = h('div', { className: 'group' });
     private readonly radianceCacheView = h('select');
+    private readonly splitRcSettings = h('div', { className: 'group' });
+    private readonly splitRcSpacing = h('select');
+    private readonly splitRcProbes = h('select');
+    private readonly splitRcReach = h('select');
+    private readonly splitRcLevels = h('select');
+    private readonly splitRcStride = h('select');
+    private readonly splitRcBounce = h('input', { type: 'checkbox' });
     private readonly vxgiBounces = h('select');
     private readonly status = h('div', { className: 'status' });
     /** The file picker behind "Load probes from a file" (hidden; the button opens it). */
@@ -288,6 +313,11 @@ export class Panel {
         }
         for (const [view, label] of Object.entries(SCREEN_VIEW_LABELS)) this.screenView.append(h('option', { value: view, text: label }));
         for (const [view, label] of Object.entries(RADIANCE_CACHE_VIEW_LABELS)) this.radianceCacheView.append(h('option', { value: view, text: label }));
+        for (const spacing of SPLIT_RC_SPACING_CHOICES) this.splitRcSpacing.append(h('option', { value: spacing, text: formatMetres(spacing) }));
+        for (const probes of SPLIT_RC_PROBE_CHOICES) this.splitRcProbes.append(h('option', { value: probes, text: `up to ${probes.toLocaleString('en')}` }));
+        for (const reach of SPLIT_RC_LEVEL_DISTANCE_CHOICES) this.splitRcReach.append(h('option', { value: reach, text: formatMetres(reach) }));
+        for (const levels of SPLIT_RC_LEVEL_CHOICES) this.splitRcLevels.append(h('option', { value: levels, text: `${levels}` }));
+        for (const stride of SPLIT_RC_RAY_STRIDE_CHOICES) this.splitRcStride.append(h('option', { value: stride, text: rayStrideLabel(stride) }));
         for (const [name, label] of Object.entries(PRESET_LABELS)) this.preset.append(h('option', { value: name, text: label }));
         for (const [choice, label] of Object.entries(PROBE_COLOR_LABELS)) this.probeColor.append(h('option', { value: choice, text: label }));
         for (const [choice, label] of Object.entries(ATLAS_LABELS)) this.atlas.append(h('option', { value: choice, text: label }));
@@ -441,6 +471,25 @@ export class Panel {
         this.vxgiSettings.append(h('div', { className: 'label', text: 'Bounces' }), this.vxgiBounces);
         withHelp(this.radianceCacheView, 'rcScreenView');
         this.radianceCacheSettings.append(withHelp(h('div', { className: 'label', text: 'Debug view' }), 'rcScreenView'), this.radianceCacheView);
+        withHelp(this.splitRcSpacing, 'splitRcSpacing');
+        withHelp(this.splitRcProbes, 'splitRcProbes');
+        withHelp(this.splitRcReach, 'splitRcReach');
+        withHelp(this.splitRcLevels, 'splitRcLevels');
+        withHelp(this.splitRcStride, 'splitRcStride');
+        this.splitRcSettings.append(
+            withHelp(h('p', { className: 'muted small', text: 'Each change starts Split RC over.' }), 'splitRcRestart'),
+            withHelp(h('div', { className: 'label', text: 'Probe spacing near the camera' }), 'splitRcSpacing'),
+            this.splitRcSpacing,
+            withHelp(h('div', { className: 'label', text: 'Probes (finest cascade)' }), 'splitRcProbes'),
+            this.splitRcProbes,
+            withHelp(h('div', { className: 'label', text: 'Finest detail reaches' }), 'splitRcReach'),
+            this.splitRcReach,
+            withHelp(h('div', { className: 'label', text: 'Levels of detail' }), 'splitRcLevels'),
+            this.splitRcLevels,
+            withHelp(h('div', { className: 'label', text: 'Pixels per ray' }), 'splitRcStride'),
+            this.splitRcStride,
+            withHelp(h('label', { className: 'inline' }, this.splitRcBounce, ' Second bounce'), 'splitRcBounce'),
+        );
         return h(
             'section',
             {},
@@ -456,6 +505,7 @@ export class Panel {
             this.techniqueSelect,
             this.ddgiSettings,
             this.radianceCacheSettings,
+            this.splitRcSettings,
             this.probeSettings,
             this.vxgiSettings,
             this.status,
@@ -575,6 +625,18 @@ export class Panel {
             const view = this.radianceCacheView.value;
             handlers.onRadianceCacheDebug(view === 'none' ? null : (view as RadianceCacheScreenViewName));
         });
+        const splitRcChanged = () =>
+            handlers.onSplitRcSettings({
+                spacing: Number(this.splitRcSpacing.value),
+                maxProbes: Number(this.splitRcProbes.value),
+                levelDistance: Number(this.splitRcReach.value),
+                levels: Number(this.splitRcLevels.value),
+                rayStride: Number(this.splitRcStride.value),
+                secondBounce: this.splitRcBounce.checked,
+            });
+        for (const control of [this.splitRcSpacing, this.splitRcProbes, this.splitRcReach, this.splitRcLevels, this.splitRcStride, this.splitRcBounce]) {
+            control.addEventListener('change', splitRcChanged);
+        }
         const wipeChanged = () =>
             handlers.onWipe(this.wipeToggle.checked, this.wipeLeft.value as TechniqueId, this.wipeRight.value as TechniqueId);
         this.wipeToggle.addEventListener('change', wipeChanged);
@@ -690,6 +752,12 @@ export class Panel {
         this.probeBudget.value = String(state.maxProbes);
         this.vxgiBounces.value = String(state.vxgiBounces);
         this.radianceCacheView.value = state.radianceCacheDebug ?? 'none';
+        this.splitRcSpacing.value = String(state.splitRc.spacing);
+        this.splitRcProbes.value = String(state.splitRc.maxProbes);
+        this.splitRcReach.value = String(state.splitRc.levelDistance);
+        this.splitRcLevels.value = String(state.splitRc.levels);
+        this.splitRcStride.value = String(state.splitRc.rayStride);
+        this.splitRcBounce.checked = state.splitRc.secondBounce;
         this.wipeToggle.checked = state.wipe !== null;
         this.wipeLeft.value = state.wipe?.left ?? 'ddgi';
         this.wipeRight.value = state.wipe?.right ?? 'cycles';
@@ -708,6 +776,7 @@ export class Panel {
         this.probeSettings.hidden = !(giShown && onScreen.includes('lpg'));
         this.vxgiSettings.hidden = !(giShown && onScreen.includes('vxgi'));
         this.radianceCacheSettings.hidden = !(giShown && onScreen.includes('rc'));
+        this.splitRcSettings.hidden = !(giShown && onScreen.includes('split-rc'));
         this.techniqueSelect.disabled = state.wipe !== null;
         this.wipeLeft.disabled = state.wipe === null;
         this.wipeRight.disabled = state.wipe === null;

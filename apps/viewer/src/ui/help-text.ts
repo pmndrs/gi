@@ -24,7 +24,7 @@ export const HELP = {
     giOnly:
         "Only the indirect light (the GI), with the direct sun and lamps hidden. Use it to see what the GI technique alone contributes, and where DDGI's noise is: without the steady direct light on top, any flicker is easier to see. Surfaces still show their colour, and glowing surfaces still glow.",
     technique:
-        'Which global illumination technique to use. DDGI is ours: probes in a grid, each tracing rays every frame, so light, sky and moving things update live. The other two come from three.js and are the baselines DDGI has to beat. Light probe grid: light stored at points in the scene, baked once. VXGI: a voxel copy of the scene traced live every frame. All get the same lights, sky and exposure, at full physical strength, so the comparison is fair.',
+        'Which global illumination technique to use. DDGI is ours: probes in a grid, each tracing rays every frame, so light, sky and moving things update live. The radiance cache and Split radiance cascades are ours too, and work from what the picture shows: they place probes on the visible surfaces each frame. The light probe grid and VXGI come from three.js and are the baselines DDGI has to beat. Light probe grid: light stored at points in the scene, baked once. VXGI: a voxel copy of the scene traced live every frame. All get the same lights, sky and exposure, at full physical strength, so the comparison is fair.',
     ddgiPreset:
         "A ready-made set of DDGI settings. High is the default: 256 rays per probe, the finest probe tiles, 2 ms a frame and full-size textures for GI. Medium and Low trace fewer rays per probe (192 and 128), keep coarser tiles for what each probe can see (so thin walls and small gaps blur a little more), start with a smaller update budget (1.5 and 1 ms; the slider below moves to it), and Low keeps GI's copy of the textures at a quarter of the size. Low is meant for laptops without a graphics card, tablets and phones. Changing it starts DDGI over (a few seconds): rays and tile sizes decide how big DDGI's buffers are, so they can only change at a fresh start. The probe spacing stays the scene's own.",
     ddgiBudget:
@@ -136,6 +136,23 @@ export const HELP = {
         "The picked region's brightness frame by frame after the step (frame 1 is the jump's own frame). Grey dashed: before the step; white: settled; the shaded band is within 5% of settled. Orange line: the first frame that changed by more than 1%; green line: the first frame within 5% of settled.",
     meterSaveCsv:
         "Saves the measurement as a CSV file: one row per frame (frame, milliseconds since the step, the region's brightness, its change from before and its distance from settled, probes updated), with the marks and how it was measured at the top.",
+
+    // Split radiance cascades (SRC.5d): docs/radiance-cascades/SPEC.md, "Settings".
+    splitRcRestart:
+        "Split radiance cascades keeps probes only where the picture shows a surface, in four cascades: each one has probes twice as far apart that look four times as far, in four times as many directions. Its settings decide how much memory it takes, so changing one starts it over: the light fills in again from nothing for a second or so.",
+    splitRcSpacing:
+        'How far apart the finest probes are near the camera. Further away every level of detail doubles it. Smaller shows smaller shadows and corners in the bounced light but needs more probes; if the probes run out, distant parts of the picture go dark. 6.25 cm is the paper\'s.',
+    splitRcProbes:
+        "The most probes the finest cascade can hold (each further cascade holds about a third as many). More takes more memory: at 32,768 Split RC holds about 320 MB for a 1280 × 720 picture, half of it the probes' history. Too few and parts of the picture get no light; the scenes we tried used under three quarters of 32,768 at their first camera view.",
+    splitRcReach:
+        "How far from the camera the finest probes reach. Beyond it each level of detail has probes twice as far apart. A reach of 4 m (the paper's) keeps the finest probes on what is close; together with the spacing it must stay under 510 probe spacings across.",
+    splitRcLevels: 'How many levels of detail there are, each reaching twice as far as the one before. Surfaces beyond the last level get no bounced light.',
+    splitRcStride:
+        'How many pixels share one ray each frame. One ray a pixel is the paper\'s and the best; 4 (2 × 2 pixels) traces a quarter of the rays and is much faster, at the cost of more noise and slower settling.',
+    splitRcBounce:
+        "Adds light that bounced more than once. It traces a second ray for every first one, so it costs about twice as much. Off by default, as in the paper.",
+    statsSplitRc:
+        "Split radiance cascades' numbers: the rays it traces a frame at most, how many probes each cascade can hold, and the GPU memory it holds. The GPU time of its passes is not shown yet: they run after the GPU timer has been read.",
 
     // The radiance cache's compare toggles (RC4.5): each toggle's own help is in its registry entry
     // (packages/ddgi-core/src/techniques/radiance-cache/compare-toggles.ts).
