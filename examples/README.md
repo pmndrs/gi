@@ -42,7 +42,7 @@ Every page has an explainer panel, top left: what you're seeing, how it works, w
 
 | # | Example | Shows |
 | --- | --- | --- |
-| X3 | **Balls in the courtyard** (`together/x3-courtyard-balls`) | Big glowing and PBR balls tossed into Sponza's atrium, bouncing and rolling until they settle (right-click throws another), under DDGI or one of three radiance-cache variants, switched live. Sponza is Crytek's model from Khronos's glTF samples, loaded from GitHub at run time (the site doesn't ship it); offline, the procedural courtyard. A chart of the picture's brightness marks each throw. |
+| X3 | **Balls in the courtyard** (`together/x3-courtyard-balls`) | Big glowing and PBR balls tossed into Sponza's atrium, bouncing and rolling until they settle (right-click throws another), under DDGI or one of three radiance-cache variants, switched live. Sponza is Intel's New Sponza with its curtains, in a 26.6 MB compressed copy the site serves (`public/assets/sponza/`, CC BY 4.0 with Intel's preface; `tools/assets/sponza-web.ts` rebuilds it); if it can't load, the procedural courtyard. A chart of the picture's brightness marks each throw. |
 
 ### Split Radiance Cascades (`cascades/`)
 
