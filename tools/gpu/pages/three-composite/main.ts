@@ -37,7 +37,19 @@
  *    - `environment`: a `scene.environment` (a flat grey equirect), so the
  *      environment-diffuse workaround and per-pixel coverage run in both
  *      paths.
- * 5. **`ddgi()` on a host's own textures** (issue #95), on
+ * 5. **An environment node keeps its diffuse light outside the volume**
+ *    (issue #94), on `cornell-box-point`: the scene is lit through
+ *    `scene.environmentNode` (a constant radiance), with `scene.environment`
+ *    left null, as `@pmndrs/reflections`' `reflectionProbes()` does. A sphere
+ *    stands 3 m in front of the box, outside GI's volume, where coverage is
+ *    0. GI must count the node as environment light, or coverage is never
+ *    computed, reads 1 everywhere, and the workaround removes the
+ *    environment's diffuse light from the sphere too. Checked on the
+ *    sphere's pixels: the image with GI against the image with the GI light
+ *    at intensity 0, per fragment and through the composite (the same match
+ *    bar), and the environment must give the sphere a real share of its
+ *    light. The whole image also goes through the match of case 1.
+ * 6. **`ddgi()` on a host's own textures** (issue #95), on
  *    `cornell-box-point`: the scene drawn by `renderer.render` into a render
  *    target of the host's own (colour, `giAlbedo`, normal and depth; the MRT
  *    prepared by `prepareGIAlbedoOutput`, the render marked through
@@ -65,7 +77,7 @@ import {
     type Node,
     type NodeFrame,
 } from 'three/webgpu';
-import { builtinAOContext, float, mrt, normalView, output, packNormalToRGB } from 'three/tsl';
+import { builtinAOContext, float, mrt, normalView, output, packNormalToRGB, vec3 } from 'three/tsl';
 import { LightProbeGrid } from 'three/addons/lighting/LightProbeGrid.js';
 import { assert } from '../../client.ts';
 import { ddgi, giAlbedo, giCompositeContext, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT, prepareGIAlbedoOutput } from '../../../../packages/three/src/composite.ts';
@@ -91,6 +103,9 @@ const MEAN_BAR = 0.005;
 const P95_BAR = 0.02;
 /** The opacity-1 sphere must take at least this share of its light from GI, or the check says nothing. */
 const MIN_SPHERE_GI_SHARE = 0.02;
+/** Case 5: the radiance of the constant environment node, and the least share of the outside sphere's light it must give. */
+const ENVIRONMENT_NODE_RADIANCE = 1;
+const MIN_OUTSIDE_ENVIRONMENT_SHARE = 0.2;
 /** Render-time check: frames from an empty field, every probe each frame. */
 const RENDER_TIME_FRAMES = 4;
 
@@ -316,7 +331,72 @@ class QueueLog {
     }
 }
 
-/** Case 5 (file comment): the composite on textures a host drew itself, against the composite on three's pass. */
+interface OutsideVolumeReport {
+    /** Whether GI worked out coverage per pixel (it must, with an environment node). */
+    readonly computesCoverage: boolean;
+    /** The sphere's pixels, GI per fragment against the GI light at intensity 0. */
+    readonly perFragment: MatchStatistics;
+    /** The same pixels, the composite against the GI light at intensity 0. */
+    readonly composite: MatchStatistics;
+    /** The environment's share of the sphere's light: 1 - (without the node) / (with it), GI off in both. */
+    readonly environmentShare: number;
+}
+
+/** Mean luminance of `pixels` over `mask`. */
+function maskedMean(pixels: Float32Array, mask: Uint8Array): number {
+    let sum = 0;
+    let count = 0;
+    for (let pixel = 0; pixel < mask.length; pixel++) {
+        if (!mask[pixel]) continue;
+        sum += 0.2126 * pixels[pixel * 4] + 0.7152 * pixels[pixel * 4 + 1] + 0.0722 * pixels[pixel * 4 + 2];
+        count++;
+    }
+    return count > 0 ? sum / count : 0;
+}
+
+/** Case 5 (file comment): `scene.environmentNode`, and a sphere outside the volume that must keep its diffuse light. */
+async function outsideVolumeCheck(context: ThreePageContext): Promise<{ match: MatchStatistics; report: OutsideVolumeReport }> {
+    // 3.3 m in front of the volume's front face (z = 5.7), where coverage has long faded to 0 (it fades within one 0.5 m spacing).
+    const outside = new Mesh(new SphereGeometry(0.6, 48, 24), new MeshStandardMaterial({ color: 0xd0d0d0, roughness: 1 }));
+    outside.name = 'sphere outside the volume';
+    outside.position.set(2.78, 1.9, 9.0);
+    outside.userData.giContributes = false;
+    const { stats, scene, routes, reader } = await matchScene(context, 'cornell-box-point', 'environmentNode match', async (loaded) => {
+        loaded.scene.environmentNode = vec3(ENVIRONMENT_NODE_RADIANCE);
+        loaded.scene.add(outside);
+        resync(loaded);
+        context.log(`environmentNode: a constant scene.environmentNode, scene.environment ${loaded.scene.environment}; GI computes coverage per pixel: ${loaded.threeGI.light.computeCoverage}`);
+        return {};
+    });
+    const light = scene.threeGI.light;
+    const perFragmentNode = routes.perFragmentPass as unknown as Node;
+    const withGI = await reader.read(perFragmentNode);
+    const mask = await coveredBy(outside, routes, reader, withGI);
+    const composite = await reader.read(routes.composite as unknown as Node);
+    const intensity = light.intensity;
+    light.intensity = 0;
+    const giOff = await reader.read(perFragmentNode);
+    // Without the node (and GI still off): what the sphere gets from the point light alone.
+    scene.scene.environmentNode = null;
+    await reader.warm(perFragmentNode);
+    const noEnvironment = await reader.read(perFragmentNode);
+    light.intensity = intensity;
+
+    const black = new Float32Array(withGI.length);
+    const report: OutsideVolumeReport = {
+        computesCoverage: light.computeCoverage,
+        perFragment: matchStatistics(giOff, withGI, black, mask),
+        composite: matchStatistics(giOff, composite, black, mask),
+        environmentShare: 1 - maskedMean(noEnvironment, mask) / maskedMean(giOff, mask),
+    };
+    context.log(formatMatch('sphere outside the volume, GI per fragment against GI off', report.perFragment));
+    context.log(formatMatch('sphere outside the volume, the composite against GI off', report.composite));
+    context.log(`sphere outside the volume: the environment node gives ${(report.environmentShare * 100).toFixed(1)}% of its light`);
+    reader.dispose();
+    scene.threeGI.dispose();
+    scene.platform.dispose();
+    return { match: stats, report };
+/** Case 6 (file comment): the composite on textures a host drew itself, against the composite on three's pass. */
 async function textureFormCheck(context: ThreePageContext): Promise<MatchStatistics> {
     const { renderer } = context;
     const scene = await loadCompositeScene(context.device, 'cornell-box-point', { ...SHOT_SIZE, giFrames: GI_FRAMES, probesPerFrame: PROBES_PER_FRAME, log: context.log });
@@ -480,6 +560,10 @@ await runThreePage(
             scene.threeGI.dispose();
             scene.platform.dispose();
         }
+        const outsideVolume = await outsideVolumeCheck(context);
+        matches.environmentNode = outsideVolume.match;
+        data.match = matches;
+        data.outsideVolume = outsideVolume.report;
         matches['texture form'] = await textureFormCheck(context);
         data.match = matches;
         data.renderTimeUpdate = await renderTimeCheck(context);
@@ -491,6 +575,20 @@ await runThreePage(
             assert(Math.abs(stats.giShare) > 0.05, `${sceneId}: GI changes the light by only ${(stats.giShare * 100).toFixed(2)}%, too little for the check to mean anything`);
             assert(stats.meanRelative <= MEAN_BAR, `${sceneId}: composite against per fragment, mean ${(stats.meanRelative * 100).toFixed(3)}% > ${MEAN_BAR * 100}%`);
             assert(stats.p95Relative <= P95_BAR, `${sceneId}: composite against per fragment, p95 ${(stats.p95Relative * 100).toFixed(3)}% > ${P95_BAR * 100}%`);
+        }
+        const outside = outsideVolume.report;
+        assert(outside.computesCoverage, 'environmentNode: GI does not compute coverage, so the environment-diffuse workaround applies everywhere');
+        assert(outside.perFragment.pixels > 1000, 'the sphere outside the volume covers too few pixels');
+        assert(
+            outside.environmentShare >= MIN_OUTSIDE_ENVIRONMENT_SHARE,
+            `the environment node gives the sphere outside the volume only ${(outside.environmentShare * 100).toFixed(1)}% of its light, too little for the check to mean anything`,
+        );
+        for (const [name, sphere] of [
+            ['per fragment', outside.perFragment],
+            ['the composite', outside.composite],
+        ] as const) {
+            assert(sphere.meanRelative <= MEAN_BAR, `the sphere outside the volume, ${name}: GI changes it by a mean of ${(sphere.meanRelative * 100).toFixed(3)}% > ${MEAN_BAR * 100}% (the environment's diffuse light must stay)`);
+            assert(sphere.p95Relative <= P95_BAR, `the sphere outside the volume, ${name}: p95 ${(sphere.p95Relative * 100).toFixed(3)}% > ${P95_BAR * 100}%`);
         }
         const transparent = data.transparent as TransparentReport;
         assert(transparent.opaqueSphere.pixels > 1000, 'the opacity-1 sphere covers too few pixels');
