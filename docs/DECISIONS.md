@@ -2,6 +2,31 @@
 
 Settled choices, newest first. Each entry is short: the decision, why, and what would make us revisit it. Changing a threshold or target counts as a decision and goes here.
 
+## 2026-11-30
+
+- **`worldCache: 'auto'` picks the world cache by the stack; it ships as a setting, and the default stays the GI-1.2 grid until Dennis says to switch** (TASKS P6.7, pmndrs/gi#103). `'auto'` is resolved at `prepare`: the GI-1.2 hash grid when a technique with a world-space irradiance field (DDGI) is stacked under the cache, SHaRC when nothing is. `cache.worldCacheInUse` says which runs, and the viewer's compare section shows it ("World cache in use"; choice "By the stack" under `rcworld`). Stacking or unstacking a volume after `prepare` keeps the cache that was made and warns once, until the next `prepare`.
+  - *Accuracy against Cycles* (`radiance-cache-accuracy`, RTX 3060, 1920 × 1080, GI term averaged over 60 frames; bias / mean 8 × 8 error, relative):
+
+    | View | Grid alone (today's default with no volume) | `'auto'` alone (SHaRC) | `'auto'` over DDGI (the grid, 256 probes a frame) |
+    | --- | --- | --- | --- |
+    | Cornell point, front | −25% / 26% | −4% / 8% | −1% / 6% |
+    | Cornell point, from the red wall | −24% / 25% | 0% / 7% | +3% / 7% |
+    | Cornell point, diagonal | −23% / 24% | −4% / 5% | −1% / 4% |
+    | Cornell emissive, front | −49% / 50% | −5% / 11% | −2% / 10% |
+    | Two-room, lit room | −44% / 44% | −7% / 7% | −1% / 2% |
+    | Two-room, through the doorway | −44% / 44% | −7% / 7% | −1% / 2% |
+    | Two-room, dark room | −59% / 59% | −12% / 12% | 0% / 4% |
+    | Sponza, colonnade | −7% / 13% | −6% / 13% | −3% / 12% |
+    | Bistro interior, dining room | −5% / 15% | −4% / 14% | −1% / 15% |
+    | Bistro interior, bar | −7% / 16% | −6% / 15% | −4% / 16% |
+    | Bistro exterior, street | −7% / 15% | −6% / 14% | −4% / 14% |
+    | Bistro exterior, across the street | +98% / 122% | +100% / 121% | +103% / 121% |
+
+    The last view is twice too bright in all three, so it isn't the world cache's doing; not looked into here.
+  - *Recommendation:* make `'auto'` the default. Over a volume it is today's default exactly (the grid with DDGI's bounce). With no volume it swaps a cache that reads 23-59% dark in closed rooms for one that reads 0-12% dark, at 56 MiB instead of about 1 GiB, and changes nothing in the open scenes. This is what the 2026-11-28 entry already says ("With no volume, SHaRC becomes the default world cache"); the task for this change was to ship it as a setting and ask first, so the default is unchanged here.
+  - *What the switch would change for a host:* a cache made with no volume gets SHaRC's settings (`sharc`), not the `hashGridCache*` ones; `cellShading`, `secondBounce`, `cacheFeedback` and the neural tail apply to the grid only and do nothing there (the tail warns). Hosts that set `worldCache` by name are unaffected.
+  - *Revisit if:* SHaRC's history under a moving camera or light looks worse than the grid's by eye (P6.5 measured it, nobody has judged it in the viewer with this setting), or the Mac disagrees.
+
 ## 2026-11-29
 
 - **Split RC tells the platform the size of its largest buffer, and no storage-buffer count** (the lead, 2026-11-29, when main's `limits` reached this branch; Dennis's to reverse). Main's contract lets a technique declare the device limits it needs: the host reads them from `gi.limitNeeds`, and `prepare` throws a `GILimitError` on a device below one. `SplitRcTechnique` declares `maxStorageBufferBindingSize` and `maxBufferSize` as the bytes of the largest buffer its settings make (`splitRcLargestBufferBytes`: the history, 157 MiB at the default settings), because without that the technique can't run. It declares no `maxStorageBuffersPerShaderStage`. *Why:* every pass fits WebGPU's default of 8 on the separate passes, and the fused kernel's 9 (the entry below) is a faster path the technique takes only where the device allows it. A declared 9 would turn that fallback into an error on a device with 8, such as one three.js makes itself. A host that makes its device with the platform's `requiredLimits` gets the adapter's most (10 on Apple silicon) and so the fused kernel. *Checked by* `packages/gi/test/storage-buffers.test.ts`: Split RC's pipelines are counted three ways, the path taken at 8, 9 and 10 buffers, and the declared size against the buffers the solver makes. *Not declared:* the rays' buffers, which follow the screen's size and are checked when a frame needs them. *Revisit if:* the platform gains a way to say "would like" beside "needs", or the separate passes are removed.
