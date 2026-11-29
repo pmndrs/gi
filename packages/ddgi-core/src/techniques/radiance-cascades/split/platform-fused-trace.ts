@@ -192,8 +192,7 @@ export class SplitRcPlatformFusedTrace implements SplitRcFusedTrace {
 
     private constructor(
         private readonly device: GPUDevice,
-        /** The kernel, for tests that compile it and for timing. */
-        readonly kernel: ComputeKernel,
+        private readonly kernel: ComputeKernel,
         private readonly probes: SplitRcProbes,
         private readonly rays: SplitRcRays,
         private readonly binSums: GPUBuffer,

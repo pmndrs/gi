@@ -20,7 +20,7 @@
  *    section 5). With the second bounce on, the rays that start at last
  *    frame's hits add themselves the same way, in a pass of their own.
  *
- * How a ray adds itself is one piece of WGSL, `splitRcDepositWgsl`, that
+ * How a ray adds itself is one piece of WGSL, `SPLIT_RC_DEPOSIT_WGSL`, that
  * the passes of step 2 and the platform's fused trace-and-deposit kernel
  * (`platform-fused-trace.ts`) both include: on that path the kernel that
  * traces a ray deposits it, and the passes of step 2 are not compiled.

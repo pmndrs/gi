@@ -24,7 +24,7 @@ export interface SplitRcFrameStats {
 /** What each path does, in a few words for the box. */
 const TRACE_PATH_TEXT = {
     fused: 'one pass traces and adds each ray',
-    separate: 'separate passes (the GPU allows too few buffers for one)',
+    separate: 'separate passes trace and add each ray',
 } as const;
 
 /** The technique's counter names (`SplitRcTechnique.counters`). */

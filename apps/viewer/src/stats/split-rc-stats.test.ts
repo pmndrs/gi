@@ -29,6 +29,6 @@ describe('Split RC stats lines', () => {
     it('says which path traces the rays', () => {
         const line = (tracePath: 'fused' | 'separate') => splitRcStatsLines({ counters: {}, memoryBytes: 0, tracePath }).find((entry) => entry.text.startsWith('  rays  '))?.text;
         expect(line('fused')).toBe('  rays            one pass traces and adds each ray');
-        expect(line('separate')).toBe('  rays            separate passes (the GPU allows too few buffers for one)');
+        expect(line('separate')).toBe('  rays            separate passes trace and add each ray');
     });
 });

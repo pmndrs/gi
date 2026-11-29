@@ -2,11 +2,11 @@
  * Split Radiance Cascades as a technique on the GI platform
  * (`platform/contract/technique.ts`).
  *
- * The solver (`SplitRadianceCascades`, `solver.ts`) is unchanged. This wraps
- * it: the platform's tracer, sky, lights and textured hit shading trace its
- * rays, the host's depth becomes the world positions it reads
- * (`positions.ts`), and its irradiance is handed to renderers through a
- * shading module (`technique-shading.ts`).
+ * This wraps the solver (`SplitRadianceCascades`, `solver.ts`): the
+ * platform's tracer, sky, lights and textured hit shading trace its rays,
+ * the host's depth becomes the world positions it reads (`positions.ts`),
+ * and its irradiance is handed to renderers through a shading module
+ * (`technique-shading.ts`).
  *
  * The rays are traced on one of two paths, the same light either way:
  * - **fused** (`platform-fused-trace.ts`): one kernel traces each ray,

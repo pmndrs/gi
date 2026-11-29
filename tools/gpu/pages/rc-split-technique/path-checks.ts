@@ -26,8 +26,11 @@
  *    limits; and the fused solver's rays and sources still the separate
  *    one's.
  * 2. **Bounce on, two frames after a reset:** each lane's result within
- *    `BOUNCE_RESULT_TOLERANCE`. The second frame's rays from last frame's
- *    hits are each path's own, made from its own lanes.
+ *    `BOUNCE_RESULT_TOLERANCE`, and the histories as in 1, the radiance sums
+ *    with that tolerance a ray. The second frame's rays from last frame's
+ *    hits are each path's own, made from its own lanes and deposited by its
+ *    own code for such rays; the first frame's results being the same on
+ *    both paths, so are those rays, and so are the counts they leave.
  */
 
 import type { SceneApi } from '../../../../packages/ddgi-core/src/platform/contract/scene.ts';
@@ -97,10 +100,12 @@ const ABSOLUTE_FLOOR = 1e-7;
  * atomic adds land, which differs between runs. Each order's sum is within
  * (n - 1) unit roundoffs of the exact sum, relative to it, so two orders'
  * are within twice that of each other; each ray's own radiance may differ
- * by `RAY_RESULT_TOLERANCE` besides.
+ * by `rayTolerance` besides (the per-ray limit of the case compared). After
+ * a second frame the sum also holds the first frame's, shrunk by the decay:
+ * the same factor on both paths, so the bound carries over.
  */
-function historyBound(rays: number, sum: number): number {
-    return (2 * Math.max(rays - 1, 0) * UNIT_ROUNDOFF + RAY_RESULT_TOLERANCE) * sum + ABSOLUTE_FLOOR;
+function historyBound(rays: number, sum: number, rayTolerance: number): number {
+    return (2 * Math.max(rays - 1, 0) * UNIT_ROUNDOFF + rayTolerance) * sum + ABSOLUTE_FLOOR;
 }
 
 function describeScene(scene: SceneApi): void {
@@ -251,10 +256,11 @@ function compareResults(what: string, separate: LaneData, fused: LaneData, radia
  * The two solvers' probes and histories, probe by probe by key: the same
  * probes in every cascade, every probe's count of the frame's rays and every
  * direction's `rays` and `passed` exactly equal, and every radiance sum
- * within `historyBound`. With `exact` false nothing is asserted: the
- * differences, and the probes only one path has, are counted and reported.
+ * within `historyBound` for `rayTolerance`. The counts are whole numbers of
+ * adds of 1, shrunk by the same decay on both paths, so they are equal
+ * exactly after any number of frames.
  */
-function compareHistories(what: string, solvers: { separate: SplitRadianceCascades; fused: SplitRadianceCascades }, states: { separate: StoreState; fused: StoreState }, sums: { separate: Float32Array; fused: Float32Array }, exact: boolean) {
+function compareHistories(what: string, solvers: { separate: SplitRadianceCascades; fused: SplitRadianceCascades }, states: { separate: StoreState; fused: StoreState }, sums: { separate: Float32Array; fused: Float32Array }, rayTolerance: number) {
     const { layout } = solvers.separate.probes;
     const mismatches = new Mismatches();
     const sumFloats = BIN_SUMS_BYTES / 4;
@@ -269,7 +275,7 @@ function compareHistories(what: string, solvers: { separate: SplitRadianceCascad
         const slotsA = slotsByKey(states.separate.cascades[cascade]);
         const slotsB = slotsByKey(states.fused.cascades[cascade]);
         const sameKeys = slotsA.size === slotsB.size && [...slotsA.keys()].every((key) => slotsB.has(key));
-        if (exact) assert(sameKeys, `${what}: cascade ${cascade} has ${slotsA.size} probes on the separate path and ${slotsB.size} on the fused, not all the same keys`);
+        assert(sameKeys, `${what}: cascade ${cascade} has ${slotsA.size} probes on the separate path and ${slotsB.size} on the fused, not all the same keys`);
         probesOnOnePathOnly += [...slotsA.keys()].filter((key) => !slotsB.has(key)).length + [...slotsB.keys()].filter((key) => !slotsA.has(key)).length;
         for (const [key, slotA] of slotsA) {
             const slotB = slotsB.get(key);
@@ -279,7 +285,7 @@ function compareHistories(what: string, solvers: { separate: SplitRadianceCascad
             const frameRaysB = states.fused.cascades[cascade].record(slotB).frameRays;
             if (frameRaysA > 0) probesWithRays += 1;
             if (frameRaysA !== frameRaysB) countDifferences += 1;
-            if (exact) mismatches.expect(frameRaysA === frameRaysB, () => `cascade ${cascade} probe ${key}: ${frameRaysA} rays this frame against ${frameRaysB}`);
+            mismatches.expect(frameRaysA === frameRaysB, () => `cascade ${cascade} probe ${key}: ${frameRaysA} rays this frame against ${frameRaysB}`);
             for (let bin = 0; bin < bins; bin++) {
                 const a = (binOffset + slotA * bins + bin) * sumFloats;
                 const b = (binOffset + slotB * bins + bin) * sumFloats;
@@ -289,25 +295,23 @@ function compareHistories(what: string, solvers: { separate: SplitRadianceCascad
                 const passedB = sums.fused[b + BIN_SUMS_FLOAT.passed];
                 if (raysA > 0) directionsWithRays += 1;
                 if (raysA !== raysB || passedA !== passedB) countDifferences += 1;
-                if (exact) {
-                    mismatches.expect(raysA === raysB, () => `cascade ${cascade} probe ${key} direction ${bin}: rays ${raysA} against ${raysB}`);
-                    mismatches.expect(passedA === passedB, () => `cascade ${cascade} probe ${key} direction ${bin}: passed ${passedA} against ${passedB}`);
-                }
+                mismatches.expect(raysA === raysB, () => `cascade ${cascade} probe ${key} direction ${bin}: rays ${raysA} against ${raysB}`);
+                mismatches.expect(passedA === passedB, () => `cascade ${cascade} probe ${key} direction ${bin}: passed ${passedA} against ${passedB}`);
                 for (let channel = 0; channel < 3; channel++) {
                     const radianceA = sums.separate[a + BIN_SUMS_FLOAT.radiance + channel];
                     const radianceB = sums.fused[b + BIN_SUMS_FLOAT.radiance + channel];
                     const difference = Math.abs(radianceA - radianceB);
                     const scale = Math.max(radianceA, radianceB);
-                    const bound = historyBound(Math.max(raysA, raysB), scale);
+                    const bound = historyBound(Math.max(raysA, raysB), scale, rayTolerance);
                     largestRadianceExcess = Math.max(largestRadianceExcess, difference / bound);
                     if (scale > 0) largestRadianceRelative = Math.max(largestRadianceRelative, difference / scale);
-                    if (exact) mismatches.expect(difference <= bound, () => `cascade ${cascade} probe ${key} direction ${bin} radiance ${channel}: ${radianceA} against ${radianceB} (bound ${bound})`);
+                    mismatches.expect(difference <= bound, () => `cascade ${cascade} probe ${key} direction ${bin} radiance ${channel}: ${radianceA} against ${radianceB} (bound ${bound})`);
                 }
             }
         }
     }
     mismatches.assertNone(`${what}: the two paths' histories`);
-    if (exact) assert(directionsWithRays > SIDE * SIDE, `${what}: only ${directionsWithRays} directions got rays`);
+    assert(directionsWithRays > SIDE * SIDE, `${what}: only ${directionsWithRays} directions got rays`);
     return { probes, probesOnOnePathOnly, probesWithRays, directionsWithRays, countDifferences, largestRadianceRelative, largestRadianceShareOfBound: largestRadianceExcess };
 }
 
@@ -363,22 +367,20 @@ async function compareFrames(device: GPUDevice, storage: ScreenStorage, secondBo
         const raysKept = fusedTraced.rays.every((value, index) => Object.is(value, separateTraced.rays[index]));
         assert(sourcesKept && raysKept, `${what}: the fused kernel changed a lane's ${sourcesKept ? 'ray' : 'source'}`);
 
-        const results = compareResults(what, separateTraced.lanes, fusedTraced.lanes, secondBounce ? BOUNCE_RESULT_TOLERANCE : RAY_RESULT_TOLERANCE);
+        const rayTolerance = secondBounce ? BOUNCE_RESULT_TOLERANCE : RAY_RESULT_TOLERANCE;
+        const results = compareResults(what, separateTraced.lanes, fusedTraced.lanes, rayTolerance);
         const [stateA, stateB, sumsA, sumsB] = await Promise.all([
             readState(device, separateSolver.probes),
             readState(device, fusedSolver.probes),
             readBuffer(device, separateSolver.deposits.binSums),
             readBuffer(device, fusedSolver.deposits.binSums),
         ]);
-        // Exactly equal counts are asked for one frame without the bounce; after two frames with
-        // it, the rays from the hits start where each path's own results put them: the differences
-        // are reported.
         const histories = compareHistories(
             what,
             { separate: separateSolver, fused: fusedSolver },
             { separate: stateA, fused: stateB },
             { separate: new Float32Array(sumsA), fused: new Float32Array(sumsB) },
-            !secondBounce,
+            rayTolerance,
         );
         return { results, histories, lanes: separateTraced.lanes.sources.length };
     } finally {
@@ -392,6 +394,6 @@ export async function pathChecks(device: GPUDevice, storage: ScreenStorage) {
     return {
         bounceOffOneFrame: await compareFrames(device, storage, false, 1),
         bounceOnTwoFrames: await compareFrames(device, storage, true, 2),
-        tolerances: { rayResultRelative: RAY_RESULT_TOLERANCE, normal: NORMAL_TOLERANCE, bounceResultRelative: BOUNCE_RESULT_TOLERANCE, history: '2 (rays - 1) 2^-24 + rayResultRelative, of the sum' },
+        tolerances: { rayResultRelative: RAY_RESULT_TOLERANCE, normal: NORMAL_TOLERANCE, bounceResultRelative: BOUNCE_RESULT_TOLERANCE, history: '2 (rays - 1) 2^-24 + the case\'s per-ray limit, of the sum' },
     };
 }
