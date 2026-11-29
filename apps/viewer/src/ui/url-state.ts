@@ -25,7 +25,7 @@
  *                (RC1.1): `screen-depth`, `screen-normal`, `screen-velocity`, `screen-albedo`, `screen-instance`
  * - `rcdebug`    one of the radiance cache's debug views (RC2.2): `probe-atlas`, `probe-mask`, `probe-sh`
  * - `rcblend`, `rcfill`, `rccap`, ... the radiance cache's compare toggles (RC4.5), each under its
- *                registry entry's `urlName` (packages/ddgi-core/src/techniques/radiance-cache/compare-toggles.ts),
+ *                registry entry's `urlName` (packages/cache/src/compare-toggles.ts),
  *                written only when it differs from ours: `rcblend=capsaicin-hysteresis&rcfill=capsaicin`
  * - `splitspacing`, `splitprobes`, `splitreach`, `splitlevels`, `splitstride`, `splitbounce`: Split RC's
  *                probe spacing (m), probe budget, the finest level's reach (m), levels, pixels per ray along a
@@ -61,8 +61,8 @@
 import { MAX_DEFAULT_EXPOSURE_EV } from '../../../../scenes/src/manifest';
 import type { GiTechniqueId, TechniqueId, UpscaleQuality } from '../techniques/types';
 import { TEXTURE_COMPRESSIONS, type TextureCompression } from '../scene/texture-compression-mode';
-import { ddgiPreset, isDDGIPresetName, type DDGIPresetName } from '../../../../packages/ddgi-core/src/techniques/ddgi/presets';
-import { COMPARE_URL_NAMES, readCompareValues, writeCompareValues, type CompareValues } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/compare-toggles';
+import { ddgiPreset, isDDGIPresetName, type DDGIPresetName } from '../../../../packages/ddgi/src/presets';
+import { COMPARE_URL_NAMES, readCompareValues, writeCompareValues, type CompareValues } from '../../../../packages/cache/src/compare-toggles';
 import { DEFAULT_SPLIT_RC_VIEWER_SETTINGS, readSplitRcSettings, SPLIT_RC_URL_NAMES, writeSplitRcSettings, type SplitRcViewerSettings } from '../techniques/split-rc-settings';
 
 /**

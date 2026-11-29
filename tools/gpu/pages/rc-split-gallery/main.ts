@@ -2,7 +2,7 @@
  * SRC.4 steps 1.7 and 1.8: the gallery on the rebuilt Split RC solver, measured
  * against its Three.js arm.
  *
- * The page opens the built gallery (`examples/11-radiance-cascades`) eight
+ * The page opens the built gallery (`examples/cascades/11-radiance-cascades`) eight
  * times: the lamp gallery and the door scene, each on the Three.js port and
  * on the new solver (`backend=split`), with the second bounce off and on
  * in both (`bounce=off`). Each run holds one still view of the receiver, indirect light only, and measures:

@@ -17,7 +17,7 @@
  *    that say so.
  */
 
-import type { TechniqueScreenFrame } from '../../../../packages/ddgi-core/src/platform/contract/technique.ts';
+import type { TechniqueScreenFrame } from '../../../../packages/core/src/platform/contract/technique.ts';
 import { assert } from '../../client.ts';
 import { checkDownPositions } from './screen-checks.ts';
 import {

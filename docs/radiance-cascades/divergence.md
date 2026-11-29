@@ -10,7 +10,7 @@ Rewritten 2026-11-27 by the lead (Mac, Fable 5.2) after Dennis asked for a full 
 2. Chandra, the authors' implementation, at [`9af00e8`](https://github.com/entropylost/chandra/tree/9af00e8de135a4126cb137d1ec62b451bd6b8e37). `CH/` = its `src/`.
 3. The Three.js port the gallery ships as `?backend=three` (`GAL/RealtimeRadianceCascades.js`, from zalo's three.js PR at `5425061`). It follows Chandra function by function and names the Chandra function each pass comes from.
 
-`RC/` = `packages/ddgi-core/src/techniques/radiance-cascades/`, `GAL/` = `examples/11-radiance-cascades/`.
+`RC/` = `packages/core/src/techniques/radiance-cascades/`, `GAL/` = `examples/cascades/11-radiance-cascades/`.
 
 **The rule from here on** (DECISIONS 2026-11-27): build the paper's structure first, with no shortcuts for memory or effort. Only after that baseline matches the Three.js port do we change things, and every change gets a recorded reason and a measurement.
 

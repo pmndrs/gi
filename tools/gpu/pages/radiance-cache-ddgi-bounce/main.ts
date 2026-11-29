@@ -103,20 +103,20 @@
  * `node tools/reference/bench-lock.ts run --no-cool-wait -- pnpm test:gpu --filter radiance-cache-ddgi-bounce --gpu nvidia`.
  */
 
-import type { LightHandle } from '../../../../packages/ddgi-core/src/platform/contract/handles.ts';
-import type { LightDescriptor } from '../../../../packages/ddgi-core/src/platform/contract/scene.ts';
-import type { Vec3 } from '../../../../packages/ddgi-core/src/platform/contract/math.ts';
-import { optionalFeatures, requiredLimits } from '../../../../packages/ddgi-core/src/platform/device-requirements.ts';
-import { GIPlatformImpl } from '../../../../packages/ddgi-core/src/platform/gi-platform.ts';
-import { DDGITechnique } from '../../../../packages/ddgi-core/src/techniques/ddgi/ddgi-technique.ts';
-import type { DDGISettings } from '../../../../packages/ddgi-core/src/techniques/ddgi/settings.ts';
-import { halfBitsToFloat, unpackHalf3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/capsaicin-math.ts';
-import { RadianceCacheTechnique } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/radiance-cache-technique.ts';
-import type { RadianceCacheSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/settings.ts';
-import { HASH_GRID_COUNTER } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/world-cache/capacity.ts';
-import type { HashGridCache } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/world-cache/hash-grid-cache.ts';
-import { WORLD_CACHE_PROBE_RAY_BYTES, WORLD_CACHE_PROBE_RAYS_HEADER_BYTES } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/world-cache/world-cache.ts';
-import { SceneSync } from '../../../../packages/ddgi-three/src/scene-sync.ts';
+import type { LightHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
+import type { LightDescriptor } from '../../../../packages/core/src/platform/contract/scene.ts';
+import type { Vec3 } from '../../../../packages/core/src/platform/contract/math.ts';
+import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
+import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
+import { DDGITechnique } from '../../../../packages/ddgi/src/ddgi-technique.ts';
+import type { DDGISettings } from '../../../../packages/ddgi/src/settings.ts';
+import { halfBitsToFloat, unpackHalf3 } from '../../../../packages/cache/src/capsaicin-math.ts';
+import { RadianceCacheTechnique } from '../../../../packages/cache/src/radiance-cache-technique.ts';
+import type { RadianceCacheSettings } from '../../../../packages/cache/src/settings.ts';
+import { HASH_GRID_COUNTER } from '../../../../packages/cache/src/world-cache/capacity.ts';
+import type { HashGridCache } from '../../../../packages/cache/src/world-cache/hash-grid-cache.ts';
+import { WORLD_CACHE_PROBE_RAY_BYTES, WORLD_CACHE_PROBE_RAYS_HEADER_BYTES } from '../../../../packages/cache/src/world-cache/world-cache.ts';
+import { SceneSync } from '../../../../packages/three/src/scene-sync.ts';
 import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
@@ -392,7 +392,9 @@ async function meanIndirect(device: GPUDevice, cache: HashGridCache): Promise<{ 
     const tileBytes = capacity.numCellsPerTile * 8;
     const staging = device.createBuffer({ label: 'ddgi-bounce tiles', size: count * tileBytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
     const encoder = device.createCommandEncoder({ label: 'ddgi-bounce tiles' });
-    const base = cache.layout.cellValues.valueIndirectBuffer * 8;
+    const indirect = cache.layout.cellValues.valueIndirectBuffer;
+    if (indirect === null) throw new Error('the world cache was prepared without multibounce: it has no indirect values (register D67)');
+    const base = indirect * 8;
     tiles.forEach((tile, index) => encoder.copyBufferToBuffer(cache.buffers.cellValues, base + tile * tileBytes, staging, index * tileBytes, tileBytes));
     device.queue.submit([encoder.finish()]);
     const words = new Uint32Array(await readRange(device, staging, 0, count * tileBytes));

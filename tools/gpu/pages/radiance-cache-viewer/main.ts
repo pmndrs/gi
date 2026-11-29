@@ -26,13 +26,24 @@
  *   beside the picture and clicked as a user would (checkbox clicks, select
  *   and slider change events): each toggle set to Capsaicin's value (or, where
  *   that is ours, to its other value) from ours, `COMPARE_FRAMES` frames
- *   drawn, then back to ours; and "All Capsaicin". Each must reach the core
+ *   drawn, then back to ours; `secondBounce: 'shared-cell'` the same way
+ *   (pmndrs/gi#54, `EXTRA_CHOICES`); and "All Capsaicin". Each must reach the core
  *   technique's settings, leave no NaN, infinite or negative value in the
  *   irradiance and probe atlas, and log no error; the change of the picture
  *   against ours is recorded beside ours against itself a few frames later
  *   (the noise), and "All Capsaicin" must change it by more than that noise.
  *   The panel's readout (GI change per frame, frames since a toggle changed)
  *   is recorded too.
+ *
+ * - P6.5: each world-cache variant picked from the section's Variant list
+ *   (`RADIANCE_CACHE_VARIANT_PRESETS`) must set every toggle to the preset's
+ *   value (the DDGI volume stacked or not with it), leave no NaN, infinite or
+ *   negative value, and log no error; its picture against ours is recorded.
+ *
+ * - Wherever a toggle or variant turns temporal feedback on (`useTemporalFeedback`,
+ *   read at construction), the technique must ask for the lit picture and albedo
+ *   and the scene pass must render the albedo. Set after construction, it never
+ *   reaches the screen inputs, and temporal feedback silently reads the cache.
  *
  * - RC4.6: the radiance cache starts with a DDGI volume stacked under it (what
  *   ships); "Run the cache alone" makes it again without, and back.
@@ -56,13 +67,14 @@ import { halves, readTexture } from '../radiance-cache-probes/readback.ts';
 import { HdrReader } from '../three-composite-shared/composite-check.ts';
 import { isBackgroundDepth, uv, vec4 } from 'three/tsl';
 import type { Node, WebGPURenderer } from 'three/webgpu';
-import { GI_ALBEDO_OUTPUT } from '../../../../packages/ddgi-three/src/composite.ts';
+import { GI_ALBEDO_OUTPUT } from '../../../../packages/three/src/composite.ts';
+import { GI_SCREEN_ALBEDO_OUTPUT } from '../../../../packages/three/src/screen-inputs.ts';
 import { ViewerCore, type ViewLayout } from '../../../../apps/viewer/src/core/viewer-core.ts';
 import { loadAllManifests } from '../../../../apps/viewer/src/scene/manifests.ts';
 import { RADIANCE_CACHE_SCREEN_VIEWS, RadianceCacheViewerTechnique, type RadianceCacheScreenView } from '../../../../apps/viewer/src/techniques/radiance-cache-technique.ts';
 import type { GiMode } from '../../../../apps/viewer/src/scene/layers.ts';
 import { RcCompareControls } from '../../../../apps/viewer/src/ui/rc-compare-controls.ts';
-import { compareSettingValue, isHostToggle, RADIANCE_CACHE_COMPARE_TOGGLES, type CompareToggle, type CompareValues } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/compare-toggles.ts';
+import { compareSettingValue, isHostToggle, RADIANCE_CACHE_COMPARE_TOGGLES, RADIANCE_CACHE_VARIANT_PRESETS, type CompareToggle, type CompareValues } from '../../../../packages/cache/src/compare-toggles.ts';
 
 const WIDTH = 1280;
 const HEIGHT = 720;
@@ -201,6 +213,9 @@ function showCompareControls(core: ViewerCore): RcCompareControls {
     return controls;
 }
 
+/** Choices clicked besides each toggle's `compareValueOf` value: the shared-cell second bounce (pmndrs/gi#54). */
+const EXTRA_CHOICES: readonly (readonly [string, string])[] = [['secondBounce', 'shared-cell']];
+
 /** The value a toggle is clicked to: Capsaicin's, or where that is ours, the other one. */
 function compareValueOf(entry: CompareToggle): boolean | number | string {
     if (entry.capsaicin !== undefined && entry.capsaicin !== entry.defaultValue) return entry.capsaicin;
@@ -268,6 +283,18 @@ async function checkCompareToggles(core: ViewerCore, controls: RcCompareControls
         await showReady(core, { left: 'rc', right: null, giMode: 'on' });
         if (rc().failed) failures.push(`${sceneId}: the radiance cache failed: ${rc().failed}`);
     };
+    // With temporal feedback on, the technique asks for the lit picture and albedo at construction,
+    // and the scene pass renders the albedo for it (without them it silently reads the cache instead).
+    const checkLitPicture = (name: string): void => {
+        const technique = rc().radianceCache;
+        if (!technique?.settings.useTemporalFeedback) return;
+        const screen = technique.requirements.screen;
+        const channels = typeof screen === 'object' ? screen : {};
+        const albedoRendered = rc().giNodes?.scenePass.getMRT()?.has(GI_SCREEN_ALBEDO_OUTPUT) === true;
+        if (channels.lighting !== true || channels.albedo !== true || !albedoRendered) {
+            failures.push(`${sceneId}, ${name}: temporal feedback is on but the lit picture isn't wired (lighting ${String(channels.lighting)}, albedo ${String(channels.albedo)}, albedo rendered ${String(albedoRendered)})`);
+        }
+    };
     clickButton(section, 'all-ours');
     await drawFrames(core, COMPARE_FRAMES);
     const ours = await irradianceImage(core, rc());
@@ -289,6 +316,7 @@ async function checkCompareToggles(core: ViewerCore, controls: RcCompareControls
         clickToggle(section, entry, value);
         await settle();
         if (valueOf(entry) !== value) failures.push(`${sceneId}: clicking ${entry.setting} to ${String(value)} left the technique at ${String(valueOf(entry))}`);
+        checkLitPicture(`${entry.setting} = ${String(value)}`);
         await drawFrames(core, COMPARE_FRAMES);
         const image = await irradianceImage(core, rc());
         await scan(`${entry.setting} = ${String(value)}`);
@@ -296,6 +324,21 @@ async function checkCompareToggles(core: ViewerCore, controls: RcCompareControls
         clickToggle(section, entry, entry.defaultValue);
         await settle();
         if (valueOf(entry) !== entry.defaultValue) failures.push(`${sceneId}: clicking ${entry.setting} back left the technique at ${String(valueOf(entry))}`);
+        await drawFrames(core, COMPARE_FRAMES);
+    }
+    // Choices the loop above doesn't click (it takes Capsaicin's value): the shared-cell second bounce (#54).
+    for (const [setting, value] of EXTRA_CHOICES) {
+        const entry = RADIANCE_CACHE_COMPARE_TOGGLES.find((toggle) => toggle.setting === setting);
+        if (!entry) throw new Error(`no compare toggle for ${setting}`);
+        clickToggle(section, entry, value);
+        await settle();
+        if (valueOf(entry) !== value) failures.push(`${sceneId}: clicking ${setting} to ${value} left the technique at ${String(valueOf(entry))}`);
+        await drawFrames(core, COMPARE_FRAMES);
+        const image = await irradianceImage(core, rc());
+        await scan(`${setting} = ${value}`);
+        results[`${setting}=${value}`] = { ...imageChange(ours, image), readout: rc().changeReadout };
+        clickToggle(section, entry, entry.defaultValue);
+        await settle();
         await drawFrames(core, COMPARE_FRAMES);
     }
     clickButton(section, 'all-capsaicin');
@@ -308,6 +351,26 @@ async function checkCompareToggles(core: ViewerCore, controls: RcCompareControls
     await scan('all Capsaicin');
     results.allCapsaicin = { ...capsaicin, readout: rc().changeReadout };
     if (!(capsaicin.change > 2 * noise.change)) failures.push(`${sceneId}: "All Capsaicin" changed the picture by ${capsaicin.change} of ours, not over twice the noise ${noise.change}`);
+    // P6.5: each world-cache variant picked from the section's Variant list sets every toggle to the preset's value.
+    const variantSelect = section.querySelector<HTMLSelectElement>('select[data-compare="variant"]');
+    if (!variantSelect) throw new Error('the compare section has no Variant list');
+    const variants: Record<string, unknown> = {};
+    for (const preset of RADIANCE_CACHE_VARIANT_PRESETS) {
+        variantSelect.value = preset.id;
+        variantSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+        for (const entry of RADIANCE_CACHE_COMPARE_TOGGLES) {
+            const wanted = (preset.values as Record<string, unknown>)[entry.setting] ?? entry.defaultValue;
+            // The neural tail is read at prepare and turns itself off without its package; its setting still holds.
+            if (valueOf(entry) !== wanted) failures.push(`${sceneId}: the variant ${preset.id} left ${entry.setting} at ${String(valueOf(entry))}, not ${String(wanted)}`);
+        }
+        if (variantSelect.value !== preset.id) failures.push(`${sceneId}: after picking the variant ${preset.id} the list shows "${variantSelect.value}"`);
+        checkLitPicture(`variant ${preset.id}`);
+        await drawFrames(core, COMPARE_FRAMES);
+        await scan(`variant ${preset.id}`);
+        variants[preset.id] = { ...imageChange(ours, await irradianceImage(core, rc())), ddgiStacked: rc().stackedDdgi !== null, readout: rc().changeReadout };
+    }
+    results.variants = variants;
     clickButton(section, 'all-ours');
     await settle();
     await drawFrames(core, COMPARE_FRAMES);

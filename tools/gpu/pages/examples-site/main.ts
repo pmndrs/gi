@@ -9,7 +9,7 @@
  * contract.ts EXAMPLES_SITE_BASE), so a link or asset that ignores the base
  * fails to load. Then:
  *
- * 1. **The site:** under 50 MB; every page's scripts, styles and links
+ * 1. **The site:** under 50 MB, with X3's Sponza copy (`assets/sponza/`) counted on its own against its own cap; every page's scripts, styles and links
  *    resolve inside the base and load; the landing page links every example
  *    page the build made.
  * 2. **Every example, as a visitor opens it:** each page in an iframe, in
@@ -35,6 +35,13 @@ import { imageMean, waitForRailControl } from '../rc-rail/frame.ts';
 
 /** The built site may be at most this big (docs/design/m5-release.md). */
 const MAX_SITE_BYTES = 50 * 2 ** 20;
+/**
+ * X3's compressed copy of Intel's Sponza (DECISIONS 2026-11-29) is counted
+ * on its own, against its own cap a little above its size, so it can't use
+ * up the rest of the site's 50 MB.
+ */
+const SPONZA_FOLDER = 'assets/sponza/';
+const MAX_SPONZA_BYTES = 36 * 2 ** 20;
 /** GI frames an example must have run before it's judged. */
 const MIN_GI_FRAMES = 60;
 /**
@@ -58,7 +65,7 @@ const FRAME_HEIGHT = 540;
  * scenes, and the screen debug views (an override material and an explicit
  * GI update, a path the default view doesn't take).
  */
-const EXTRA_PAGES = ['06-materials/?scene=glass-wall', '06-materials/?scene=uv-board', '10-debug/?view=gi-only', '10-debug/?view=coverage', '10-debug/?view=probe-states'];
+const EXTRA_PAGES = ['ddgi/06-materials/?scene=glass-wall', 'ddgi/06-materials/?scene=uv-board', 'ddgi/10-debug/?view=gi-only', 'ddgi/10-debug/?view=coverage', 'ddgi/10-debug/?view=probe-states'];
 const THUMBNAIL_WIDTH = 300;
 const THUMBNAIL_HEIGHT = 169;
 
@@ -108,19 +115,27 @@ async function checkSite(log: (line: string) => void, data: Record<string, unkno
     if (!files.some((file) => file.path === 'index.html')) {
         throw new Error(`examples/dist has no index.html: build the site first with PAGES_BASE=${EXAMPLES_SITE_BASE} pnpm examples:build`);
     }
-    const totalBytes = files.reduce((total, file) => total + file.bytes, 0);
+    const isSponza = (file: SiteFile): boolean => file.path.startsWith(SPONZA_FOLDER);
+    const totalBytes = files.filter((file) => !isSponza(file)).reduce((total, file) => total + file.bytes, 0);
+    const sponzaBytes = files.filter(isSponza).reduce((total, file) => total + file.bytes, 0);
     data.siteFiles = files.length;
     data.siteMegabytes = Number((totalBytes / 2 ** 20).toFixed(2));
-    log(`site: ${files.length} files, ${(totalBytes / 2 ** 20).toFixed(1)} MB`);
-    if (totalBytes > MAX_SITE_BYTES) throw new Error(`the built site is ${(totalBytes / 2 ** 20).toFixed(1)} MB, over ${MAX_SITE_BYTES / 2 ** 20} MB`);
+    data.sponzaMegabytes = Number((sponzaBytes / 2 ** 20).toFixed(2));
+    log(`site: ${files.length} files, ${(totalBytes / 2 ** 20).toFixed(1)} MB, and ${(sponzaBytes / 2 ** 20).toFixed(1)} MB of Sponza (${SPONZA_FOLDER})`);
+    if (totalBytes > MAX_SITE_BYTES) throw new Error(`the built site is ${(totalBytes / 2 ** 20).toFixed(1)} MB without ${SPONZA_FOLDER}, over ${MAX_SITE_BYTES / 2 ** 20} MB`);
+    if (sponzaBytes > MAX_SPONZA_BYTES) throw new Error(`${SPONZA_FOLDER} is ${(sponzaBytes / 2 ** 20).toFixed(1)} MB, over its own ${MAX_SPONZA_BYTES / 2 ** 20} MB`);
 
     const pages = files.filter((file) => file.path.endsWith('.html'));
     const checked = new Set<string>();
+    // Redirects from the old flat paths (examples/public/01-hello/ → ddgi/01-hello/), kept so links
+    // to the published site from before the regroup still work. Their link is checked like any other.
+    const redirects = new Set<string>();
     let landingLinks: string[] = [];
     for (const page of pages) {
         const pageUrl = new URL(page.path, siteRoot).href;
         const html = await (await fetchOk(pageUrl)).text();
         const parsed = new DOMParser().parseFromString(html, 'text/html');
+        if (parsed.querySelector('meta[http-equiv="refresh"]')) redirects.add(page.path);
         const references = [
             ...[...parsed.querySelectorAll('script[src]')].map((element) => element.getAttribute('src')!),
             ...[...parsed.querySelectorAll('link[href]')].map((element) => element.getAttribute('href')!),
@@ -140,10 +155,13 @@ async function checkSite(log: (line: string) => void, data: Record<string, unkno
         }
     }
     data.referencesChecked = checked.size;
-    log(`site: ${pages.length} pages, ${checked.size} references resolve inside ${EXAMPLES_SITE_BASE} and load`);
+    data.redirects = redirects.size;
+    log(`site: ${pages.length} pages (${redirects.size} redirects from old paths), ${checked.size} references resolve inside ${EXAMPLES_SITE_BASE} and load`);
 
     // Every example page the build made must be on the landing page.
-    const examplePages = pages.filter((page) => page.path !== 'index.html').map((page) => new URL(page.path.replace(/index\.html$/, ''), siteRoot).href);
+    const examplePages = pages
+        .filter((page) => page.path !== 'index.html' && !redirects.has(page.path))
+        .map((page) => new URL(page.path.replace(/index\.html$/, ''), siteRoot).href);
     const unlinked = examplePages.filter((url) => !landingLinks.includes(url));
     if (unlinked.length > 0) throw new Error(`the landing page doesn't link ${unlinked.join(', ')}`);
     return landingLinks;
@@ -249,7 +267,7 @@ async function runExample(url: string, thumbnails: Array<{ name: string; thumbna
     const { expectText, act } = options;
     const name = url.slice(siteRoot.length) || 'index';
     const isHello = name.startsWith('webgpu/hello');
-    const isRail = name.startsWith('11-radiance-cascades/');
+    const isRail = name.startsWith('cascades/11-radiance-cascades/');
     const started = performance.now();
     const frame = await openFrame(isHello ? `${url}?view=gi` : isRail ? `${url}?verify=1&backend=split` : url);
     try {
@@ -343,11 +361,11 @@ try {
     const results: Record<string, ExampleResult> = {};
     for (const url of examples) {
         const name = url.slice(siteRoot.length);
-        const isBake = name.startsWith('08-');
+        const isBake = name.startsWith('ddgi/08-');
         // 08's first visit saves a bake; the second must start from it.
         results[name] = await runExample(url, thumbnails, {
             expectText: isBake ? { id: 'bake-state', text: 'Reload to start from it' } : undefined,
-            act: name.startsWith('07-') ? switchPresets : undefined,
+            act: name.startsWith('ddgi/07-') ? switchPresets : undefined,
         });
         if (isBake) results[`${name} (reloaded)`] = await runExample(url, thumbnails, { expectText: { id: 'bake-state', text: 'from the bake saved' } });
     }

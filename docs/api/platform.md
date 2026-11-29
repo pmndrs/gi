@@ -2,7 +2,7 @@
 
 Status: the contract was **signed off by Dennis on 2026-11-04**, revised after the spikes (T0.8 three.js, T0.9 Babylon, T0.10 BVH) and in each milestone since. The changes are listed under "Revisions" at the end. Brought up to date for M2 to M5 in T5.4 (2026-11-10).
 
-This page covers the engine-free part of the library: `@pmndrs/gi/core`, the GI platform, and `@pmndrs/gi/ddgi`, DDGI on top of it, with the helpers around them. Neither needs three or any other engine, and `/core` holds no DDGI code: a technique of your own needs only `/core`. The contract's TypeScript is in [`packages/ddgi-core/src/platform/contract/`](../../packages/ddgi-core/src/platform/contract/) (types only, plus two error classes), and DDGI's is in [`packages/ddgi-core/src/techniques/ddgi/`](../../packages/ddgi-core/src/techniques/ddgi/). This page explains them in plain language, shows each feature with a short example, and lists every export of [`/core`](#every-export-of-pmndrsgicore) and of [`/ddgi`](#every-export-of-pmndrsgiddgi) at the end. It also walks two future GI techniques (voxels and surfels) through the contract, to check it isn't shaped only for DDGI.
+This page covers the engine-free part of the library: `@pmndrs/gi/core`, the GI platform, and `@pmndrs/gi/ddgi`, DDGI on top of it, with the helpers around them. Neither needs three or any other engine, and `/core` holds no DDGI code: a technique of your own needs only `/core`. The contract's TypeScript is in [`packages/core/src/platform/contract/`](../../packages/core/src/platform/contract/) (types only, plus two error classes), and DDGI's is in [`packages/ddgi/src/`](../../packages/ddgi/src/). This page explains them in plain language, shows each feature with a short example, and lists every export of [`/core`](#every-export-of-pmndrsgicore) and of [`/ddgi`](#every-export-of-pmndrsgiddgi) at the end. It also walks two future GI techniques (voxels and surfels) through the contract, to check it isn't shaped only for DDGI.
 
 **Writing an adapter for an engine?** Start with [the adapter guide](../guides/adapter.md), which walks through the plain-WebGPU hello example step by step. For three.js, see [three.md](three.md).
 
@@ -348,6 +348,7 @@ Every name `@pmndrs/gi/core` exports, in one place: the platform, with no techni
 | `GIPlatformOptions` | `createGI`'s options: `gpuTiming`, `label`, `buildIn`, `textureLayerSize`. |
 | `GIPlatformModule` | The contract's declaration of `createGI` and the three helpers below. |
 | `ScreenNeeds` | `gi.screenNeeds`: which screen channels the attached techniques read (`screen`, `velocity`, `albedo`, `instance`, `lighting`), so a host renders only those (RC1.1). |
+| `gi.limitNeeds` | The device limits the attached techniques declare above WebGPU's defaults (`TechniqueRequirements.limits`), the largest of each; `prepare` names the first the device is below (#49). |
 | `requiredLimits(adapter)` | The device limits to ask for: the adapter's largest bindings and buffers, and what the kernels need. |
 | `RequiredLimits` | The type `requiredLimits` returns: limit names to numbers. |
 | `optionalFeatures(adapter)` | Features worth asking for, where the adapter has them. |
@@ -428,7 +429,7 @@ A technique gets the platform's services when attached, and never sees the host.
 | Name | What it is |
 | --- | --- |
 | `GITechnique` | What a technique implements: `attach`, `prepare`, `encode`, its `shading` module, `settings`, `debugViews`, `dispose`... |
-| `TechniqueRequirements` | What it needs: query kinds, ray batches, screen buffers, a fallback. |
+| `TechniqueRequirements` | What it needs: query kinds, ray batches, screen buffers, a fallback, device limits above the defaults. |
 | `ScreenChannelRequest` | `TechniqueRequirements.screen` in its long form: which optional screen channels it reads (RC1.1). |
 | `TechniqueContext` | What it gets when attached: the device, the scene copy, queries, hit shading, the kernel builder, the timer. |
 | `TechniqueFrame`, `TechniqueScreenFrame` | What its `encode` (and screen stage) gets each frame: the camera, the changes, its share of the budget. |
@@ -654,7 +655,7 @@ if (loaded.stale) console.log('the scene changed since:', loaded.changedParts);
 - **The scene changes the next frame brings aren't marked:** the fingerprint was checked against the scene with them, and on a fresh platform they are its creation (every object and light added), which would cut every loaded history. So load after the scene is described and before the first frame; a change made between `loadField` and the next frame goes unmarked.
 - **A camera-following volume's window is saved** (where it was on the lattice, and its valid extent) and put back at load. It moves on with the camera from there; a camera far from it is a teleport, which starts that volume over as any teleport does.
 
-**The file (`.ddgibake`), little-endian:** `DDGB`, a `u32` format version (1), a `u32` header length, the header as UTF-8 JSON, then the sections, each starting on a 256-byte boundary (`techniques/ddgi/saved-field.ts`).
+**The file (`.ddgibake`), little-endian:** `DDGB`, a `u32` format version (1), a `u32` header length, the header as UTF-8 JSON, then the sections, each starting on a 256-byte boundary (`packages/ddgi/src/saved-field.ts`).
 
 - The header: `formatVersion`, `library` (`@pmndrs/gi 0.0.0`), `createdAt`, `layout` (what has to match: tile texels, irradiance layers, the distance format, each volume's counts, spacing, first probe, priority and `follow`), `sections` (name, format, byte offset and length, and a texture's width, height and layers), `fingerprint`, `clockSeconds` (the technique's clock, which the histories' last-update times are on), and `cameraWindows`.
 - The sections: `irradiance` (every irradiance layer side by side, `rgba16float`), `distance`, `probeData` (relocation offsets and states), and `probeHistory/<volume>` for each volume (64 bytes a probe). Texture rows are packed with no padding. The composed atlas isn't saved: the first frame after a load composes it.
@@ -691,6 +692,17 @@ ddgi.resetProbes({});                               // nothing: each flag is fal
 Through three, `volume.resetProbes(what)` (three.md).
 
 ## Revisions
+
+### GPU mesh trees are final, 2026-11-28 (pmndrs/gi#26)
+
+- **Technique-facing meaning of `RayQueries.building`:** true until every mesh has its tree, the GPU's (H-PLOC) or, where the GPU gives none, tinybvh's (the declared fallback). No tree replaces a mesh's tree of the same version any more, so there is no second, "refining" phase; a deforming mesh's drift rebuild still doesn't count. No WGSL or binding changed.
+- **Host-visible:** `stats.counters['platform mesh trees']` loses "GPU trees replaced by tinybvh" (always 0 now). "meshes on tinybvh trees" counts fallback trees only. `stats.memory.acceleration` is smaller where the GPU's trees filled the node buffer: it no longer grows with an eighth of headroom for the swap.
+- **Implementation-only, for the repository's tools:** `MeshTreeOptions.holdRefinements`, `rays.releaseRefinements()`, `rays.whenRefined()`, `rays.refining` and `MeshTreeCounts.swaps` are gone. `gpuFirst: false` still forces the fallback (M1's path), so tools test it on a device with subgroups. The page `ddgi-tree-swap` became `ddgi-gpu-trees`.
+
+### Apple's storage-buffer limit, 2026-11-26 (pmndrs/gi#49)
+
+- **Technique-facing: `TechniqueRequirements.limits`** (optional, `RequiredLimits`): device limits a technique's kernels need above WebGPU's defaults. The radiance cache declares `maxStorageBuffersPerShaderStage: 10` (its most in any pass, packed to fit Apple GPUs' 10 in Chrome; a device three.js makes itself has 8). `prepare` throws a `GILimitError` naming the first declared limit the device is below, before compiling anything.
+- **Host-facing: `GIPlatform.limitNeeds`** (read-only): the largest of each limit the attached techniques declare, so a host can check a device or pass them to `requestDevice`. `requiredLimits(adapter)` already asks for the adapter's maximum storage buffers per stage, so a host using it gets them where the adapter has them.
 
 ### Radiance-cache phase 2, 2026-11-19 (RC2.2)
 

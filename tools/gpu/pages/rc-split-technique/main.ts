@@ -1,6 +1,6 @@
 /**
  * SRC.5b: Split RC as a technique on the GI platform (`SplitRcTechnique`,
- * `packages/ddgi-core/src/techniques/radiance-cascades/split/technique.ts`),
+ * `packages/core/src/techniques/radiance-cascades/split/technique.ts`),
  * engine-free, set up as `radiance-cache-probes` is: a `GIPlatformImpl`, the
  * technique attached as its output, and a screen drawn by primary rays
  * through the platform's tracer (`screen.ts`).
@@ -66,18 +66,18 @@
  * `pnpm test:gpu --filter rc-split-technique`
  */
 
-import type { InstanceHandle } from '../../../../packages/ddgi-core/src/platform/contract/handles.ts';
-import type { GpuTimerScope } from '../../../../packages/ddgi-core/src/platform/contract/timing.ts';
-import { GILimitError } from '../../../../packages/ddgi-core/src/platform/contract/errors.ts';
-import { optionalFeatures, requiredLimits } from '../../../../packages/ddgi-core/src/platform/device-requirements.ts';
-import { GIPlatformImpl } from '../../../../packages/ddgi-core/src/platform/gi-platform.ts';
-import { GpuTimer } from '../../../../packages/ddgi-core/src/platform/timing/gpu-timer.ts';
-import { cascadeOfDistance } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/cells.ts';
-import type { SplitRcOptions } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/solver.ts';
-import { SplitRcTechnique } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/technique.ts';
-import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
-import { NO_RAY } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
-import { createRcTransport, type RcRGB } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts';
+import type { InstanceHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
+import type { GpuTimerScope } from '../../../../packages/core/src/platform/contract/timing.ts';
+import { GILimitError } from '../../../../packages/core/src/platform/contract/errors.ts';
+import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
+import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
+import { GpuTimer } from '../../../../packages/core/src/platform/timing/gpu-timer.ts';
+import { cascadeOfDistance } from '../../../../packages/core/src/techniques/radiance-cascades/split/cells.ts';
+import type { SplitRcOptions } from '../../../../packages/core/src/techniques/radiance-cascades/split/solver.ts';
+import { SplitRcTechnique } from '../../../../packages/core/src/techniques/radiance-cascades/split/technique.ts';
+import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
+import { NO_RAY } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
+import { createRcTransport, type RcRGB } from '../../../../packages/core/src/techniques/radiance-cascades/transport.ts';
 import { assert, drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
 import { lifeChecks } from './life-checks.ts';

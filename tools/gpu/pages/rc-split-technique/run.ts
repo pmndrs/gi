@@ -5,16 +5,16 @@
  * and the readback and comparison of the technique's irradiance.
  */
 
-import type { FrameCamera, FrameInput } from '../../../../packages/ddgi-core/src/platform/contract/frame.ts';
-import type { InstanceHandle, MaterialHandle } from '../../../../packages/ddgi-core/src/platform/contract/handles.ts';
-import type { SceneApi } from '../../../../packages/ddgi-core/src/platform/contract/scene.ts';
-import type { GpuTimerScope } from '../../../../packages/ddgi-core/src/platform/contract/timing.ts';
-import { GIPlatformImpl } from '../../../../packages/ddgi-core/src/platform/gi-platform.ts';
-import type { SplitRcScreen } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/probes.ts';
-import type { SplitRcOptions } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/solver.ts';
-import { SplitRcTechnique, type SplitRcTracePath } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/technique.ts';
-import type { SplitRcFusedTrace } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
-import type { RcRGB } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts';
+import type { FrameCamera, FrameInput } from '../../../../packages/core/src/platform/contract/frame.ts';
+import type { InstanceHandle, MaterialHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
+import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
+import type { GpuTimerScope } from '../../../../packages/core/src/platform/contract/timing.ts';
+import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
+import type { SplitRcScreen } from '../../../../packages/core/src/techniques/radiance-cascades/split/probes.ts';
+import type { SplitRcOptions } from '../../../../packages/core/src/techniques/radiance-cascades/split/solver.ts';
+import { SplitRcTechnique, type SplitRcTracePath } from '../../../../packages/core/src/techniques/radiance-cascades/split/technique.ts';
+import type { SplitRcFusedTrace } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
+import type { RcRGB } from '../../../../packages/core/src/techniques/radiance-cascades/transport.ts';
 import { assert } from '../../client.ts';
 import { halves, readTexture } from '../radiance-cache-probes/readback.ts';
 import { downPageView, PageScreen, pixelPoint, type DownView, type PageView, type ScreenStorage, type Vector } from './screen.ts';

@@ -4,7 +4,7 @@
 
 Diffuse global illumination from sparse probes, after Freeman and Sannikov, *Split Radiance Cascades: Real-Time Global Illumination via Sparse Radiance Probes*. Probes exist only where the screen shows a surface. They sit in four cascades: each cascade has probes twice as far apart, four times the directions, and rays four times as long as the one before. One ray a pixel is traced each frame; its hit distance decides which cascade's probes it lights, and the cascades are then merged from the farthest in. Farther from the camera everything is coarser, in levels of detail.
 
-The solver is `SplitRadianceCascades`, in [`packages/ddgi-core/src/techniques/radiance-cascades/split/`](../../packages/ddgi-core/src/techniques/radiance-cascades/split/), exported from `@pmndrs/gi/radiance-cascades`. It is plain WebGPU and WGSL and imports no engine. `SplitRcTechnique` runs it as a technique on the GI platform (phase 2 of [the plan](PLAN.md)); it is not yet in the viewer. It has no reflections (phase 3).
+The solver is `SplitRadianceCascades`, in [`packages/core/src/techniques/radiance-cascades/split/`](../../packages/core/src/techniques/radiance-cascades/split/), exported from `@pmndrs/gi/radiance-cascades`. It is plain WebGPU and WGSL and imports no engine. `SplitRcTechnique` runs it as a technique on the GI platform (phase 2 of [the plan](PLAN.md)); it is not yet in the viewer. It has no reflections (phase 3).
 
 It replaced a first native version, a dense grid that did not follow the paper. [The audit](divergence.md) says why; that version was removed on 2026-11-27 and is in the repository's history at commit `c1ce9b7`.
 
@@ -80,7 +80,7 @@ All are optional. The defaults are the paper's (section 7), and Chandra's where 
 ## What the host provides
 
 - **The screen:** world positions and normals of what the camera sees, and the camera's position. Normals are signed floats, or `n × 0.5 + 0.5` with `normalEncoding: 'unorm'`.
-- **A transport** ([`split/transport.ts`](../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts)): something with `beginFrame()` and `encode(encoder, { rays, results, count })` that writes, for every ray, 32 bytes: the radiance leaving the hit towards the ray's start (what the surface emits plus the direct light it reflects, or the sky's for a miss), the hit distance (−1 for a miss), and the hit's normal and albedo for the second bounce. `createRcTransport` ([`transport.ts`](../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts)) is one: opaque diffuse and emissive triangles, point lights with shadows, rigid instances that can move.
+- **A transport** ([`split/transport.ts`](../../packages/core/src/techniques/radiance-cascades/split/transport.ts)): something with `beginFrame()` and `encode(encoder, { rays, results, count })` that writes, for every ray, 32 bytes: the radiance leaving the hit towards the ray's start (what the surface emits plus the direct light it reflects, or the sky's for a miss), the hit distance (−1 for a miss), and the hit's normal and albedo for the second bounce. `createRcTransport` ([`transport.ts`](../../packages/core/src/techniques/radiance-cascades/transport.ts)) is one: opaque diffuse and emissive triangles, point lights with shadows, rigid instances that can move.
 - **A texture to write to**, in `SHADED_FORMAT` (`rgba16float`).
 
 ## Memory
@@ -89,7 +89,7 @@ The history is the largest part: five floats for every direction of every probe.
 
 ## The gallery
 
-[`examples/11-radiance-cascades`](../../examples/11-radiance-cascades/) runs the solver in three.js on a lamp-lit passage with a camera rail, and on a chamber whose shutter closes over a lamp. three.js draws the direct light and the surfaces; [`split-adapter.ts`](../../examples/11-radiance-cascades/split-adapter.ts) hands the solver the screen and composites its irradiance. `?backend=three` runs the Three.js port of the authors' code on the same scene, for comparison; the port was converted by an agent and is a comparison, not a reference for what is right. Its panel has the solver's settings as controls (probe spacing, probe budget, how far the finest level reaches, pixels per ray, the second bounce) and shows the rays a frame, the probes alive in each cascade and the GPU time of the solver's passes. [The plan](PLAN.md#running-it) lists the URL parameters.
+[`examples/cascades/11-radiance-cascades`](../../examples/cascades/11-radiance-cascades/) runs the solver in three.js on a lamp-lit passage with a camera rail, and on a chamber whose shutter closes over a lamp. three.js draws the direct light and the surfaces; [`split-adapter.ts`](../../examples/cascades/11-radiance-cascades/split-adapter.ts) hands the solver the screen and composites its irradiance. `?backend=three` runs the Three.js port of the authors' code on the same scene, for comparison; the port was converted by an agent and is a comparison, not a reference for what is right. Its panel has the solver's settings as controls (probe spacing, probe budget, how far the finest level reaches, pixels per ray, the second bounce) and shows the rays a frame, the probes alive in each cascade and the GPU time of the solver's passes. [The plan](PLAN.md#running-it) lists the URL parameters.
 
 At 640 × 360, one ray per 2 × 2 pixels, the same pose and cue, second bounce on, native presentation:
 

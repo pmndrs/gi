@@ -1,19 +1,33 @@
-import { readdirSync } from 'fs';
+import { existsSync, readdirSync } from 'fs';
 import { resolve } from 'path';
 import { defineConfig, type Plugin } from 'vite';
+import { optionalSiblings, optionalSiblingsPlugin } from '../tools/optional-siblings.ts';
 
-// The examples site: a landing page and one folder per example
-// (`NN-name/index.html` + `main.ts`), plus the plain-WebGPU hello example.
-// `pnpm examples` serves it; `pnpm examples:build` builds it into examples/dist.
-// The library is read straight from source, so edits to it show up here at once.
+// The examples site: a landing page and the examples, grouped by method in
+// one folder each (`ddgi/01-hello/`, `cache/c1-no-volume/`, `cascades/11-…/`,
+// later `together/x1-…/`), each example an `index.html` + `main.ts`, plus the
+// plain-WebGPU hello example. `pnpm examples` serves it; `pnpm examples:build`
+// builds it into examples/dist. The library is read straight from source, so
+// edits to it show up here at once.
 const root = __dirname;
 const repoRoot = resolve(root, '..');
 
-/** Every numbered example folder (`01-hello`, `02-composite`, ...), found on disk so a new one can't be left out of the build. */
-const numberedExamples = readdirSync(root, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && /^\d\d-/.test(entry.name))
-    .map((entry) => entry.name)
-    .sort();
+/** The method folders, in the landing page's order. */
+const METHOD_FOLDERS = ['ddgi', 'cache', 'together', 'cascades'];
+
+/**
+ * Every example folder (`ddgi/01-hello`, `cache/c1-no-volume`, ...): a folder
+ * named `NN-name` or `cN-`/`xN-name` under a method folder, found on disk so a
+ * new one can't be left out of the build.
+ */
+const examples = METHOD_FOLDERS.flatMap((method) => {
+    const folder = resolve(root, method);
+    if (!existsSync(folder)) return [];
+    return readdirSync(folder, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && /^[a-z]?\d+-/.test(entry.name) && existsSync(resolve(folder, entry.name, 'index.html')))
+        .map((entry) => `${method}/${entry.name}`)
+        .sort();
+});
 
 /**
  * Every example page gets the gallery's small nav (back to the examples, the
@@ -41,17 +55,22 @@ export default defineConfig({
     // dev and builds default to '/'. Links between pages are relative, so they
     // work under either.
     base: process.env.PAGES_BASE ?? '/',
-    plugins: [exampleNav()],
+    // Optional siblings (`@pathtracer/mlp`, the radiance cache's neural tail, which example 12 leaves off): the pinned
+    // clone in the dev server, else a module that throws when loaded. A build gets that module too (unless
+    // GI_BUNDLE_OPTIONAL_SIBLINGS=1), so the published site never bundles the private sibling.
+    plugins: [exampleNav(), optionalSiblingsPlugin()],
     resolve: {
         // Exact-match entries per public subpath: a plain '@pmndrs/gi' key is a
         // prefix alias and would send '@pmndrs/gi/core' to 'index.ts/core'.
         alias: [
-            { find: /^@pmndrs\/gi$/, replacement: resolve(repoRoot, 'packages/ddgi/src/index.ts') },
-            { find: /^@pmndrs\/gi\/(core|ddgi|three|radiance-cascades)$/, replacement: resolve(repoRoot, 'packages/ddgi/src/$1.ts') },
+            { find: /^@pmndrs\/gi$/, replacement: resolve(repoRoot, 'packages/gi/src/index.ts') },
+            { find: /^@pmndrs\/gi\/(core|ddgi|three|radiance-cascades|radiance-cache)$/, replacement: resolve(repoRoot, 'packages/gi/src/$1.ts') },
         ],
     },
     // Our own dependency cache, so this server and the viewer's don't fight over node_modules/.vite.
     cacheDir: resolve(repoRoot, 'node_modules/.vite-examples'),
+    // @pmndrs/bvh starts its workers from its own files, which a pre-bundled copy can't find (README, "Bundlers").
+    optimizeDeps: { exclude: ['@pmndrs/bvh'] },
     build: {
         // Top-level await (renderer.init, volume.start) needs a modern target.
         target: 'esnext',
@@ -62,16 +81,20 @@ export default defineConfig({
         rollupOptions: {
             input: {
                 index: resolve(root, 'index.html'),
-                ...Object.fromEntries(numberedExamples.map((name) => [name, resolve(root, name, 'index.html')])),
+                ...Object.fromEntries(examples.map((name) => [name, resolve(root, name, 'index.html')])),
                 'webgpu-hello': resolve(root, 'webgpu/hello/index.html'),
             },
             output: {
                 // Name the shared chunks for what they hold. The core apart from the three adapter, so the
                 // plain-WebGPU example doesn't download three.
                 manualChunks(id) {
+                    // Vite's helper for dynamic imports goes with the packages: `@pmndrs/reflections` (X1) imports
+                    // `@pmndrs/raytracer` and `@pmndrs/bvh` dynamically, and with the helper in gi-core, vendor and
+                    // gi-core imported each other and gi-core read vendor before it had run.
+                    if (id.includes('vite/preload-helper')) return 'vendor';
                     if (id.includes('/node_modules/')) return id.includes('/three/') ? 'three' : 'vendor';
-                    if (id.includes('/packages/ddgi-three/')) return 'ddgi-three';
-                    if (id.includes('/packages/')) return 'ddgi-core';
+                    if (id.includes('/packages/three/') || id.includes('/packages/ddgi-three/')) return 'gi-three';
+                    if (id.includes('/packages/')) return 'gi-core';
                     return undefined;
                 },
             },
@@ -81,6 +104,6 @@ export default defineConfig({
         port: 5203,
         open: false,
         // The scene builders and manifests live in scenes/, outside this folder.
-        fs: { allow: [repoRoot] },
+        fs: { allow: [repoRoot, ...optionalSiblings().flatMap((sibling) => (sibling.folder ? [sibling.folder] : []))] },
     },
 });

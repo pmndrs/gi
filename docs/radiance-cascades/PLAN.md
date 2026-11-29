@@ -14,7 +14,7 @@ Three phases. A phase is done when its checks pass on a real GPU and the reviewe
 
 ## Phase 1: the paper's structure
 
-A new solver in `packages/ddgi-core/src/techniques/radiance-cascades/split/`, built in the steps below. The dense solver stayed selectable in the gallery until step 1.9 deleted it, so every step could be compared side by side.
+A new solver in `packages/core/src/techniques/radiance-cascades/split/`, built in the steps below. The dense solver stayed selectable in the gallery until step 1.9 deleted it, so every step could be compared side by side.
 
 Settings are the paper's (section 7) unless noted: 4 cascades, 32 directions at the first (8 × 4), ×4 directions and ×4 ray length per cascade, first ray length 1.6 × probe spacing. All are options, none hard-coded. The gallery runs the Three.js arm's values: 0.10 m probes out to 1.5 m, 10 levels of detail, decay 0.94.
 

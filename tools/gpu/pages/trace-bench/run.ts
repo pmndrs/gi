@@ -21,7 +21,7 @@
  * a scene's peak is one tracer's structures plus the rays.
  */
 
-import { createMeshBvhBuilder, type MeshBvhBuilder } from '../../../../packages/ddgi-core/src/platform/trace/index.ts';
+import { createMeshBvhBuilder, type MeshBvhBuilder } from '../../../../packages/core/src/platform/trace/index.ts';
 import type { AdapterSummary } from '../../contract.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
 import {
@@ -38,7 +38,7 @@ import {
     type BenchProfileName,
 } from './config.ts';
 import { createDispatchTimer, type DispatchTimer } from './dispatch-timer.ts';
-import { GpuLbvhBuilder } from '../../../../packages/bvh/src/gpu-lbvh.ts';
+import { GpuLbvhBuilder } from '@pmndrs/bvh';
 import {
     buildGpuScene,
     buildOursScene,
@@ -80,7 +80,7 @@ interface BenchContext {
  * Every feature the adapter has is requested because three reads `device.features` at init
  * and drops to a reduced mode without `core-features-and-limits`.
  */
-async function requestBenchDevice(): Promise<{ adapter: GPUAdapter; device: GPUDevice; record: DeviceRecord }> {
+export async function requestBenchDevice(): Promise<{ adapter: GPUAdapter; device: GPUDevice; record: DeviceRecord }> {
     if (!navigator.gpu) throw new Error('WebGPU is not available in this browser.');
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter) throw new Error('requestAdapter() returned null (no usable GPU).');

@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { ProceduralScene, SceneInstanceData, SceneMeshData } from '../scene-data';
+import { BLOCK_WORLD_MAX_HEIGHT_M, blockWorldSun, buildBlockWorld } from './block-world';
 import { buildCabinetRow, PANEL_THICKNESS_M } from './cabinet-row';
 import { buildCornellBox, CORNELL_DEPTH_M, CORNELL_HEIGHT_M, CORNELL_WIDTH_M } from './cornell-box';
+import { buildDarkRoom, DARK_ROOM_SIZE_M, DRAG_BOX_NAME, DRAG_BOX_SIZE_M, DRAG_BOX_START } from './dark-room';
+import { buildEmissiveRoom, EMISSIVE_ROOM_MATERIALS } from './emissive-room';
 import {
     buildFurnaceRoom,
     FURNACE_ALBEDO,
     FURNACE_EMISSION,
     FURNACE_EXPECTED_RADIANCE,
 } from './furnace-room';
+import { buildGlossRoom, GLOSS_ROOM_LAMP, GLOSS_ROOM_MATERIALS, GLOSS_ROOM_SIZE_M } from './gloss-room';
 import { createUnitBox, createUnitQuad, sceneBounds, triangleCount } from './geometry';
 import { buildProcedural, proceduralBuilders } from './index';
+import { OPEN_GROUND_HALF_SIZE_M } from './open-ground';
 import { buildThinWall, THIN_WALL_EMBED_M, THIN_WALL_THICKNESS_M } from './thin-wall';
 import { buildClosedDoor, buildTwoRoom } from './two-rooms';
 
@@ -86,8 +91,9 @@ describe.each(Object.keys(proceduralBuilders))('builder %s', (name) => {
     it('is built in realistic metres', () => {
         const { min, max } = sceneBounds(scene);
         // The open ground is a 200 m slab with a 1 m cube on it: open land under the
-        // sky, deliberately wide and flat. Every other scene is room-sized.
-        const limits = name === 'open-ground' ? { smallest: 1, largest: 250 } : { smallest: 2, largest: 20 };
+        // sky, deliberately wide and flat; the block world is a town on it, about as
+        // wide. Every other scene is room-sized.
+        const limits = name === 'open-ground' || name === 'block-world' ? { smallest: 1, largest: 250 } : { smallest: 2, largest: 20 };
         for (let axis = 0; axis < 3; axis++) {
             expect(max[axis] - min[axis]).toBeGreaterThan(limits.smallest);
             expect(max[axis] - min[axis]).toBeLessThan(limits.largest);
@@ -145,6 +151,50 @@ describe('furnace-room', () => {
 
     it('has no lights, since the emission is the light', () => {
         expect(buildFurnaceRoom().lights).toEqual([]);
+    });
+});
+
+describe('emissive-room', () => {
+    const scene = buildEmissiveRoom();
+
+    it('has no lights: the strips and the screen are its only light', () => {
+        expect(scene.lights).toEqual([]);
+        const emitters = scene.instances.filter((instance) => Math.max(...scene.materials[instance.material].emissive) > 0).map((instance) => instance.name);
+        expect(emitters.sort()).toEqual(['screen-panel', 'strip-east', 'strip-west']);
+    });
+
+    it('names the emitter materials as pages look them up', () => {
+        expect(scene.materials[findInstance(scene, 'strip-west').material].name).toBe(EMISSIVE_ROOM_MATERIALS.strip);
+        expect(scene.materials[findInstance(scene, 'strip-east').material].name).toBe(EMISSIVE_ROOM_MATERIALS.strip);
+        expect(scene.materials[findInstance(scene, 'screen-panel').material].name).toBe(EMISSIVE_ROOM_MATERIALS.screen);
+    });
+});
+
+describe('gloss-room', () => {
+    const scene = buildGlossRoom();
+
+    it('names the materials the X1 page makes glossy, and the mirror is a metal', () => {
+        expect(scene.materials[findInstance(scene, 'room-floor').material].name).toBe(GLOSS_ROOM_MATERIALS.floor);
+        const mirror = scene.materials[findInstance(scene, 'mirror').material];
+        expect(mirror.name).toBe(GLOSS_ROOM_MATERIALS.mirror);
+        expect(mirror.metalness).toBe(1);
+    });
+
+    it('has the lamp as its one light, inside the room and below its bulb, and the bulb as its one emitter', () => {
+        expect(scene.lights.map((light) => `${light.type} ${light.label}`)).toEqual(['point lamp']);
+        GLOSS_ROOM_LAMP.forEach((value, axis) => {
+            expect(value).toBeGreaterThan(0);
+            expect(value).toBeLessThan(GLOSS_ROOM_SIZE_M[axis]);
+        });
+        const emitters = scene.instances.filter((instance) => Math.max(...scene.materials[instance.material].emissive) > 0);
+        expect(emitters.map((instance) => instance.name)).toEqual(['lamp-bulb']);
+        const bulb = emitters[0];
+        expect(bulb.transform[13] - boxSize(bulb)[1] / 2).toBeGreaterThan(GLOSS_ROOM_LAMP[1]);
+    });
+
+    it('puts the green box behind the first camera, against the south wall', () => {
+        const box = findInstance(scene, 'box-green');
+        expect(box.transform[14] + boxSize(box)[2] / 2).toBeLessThan(1.3);
     });
 });
 
@@ -207,6 +257,17 @@ describe('cabinet-row', () => {
         expect(doors(open)).toBe(0);
     });
 
+    it('adds the shelf on legs and the small objects only with objects true, after everything else', () => {
+        const plain = buildCabinetRow();
+        const withObjects = buildCabinetRow({ objects: true });
+        expect(plain.instances.some((instance) => instance.name.startsWith('shelf-'))).toBe(false);
+        expect(withObjects.instances.filter((instance) => instance.name.startsWith('shelf-leg-'))).toHaveLength(4);
+        // The plain scene's instances and materials come first, unchanged, so its references still hold.
+        expect(withObjects.instances.slice(0, plain.instances.length)).toEqual(plain.instances);
+        expect(withObjects.materials.slice(0, plain.materials.length)).toEqual(plain.materials);
+        expect(() => buildCabinetRow({ objects: 'yes' })).toThrow(/objects/);
+    });
+
     it('is a hollow volume: no board occupies the middle of a base unit', () => {
         const scene = buildCabinetRow();
         // Centre of the first base unit: x 0.6..1.2, y 0.1..0.82, z 0..0.58.
@@ -217,6 +278,65 @@ describe('cabinet-row', () => {
             const inside = [0, 1, 2].every((axis) => Math.abs(centre[axis] - m[12 + axis]) < half[axis]);
             expect(inside, instance.name).toBe(false);
         }
+    });
+});
+
+describe('block-world', () => {
+    it('builds the same town from the same seed, and another from another seed', () => {
+        expect(buildBlockWorld({ seed: 1 })).toEqual(buildBlockWorld({ seed: 1 }));
+        expect(buildBlockWorld()).toEqual(buildBlockWorld({ seed: 1 }));
+        expect(buildBlockWorld({ seed: 2 }).instances).not.toEqual(buildBlockWorld({ seed: 1 }).instances);
+    });
+
+    it('is about 200 m across, stands on the open ground and stays under its tallest height', () => {
+        for (const seed of [1, 2, 3]) {
+            const { min, max } = sceneBounds(buildBlockWorld({ seed }));
+            for (const axis of [0, 2]) {
+                expect(max[axis] - min[axis]).toBeGreaterThan(180);
+                expect(Math.max(-min[axis], max[axis])).toBeLessThanOrEqual(OPEN_GROUND_HALF_SIZE_M);
+            }
+            expect(min[1]).toBeLessThan(0); // sunk into the ground
+            expect(max[1]).toBeLessThanOrEqual(BLOCK_WORLD_MAX_HEIGHT_M);
+        }
+    });
+
+    it('has courtyards, buildings and plazas, and the sun as its one light', () => {
+        const scene = buildBlockWorld();
+        const names = scene.instances.map((instance) => instance.name);
+        expect(names.some((name) => name.includes('-over-gateway'))).toBe(true);
+        expect(names.some((name) => name.includes('-building-'))).toBe(true);
+        expect(names.some((name) => name.endsWith('-paving'))).toBe(true);
+        expect(scene.lights).toEqual([blockWorldSun()]);
+    });
+
+    it('leaves the streets clear: no solid stands where the streets cross at the origin', () => {
+        const scene = buildBlockWorld();
+        for (const instance of scene.instances) {
+            const centre = [instance.transform[12], instance.transform[14]];
+            const half = [boxSize(instance)[0] / 2, boxSize(instance)[2] / 2];
+            const covers = [0, 1].every((axis) => Math.abs(centre[axis]) < half[axis] + 2.9);
+            expect(covers, instance.name).toBe(false);
+        }
+    });
+});
+
+describe('dark-room', () => {
+    it('has the box the C4 page drags, standing on the floor inside the room', () => {
+        const scene = buildDarkRoom();
+        const box = findInstance(scene, DRAG_BOX_NAME);
+        boxSize(box).forEach((extent) => expect(extent).toBeCloseTo(DRAG_BOX_SIZE_M));
+        expect([box.transform[12], box.transform[13], box.transform[14]]).toEqual([...DRAG_BOX_START]);
+        expect(DRAG_BOX_START[1] - DRAG_BOX_SIZE_M / 2).toBe(0);
+        for (const axis of [0, 2]) {
+            expect(DRAG_BOX_START[axis] - DRAG_BOX_SIZE_M / 2).toBeGreaterThan(0);
+            expect(DRAG_BOX_START[axis] + DRAG_BOX_SIZE_M / 2).toBeLessThan(DARK_ROOM_SIZE_M[axis]);
+        }
+    });
+
+    it('has a lamp and a flashlight and nothing else that gives light, so with both off the room is black', () => {
+        const scene = buildDarkRoom();
+        expect(scene.lights.map((light) => `${light.type} ${light.label}`)).toEqual(['point ceiling-lamp', 'spot flashlight']);
+        for (const material of scene.materials) expect(material.emissive).toEqual([0, 0, 0]);
     });
 });
 

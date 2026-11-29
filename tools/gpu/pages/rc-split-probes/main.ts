@@ -1,6 +1,6 @@
 /**
  * SRC.4 step 1.2: the sparse probe storage of Split RC on the GPU
- * (`packages/ddgi-core/src/techniques/radiance-cascades/split/probes.ts`).
+ * (`packages/core/src/techniques/radiance-cascades/split/probes.ts`).
  *
  * After every frame the page reads the tables, the probe records, the free
  * lists and the counters back, and checks them against what the CPU
@@ -54,11 +54,11 @@
  * `pnpm test:gpu --filter rc-split-probes`
  */
 
-import { decodeKey, EMPTY_KEY, hashKey, levelsOf } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/cells.ts';
-import type { Vec3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
-import { SplitRcProbes } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/probes.ts';
-import type { SplitRcSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
-import { MAX_TABLE_STEPS, NO_SLOT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/probes.ts';
+import { decodeKey, EMPTY_KEY, hashKey, levelsOf } from '../../../../packages/core/src/techniques/radiance-cascades/split/cells.ts';
+import type { Vec3 } from '../../../../packages/core/src/techniques/radiance-cascades/split/directions.ts';
+import { SplitRcProbes } from '../../../../packages/core/src/techniques/radiance-cascades/split/probes.ts';
+import type { SplitRcSettings } from '../../../../packages/core/src/techniques/radiance-cascades/split/settings.ts';
+import { MAX_TABLE_STEPS, NO_SLOT } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/probes.ts';
 import { assert, runGpuTest } from '../../client.ts';
 import {
     asFloats,

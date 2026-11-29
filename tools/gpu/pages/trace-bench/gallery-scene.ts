@@ -1,5 +1,5 @@
 /**
- * The Split RC gallery (`examples/11-radiance-cascades/scene.ts`) as a
+ * The Split RC gallery (`examples/cascades/11-radiance-cascades/scene.ts`) as a
  * benchmark scene, so tree builders can be compared on it with the same walk
  * and the same kind of rays as on the model scenes.
  *
@@ -20,7 +20,7 @@
  */
 
 import { Vector3, type BufferGeometry, type Mesh } from 'three/webgpu';
-import { makePassage } from '../../../../examples/11-radiance-cascades/scene.ts';
+import { makePassage } from '../../../../examples/cascades/11-radiance-cascades/scene.ts';
 import type { GeneratedSceneId } from './config.ts';
 import type { BenchInstance, BenchMeshGeometry } from './gltf-geometry.ts';
 import { IDENTITY_MATRIX } from './gltf-geometry.ts';

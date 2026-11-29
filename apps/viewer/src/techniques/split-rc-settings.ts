@@ -9,7 +9,7 @@
  */
 
 // The solver's defaults are not part of the published surface; read by path, as the radiance cache's compare toggles are.
-import { DEFAULT_SPLIT_RC_SETTINGS, MAX_LEVEL_SPAN_CELLS, MAX_LEVELS } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
+import { DEFAULT_SPLIT_RC_SETTINGS, MAX_LEVEL_SPAN_CELLS, MAX_LEVELS } from '../../../../packages/core/src/techniques/radiance-cascades/split/settings.ts';
 
 export interface SplitRcViewerSettings {
     /** Distance between first-cascade probes near the camera, in metres. */

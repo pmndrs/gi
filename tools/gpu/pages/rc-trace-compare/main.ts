@@ -38,13 +38,13 @@ import * as THREE from 'three/webgpu';
 import { Fn, If, instanceIndex, storage, wgslFn } from 'three/tsl';
 import { MeshBVH, SAH } from 'three-mesh-bvh';
 import { BVHComputeData } from 'three-mesh-bvh/webgpu';
-import { RealtimeRadianceCascades } from '../../../../examples/11-radiance-cascades/RealtimeRadianceCascades.js';
-import { createIntervalScene } from '../../../../examples/11-radiance-cascades/interval-scene.ts';
-import { makePassage } from '../../../../examples/11-radiance-cascades/scene.ts';
-import { LANE_BYTES } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
-// The tracer packages the transport uses, by path: they are dependencies of ddgi-core, not of the tools.
-import { buildCaps, RtIntervalTracer, sceneFormatOf } from '../../../../packages/ddgi-core/node_modules/@pmndrs/raytracer/dist/index.js';
-import { assembleTraceScene, createTinyBvhBuilder, uploadTraceScene } from '../../../../packages/ddgi-core/node_modules/@pmndrs/rc-bvh/dist/index.js';
+import { RealtimeRadianceCascades } from '../../../../examples/cascades/11-radiance-cascades/RealtimeRadianceCascades.js';
+import { createIntervalScene } from '../../../../examples/cascades/11-radiance-cascades/interval-scene.ts';
+import { makePassage } from '../../../../examples/cascades/11-radiance-cascades/scene.ts';
+import { LANE_BYTES } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
+// The tracer packages the transport uses, by name: the workspace root depends on both.
+import { buildCaps, RtIntervalTracer, sceneFormatOf } from '@pmndrs/raytracer';
+import { assembleTraceScene, createTinyBvhBuilder, uploadTraceScene } from '@pmndrs/bvh';
 import { assert, reportGpuTest, summarizeAdapter } from '../../client.ts';
 import type { AdapterSummary } from '../../contract.ts';
 

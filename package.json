@@ -2,7 +2,7 @@
     "name": "webgpu-ddgi",
     "version": "0.0.0",
     "private": true,
-    "description": "Workspace root for @pmndrs/gi: a WebGPU-native GI platform with DDGI as its first technique. The published package lives in packages/ddgi.",
+    "description": "Workspace root for @pmndrs/gi: a WebGPU-native GI platform with DDGI as its first technique. The published package lives in packages/gi.",
     "license": "MIT",
     "type": "module",
     "packageManager": "pnpm@10.23.0",
@@ -22,24 +22,15 @@
         "test:gpu": "node tools/gpu/run.ts",
         "device:serve": "node tools/gpu/serve-lan.ts",
         "assets:fetch": "node tools/assets/fetch.ts",
-        "bvh:wasm": "node packages/bvh/native/build-wasm.ts",
         "scenes:export": "pnpm --filter @pmndrs/ddgi-scenes export"
-    },
-    "linkedSiblings": {
-        "@pathtracer/mlp": {
-            "repo": "https://github.com/pmndrs/pathtracer.git",
-            "commit": "0e4435bd05bf4f55c8763c76facae640db35855c",
-            "clone": "../pmndrs-pathtracer",
-            "path": "packages/mlp",
-            "built": ["src/index.ts"],
-            "build": [],
-            "optional": true
-        }
     },
     "devDependencies": {
         "@babylonjs/core": "9.33.2",
         "@eslint/js": "^9.18.0",
-        "@pmndrs/upscaler": "0.5.0",
+        "@pmndrs/bvh": "0.1.1",
+        "@pmndrs/raytracer": "0.1.0",
+        "@pmndrs/reflections": "0.1.0",
+        "@pmndrs/upscaler": "0.6.0",
         "@types/node": "24.19.2",
         "@types/three": "0.187.0",
         "@webgpu/types": "^0.1.64",

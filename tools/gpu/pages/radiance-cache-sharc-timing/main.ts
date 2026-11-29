@@ -9,7 +9,7 @@
  * Each configuration warms for `WARM_FRAMES` frames from an empty cache, then
  * times `TIMED_FRAMES` frames with the platform's `GpuTimer` (timestamp
  * queries per pass; the technique's context gets this page's timer, since the
- * platform's own resolves before the screen stage). Per frame it sums the
+ * platform's own resolved before the screen stage until P6.6). Per frame it sums the
  * world cache's passes (GI-1.2: the purge, population, multibounce, update and
  * resolve sections; SHaRC: its update passes, `SharcResolve`, `SharcLookup`) and
  * every pass of the technique; it reports their medians, each cache pass's
@@ -23,16 +23,16 @@
  * as `radiance-cache-overflow`).
  */
 
-import type { FrameInput } from '../../../../packages/ddgi-core/src/platform/contract/frame.ts';
-import type { TechniqueContext } from '../../../../packages/ddgi-core/src/platform/contract/technique.ts';
-import { optionalFeatures, requiredLimits } from '../../../../packages/ddgi-core/src/platform/device-requirements.ts';
-import { GIPlatformImpl } from '../../../../packages/ddgi-core/src/platform/gi-platform.ts';
-import { GpuTimer } from '../../../../packages/ddgi-core/src/platform/timing/gpu-timer.ts';
-import { RadianceCacheTechnique } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/radiance-cache-technique.ts';
-import type { RadianceCacheSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/settings.ts';
-import type { SharcCache } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/world-cache/sharc/sharc-cache.ts';
-import { SHARC_COUNTER, SHARC_COUNTER_WORDS } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/world-cache/sharc/sharc-wgsl.ts';
-import { SceneSync } from '../../../../packages/ddgi-three/src/scene-sync.ts';
+import type { FrameInput } from '../../../../packages/core/src/platform/contract/frame.ts';
+import type { TechniqueContext } from '../../../../packages/core/src/platform/contract/technique.ts';
+import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
+import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
+import { GpuTimer } from '../../../../packages/core/src/platform/timing/gpu-timer.ts';
+import { RadianceCacheTechnique } from '../../../../packages/cache/src/radiance-cache-technique.ts';
+import type { RadianceCacheSettings } from '../../../../packages/cache/src/settings.ts';
+import type { SharcCache } from '../../../../packages/cache/src/world-cache/sharc/sharc-cache.ts';
+import { SHARC_COUNTER, SHARC_COUNTER_WORDS } from '../../../../packages/cache/src/world-cache/sharc/sharc-wgsl.ts';
+import { SceneSync } from '../../../../packages/three/src/scene-sync.ts';
 import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
@@ -80,7 +80,7 @@ const CACHE_SECTIONS = new Set([
     'SharcLookup',
 ]);
 
-/** The technique with this page's timer in its context (the platform's own timer resolves before the screen stage). */
+/** The technique with this page's timer in its context (written when the platform's own timer resolved before the screen stage; since P6.6 it times it too, see radiance-cache-timing). */
 class TimedRadianceCache extends RadianceCacheTechnique {
     private readonly pageTimer: GpuTimer;
 
@@ -196,7 +196,8 @@ async function timeConfiguration(device: GPUDevice, loaded: Loaded, name: string
         if (backend?.id === 'sharc') {
             const sharc = backend as SharcCache;
             const counters = new Uint32Array(await readBuffer(device, sharc.buffers.accum, SHARC_COUNTER_WORDS * 4));
-            const keys = new Uint32Array(await readBuffer(device, sharc.buffers.keys, sharc.entries * 4));
+            // The keys follow the slots' accumulators (register D6).
+            const keys = new Uint32Array(await readBuffer(device, sharc.keys.buffer, sharc.keys.offset + sharc.entries * 4), sharc.keys.offset, sharc.entries);
             let cellsInUse = 0;
             for (const key of keys) if (key !== 0) cellsInUse++;
             result.sharc = { cellsInUse, slots: sharc.entries, ...Object.fromEntries(Object.entries(SHARC_COUNTER).map(([counter, word]) => [counter, counters[word]])) };

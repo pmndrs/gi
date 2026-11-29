@@ -4,14 +4,15 @@
  * `bistro-exterior` at 1280 × 720 from each scene's first bookmark, the
  * camera still: GI-1.2's multibounce (`neuralCache: 'off'`), the tail at its
  * defaults (the compact network, 64 → 3 × 32 → 3, f16, 2 steps a frame), the
- * tail in f32, and the tail with the pathtracer's default network (64 → 5 ×
- * 64 → 3). The device is the platform's, which asks for `shader-f16` and the
+ * tail in f32, the tail with the pathtracer's default network (64 → 5 ×
+ * 64 → 3), and the tail's cheapest settings (one training step a frame; a
+ * screen record every 16 pixels). The device is the platform's, which asks for `shader-f16` and the
  * adapter's workgroup memory (32 KiB on the RTX 3060; DECISIONS 2026-11-20).
  *
  * Each configuration warms for `WARM_FRAMES` frames from an empty cache and a
  * fresh network (the gate opens at frame 17), then times `TIMED_FRAMES`
- * frames with a `GpuTimer` of this page's (the platform's own resolves before
- * the screen stage; NOTES). Per frame it sums the hash grid's passes, the
+ * frames with a `GpuTimer` of this page's (the platform's own resolved before
+ * the screen stage until P6.6; NOTES). Per frame it sums the hash grid's passes, the
  * tail's inference (`NeuralTailInference`), its training steps
  * (`NeuralTailTraining`, every step's pass) and its gathering
  * (`NeuralTailGather`: cell records and queries; `NeuralTailScreenRecords`),
@@ -26,15 +27,15 @@
  * with `VITE_DDGI_MAX_TEXTURE_SIZE=1024` on a 6 GB GPU (Bistro's textures).
  */
 
-import type { FrameInput } from '../../../../packages/ddgi-core/src/platform/contract/frame.ts';
-import type { TechniqueContext } from '../../../../packages/ddgi-core/src/platform/contract/technique.ts';
-import { optionalFeatures, requiredLimits } from '../../../../packages/ddgi-core/src/platform/device-requirements.ts';
-import { GIPlatformImpl } from '../../../../packages/ddgi-core/src/platform/gi-platform.ts';
-import { GpuTimer } from '../../../../packages/ddgi-core/src/platform/timing/gpu-timer.ts';
-import { RadianceCacheTechnique } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/radiance-cache-technique.ts';
-import type { RadianceCacheSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/settings.ts';
-import { HASH_GRID_COUNTER } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/world-cache/capacity.ts';
-import { SceneSync } from '../../../../packages/ddgi-three/src/scene-sync.ts';
+import type { FrameInput } from '../../../../packages/core/src/platform/contract/frame.ts';
+import type { TechniqueContext } from '../../../../packages/core/src/platform/contract/technique.ts';
+import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
+import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
+import { GpuTimer } from '../../../../packages/core/src/platform/timing/gpu-timer.ts';
+import { RadianceCacheTechnique } from '../../../../packages/cache/src/radiance-cache-technique.ts';
+import type { RadianceCacheSettings } from '../../../../packages/cache/src/settings.ts';
+import { HASH_GRID_COUNTER } from '../../../../packages/cache/src/world-cache/capacity.ts';
+import { SceneSync } from '../../../../packages/three/src/scene-sync.ts';
 import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
@@ -55,6 +56,9 @@ const ALL_CONFIGURATIONS: readonly (readonly [string, Partial<RadianceCacheSetti
     ['tail', { useMultibounce: true, neuralCache: 'tail' }],
     ['tail, f32', { useMultibounce: true, neuralCache: 'tail', neural: { precision: 'f32' } }],
     ['tail, default network', { useMultibounce: true, neuralCache: 'tail', neural: { network: 'default' } }],
+    // The cheapest settings (the Mac run list, pmndrs/gi#49): one training step a frame, a screen record every 16 pixels.
+    ['tail, 1 step a frame', { useMultibounce: true, neuralCache: 'tail', neural: { stepsPerFrame: 1 } }],
+    ['tail, screen stride 16', { useMultibounce: true, neuralCache: 'tail', neural: { screenStride: 16 } }],
 ];
 /** `VITE_NEURAL_TIMING_CONFIGS`: a semicolon-separated subset of the names above (all by default). */
 const CONFIG_FILTER = typeof env.VITE_NEURAL_TIMING_CONFIGS === 'string' ? env.VITE_NEURAL_TIMING_CONFIGS.split(';').map((name) => name.trim()) : null;
@@ -75,7 +79,7 @@ const GRID_SECTIONS = new Set([
 /** The tail's timed passes. */
 const TAIL_SECTIONS = new Set(['NeuralTailGather', 'NeuralTailInference', 'NeuralTailScreenRecords', 'NeuralTailTraining']);
 
-/** The technique with this page's timer in its context (the platform's own timer resolves before the screen stage). */
+/** The technique with this page's timer in its context (written when the platform's own timer resolved before the screen stage; since P6.6 it times it too, see radiance-cache-timing). */
 class TimedRadianceCache extends RadianceCacheTechnique {
     private readonly pageTimer: GpuTimer;
 

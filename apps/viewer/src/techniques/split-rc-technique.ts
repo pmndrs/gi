@@ -33,7 +33,7 @@
 import { mrt, normalView, output, packNormalToRGB, pass } from 'three/tsl';
 import type { Node, PassNode } from 'three/webgpu';
 import { createGI, ddgi, giAlbedo, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT, screenInputs, ThreeGI, type GIPlatform, type ScreenInputsNode } from '../ddgi/library';
-import { SplitRcTechnique, type SplitRcTechniqueSettings } from '../../../../packages/ddgi/src/radiance-cascades';
+import { SplitRcTechnique, type SplitRcTechniqueSettings } from '../../../../packages/gi/src/radiance-cascades';
 import { applyViewLayers, LAYER_SPLIT_RC, type GiMode } from '../scene/layers';
 import { environmentFor } from './radiance-cache-technique';
 import { DEFAULT_SPLIT_RC_VIEWER_SETTINGS, formatMetres, splitRcSettingsProblem, type SplitRcViewerSettings } from './split-rc-settings';

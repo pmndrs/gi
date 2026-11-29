@@ -3,8 +3,8 @@
  * pages that run the solver through to its output.
  */
 
-import { halfToFloat } from '../../../../packages/ddgi-core/src/platform/sky/half-float.ts';
-import { SHADED_FORMAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/shading.ts';
+import { halfToFloat } from '../../../../packages/core/src/platform/sky/half-float.ts';
+import { SHADED_FORMAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/shading.ts';
 import { TestScreen } from './probes.ts';
 
 /** A test screen with the texture the shading writes to. */

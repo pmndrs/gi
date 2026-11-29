@@ -18,7 +18,7 @@
  * `SETTLE_FRAMES` frames, then `TIMED_FRAMES` timed frames: the mean time of
  * each world-cache section (`radiance-cache/<section>`, Capsaicin's
  * `TimedSection` names and the lever's `ClaimCells`, `PrioritizeCells`,
- * `ShadeCells`) and their sum; the probe trace (`radiance-cache/sample-populate`)
+ * `ShadeCells`) and their sum; the probe trace (`PROBE_TRACE_SECTIONS`, one pass `radiance-cache/sample-populate` before P6.6)
  * and the screen passes beside them; and the last frame's counts: probe-ray
  * entries, second-bounce entries, shadow rays, cells hit and cells lit.
  *
@@ -26,15 +26,16 @@
  * `node tools/reference/bench-lock.ts run --no-cool-wait -- pnpm test:gpu --filter radiance-cache-cell-cost --gpu nvidia`.
  */
 
-import type { FrameInput } from '../../../../packages/ddgi-core/src/platform/contract/frame.ts';
-import type { TechniqueContext } from '../../../../packages/ddgi-core/src/platform/contract/technique.ts';
-import { optionalFeatures, requiredLimits } from '../../../../packages/ddgi-core/src/platform/device-requirements.ts';
-import { GIPlatformImpl } from '../../../../packages/ddgi-core/src/platform/gi-platform.ts';
-import { GpuTimer } from '../../../../packages/ddgi-core/src/platform/timing/gpu-timer.ts';
-import { RadianceCacheTechnique } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/radiance-cache-technique.ts';
-import type { RadianceCacheSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/settings.ts';
-import { HASH_GRID_COUNTER } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/world-cache/capacity.ts';
-import { SceneSync } from '../../../../packages/ddgi-three/src/scene-sync.ts';
+import type { FrameInput } from '../../../../packages/core/src/platform/contract/frame.ts';
+import type { TechniqueContext } from '../../../../packages/core/src/platform/contract/technique.ts';
+import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
+import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
+import { GpuTimer } from '../../../../packages/core/src/platform/timing/gpu-timer.ts';
+import { RadianceCacheTechnique } from '../../../../packages/cache/src/radiance-cache-technique.ts';
+import { PROBE_TRACE_SECTIONS, timedPassName } from '../../../../packages/cache/src/timed-pass.ts';
+import type { RadianceCacheSettings } from '../../../../packages/cache/src/settings.ts';
+import { HASH_GRID_COUNTER } from '../../../../packages/cache/src/world-cache/capacity.ts';
+import { SceneSync } from '../../../../packages/three/src/scene-sync.ts';
 import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
@@ -42,6 +43,8 @@ import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '.
 import { loadManifest, releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 
+// Opt in with VITE_RC_SHARED_BOUNCE_BENCH=1. Keep the original cost suite intact.
+const sharedComparison = import.meta.env.VITE_RC_SHARED_BOUNCE_BENCH === '1';
 const WIDTH = 1280;
 const HEIGHT = 720;
 const WARM_FRAMES = 60;
@@ -82,7 +85,7 @@ const WORLD_CACHE_SECTIONS = [
 ] as const;
 
 /** The loaded scene's update, and a way to nudge the intensity of a dim point light the page adds in front of the camera. */
-async function describeLoaded(platform: GIPlatformImpl, device: GPUDevice, manifest: SceneManifest): Promise<{ update: () => void; nudge: (on: boolean) => void }> {
+async function describeLoaded(platform: GIPlatformImpl, device: GPUDevice, manifest: SceneManifest): Promise<{ update: () => void; nudge: (on: boolean) => void; changeScene?: (changed: boolean) => void }> {
     const loaded = await loadScene(manifest, () => {});
     const content = new Set<object>();
     loaded.content.traverse((object) => content.add(object));
@@ -91,7 +94,28 @@ async function describeLoaded(platform: GIPlatformImpl, device: GPUDevice, manif
     });
     loaded.scene.updateMatrixWorld();
     const sync = new SceneSync(platform.scene, { device, warn: () => {} });
-    sync.environment = platformSkyEnvironment(manifest);
+    // Two-room (the #54 comparison) has no sky: only a procedural environment has a platform sky.
+    const environment = manifest.environment;
+    sync.environment = environment.type === 'procedural' ? platformSkyEnvironment(manifest) : environment.type === 'color' ? { type: 'color', color: environment.color, intensity: environment.intensity } : { type: 'none' };
+    if (sharedComparison) {
+        const light = loaded.manifestLights[0];
+        const intensity = light.intensity;
+        const crate = loaded.content.getObjectByName('crate-red');
+        if (manifest.id === 'two-room' && !crate) throw new Error('two-room has no crate-red');
+        const startX = crate?.matrix.elements[12] ?? 0;
+        return {
+            update: () => sync.update(loaded.scene),
+            nudge: () => {},
+            changeScene: (changed) => {
+                if (!crate) return;
+                light.intensity = changed ? 2 * intensity : intensity;
+                // Procedural meshes have matrixAutoUpdate disabled.
+                crate.matrix.elements[12] = startX + (changed ? -1 : 0);
+                crate.matrixWorldNeedsUpdate = true;
+                loaded.scene.updateMatrixWorld();
+            },
+        };
+    }
     const bookmark = manifest.cameras[0];
     const position: [number, number, number] = [
         (bookmark.position[0] + bookmark.target[0]) / 2,
@@ -119,13 +143,14 @@ const round = (value: number, digits = 3): number => Number(value.toFixed(digits
 
 async function measureScene(device: GPUDevice, id: string): Promise<Record<string, unknown>> {
     const manifest = loadManifest(id);
-    const bookmark = manifest.cameras[0];
-    const camera: PageCamera = { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 1000 };
+    const cameras = manifest.cameras.map((bookmark) => ({ name: bookmark.name, camera: { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 1000 } as PageCamera }));
+    // The first bookmark; the #54 comparison's doorway images look through others.
+    let camera: PageCamera = cameras[0].camera;
     const timer = new GpuTimer(device, { slotCount: 8, maxPassesPerFrame: 64 });
     await timer.ready;
     if (!timer.enabled) throw new Error(`the GPU timer is ${timer.status}: timestamp-query is needed`);
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-cell-cost ${id}` });
-    const technique = new RadianceCacheTechnique();
+    const technique = new RadianceCacheTechnique(sharedComparison ? { secondBounce: 'gi1-rays' } : {});
     // The technique's context with the page's timer (the context's other members, getters included, as they are).
     const attach = technique.attach.bind(technique);
     technique.attach = (context: TechniqueContext) => attach(Object.create(context, { timer: { value: timer } }) as TechniqueContext);
@@ -155,6 +180,23 @@ async function measureScene(device: GPUDevice, id: string): Promise<Record<strin
     try {
         frame();
         await platform.rays.whenBuilt();
+        if (sharedComparison) {
+            const { compareSharedBounce } = await import('./shared-bounce.ts');
+            return await compareSharedBounce({
+                device,
+                technique,
+                timer,
+                frame,
+                width: WIDTH,
+                height: HEIGHT,
+                changeScene: id === 'two-room' ? described.changeScene : undefined,
+                cameras,
+                setCamera: (next) => {
+                    camera = next;
+                },
+                id,
+            });
+        }
         technique.resetHistory();
         for (let index = 0; index < WARM_FRAMES; index++) {
             frame();
@@ -193,7 +235,7 @@ async function measureScene(device: GPUDevice, id: string): Promise<Record<strin
             const budgeted = setting.settings.cellShading === 'budgeted';
             results[name] = {
                 worldCacheMs: round(worldCacheMs),
-                probeTraceMs: round(mean('radiance-cache/sample-populate')),
+                probeTraceMs: round(PROBE_TRACE_SECTIONS.reduce((sum, section) => sum + mean(timedPassName(section)), 0)),
                 techniqueMs: round(allMs),
                 timedFrames,
                 sections,
@@ -224,11 +266,12 @@ try {
     releaseDeviceOnPageHide(device);
     deviceErrors = watchDevice(device);
     const scenes: Record<string, unknown> = {};
-    for (const id of ['sponza', 'bistro-exterior']) scenes[id] = await measureScene(device, id);
+    const sceneIds = sharedComparison ? (await import('./shared-bounce.ts')).sharedBounceScenes() : ['sponza', 'bistro-exterior'];
+    for (const id of sceneIds) scenes[id] = await measureScene(device, id);
     await drainDevice(device);
     reportGpuTest({
         status: deviceErrors.length === 0 ? 'pass' : 'fail',
-        data: { width: WIDTH, height: HEIGHT, warmFrames: WARM_FRAMES, settleFrames: SETTLE_FRAMES, timedFrames: TIMED_FRAMES, scenes },
+        data: { width: WIDTH, height: HEIGHT, ...(sharedComparison ? { comparison: 'shared-cell' } : { warmFrames: WARM_FRAMES, settleFrames: SETTLE_FRAMES, timedFrames: TIMED_FRAMES }), scenes },
         adapter: summarizeAdapterInfo(device.adapterInfo, device.features),
         deviceErrors,
         startTime,

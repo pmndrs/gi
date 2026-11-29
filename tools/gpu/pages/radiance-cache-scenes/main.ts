@@ -37,16 +37,16 @@
  * `node tools/reference/bench-lock.ts run --no-cool-wait --what "rc3.2 scenes" -- pnpm test:gpu --filter radiance-cache-scenes --gpu nvidia`.
  */
 
-import type { FrameInput } from '../../../../packages/ddgi-core/src/platform/contract/frame.ts';
-import { optionalFeatures, requiredLimits } from '../../../../packages/ddgi-core/src/platform/device-requirements.ts';
-import { GIPlatformImpl } from '../../../../packages/ddgi-core/src/platform/gi-platform.ts';
-import { halfBitsToFloat } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/capsaicin-math.ts';
-import { RadianceCacheTechnique } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/radiance-cache-technique.ts';
-import { DIRECT_SKY_LIGHT } from '../../../../packages/ddgi-core/src/platform/shade/wgsl.ts';
-import { HASH_GRID_COUNTER } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/world-cache/capacity.ts';
-import { RESERVOIR_WORDS } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/world-cache/hash-grid-population-wgsl.ts';
-import type { RadianceCacheSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cache/settings.ts';
-import { SceneSync } from '../../../../packages/ddgi-three/src/scene-sync.ts';
+import type { FrameInput } from '../../../../packages/core/src/platform/contract/frame.ts';
+import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
+import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
+import { halfBitsToFloat } from '../../../../packages/cache/src/capsaicin-math.ts';
+import { RadianceCacheTechnique } from '../../../../packages/cache/src/radiance-cache-technique.ts';
+import { DIRECT_SKY_LIGHT } from '../../../../packages/core/src/platform/shade/wgsl.ts';
+import { HASH_GRID_COUNTER } from '../../../../packages/cache/src/world-cache/capacity.ts';
+import { RESERVOIR_WORDS } from '../../../../packages/cache/src/world-cache/hash-grid-population-wgsl.ts';
+import type { RadianceCacheSettings } from '../../../../packages/cache/src/settings.ts';
+import { SceneSync } from '../../../../packages/three/src/scene-sync.ts';
 import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
@@ -164,7 +164,9 @@ async function scan(device: GPUDevice, technique: RadianceCacheTechnique, frame:
     let cellBad = 0;
     let firstCell: string | null = null;
     // The direct values, then the indirect ones (GI-1.2's second bounce, RC3.3).
-    for (const valueBase of [cache.layout.cellValues.valueBuffer * 8, cache.layout.cellValues.valueIndirectBuffer * 8]) {
+    // The indirect values only in a cache prepared with multibounce (register D67).
+    const valueArrays = [cache.layout.cellValues.valueBuffer, cache.layout.cellValues.valueIndirectBuffer].filter((base): base is number => base !== null);
+    for (const valueBase of valueArrays.map((base) => base * 8)) {
         // In batches, so the staging buffer stays small on a scene with many tiles.
         const batch = 4096;
         for (let start = 0; start < tiles.length; start += batch) {

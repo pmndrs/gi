@@ -14,9 +14,18 @@ importers:
       '@eslint/js':
         specifier: ^9.18.0
         version: 9.39.5
+      '@pmndrs/bvh':
+        specifier: 0.1.1
+        version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/raytracer':
+        specifier: 0.1.0
+        version: 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/reflections':
+        specifier: 0.1.0
+        version: 0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.1(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)
       '@pmndrs/upscaler':
-        specifier: 0.5.0
-        version: 0.5.0(three@0.187.0)
+        specifier: 0.6.0
+        version: 0.6.0(@babylonjs/core@9.33.2)(three@0.187.0)
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
@@ -61,10 +70,10 @@ importers:
     dependencies:
       '@pmndrs/gi':
         specifier: workspace:*
-        version: link:../../packages/ddgi
+        version: link:../../packages/gi
       '@pmndrs/upscaler':
-        specifier: 0.5.0
-        version: 0.5.0(three@0.187.0)
+        specifier: 0.6.0
+        version: 0.6.0(@babylonjs/core@9.33.2)(three@0.187.0)
       gputex:
         specifier: 0.14.0
         version: 0.14.0(three@0.187.0)
@@ -80,26 +89,79 @@ importers:
     dependencies:
       '@pmndrs/gi':
         specifier: workspace:*
-        version: link:../../../packages/ddgi
+        version: link:../../../packages/gi
     devDependencies:
       vite:
         specifier: ^6.1.0
         version: 6.4.5(@types/node@24.19.2)(tsx@4.23.15)
 
-  packages/bvh: {}
+  packages/cache:
+    dependencies:
+      '@pmndrs/gi-core':
+        specifier: workspace:*
+        version: link:../core
+      denoiser:
+        specifier: 2.1.0
+        version: 2.1.0(three@0.187.0)
+
+  packages/core:
+    dependencies:
+      '@pmndrs/bvh':
+        specifier: 0.1.1
+        version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/raytracer':
+        specifier: 0.1.0
+        version: 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
 
   packages/ddgi:
     dependencies:
-      '@pmndrs/rc-bvh':
-        specifier: npm:@pmndrs/bvh@0.1.0
-        version: '@pmndrs/bvh@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)'
-    devDependencies:
-      '@pmndrs/ddgi-core':
+      '@pmndrs/gi-core':
         specifier: workspace:*
-        version: link:../ddgi-core
-      '@pmndrs/ddgi-three':
+        version: link:../core
+
+  packages/ddgi-three:
+    dependencies:
+      '@pmndrs/gi-core':
+        specifier: workspace:*
+        version: link:../core
+      '@pmndrs/gi-ddgi':
+        specifier: workspace:*
+        version: link:../ddgi
+      '@pmndrs/gi-three':
+        specifier: workspace:*
+        version: link:../three
+    devDependencies:
+      '@types/three':
+        specifier: 0.187.0
+        version: 0.187.0
+      three:
+        specifier: 0.187.0
+        version: 0.187.0
+
+  packages/gi:
+    dependencies:
+      '@pmndrs/bvh':
+        specifier: 0.1.1
+        version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      denoiser:
+        specifier: 2.1.0
+        version: 2.1.0(three@0.187.0)
+    devDependencies:
+      '@pmndrs/gi-cache':
+        specifier: workspace:*
+        version: link:../cache
+      '@pmndrs/gi-core':
+        specifier: workspace:*
+        version: link:../core
+      '@pmndrs/gi-ddgi':
+        specifier: workspace:*
+        version: link:../ddgi
+      '@pmndrs/gi-ddgi-three':
         specifier: workspace:*
         version: link:../ddgi-three
+      '@pmndrs/gi-three':
+        specifier: workspace:*
+        version: link:../three
       '@types/three':
         specifier: 0.187.0
         version: 0.187.0
@@ -116,23 +178,11 @@ importers:
         specifier: ^6.1.0
         version: 6.4.5(@types/node@24.19.2)(tsx@4.23.15)
 
-  packages/ddgi-core:
+  packages/three:
     dependencies:
-      '@pmndrs/bvh':
+      '@pmndrs/gi-core':
         specifier: workspace:*
-        version: link:../bvh
-      '@pmndrs/raytracer':
-        specifier: 0.1.0
-        version: 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
-      '@pmndrs/rc-bvh':
-        specifier: npm:@pmndrs/bvh@0.1.0
-        version: '@pmndrs/bvh@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)'
-
-  packages/ddgi-three:
-    dependencies:
-      '@pmndrs/ddgi-core':
-        specifier: workspace:*
-        version: link:../ddgi-core
+        version: link:../core
     devDependencies:
       '@types/three':
         specifier: 0.187.0
@@ -568,8 +618,8 @@ packages:
     cpu: [x64]
     os: [linux]
 
-  '@pmndrs/bvh@0.1.0':
-    resolution: {integrity: sha512-5pVuSDX4Ud7WMprV197XtGwlMZDwZCVI/SYzMEihg7CZiiUOqH8NcvqQN85aPNRXmTu7taNTLZDNRPxNQF+CCg==}
+  '@pmndrs/bvh@0.1.1':
+    resolution: {integrity: sha512-Bb0xkpyHVy2kLLXWeG2eN0AeDV1r7vwFGCctdqQL3T4fceB43vu4OePDkxIjpP4mPa4NEfkrT+7K33UvPjt5Dg==}
     peerDependencies:
       '@babylonjs/core': '>=9.35.0 <10.0.0'
       three: '>=0.187.0 <0.188.0'
@@ -579,8 +629,8 @@ packages:
       three:
         optional: true
 
-  '@pmndrs/downsampler@0.1.0':
-    resolution: {integrity: sha512-PQf5QLUEy5qRl+2e0gHVfdMcfinqHjG/HJKO4xk+EJrOgeucNzUesGuSHq/eyAy8s22hvf/4oQPV3fntM7WKSw==}
+  '@pmndrs/downsampler@0.1.1':
+    resolution: {integrity: sha512-WIeAeJn4CAfDpZaXo0yXyrrqF8tehcpnzVJUPX//S+V1r5+7FcqxZp+4PQsU3Rphoxg0/3z4x2aBY2T44us1sg==}
     peerDependencies:
       three: '>=0.170.0'
     peerDependenciesMeta:
@@ -590,10 +640,39 @@ packages:
   '@pmndrs/raytracer@0.1.0':
     resolution: {integrity: sha512-MqSddR0bsbwlZ58/9+yeuLO8LQADocEXsy4jobnh1amEfImPHiB9WjERGoS+mUzL/jlJg7vyE3O3N2jaJkHYBA==}
 
-  '@pmndrs/upscaler@0.5.0':
-    resolution: {integrity: sha512-bi3+OckPIpHYMGbvML5StLpZU7Eaqjhti4JEP/GIwonCvS35EsB+dKQhwgR18ymqP9lXTDf4md/P8RVtIuRJwg==}
+  '@pmndrs/reflections@0.1.0':
+    resolution: {integrity: sha512-ENlXE9+8rpvLvHkxChbz5b8OexKw6hdw9GJJlxHnf37pyFrR0daYxOf3m3WDlxzxLPK6eFK4bNmLqm42DVyMIQ==}
     peerDependencies:
+      '@babylonjs/core': '>=9.35.0 <10'
+      '@pmndrs/bvh': ^0.1.0
+      '@pmndrs/raytracer': ^0.1.0
+      pixi.js: '>=8.22.0 <9'
+      three: '>=0.187.0'
+    peerDependenciesMeta:
+      '@babylonjs/core':
+        optional: true
+      '@pmndrs/bvh':
+        optional: true
+      '@pmndrs/raytracer':
+        optional: true
+      pixi.js:
+        optional: true
+      three:
+        optional: true
+
+  '@pmndrs/upscaler@0.6.0':
+    resolution: {integrity: sha512-L8yyjU1vc3vB283OThPb1NO2DS4o1Ul7k7YcI6uPFtuPtXmlad/S+NUgUBFc3oRaAnIId0y9Go7BD/iz305H6g==}
+    peerDependencies:
+      '@babylonjs/core': '>=9.31.0 <10'
+      pixi.js: '>=8.22.0 <9'
       three: '>=0.184.0'
+    peerDependenciesMeta:
+      '@babylonjs/core':
+        optional: true
+      pixi.js:
+        optional: true
+      three:
+        optional: true
 
   '@rollup/rollup-android-arm-eabi@4.67.4':
     resolution: {integrity: sha512-/v/pUAPOcwp+r1Hjjdg0cBV1TE89CzGKrKh2FgkIQw2QBcIMmVPOCSfuOZStCn4Xh/98HXfo/ht6ztcssctPNg==}
@@ -1697,25 +1776,35 @@ snapshots:
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
-  '@pmndrs/bvh@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)':
+  '@pmndrs/bvh@0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)':
     optionalDependencies:
       '@babylonjs/core': 9.33.2
       three: 0.187.0
 
-  '@pmndrs/downsampler@0.1.0(three@0.187.0)':
+  '@pmndrs/downsampler@0.1.1(three@0.187.0)':
     optionalDependencies:
       three: 0.187.0
 
   '@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)':
     dependencies:
-      '@pmndrs/bvh': 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
-      '@pmndrs/downsampler': 0.1.0(three@0.187.0)
+      '@pmndrs/bvh': 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/downsampler': 0.1.1(three@0.187.0)
     transitivePeerDependencies:
       - '@babylonjs/core'
       - three
 
-  '@pmndrs/upscaler@0.5.0(three@0.187.0)':
+  '@pmndrs/reflections@0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.1(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)':
+    optionalDependencies:
+      '@babylonjs/core': 9.33.2
+      '@pmndrs/bvh': 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/raytracer': 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
+      three: 0.187.0
+
+  '@pmndrs/upscaler@0.6.0(@babylonjs/core@9.33.2)(three@0.187.0)':
     dependencies:
+      '@pmndrs/downsampler': 0.1.1(three@0.187.0)
+    optionalDependencies:
+      '@babylonjs/core': 9.33.2
       three: 0.187.0
 
   '@rollup/rollup-android-arm-eabi@4.67.4':

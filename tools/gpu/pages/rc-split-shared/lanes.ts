@@ -19,7 +19,7 @@ import {
     RESULT_BYTES,
     STORED_RAY_BYTES,
     type SplitRcRayPlacement,
-} from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
+} from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
 import { readBuffer } from './util.ts';
 
 export interface LaneData {

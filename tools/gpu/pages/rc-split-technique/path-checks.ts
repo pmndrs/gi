@@ -39,10 +39,10 @@
  *    `MIN_BOUNCE_GAIN` more light on average than the first's.
  */
 
-import type { SceneApi } from '../../../../packages/ddgi-core/src/platform/contract/scene.ts';
-import type { SplitRcPlatformFusedTrace } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/platform-fused-trace.ts';
-import type { SplitRadianceCascades } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/solver.ts';
-import type { SplitRcTechnique } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/technique.ts';
+import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
+import type { SplitRcPlatformFusedTrace } from '../../../../packages/core/src/techniques/radiance-cascades/split/platform-fused-trace.ts';
+import type { SplitRadianceCascades } from '../../../../packages/core/src/techniques/radiance-cascades/split/solver.ts';
+import type { SplitRcTechnique } from '../../../../packages/core/src/techniques/radiance-cascades/split/technique.ts';
 import {
     LANE_WITH_RAY_BYTES,
     LANE_WITH_RAY_WORD,
@@ -51,9 +51,9 @@ import {
     STORED_RAY_BYTES,
     type SplitRcFusedTrace,
     type SplitRcFusedTraceJob,
-} from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
-import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/deposits.ts';
-import { NO_RAY } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
+} from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
+import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/deposits.ts';
+import { NO_RAY } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
 import { assert } from '../../client.ts';
 import { readLanes, type LaneData } from '../rc-split-shared/lanes.ts';
 import { readState, slotsByKey, type StoreState } from '../rc-split-shared/probes.ts';

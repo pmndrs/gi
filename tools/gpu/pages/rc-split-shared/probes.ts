@@ -13,10 +13,10 @@ import {
     levelsOf,
     parentCell,
     surfaceCell,
-} from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/cells.ts';
-import type { Vec3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
-import type { SplitRcProbes, SplitRcScreen } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/probes.ts';
-import { probeSpacing, type SplitRcSettings } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
+} from '../../../../packages/core/src/techniques/radiance-cascades/split/cells.ts';
+import type { Vec3 } from '../../../../packages/core/src/techniques/radiance-cascades/split/directions.ts';
+import type { SplitRcProbes, SplitRcScreen } from '../../../../packages/core/src/techniques/radiance-cascades/split/probes.ts';
+import { probeSpacing, type SplitRcSettings } from '../../../../packages/core/src/techniques/radiance-cascades/split/settings.ts';
 import {
     COUNTER,
     countersPerFrame,
@@ -26,7 +26,7 @@ import {
     PROBE_LEVEL_BITS,
     PROBE_WORD,
     type SplitRcStorageRange,
-} from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/probes.ts';
+} from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/probes.ts';
 import { assert } from '../../client.ts';
 import { readBuffer, seededRandom } from './util.ts';
 

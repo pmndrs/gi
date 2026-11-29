@@ -25,7 +25,7 @@ export const BENCH_SCENE_SUBSETS: Readonly<Record<string, { readonly manifest: s
 
 /**
  * Scenes made on the page, with no model file: the Split RC gallery
- * (`examples/11-radiance-cascades/scene.ts`), whose trees the comparison with
+ * (`examples/cascades/11-radiance-cascades/scene.ts`), whose trees the comparison with
  * the Three.js port turned on. Two forms of the same triangles:
  *
  * - `rc-gallery`: every triangle in world space in one mesh, as the gallery's

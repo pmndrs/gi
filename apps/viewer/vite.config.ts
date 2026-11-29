@@ -63,8 +63,8 @@ export default defineConfig({
     root: __dirname,
     resolve: {
         alias: [
-            { find: /^@pmndrs\/gi$/, replacement: resolve(__dirname, '../../packages/ddgi/src/index.ts') },
-            { find: /^@pmndrs\/gi\/(core|ddgi|three)$/, replacement: resolve(__dirname, '../../packages/ddgi/src/$1.ts') },
+            { find: /^@pmndrs\/gi$/, replacement: resolve(__dirname, '../../packages/gi/src/index.ts') },
+            { find: /^@pmndrs\/gi\/(core|ddgi|three|radiance-cache)$/, replacement: resolve(__dirname, '../../packages/gi/src/$1.ts') },
         ],
     },
     define: {
@@ -77,6 +77,8 @@ export default defineConfig({
     },
     // Optional siblings (`@pathtracer/mlp` for the radiance cache's neural tail): the pinned clone, or a module that throws when loaded.
     plugins: [recordingsList(), optionalSiblingsPlugin()],
+    // @pmndrs/bvh starts its workers from its own files, which a pre-bundled copy can't find (README, "Bundlers").
+    optimizeDeps: { exclude: ['@pmndrs/bvh'] },
     // Top-level await (renderer.init) needs a modern target. Two pages: the viewer and the native compare page.
     build: { target: 'esnext', rollupOptions: { input: { main: resolve(__dirname, 'index.html'), compare: resolve(__dirname, 'compare.html') } } },
     server: {

@@ -64,7 +64,7 @@ const ARMS: Arm[] = [true, false].flatMap((bounce) => RATIOS.map((ratio): Arm =>
 
 /**
  * The solver's passes in the groups the gallery's panel shows
- * (`examples/11-radiance-cascades/main.ts`, `PASS_GROUPS`). A solver pass in
+ * (`examples/cascades/11-radiance-cascades/main.ts`, `PASS_GROUPS`). A solver pass in
  * none of them counts as "other". Copied rather than imported, because the
  * gallery's module starts the gallery when it loads.
  */

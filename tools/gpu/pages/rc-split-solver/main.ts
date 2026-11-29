@@ -1,6 +1,6 @@
 /**
  * SRC.4 step 1.7: the whole Split RC solver with the real ray tracer
- * (`packages/ddgi-core/src/techniques/radiance-cascades/split/solver.ts` and
+ * (`packages/core/src/techniques/radiance-cascades/split/solver.ts` and
  * `../transport.ts`), on scenes whose irradiance is known exactly.
  *
  * The earlier `rc-split-*` pages check each stage against its CPU version
@@ -26,12 +26,12 @@
  * `pnpm test:gpu --filter rc-split-solver`
  */
 
-import { cascadeOfDistance } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/cells.ts';
-import type { Vec3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
-import { SplitRadianceCascades, type SplitRcOptions } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/solver.ts';
-import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
-import { NO_RAY } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
-import { createRcTransport, type RcRGB, type RcTransport } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts';
+import { cascadeOfDistance } from '../../../../packages/core/src/techniques/radiance-cascades/split/cells.ts';
+import type { Vec3 } from '../../../../packages/core/src/techniques/radiance-cascades/split/directions.ts';
+import { SplitRadianceCascades, type SplitRcOptions } from '../../../../packages/core/src/techniques/radiance-cascades/split/solver.ts';
+import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
+import { NO_RAY } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
+import { createRcTransport, type RcRGB, type RcTransport } from '../../../../packages/core/src/techniques/radiance-cascades/transport.ts';
 import { assert, runGpuTest } from '../../client.ts';
 import { asFloats, type Pixel } from '../rc-split-shared/probes.ts';
 import { ShadedScreen } from '../rc-split-shared/shaded.ts';

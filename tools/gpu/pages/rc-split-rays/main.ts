@@ -1,6 +1,6 @@
 /**
  * SRC.4 step 1.3: ray generation of Split RC on the GPU, the paper's
- * Algorithm 3 (`packages/ddgi-core/src/techniques/radiance-cascades/split/rays.ts`).
+ * Algorithm 3 (`packages/core/src/techniques/radiance-cascades/split/rays.ts`).
  *
  * After a frame the page reads back every probe's ray count and run of the
  * R2 sequence, and every ray, and checks them against the CPU functions:
@@ -39,13 +39,13 @@
  * `pnpm test:gpu --filter rc-split-rays`
  */
 
-import { keyOf, levelsOf, parentCell, rayLevel, surfaceCell } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/cells.ts';
-import { binOf, faceForward, projectLine, type Vec3 } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
-import { SplitRcProbes } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/probes.ts';
-import { tracedPixel, type RayGrid } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/ray-grid.ts';
-import { SplitRcRays } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/rays.ts';
-import { frameJitter, rayPoint } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/sequence.ts';
-import { polarResolution, probeSpacing } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
+import { keyOf, levelsOf, parentCell, rayLevel, surfaceCell } from '../../../../packages/core/src/techniques/radiance-cascades/split/cells.ts';
+import { binOf, faceForward, projectLine, type Vec3 } from '../../../../packages/core/src/techniques/radiance-cascades/split/directions.ts';
+import { SplitRcProbes } from '../../../../packages/core/src/techniques/radiance-cascades/split/probes.ts';
+import { tracedPixel, type RayGrid } from '../../../../packages/core/src/techniques/radiance-cascades/split/ray-grid.ts';
+import { SplitRcRays } from '../../../../packages/core/src/techniques/radiance-cascades/split/rays.ts';
+import { frameJitter, rayPoint } from '../../../../packages/core/src/techniques/radiance-cascades/split/sequence.ts';
+import { polarResolution, probeSpacing } from '../../../../packages/core/src/techniques/radiance-cascades/split/settings.ts';
 import {
     NO_RAY,
     PROBE_RAYS_BYTES,
@@ -54,7 +54,7 @@ import {
     RAY_FLOAT,
     RAY_ORIGIN_OFFSET,
     RAY_UNBOUNDED,
-} from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
+} from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
 import { assert, runGpuTest } from '../../client.ts';
 import {
     asFloats,
