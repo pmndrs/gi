@@ -1,13 +1,24 @@
 import * as THREE from 'three/webgpu';
 import {
     createRcTransport, type RcPointLight, type RcRGB, type RcSurfaceMaterial,
-} from '../../../packages/core/src/techniques/radiance-cascades/transport.ts';
+} from '../../../packages/radiance-cascades/src/standalone/transport.ts';
+
+export interface IntervalSceneOptions {
+    movingMeshes?: readonly THREE.Mesh[];
+    /** Which builder makes the trees (`RcTransportScene.meshTrees`; the transport's default when left out). */
+    meshTrees?: 'tinybvh' | 'gpu-hploc';
+    /**
+     * Give every mesh its own object-space tree, as a moving mesh has, in place of one tree of all
+     * the fixed ones. For measuring what merging the fixed meshes is worth.
+     */
+    separateObjects?: boolean;
+}
 
 /** Converts an opaque Three scene into one static BLAS and one object-space BLAS per moving mesh. */
 export async function createIntervalScene(
     device: GPUDevice,
     scene: THREE.Scene,
-    options: { movingMeshes?: readonly THREE.Mesh[] } = {},
+    options: IntervalSceneOptions = {},
 ) {
     const movingSet = new Set(options.movingMeshes ?? []);
     const materials: THREE.MeshStandardMaterial[] = [];
@@ -23,7 +34,7 @@ export async function createIntervalScene(
         if (object instanceof THREE.Light) throw new Error('Interval scene supports emissive geometry and point lights. Unsupported ' + object.type);
         if (!(object instanceof THREE.Mesh)) return;
         if (object instanceof THREE.SkinnedMesh || object instanceof THREE.InstancedMesh || object instanceof THREE.BatchedMesh) throw new Error('Interval scene requires rigid meshes: ' + object.name);
-        const moving = movingSet.has(object) || object.userData.rcMovable === true;
+        const moving = options.separateObjects === true || movingSet.has(object) || object.userData.rcMovable === true;
         const part: Part = moving ? { mesh: object, positions: [], ids: [] } : fixed;
         if (moving) parts.push(part);
         const geo = object.geometry, positions = geo.getAttribute('position'), indices = geo.getIndex();
@@ -74,6 +85,7 @@ export async function createIntervalScene(
         instances: used.map((part, index) => ({ meshIndex: index, instanceIndex: index, objectToWorld: (part.mesh?.matrixWorld ?? identity).elements })),
         materials: materials.map(surface), lights: pointLights.map(light),
         sky: scene.background instanceof THREE.Color ? rgb(scene.background) : [0, 0, 0],
+        meshTrees: options.meshTrees,
     });
     const moving = used.flatMap(({ mesh }, index) => mesh ? [{ mesh, index, last: mesh.matrixWorld.clone() }] : []);
     // Track the few material/light fields actually consumed, without hashing the geometry or reading GPU buffers.
@@ -88,6 +100,8 @@ export async function createIntervalScene(
     }
     return {
         transport,
+        /** How many of the scene's trees each builder made. */
+        treesBuiltBy: transport.meshTreesBuiltBy.reduce<Record<string, number>>((counts, builder) => ({ ...counts, [builder]: (counts[builder] ?? 0) + 1 }), {}),
         sync() {
             let materialsChanged = false, lightsChanged = false;
             for (const { mesh, index, last } of moving) {

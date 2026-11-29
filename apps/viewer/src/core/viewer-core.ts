@@ -30,6 +30,8 @@ import { NoGiTechnique } from '../techniques/no-gi-technique';
 import { RADIANCE_CACHE_COMPARE_TOGGLES } from '../../../../packages/cache/src/compare-toggles.ts';
 import { DEFAULT_RADIANCE_CACHE_VIEWER_SETTINGS, RadianceCacheViewerTechnique, type RadianceCacheChangeReadout, type RadianceCacheViewerSettings } from '../techniques/radiance-cache-technique';
 import { ReferenceImageTechnique } from '../techniques/reference-technique';
+import { DEFAULT_SPLIT_RC_VIEWER_SETTINGS, sameSplitRcSettings, type SplitRcViewerSettings } from '../techniques/split-rc-settings';
+import { SplitRcViewerTechnique } from '../techniques/split-rc-technique';
 import { TECHNIQUE_LABELS, type GiTechnique, type TechniqueContext, type TechniqueId, type UpscaleSettings } from '../techniques/types';
 import { DEFAULT_VXGI_SETTINGS, VxgiTechnique, type VxgiSettings } from '../techniques/vxgi-technique';
 
@@ -94,6 +96,7 @@ export class ViewerCore {
     private vxgiSettings: VxgiSettings = DEFAULT_VXGI_SETTINGS;
     private ddgiSettings: DdgiViewerSettings = DEFAULT_DDGI_VIEWER_SETTINGS;
     private radianceCacheSettings: RadianceCacheViewerSettings = DEFAULT_RADIANCE_CACHE_VIEWER_SETTINGS;
+    private splitRcSettings: SplitRcViewerSettings = DEFAULT_SPLIT_RC_VIEWER_SETTINGS;
     /** The camera bookmark the reference image belongs to (the last one chosen). */
     private referenceBookmark = 0;
     private readonly frameWaiters: Array<(startedAt: number) => void> = [];
@@ -202,6 +205,8 @@ export class ViewerCore {
                 return new DdgiTechnique(context, this.ddgiSettings);
             case 'rc':
                 return new RadianceCacheViewerTechnique(context, this.radianceCacheSettings);
+            case 'split-rc':
+                return new SplitRcViewerTechnique(context, this.splitRcSettings);
             case 'lpg':
                 return new LightProbeGridTechnique(context, this.probeSettings);
             case 'vxgi':
@@ -307,6 +312,31 @@ export class ViewerCore {
             return;
         }
         rc?.configure(settings);
+    }
+
+    /**
+     * Applies to Split RC now if it exists, and to the one made later. Every one of its settings
+     * shapes the solver's buffers, so a change makes a new Split RC (its history starts over),
+     * the way the radiance cache's restart toggles do.
+     */
+    configureSplitRc(settings: SplitRcViewerSettings): void {
+        const changed = !sameSplitRcSettings(settings, this.splitRcSettings);
+        this.splitRcSettings = { ...settings };
+        const splitRc = this.techniques.get('split-rc') as SplitRcViewerTechnique | undefined;
+        if (!splitRc || !changed) return;
+        splitRc.dispose();
+        this.techniques.delete('split-rc');
+        this.prepareStarts.delete(splitRc);
+        const shown = this.layout.left === 'split-rc' || this.layout.right === 'split-rc';
+        if (this.loaded && shown) {
+            this.getTechnique('split-rc');
+            this.rebuildOutput();
+        }
+    }
+
+    /** Split RC, if it has been made for this scene. */
+    get splitRc(): SplitRcViewerTechnique | null {
+        return (this.techniques.get('split-rc') as SplitRcViewerTechnique | undefined) ?? null;
     }
 
     /** The radiance cache's change-per-frame readout (RC4.5) if it has been made and is ready, else null. */

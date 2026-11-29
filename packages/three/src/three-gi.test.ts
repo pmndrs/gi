@@ -163,6 +163,47 @@ describe('ThreeGI', () => {
         expect(scene.children.filter((child) => (child as { isGILight?: boolean }).isGILight)).toHaveLength(1);
     });
 
+    it("replaces its light once when the technique replaces one of the module's textures (a screen technique's first screen, a resize)", () => {
+        // three r187 rebinds a light node's texture only for render objects it refreshes in full, which an
+        // unchanged plain material never gets: a new light id is what makes three bind the new texture (NOTES).
+        const textures = { irradiance: { label: 'first, 1 x 1' } as GPUTexture, history: { label: 'history' } as GPUTexture };
+        const shading: ShadingModule = {
+            ...fakeShading(),
+            parameters: [
+                { kind: 'texture', name: 'history', dimension: '2d', sampleType: 'float', texture: () => textures.history },
+                { kind: 'vec4f', name: 'settings', value: () => new Float32Array(4) },
+                { kind: 'texture', name: 'irradiance', dimension: '2d', sampleType: 'float', texture: () => textures.irradiance },
+            ],
+        };
+        const platform = fakePlatform(shading);
+        const scene = new Scene();
+        const threeGI = new ThreeGI(platform.gi, scene, { light: { priority: 3 } });
+        const camera = new PerspectiveCamera();
+        threeGI.update(camera);
+        const first = threeGI.light;
+        threeGI.update(camera);
+        expect(threeGI.light).toBe(first);
+
+        textures.irradiance = { label: 'screen sized' } as GPUTexture;
+        threeGI.update(camera);
+        const second = threeGI.light;
+        expect(second).not.toBe(first);
+        expect(second.id).not.toBe(first.id);
+        expect(second.priority).toBe(3);
+        expect(first.parent).toBeNull();
+        expect(scene.children).toContain(second);
+
+        // Once per replacement: the same textures keep the light.
+        threeGI.update(camera);
+        threeGI.update(camera);
+        expect(threeGI.light).toBe(second);
+
+        textures.history = { label: 'history, resized' } as GPUTexture;
+        threeGI.update(camera);
+        expect(threeGI.light).not.toBe(second);
+        expect(scene.children.filter((child) => (child as { isGILight?: boolean }).isGILight)).toHaveLength(1);
+    });
+
     it('has the GI light follow the intensity and priority of a volume (a DDGIVolume, packages/ddgi-three)', () => {
         const platform = fakePlatform(fakeShading());
         const scene = new Scene();
