@@ -29,6 +29,12 @@
  * The direct light's random numbers follow the ray's lane and the solver's
  * frame (`giDirectRandom`), read from the solver's own frame constants: the
  * kernel adds no buffer of its own.
+ *
+ * Tracing and shading a ray is one WGSL function, `splitRcTraceAndShade`
+ * (`splitRcPlatformTraceWgsl`), which this kernel and the fused
+ * trace-and-deposit kernel (`platform-fused-trace.ts`) both call. A
+ * technique uses this transport only where the device cannot bind the fused
+ * kernel, or when told to (`SplitRcTechnique`).
  */
 
 import { LIGHT_GROUP_COUNT } from '../../../platform/contract/scene.ts';
@@ -60,6 +66,46 @@ const ALL_LIGHT_GROUPS = (1 << LIGHT_GROUP_COUNT) - 1;
 
 const ENTRY_POINT = 'splitRcPlatformTrace';
 
+/** The cone one ray stands for, in radians: sqrt(4 pi / the last cascade's directions). */
+export function rayConeSpread(lastCascadeDirections: number): number {
+    return Math.sqrt((4 * Math.PI) / lastCascadeDirections);
+}
+
+/**
+ * Tracing and shading one ray on the platform: `splitRcTraceAndShade(ray,
+ * lane) -> SplitRcResult`, which this transport's kernel and the fused
+ * kernel share. Whoever includes it declares, before it: the platform's hit
+ * shading module (with the scene and the tracer), `SplitRcRay`,
+ * `SplitRcResult`, and the solver's frame constants as `splitRcFrame`.
+ *
+ * @param coneSpread The cone one ray stands for (`rayConeSpread`).
+ */
+export function splitRcPlatformTraceWgsl(coneSpread: number): string {
+    return /* wgsl */ `
+const SPLIT_RC_ALL_LIGHT_GROUPS: u32 = ${ALL_LIGHT_GROUPS}u;
+const SPLIT_RC_INV_PI: f32 = 0.318309886183791;
+// The distance a ray that leaves the scene reports.
+const SPLIT_RC_MISS_DISTANCE: f32 = -1.0;
+// The cone one ray stands for, in radians: sqrt(4 pi / the last cascade's directions).
+const SPLIT_RC_RAY_CONE_SPREAD: f32 = ${wgslFloat(coneSpread)};
+
+// What a ray brings back: the sky for a miss; for a hit, what the surface emits and the lights'
+// light it reflects, with the hit's shading normal and bounce albedo. 'lane' seeds the direct
+// light's random numbers.
+fn splitRcTraceAndShade(stored: SplitRcRay, lane: u32) -> SplitRcResult {
+    let ray = GiRay(stored.origin, stored.tMin, stored.direction, stored.tMax);
+    let hit = giTraceClosest(ray);
+    if (hit.t < 0.0) {
+        return SplitRcResult(giSkyRadiance(ray.direction), SPLIT_RC_MISS_DISTANCE, vec3f(0.0), 0u);
+    }
+    let surface = giSurfaceAtCone(ray, hit, SPLIT_RC_RAY_CONE_SPREAD);
+    let direct = giDirectIrradiance(surface, SPLIT_RC_ALL_LIGHT_GROUPS, giDirectRandom(lane, splitRcFrame.frame));
+    let radiance = surface.emission + surface.albedo * SPLIT_RC_INV_PI * direct;
+    return SplitRcResult(radiance, hit.t, surface.normal, splitRcPackAlbedo(giBounceAlbedo(surface)));
+}
+`;
+}
+
 function traceWgsl(coneSpread: number): string {
     return /* wgsl */ `
 ${SPLIT_RC_RESULT_WGSL}
@@ -72,13 +118,7 @@ ${SPLIT_RC_FRAME_WGSL}
 @group(1) @binding(${TRACE_BINDING.lanes}) var<storage, read_write> splitRcLanes: array<SplitRcLane>;
 // The solver's frame constants: the frame number the direct light's random numbers follow.
 @group(1) @binding(${TRACE_BINDING.frame}) var<uniform> splitRcFrame: SplitRcFrame;
-
-const SPLIT_RC_ALL_LIGHT_GROUPS: u32 = ${ALL_LIGHT_GROUPS}u;
-const SPLIT_RC_INV_PI: f32 = 0.318309886183791;
-// The distance a ray that leaves the scene reports.
-const SPLIT_RC_MISS_DISTANCE: f32 = -1.0;
-// The cone one ray stands for, in radians: sqrt(4 pi / the last cascade's directions).
-const SPLIT_RC_RAY_CONE_SPREAD: f32 = ${wgslFloat(coneSpread)};
+${splitRcPlatformTraceWgsl(coneSpread)}
 
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn ${ENTRY_POINT}(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
@@ -91,16 +131,7 @@ fn ${ENTRY_POINT}(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgro
     if (stored.tMax <= 0.0) {
         return;
     }
-    let ray = GiRay(stored.origin, stored.tMin, stored.direction, stored.tMax);
-    let hit = giTraceClosest(ray);
-    if (hit.t < 0.0) {
-        splitRcLanes[lane].result = splitRcStoredResult(SplitRcResult(giSkyRadiance(ray.direction), SPLIT_RC_MISS_DISTANCE, vec3f(0.0), 0u));
-        return;
-    }
-    let surface = giSurfaceAtCone(ray, hit, SPLIT_RC_RAY_CONE_SPREAD);
-    let direct = giDirectIrradiance(surface, SPLIT_RC_ALL_LIGHT_GROUPS, giDirectRandom(lane, splitRcFrame.frame));
-    let radiance = surface.emission + surface.albedo * SPLIT_RC_INV_PI * direct;
-    splitRcLanes[lane].result = splitRcStoredResult(SplitRcResult(radiance, hit.t, surface.normal, splitRcPackAlbedo(giBounceAlbedo(surface))));
+    splitRcLanes[lane].result = splitRcStoredResult(splitRcTraceAndShade(stored, lane));
 }
 `;
 }
@@ -131,7 +162,7 @@ export class SplitRcPlatformTransport implements SplitRcTransport {
      * buffers need more storage buffers than the device allows.
      */
     static async create(context: TechniqueContext, options: SplitRcPlatformTransportOptions): Promise<SplitRcPlatformTransport> {
-        const coneSpread = Math.sqrt((4 * Math.PI) / options.lastCascadeDirections);
+        const coneSpread = rayConeSpread(options.lastCascadeDirections);
         const kernel = await context.kernels.computeKernel({
             label: 'split-rc/trace',
             modules: [context.shade.module],

@@ -121,8 +121,10 @@ const sumFloats = BIN_SUMS_BYTES / 4;
 
 async function readTraced(rig: Rig): Promise<Traced> {
     const buffers = rig.rays.buffers!;
-    const [rays, lanes] = await Promise.all([readBuffer(rig.device, buffers.rays), readLanes(rig.device, buffers.lanes)]);
-    return { rays: new Float32Array(rays), ...lanes };
+    assert(buffers.rays, "the rig's rays should be in a buffer of their own");
+    const [rays, lanes] = await Promise.all([readBuffer(rig.device, buffers.rays), readLanes(rig.device, buffers.lanes, rig.rays.placement)]);
+    // The rays are a buffer of their own here, so the lanes' records hold none (lanes.rays is null).
+    return { ...lanes, rays: new Float32Array(rays) };
 }
 
 /** A lane's hit, from its ray and result, or null when it has none with a surface. */
@@ -441,7 +443,7 @@ async function createRig(device: GPUDevice, maxProbes: number): Promise<Rig> {
     const rays = await SplitRcRays.create(device, store);
     const deposits = await SplitRcDeposits.create(device, store, rays);
     const merge = await SplitRcMerge.create(device, store, deposits);
-    const bounce = await SplitRcBounce.create(device, store, deposits, merge);
+    const bounce = await SplitRcBounce.create(device, store, rays, merge);
     const fixture = await FixtureTransport.create(device, store.settings);
     return { device, store, rays, deposits, merge, bounce, fixture };
 }

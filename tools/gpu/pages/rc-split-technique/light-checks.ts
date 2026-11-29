@@ -15,6 +15,7 @@
  */
 
 import type { SceneApi } from '../../../../packages/ddgi-core/src/platform/contract/scene.ts';
+import type { SplitRcOptions } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/solver.ts';
 import { binDirection, decodeDirection } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/directions.ts';
 import { polarResolution } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/settings.ts';
 import { LANE_BYTES, packAlbedo, RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
@@ -125,7 +126,10 @@ export async function transportChecks(device: GPUDevice, storage: ScreenStorage)
         { what: 'a ray with no reach', origin: [-0.6, 2, 0.8], direction: [0, -1, 0], tMax: 0, result: null },
     ];
 
-    const run = await startRun(device, storage, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 1024 }, 8, describeRayScene);
+    // The transport is the separate passes' trace kernel: the fused path has none. Its function,
+    // splitRcTraceAndShade, is the fused kernel's too, and the two paths are compared ray by ray
+    // in path-checks.ts.
+    const run = await startRun(device, storage, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 1024, fusedTrace: false }, 8, describeRayScene);
     const rayBuffer = device.createBuffer({ label: 'rc-split-technique hand-made rays', size: rays.length * RAY_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     const results = device.createBuffer({ label: 'rc-split-technique lanes', size: rays.length * LANE_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
     try {
@@ -137,7 +141,7 @@ export async function transportChecks(device: GPUDevice, storage: ScreenStorage)
         const encoder = device.createCommandEncoder({ label: 'rc-split-technique hand-made rays' });
         transport.encode(encoder, { rays: rayBuffer, results, count: rays.length });
         device.queue.submit([encoder.finish()]);
-        const { results: floats, resultWords: words } = await readLanes(device, results);
+        const { results: floats, resultWords: words } = await readLanes(device, results, 'own-buffer');
 
         const found: Record<string, unknown> = {};
         rays.forEach(({ what, direction, result }, ray) => {
@@ -210,32 +214,46 @@ function settledBoxLight(secondBounce: boolean): number {
     return secondBounce ? 1 / (1 - packed) : 1;
 }
 
-export async function bounceChecks(device: GPUDevice, storage: ScreenStorage, secondBounce: boolean) {
+/** rc-split-bounce's closed box, every face glowing and reflecting half the light, under a black sky. */
+export function describeReflectingBox(scene: SceneApi): void {
+    const [x, y, z] = BOX_SIZE;
+    const positions = [
+        ...rectangle(BOX_LOW, [x, 0, 0], [0, 0, z]),
+        ...rectangle([BOX_LOW[0], y, BOX_LOW[2]], [x, 0, 0], [0, 0, z]),
+        ...rectangle(BOX_LOW, [x, 0, 0], [0, y, 0]),
+        ...rectangle([BOX_LOW[0], 0, BOX_LOW[2] + z], [x, 0, 0], [0, y, 0]),
+        ...rectangle(BOX_LOW, [0, 0, z], [0, y, 0]),
+        ...rectangle([BOX_LOW[0] + x, 0, BOX_LOW[2]], [0, 0, z], [0, y, 0]),
+    ];
+    const material = scene.createMaterial({ albedo: [BOX_ALBEDO, BOX_ALBEDO, BOX_ALBEDO], emissive: BOX_GLOW, emissiveIntensity: 1, doubleSided: true, label: 'box' });
+    scene.createInstance({ mesh: soupMesh(scene, positions, 'box'), materials: [material], transform: IDENTITY, label: 'box' });
+    scene.setEnvironment({ type: 'color', color: [0, 0, 0], intensity: 1 });
+}
+
+/** The reflecting box's settings: rc-split-bounce's limits, and its decay. */
+export const BOX_SETTINGS: SplitRcOptions = { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 8192, decay: 0.7 };
+
+/**
+ * rc-split-bounce's camera position, looking at a lower corner, so the screen
+ * shows the floor and two walls. Why not straight down at the floor, as the
+ * page's other scenes: the solver puts a bounce probe only where last
+ * frame's pixel rays hit, and rays from the floor never hit the floor, so the
+ * hit rays that land there find no probe and bring no bounce; the series is
+ * cut short and settles low (1.85 times the glow, measured).
+ * rc-split-bounce's screen shows all six faces for the same reason. From two
+ * walls and the floor, pixel rays hit every face. The far plane past the
+ * box's farthest corner, 2.4 m from the camera: a depth buffer would clamp
+ * what lies beyond it to the far value, a pixel with no surface.
+ */
+export const BOX_VIEW = lookPageView({ position: [0.02, 1.03, 0.04], target: [-1.5, 0, -1.5], fovYDeg: 90, side: SIDE, far: 4 });
+
+/** @param extra Settings on top of the box's, such as forcing a path (`fusedTrace`). */
+export async function bounceChecks(device: GPUDevice, storage: ScreenStorage, secondBounce: boolean, extra: SplitRcOptions = {}) {
     const what = `${storage.name}: the glowing, reflecting box ${secondBounce ? 'with' : 'without'} the second bounce`;
-    const settings = { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 8192, decay: 0.7, secondBounce };
-    const run = await startRun(device, storage, settings, SIDE, (scene) => {
-        const [x, y, z] = BOX_SIZE;
-        const positions = [
-            ...rectangle(BOX_LOW, [x, 0, 0], [0, 0, z]),
-            ...rectangle([BOX_LOW[0], y, BOX_LOW[2]], [x, 0, 0], [0, 0, z]),
-            ...rectangle(BOX_LOW, [x, 0, 0], [0, y, 0]),
-            ...rectangle([BOX_LOW[0], 0, BOX_LOW[2] + z], [x, 0, 0], [0, y, 0]),
-            ...rectangle(BOX_LOW, [0, 0, z], [0, y, 0]),
-            ...rectangle([BOX_LOW[0] + x, 0, BOX_LOW[2]], [0, 0, z], [0, y, 0]),
-        ];
-        const material = scene.createMaterial({ albedo: [BOX_ALBEDO, BOX_ALBEDO, BOX_ALBEDO], emissive: BOX_GLOW, emissiveIntensity: 1, doubleSided: true, label: 'box' });
-        scene.createInstance({ mesh: soupMesh(scene, positions, 'box'), materials: [material], transform: IDENTITY, label: 'box' });
-        scene.setEnvironment({ type: 'color', color: [0, 0, 0], intensity: 1 });
-    });
+    const settings = { ...BOX_SETTINGS, secondBounce, ...extra };
+    const run = await startRun(device, storage, settings, SIDE, describeReflectingBox);
     try {
-        // rc-split-bounce's camera position, looking at a lower corner, so the screen shows the floor and
-        // two walls. Why not straight down at the floor, as the page's other scenes: the solver puts a
-        // bounce probe only where last frame's pixel rays hit, and rays from the floor never hit the
-        // floor, so the hit rays that land there find no probe and bring no bounce; the series is cut
-        // short and settles low (1.85 times the glow, measured). rc-split-bounce's screen shows all six
-        // faces for the same reason. From two walls and the floor, pixel rays hit every face.
-        // The far plane past the box's farthest corner, 2.4 m from the camera: a depth buffer would clamp what lies beyond it to the far value, a pixel with no surface.
-        const view = lookPageView({ position: [0.02, 1.03, 0.04], target: [-1.5, 0, -1.5], fovYDeg: 90, side: SIDE, far: 4 });
+        const view = BOX_VIEW;
         await run.settle(view);
         run.technique.resetHistory();
         await run.frames(view, BOUNCE_FRAMES);
@@ -279,7 +297,7 @@ export async function bounceChecks(device: GPUDevice, storage: ScreenStorage, se
         assert(compared > (SIDE * SIDE) / 4, `${what}: only ${compared} pixels lie in the middle of a face`);
         const mean = sum / (compared * 3);
         assert(Math.abs(least / settled - 1) < tolerance && Math.abs(most / settled - 1) < tolerance, `${what}: pixels are ${least.toFixed(4)} to ${most.toFixed(4)} times the glow, expected ${settled.toFixed(4)}`);
-        return { settledAt: settled, least, most, mean, comparedPixels: compared, leastNearTheEdges, frames: BOUNCE_FRAMES };
+        return { tracePath: run.technique.tracePath, settledAt: settled, least, most, mean, comparedPixels: compared, leastNearTheEdges, frames: BOUNCE_FRAMES };
     } finally {
         run.dispose();
     }
@@ -407,9 +425,9 @@ function panelIrradianceOfTheMethod(point: Vector, theta: number): number {
  * radiance. The exact integral is reported beside it: the method reads it
  * low where the light comes from near straight up.
  */
-export async function directLightChecks(device: GPUDevice, storage: ScreenStorage) {
+export async function directLightChecks(device: GPUDevice, storage: ScreenStorage, extra: SplitRcOptions = {}) {
     let scene: SceneApi | null = null;
-    const run = await startRun(device, storage, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 4096 }, SIDE, (described) => {
+    const run = await startRun(device, storage, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 4096, ...extra }, SIDE, (described) => {
         scene = described;
         const floor = described.createMaterial({ albedo: [0.5, 0.5, 0.5], doubleSided: true, label: 'floor' });
         described.createInstance({ mesh: soupMesh(described, rectangle([-200, 0, -200], [0, 0, 400], [400, 0, 0]), 'floor'), materials: [floor], transform: IDENTITY, label: 'floor' });
@@ -481,7 +499,7 @@ export async function directLightChecks(device: GPUDevice, storage: ScreenStorag
         assert(mean < PANEL_MEAN_TOLERANCE, `${what}: the pixels are ${(mean * 100).toFixed(2)}% off the method's answer on average`);
         // Beside it, for the record: the exact integral, which the method reads low under the lamp.
         const sample = (x: number, y: number) => ({ solver: lit[(y * SIDE + x) * 4], method: panelIrradianceOfTheMethod(pixelPoint(view, x, y), theta), integral: panelIrradiance(pixelPoint(view, x, y)) });
-        return { largest, worst, largestAtTheRim, mean, brightestRadiance: brightest, middle: sample(SIDE / 2, SIDE / 2), edge: sample(0, SIDE / 2), corner: sample(0, 0) };
+        return { tracePath: run.technique.tracePath, largest, worst, largestAtTheRim, mean, brightestRadiance: brightest, middle: sample(SIDE / 2, SIDE / 2), edge: sample(0, SIDE / 2), corner: sample(0, 0) };
     } finally {
         run.dispose();
     }

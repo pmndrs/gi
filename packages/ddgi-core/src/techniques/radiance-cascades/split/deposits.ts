@@ -3,6 +3,10 @@
  * host's transport and added to the history of their probes' directions.
  * `wgsl/deposits.ts` explains the scheme and holds the shaders; `history.ts`
  * has the history's rule.
+ *
+ * It always owns the history and ages it. For a solver made with
+ * `fusedTrace` it has no deposit passes: the fused kernel adds each ray as
+ * it traces it (`platform-fused-trace.ts`), with the same WGSL.
  */
 
 import { GILimitError } from '../../../platform/contract/errors.ts';
@@ -31,10 +35,20 @@ function ageThreads(cascade: SplitRcLayout['cascades'][number]): number {
     return cascade.capacity * Math.min(cascade.bins, AGE_THREADS_PER_PROBE);
 }
 
-interface DepositPipelines {
-    ageHistory: GPUComputePipeline;
+/** The deposit passes, which a solver made for the fused kernel does without. */
+interface RayDepositPipelines {
     depositRays: GPUComputePipeline;
     depositHitRays: GPUComputePipeline;
+    groupLayout: GPUBindGroupLayout;
+}
+
+export interface SplitRcDepositOptions {
+    /**
+     * Whether a fused kernel deposits the rays (`SplitRcFusedTrace`): then
+     * only the history's ageing pass is compiled, and {@link
+     * SplitRcDeposits.trace}, `deposit` and `depositHits` throw.
+     */
+    fusedTrace?: boolean;
 }
 
 /** What follows the ray buffers, which are replaced when the screen size changes. */
@@ -58,9 +72,10 @@ export class SplitRcDeposits {
          * in the probe store.
          */
         readonly binSums: GPUBuffer,
-        private readonly depositGroupLayout: GPUBindGroupLayout,
         private readonly ageGroup: GPUBindGroup,
-        private readonly pipelines: DepositPipelines,
+        private readonly ageHistory: GPUComputePipeline,
+        /** Null for a solver made for the fused kernel. */
+        private readonly rayDeposits: RayDepositPipelines | null,
     ) {}
 
     /**
@@ -74,6 +89,7 @@ export class SplitRcDeposits {
         probes: SplitRcProbes,
         rays: SplitRcRays,
         partialHistory: Partial<SplitRcHistorySettings> = {},
+        options: SplitRcDepositOptions = {},
     ): Promise<SplitRcDeposits> {
         const history = resolveSplitRcHistory(partialHistory);
         const { layout } = probes;
@@ -90,14 +106,6 @@ export class SplitRcDeposits {
         const compute = GPUShaderStage.COMPUTE;
         const readOnly = { type: 'read-only-storage' } as const;
         const readWrite = { type: 'storage' } as const;
-        const depositGroupLayout = device.createBindGroupLayout({
-            label: 'Split RC deposit',
-            entries: [
-                { binding: LIGHT_GROUP_BINDING.binSums, visibility: compute, buffer: readWrite },
-                { binding: LIGHT_GROUP_BINDING.rays, visibility: compute, buffer: readOnly },
-                { binding: LIGHT_GROUP_BINDING.lanes, visibility: compute, buffer: readOnly },
-            ],
-        });
         const ageGroupLayout = device.createBindGroupLayout({
             label: 'Split RC history',
             entries: [{ binding: LIGHT_GROUP_BINDING.binSums, visibility: compute, buffer: readWrite }],
@@ -108,24 +116,42 @@ export class SplitRcDeposits {
             entries: [{ binding: LIGHT_GROUP_BINDING.binSums, resource: { buffer: binSums } }],
         });
 
+        // Ageing reads no screen, so its layout ends before the screen's group, the last.
+        const ageGroups: GPUBindGroupLayout[] = [];
+        ageGroups[DEPOSIT_GROUP.probes] = probes.probeGroupLayout;
+        ageGroups[DEPOSIT_GROUP.pass] = probes.passGroupLayout;
+        ageGroups[DEPOSIT_GROUP.light] = ageGroupLayout;
+
+        const module = device.createShaderModule({
+            label: 'Split RC deposit passes',
+            code: probes.shaderHead + splitRcDepositPassesWgsl(history, rays.placement),
+        });
+        const ageHistory = device.createComputePipelineAsync({
+            label: 'Split RC ageHistory',
+            layout: device.createPipelineLayout({ label: 'Split RC history', bindGroupLayouts: ageGroups }),
+            compute: { module, entryPoint: 'ageHistory' },
+        });
+        if (options.fusedTrace) {
+            return new SplitRcDeposits(device, probes, rays, history, binSums, ageGroup, await ageHistory, null);
+        }
+
+        const depositGroupLayout = device.createBindGroupLayout({
+            label: 'Split RC deposit',
+            entries: [
+                { binding: LIGHT_GROUP_BINDING.binSums, visibility: compute, buffer: readWrite },
+                // No ray buffer when the lanes' records hold the rays.
+                ...(rays.placement === 'own-buffer' ? [{ binding: LIGHT_GROUP_BINDING.rays, visibility: compute, buffer: readOnly }] : []),
+                { binding: LIGHT_GROUP_BINDING.lanes, visibility: compute, buffer: readOnly },
+            ],
+        });
         const depositGroups: GPUBindGroupLayout[] = [];
         depositGroups[DEPOSIT_GROUP.probes] = probes.probeGroupLayout;
         depositGroups[DEPOSIT_GROUP.pass] = probes.passGroupLayout;
         depositGroups[DEPOSIT_GROUP.light] = depositGroupLayout;
         depositGroups[DEPOSIT_GROUP.screen] = probes.screenGroupLayout;
-        // Ageing reads no screen, so its layout ends before the screen's group, the last.
-        const ageGroups = depositGroups.slice(0, DEPOSIT_GROUP.screen);
-        ageGroups[DEPOSIT_GROUP.light] = ageGroupLayout;
-
-        const module = device.createShaderModule({ label: 'Split RC deposit passes', code: probes.shaderHead + splitRcDepositPassesWgsl(history) });
         // Rays from hits name their probe themselves, so that pass reads no screen either.
         const hitGroups = depositGroups.slice(0, DEPOSIT_GROUP.screen);
-        const [ageHistory, depositRays, depositHitRays] = await Promise.all([
-            device.createComputePipelineAsync({
-                label: 'Split RC ageHistory',
-                layout: device.createPipelineLayout({ label: 'Split RC history', bindGroupLayouts: ageGroups }),
-                compute: { module, entryPoint: 'ageHistory' },
-            }),
+        const [depositRays, depositHitRays] = await Promise.all([
             device.createComputePipelineAsync({
                 label: 'Split RC depositRays',
                 layout: device.createPipelineLayout({ label: 'Split RC deposit', bindGroupLayouts: depositGroups }),
@@ -137,7 +163,7 @@ export class SplitRcDeposits {
                 compute: { module, entryPoint: 'depositHitRays' },
             }),
         ]);
-        return new SplitRcDeposits(device, probes, rays, history, binSums, depositGroupLayout, ageGroup, { ageHistory, depositRays, depositHitRays });
+        return new SplitRcDeposits(device, probes, rays, history, binSums, ageGroup, await ageHistory, { depositRays, depositHitRays, groupLayout: depositGroupLayout });
     }
 
     /** Bytes of GPU memory the deposits hold. The rays' results are in the lanes' records, which the rays hold. */
@@ -154,7 +180,7 @@ export class SplitRcDeposits {
      */
     startFrame(encoder: GPUCommandEncoder, timer?: GpuTimerScope): void {
         const pass = beginPass(encoder, 'Split RC history', timer, 'history');
-        pass.setPipeline(this.pipelines.ageHistory);
+        pass.setPipeline(this.ageHistory);
         pass.setBindGroup(DEPOSIT_GROUP.probes, this.probes.probeGroup);
         pass.setBindGroup(DEPOSIT_GROUP.light, this.ageGroup);
         for (const [index, cascade] of this.probes.layout.cascades.entries()) {
@@ -169,13 +195,14 @@ export class SplitRcDeposits {
      * `encode`: the rays, and the lanes' records (`SplitRcLane`). Both are
      * the rays' buffers, which are replaced when the screen size changes.
      *
-     * @throws Error when no rays were generated yet.
+     * @throws Error when no rays were generated yet, or for a solver made
+     * for the fused kernel, whose lanes hold their rays and need no transport.
      */
     rayJob(): SplitRcRayJob {
         const rayBuffers = this.rays.buffers;
         const grid = this.rays.grid;
         if (!rayBuffers || !grid) throw new Error("Split RC has no rays yet: call the rays' generate() first");
-        this.sizeFor(rayBuffers.rays, rayBuffers.lanes);
+        if (!rayBuffers.rays) throw new Error('Split RC was made for the fused trace (its lanes hold their rays): it has no ray job for a transport');
         return { rays: rayBuffers.rays, results: rayBuffers.lanes, count: grid.lanes };
     }
 
@@ -185,6 +212,7 @@ export class SplitRcDeposits {
      * `beginFrame` before the frame's first trace.
      */
     trace(encoder: GPUCommandEncoder, transport: SplitRcTransport, timer?: GpuTimerScope): void {
+        if (!this.rayDeposits) throw new Error('Split RC was made for the fused trace: its rays are not for a transport');
         transport.encode(encoder, { ...this.rayJob(), timer });
     }
 
@@ -196,19 +224,14 @@ export class SplitRcDeposits {
      * @throws Error when the rays were not generated yet, or for a screen of another size.
      */
     deposit(encoder: GPUCommandEncoder, screen: SplitRcScreen, timer?: GpuTimerScope): void {
-        const { count: lanes } = this.rayJob();
-        const grid = this.rays.grid!;
-        // A ray names its pixel by number, which means another pixel on a screen of another width.
-        const forScreen = rayGrid(screen.width, screen.height, grid.stride);
-        if (forScreen.columns !== grid.columns || forScreen.rows !== grid.rows) {
-            throw new Error(`Split RC deposit got a ${screen.width} x ${screen.height} screen, but the frame's rays were generated for another size`);
-        }
+        const { pipelines, group, lanes } = this.forRays();
+        checkScreenOfRays(this.rays, screen, 'deposit');
         const pass = beginPass(encoder, 'Split RC deposit', timer, 'deposit');
-        pass.setPipeline(this.pipelines.depositRays);
+        pass.setPipeline(pipelines.depositRays);
         pass.setBindGroup(DEPOSIT_GROUP.probes, this.probes.probeGroup);
         // The pass works on every cascade at once and reads no cascade number; the layout still wants the group.
         pass.setBindGroup(DEPOSIT_GROUP.pass, this.probes.passGroups[0]);
-        pass.setBindGroup(DEPOSIT_GROUP.light, this.sized!.group);
+        pass.setBindGroup(DEPOSIT_GROUP.light, group);
         pass.setBindGroup(DEPOSIT_GROUP.screen, this.probes.screenGroup(screen));
         pass.dispatchWorkgroups(...linearDispatch(lanes, this.device.limits.maxComputeWorkgroupsPerDimension));
         pass.end();
@@ -221,12 +244,12 @@ export class SplitRcDeposits {
      * Call it after {@link startFrame} and after those rays are traced.
      */
     depositHits(encoder: GPUCommandEncoder, timer?: GpuTimerScope): void {
-        const { count: lanes } = this.rayJob();
+        const { pipelines, group, lanes } = this.forRays();
         const pass = beginPass(encoder, 'Split RC deposit, from hits', timer, 'deposit');
-        pass.setPipeline(this.pipelines.depositHitRays);
+        pass.setPipeline(pipelines.depositHitRays);
         pass.setBindGroup(DEPOSIT_GROUP.probes, this.probes.probeGroup);
         pass.setBindGroup(DEPOSIT_GROUP.pass, this.probes.passGroups[0]);
-        pass.setBindGroup(DEPOSIT_GROUP.light, this.sized!.group);
+        pass.setBindGroup(DEPOSIT_GROUP.light, group);
         pass.dispatchWorkgroups(...linearDispatch(lanes, this.device.limits.maxComputeWorkgroupsPerDimension));
         pass.end();
     }
@@ -236,19 +259,44 @@ export class SplitRcDeposits {
         this.sized = null;
     }
 
-    /** The bind group for the current ray buffers, made again only when they are (a new screen size). */
-    private sizeFor(rays: GPUBuffer, lanes: GPUBuffer): SizedForRays {
-        if (this.sized && this.sized.rays === rays) return this.sized;
-        const group = this.device.createBindGroup({
-            label: 'Split RC deposit',
-            layout: this.depositGroupLayout,
-            entries: [
-                { binding: LIGHT_GROUP_BINDING.binSums, resource: { buffer: this.binSums } },
-                { binding: LIGHT_GROUP_BINDING.rays, resource: { buffer: rays } },
-                { binding: LIGHT_GROUP_BINDING.lanes, resource: { buffer: lanes } },
-            ],
-        });
-        this.sized = { rays, group };
-        return this.sized;
+    /**
+     * The deposit passes and their bind group for the current ray buffers,
+     * the group made again only when the buffers are (a new screen size).
+     *
+     * @throws Error for a solver made for the fused kernel, or before the rays were generated.
+     */
+    private forRays(): { pipelines: RayDepositPipelines; group: GPUBindGroup; lanes: number } {
+        const pipelines = this.rayDeposits;
+        if (!pipelines) throw new Error('Split RC was made for the fused trace, which deposits the rays itself: it has no deposit passes');
+        const { rays, results: lanes, count } = this.rayJob();
+        if (!this.sized || this.sized.rays !== rays) {
+            const group = this.device.createBindGroup({
+                label: 'Split RC deposit',
+                layout: pipelines.groupLayout,
+                entries: [
+                    { binding: LIGHT_GROUP_BINDING.binSums, resource: { buffer: this.binSums } },
+                    { binding: LIGHT_GROUP_BINDING.rays, resource: { buffer: rays } },
+                    { binding: LIGHT_GROUP_BINDING.lanes, resource: { buffer: lanes } },
+                ],
+            });
+            this.sized = { rays, group };
+        }
+        return { pipelines, group: this.sized.group, lanes: count };
+    }
+}
+
+/**
+ * Throws unless the frame's rays were generated for a screen of this size:
+ * a ray names its pixel by number, which means another pixel on a screen of
+ * another width.
+ *
+ * @param what The pass that asks, for the message.
+ */
+export function checkScreenOfRays(rays: SplitRcRays, screen: SplitRcScreen, what: string): void {
+    const grid = rays.grid;
+    if (!grid) throw new Error("Split RC has no rays yet: call the rays' generate() first");
+    const forScreen = rayGrid(screen.width, screen.height, grid.stride);
+    if (forScreen.columns !== grid.columns || forScreen.rows !== grid.rows) {
+        throw new Error(`Split RC ${what} got a ${screen.width} x ${screen.height} screen, but the frame's rays were generated for another size`);
     }
 }

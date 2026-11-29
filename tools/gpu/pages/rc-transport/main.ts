@@ -39,7 +39,7 @@ await runGpuTest(async ({ device }) => {
         const data = readback.getMappedRange().slice(0);
         readback.unmap();
         // Each result as eleven numbers: radiance, distance, the hit's normal, and its albedo unpacked.
-        const { results: floats, resultWords: words } = splitLanes(data);
+        const { results: floats, resultWords: words } = splitLanes(data, 'own-buffer');
         const actual: number[] = [];
         for (let ray = 0; ray < queryCount; ray++) {
             const first = (ray * RESULT_BYTES) / 4;

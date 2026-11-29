@@ -4,9 +4,21 @@
  *
  * The solver (`SplitRadianceCascades`, `solver.ts`) is unchanged. This wraps
  * it: the platform's tracer, sky, lights and textured hit shading trace its
- * rays (`platform-transport.ts`), the host's depth becomes the world
- * positions it reads (`positions.ts`), and its irradiance is handed to
- * renderers through a shading module (`technique-shading.ts`).
+ * rays, the host's depth becomes the world positions it reads
+ * (`positions.ts`), and its irradiance is handed to renderers through a
+ * shading module (`technique-shading.ts`).
+ *
+ * The rays are traced on one of two paths, the same light either way:
+ * - **fused** (`platform-fused-trace.ts`): one kernel traces each ray,
+ *   shades its hit, adds the bounce's light and adds the ray to its probes'
+ *   history. It binds 9 storage buffers with the second bounce and 8
+ *   without (the platform's 5 among them);
+ * - **separate passes** (`platform-transport.ts`): a trace kernel of 7
+ *   storage buffers, then the solver's own passes add the bounce's light and
+ *   deposit the rays.
+ * `prepare` takes the fused path where the device's
+ * `maxStorageBuffersPerShaderStage` allows it, and the separate passes
+ * elsewhere; the setting `fusedTrace` forces either. `tracePath` says which.
  *
  * Split RC is a screen-space technique: its probes are where the screen
  * shows a surface, so its whole frame needs this frame's depth and normals.
@@ -23,12 +35,18 @@
  * is 157 MiB in one buffer, above the 128 MiB a WebGPU device binds by
  * default. Create the device with the platform's `requiredLimits`, which ask
  * for the adapter's maximum, or lower `maxProbes`; otherwise `prepare` throws
- * a `GILimitError` that says what was needed (DECISIONS 2026-11-28).
+ * a `GILimitError` that says what was needed (DECISIONS 2026-11-28). The
+ * fused path needs `maxStorageBuffersPerShaderStage` of 9 with the second
+ * bounce, one over WebGPU's default of 8 (DECISIONS 2026-11-29): a device
+ * made with `requiredLimits` gets the adapter's maximum (10 on Apple
+ * silicon); on one that allows 8 the technique takes the separate passes
+ * with the bounce on, and the fused path with it off.
  */
 
 import type { FrameScreen } from '../../../platform/contract/frame.ts';
 import type { DebugView } from '../../../platform/contract/stats.ts';
 import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueRequirements, TechniqueScreenFrame } from '../../../platform/contract/technique.ts';
+import { SplitRcPlatformFusedTrace } from './platform-fused-trace.ts';
 import { SplitRcPlatformTransport } from './platform-transport.ts';
 import { SplitRcPositions } from './positions.ts';
 import type { SplitRcProbeStats } from './probes.ts';
@@ -46,13 +64,22 @@ const SHADED_TEXEL_BYTES = 8;
  * The technique's settings: the solver's (`SplitRcOptions`). All take effect
  * at the next `prepare`, since each one shapes the solver's buffers or
  * pipelines. One default differs from the solver's: `secondBounce` is on.
+ * `fusedTrace` means something a little different here: left out, the
+ * technique picks the path the device allows (see the file's comment); true
+ * or false forces the fused kernel or the separate passes.
  */
 export type SplitRcTechniqueSettings = SplitRcOptions;
+
+/** How a technique traces its rays: one fused kernel, or the trace kernel and the solver's separate passes. */
+export type SplitRcTracePath = 'fused' | 'separate';
+
+/** What traces the rays: one of the two paths. */
+type PreparedTracer = { readonly path: 'fused'; readonly fused: SplitRcPlatformFusedTrace } | { readonly path: 'separate'; readonly transport: SplitRcPlatformTransport };
 
 /** What `prepare` makes. */
 interface Prepared {
     readonly solver: SplitRadianceCascades;
-    readonly transport: SplitRcPlatformTransport;
+    readonly tracer: PreparedTracer;
     readonly positions: SplitRcPositions;
 }
 
@@ -104,14 +131,17 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
 
     /**
      * Makes the solver at the current settings and compiles the trace
-     * kernel and the positions pass. Called again after a change of
-     * settings: everything is made anew, and the history starts over.
+     * kernel, fused or not (see the file's comment), and the positions
+     * pass. Called again after a change of settings: everything is made
+     * anew, and the history starts over.
      *
      * @throws GILimitError when the settings need more than the device
      * allows. At the default settings the history is 157 MiB, above the
      * 128 MiB a WebGPU device binds by default: the device must be created
      * with a higher `maxStorageBufferBindingSize`, which the platform's
-     * `requiredLimits` asks for (DECISIONS 2026-11-28).
+     * `requiredLimits` asks for (DECISIONS 2026-11-28). With `fusedTrace`
+     * forced on, also when the device allows fewer storage buffers a stage
+     * than the fused kernel binds.
      */
     async prepare(): Promise<void> {
         const context = this.context;
@@ -119,19 +149,29 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         if (this.disposed) throw new Error('@pmndrs/gi: this Split RC technique was disposed');
         const device = context.device;
 
-        const solver = await SplitRadianceCascades.create(device, this.settings);
-        let transport: SplitRcPlatformTransport | null = null;
+        const secondBounce = this.settings.secondBounce ?? false;
+        const fusedTrace = this.settings.fusedTrace ?? SplitRcPlatformFusedTrace.fits(context, secondBounce);
+        const solver = await SplitRadianceCascades.create(device, { ...this.settings, fusedTrace });
+        let fused: SplitRcPlatformFusedTrace | null = null;
         try {
-            const { cascades } = solver.probes.layout;
-            transport = await SplitRcPlatformTransport.create(context, {
-                frameConstants: solver.probes.buffers.frame,
-                lastCascadeDirections: cascades[cascades.length - 1].bins,
-            });
+            let tracer: PreparedTracer;
+            if (fusedTrace) {
+                fused = await SplitRcPlatformFusedTrace.create(context, solver);
+                tracer = { path: 'fused', fused };
+            } else {
+                const { cascades } = solver.probes.layout;
+                const transport = await SplitRcPlatformTransport.create(context, {
+                    frameConstants: solver.probes.buffers.frame,
+                    lastCascadeDirections: cascades[cascades.length - 1].bins,
+                });
+                tracer = { path: 'separate', transport };
+            }
             const positions = await SplitRcPositions.create(device);
             this.release();
-            this.prepared = { solver, transport, positions };
+            this.prepared = { solver, tracer, positions };
             this.shaded = createShaded(device, 1, 1);
         } catch (error) {
+            fused?.dispose();
             solver.dispose();
             throw error;
         }
@@ -172,10 +212,11 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
             height: screen.height,
             timestampWrites: context.timer.computePass(`${SPLIT_RC_TECHNIQUE_ID}/positions`),
         });
+        const tracer = prepared.tracer;
         prepared.solver.encode(encoder, {
             screen: { worldPosition, worldNormal: this.normalView(screen), width: screen.width, height: screen.height, normalEncoding: screen.normalEncoding },
             camera: [camera.position[0], camera.position[1], camera.position[2]],
-            transport: prepared.transport,
+            ...(tracer.path === 'fused' ? { fusedTrace: tracer.fused } : { transport: tracer.transport }),
             shaded: shaded.view,
             timer: context.timer,
         });
@@ -186,9 +227,21 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         return this.prepared?.solver ?? null;
     }
 
-    /** The platform transport, for tools that time it; null before `prepare`. */
+    /** How `prepare` set the rays to be traced: 'fused' or 'separate' (see the file's comment); null before `prepare`. */
+    get tracePath(): SplitRcTracePath | null {
+        return this.prepared?.tracer.path ?? null;
+    }
+
+    /** The platform transport, for tools that time it; null before `prepare` and on the fused path. */
     get transport(): SplitRcPlatformTransport | null {
-        return this.prepared?.transport ?? null;
+        const tracer = this.prepared?.tracer;
+        return tracer?.path === 'separate' ? tracer.transport : null;
+    }
+
+    /** The fused trace-and-deposit kernel, for tools that drive the solver; null before `prepare` and on the separate passes. */
+    get fusedTrace(): SplitRcPlatformFusedTrace | null {
+        const tracer = this.prepared?.tracer;
+        return tracer?.path === 'fused' ? tracer.fused : null;
     }
 
     /** The latest frame's world positions (`rgba32float`, with `COPY_SRC`); null before the first screen. */
@@ -232,13 +285,14 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         return counters;
     }
 
-    /** GPU bytes: the solver's buffers, the world positions and the irradiance texture. */
+    /** GPU bytes: the solver's buffers, the world positions, the irradiance texture and the fused kernel's uniform. */
     get memoryBytes(): number {
         const prepared = this.prepared;
         if (!prepared) return 0;
         const shaded = this.shaded?.texture;
         const shadedBytes = shaded ? shaded.width * shaded.height * SHADED_TEXEL_BYTES : 0;
-        return prepared.solver.memory.total + prepared.positions.bytes + shadedBytes;
+        const tracerBytes = prepared.tracer.path === 'fused' ? prepared.tracer.fused.bytes : 0;
+        return prepared.solver.memory.total + prepared.positions.bytes + shadedBytes + tracerBytes;
     }
 
     /** Forgets every probe and its light; the next frame is the solver's first again. */
@@ -254,6 +308,7 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     private release(): void {
         const prepared = this.prepared;
         if (prepared) {
+            if (prepared.tracer.path === 'fused') prepared.tracer.fused.dispose();
             prepared.solver.dispose();
             prepared.positions.dispose();
         }

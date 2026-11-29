@@ -10,8 +10,16 @@
  * which reads only such a buffer. Everything else a ray lane holds is one
  * record, `SplitRcLane`: the ray's result, which the transport writes, and
  * the lane's source, which is the solver's.
+ *
+ * On the GI platform a frame can skip the transport: one kernel traces a
+ * lane's ray, shades its hit, adds the bounce's light and adds the ray to its
+ * probes' history (`SplitRcFusedTrace`, `platform-fused-trace.ts`). Nothing
+ * there reads packed rays, so a solver made for it keeps each lane's ray
+ * inside the lane's record and has no ray buffer
+ * (`SplitRcRayPlacement`, 'in-lanes'). A transport never sees that layout.
  */
 
+import type { SplitRcScreen } from './probes.ts';
 import type { GpuTimerScope } from './timing.ts';
 
 /** Bytes of a ray's result as a lane record holds it (`SplitRcStoredResult`). */
@@ -32,6 +40,40 @@ export const LANE_BYTES = 36;
  * the result (its fields at `RESULT_FLOAT` from here), then the source.
  */
 export const LANE_WORD = { result: 0, source: 8 } as const;
+
+/**
+ * Where a solver keeps each lane's ray:
+ * - `'own-buffer'`: in a buffer of their own, packed 32 bytes apart beside
+ *   the lanes' records (`SplitRcLane`, `LANE_BYTES`). What a transport
+ *   traces; the stand-alone tracer reads rays only so.
+ * - `'in-lanes'`: inside each lane's record, after its source
+ *   (`SplitRcLaneWithRay`, `LANE_WITH_RAY_BYTES`), and no ray buffer. Only
+ *   the fused trace-and-deposit kernel reads rays so, on the platform path.
+ */
+export type SplitRcRayPlacement = 'own-buffer' | 'in-lanes';
+
+/**
+ * Bytes of a ray as a lane's record holds it on the 'in-lanes' placement
+ * (`SplitRcStoredRay`): `SplitRcRay`'s eight 4-byte fields in the same
+ * order, so the same as a packed ray (`RAY_BYTES`, `RAY_FLOAT` in
+ * `wgsl/rays.ts`), with the vectors as three floats each.
+ */
+export const STORED_RAY_BYTES = 32;
+
+/** Bytes of a ray lane's record on the 'in-lanes' placement (`SplitRcLaneWithRay`): the result's 32, the source's 4, the ray's 32. */
+export const LANE_WITH_RAY_BYTES = LANE_BYTES + STORED_RAY_BYTES;
+
+/**
+ * Offsets of the parts of an 'in-lanes' record, in 4-byte words from the
+ * record's start: the result and the source where `LANE_WORD` has them,
+ * then the ray (its fields at `RAY_FLOAT` from here).
+ */
+export const LANE_WITH_RAY_WORD = { ...LANE_WORD, ray: LANE_BYTES / 4 } as const;
+
+/** Bytes of a ray lane's record on a placement. */
+export function laneBytes(placement: SplitRcRayPlacement): number {
+    return placement === 'in-lanes' ? LANE_WITH_RAY_BYTES : LANE_BYTES;
+}
 
 /** The steps a colour channel of the packed albedo takes between 0 and 1: 10 bits. */
 const ALBEDO_STEPS = 1023;
@@ -102,7 +144,8 @@ struct SplitRcStoredResult {
 }
 
 // One ray lane's record (LANE_BYTES, LANE_WORD in split/transport.ts). The lane's ray is in the
-// rays' own buffer, at the same index.
+// rays' own buffer, at the same index. (A solver made for the fused kernel keeps the ray inside a
+// longer record instead, SplitRcLaneWithRay in wgsl/rays.ts; a transport never sees that one.)
 struct SplitRcLane {
     // What the transport found for the lane's ray. A transport writes this and nothing else of the record.
     result: SplitRcStoredResult,
@@ -159,4 +202,33 @@ export interface SplitRcTransport {
     beginFrame(): void;
     /** Encodes the passes that trace the job's rays and write their results. May be called more than once a frame. */
     encode(encoder: GPUCommandEncoder, job: SplitRcRayJob): void;
+}
+
+/** What one run of a fused trace works on. The lanes themselves are the solver's, which the kernel was made for. */
+export interface SplitRcFusedTraceJob {
+    /**
+     * Which rays the lanes hold: false for the frame's rays from the pixels,
+     * which are added to the probes of their pixel's surface; true for the
+     * second bounce's rays from last frame's hits, which are added to the
+     * probe their lane's source names.
+     */
+    fromHits: boolean;
+    /** The frame's screen: the pixels' surfaces the deposit finds the probes from. */
+    screen: SplitRcScreen;
+    /** Times the kernel's pass, as `trace-deposit`, when the host measures the frame. */
+    timer?: GpuTimerScope;
+}
+
+/**
+ * Does a transport's work and the solver's next two passes in one kernel,
+ * for a solver made with `fusedTrace` (its lanes hold their rays): for each
+ * lane, trace the ray, shade the hit, add the bounce's light, store the
+ * result in the lane's record and add the ray to its probes' history.
+ * `SplitRcPlatformFusedTrace` is the one on the GI platform.
+ */
+export interface SplitRcFusedTrace {
+    /** Called by whoever owns the frame, once, before the frame's first {@link encode}. */
+    beginFrame(): void;
+    /** Encodes the kernel over the solver's current lanes. Called once for each kind of lane a frame. */
+    encode(encoder: GPUCommandEncoder, job: SplitRcFusedTraceJob): void;
 }

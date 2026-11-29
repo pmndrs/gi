@@ -44,6 +44,7 @@ import { copyViewerCamera, createViewCamera } from './view-camera';
 export interface SplitRcStatsSnapshot {
     readonly counters: Readonly<Record<string, number>>;
     readonly memoryBytes: number;
+    readonly tracePath: 'fused' | 'separate' | null;
     readonly settings: SplitRcViewerSettings;
 }
 
@@ -178,7 +179,7 @@ export class SplitRcViewerTechnique implements GiTechnique {
     statsSnapshot(): SplitRcStatsSnapshot | null {
         const technique = this.technique;
         if (!technique || this.phase !== 'ready') return null;
-        return { counters: technique.counters, memoryBytes: technique.memoryBytes, settings: this.settings };
+        return { counters: technique.counters, memoryBytes: technique.memoryBytes, tracePath: technique.tracePath, settings: this.settings };
     }
 
     setGiMode(mode: GiMode): void {

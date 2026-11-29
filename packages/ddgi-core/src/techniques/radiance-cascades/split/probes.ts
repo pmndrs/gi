@@ -38,6 +38,46 @@ import {
 /** Threads along each side of a workgroup of the pass that runs once a pixel. */
 const PIXEL_WORKGROUP_SIDE = 8;
 
+/** `GPUShaderStage.COMPUTE`, as a number: a unit test may import this file in Node, which has no `GPUShaderStage`. */
+const COMPUTE = 0x4;
+
+/**
+ * The probe group's layout (`SplitRcProbes.probeGroupLayout`): the frame
+ * constants and the probe storage. A kernel built by the platform's kernel
+ * builder, which takes layout descriptors, lists this one among its own
+ * groups, and `SplitRcProbes.probeGroup` binds to it: layouts with the same
+ * entries are interchangeable in WebGPU.
+ */
+export const PROBE_GROUP_LAYOUT: GPUBindGroupLayoutDescriptor = {
+    label: 'Split RC probes',
+    entries: [
+        { binding: PROBE_GROUP_BINDING.frame, visibility: COMPUTE, buffer: { type: 'uniform' } },
+        { binding: PROBE_GROUP_BINDING.storage, visibility: COMPUTE, buffer: { type: 'storage' } },
+    ],
+};
+
+/**
+ * The screen group's layout (`SplitRcProbes.screenGroupLayout`), for
+ * `SplitRcProbes.screenGroup` in the same way. 'unfilterable-float' takes
+ * 32-bit and 16-bit float textures alike; the passes only load texels.
+ */
+export const SCREEN_GROUP_LAYOUT: GPUBindGroupLayoutDescriptor = {
+    label: 'Split RC screen',
+    entries: [
+        { binding: SCREEN_GROUP_BINDING.worldPosition, visibility: COMPUTE, texture: { sampleType: 'unfilterable-float' } },
+        { binding: SCREEN_GROUP_BINDING.worldNormal, visibility: COMPUTE, texture: { sampleType: 'unfilterable-float' } },
+    ],
+};
+
+/**
+ * The start of every shader that finds probes, with the probe group bound
+ * at `group`: the settings and layout as constants, the math, the frame
+ * constants and the probe storage.
+ */
+export function splitRcShaderHead(settings: SplitRcSettings, layout: SplitRcLayout, group: number): string {
+    return splitRcMathWgsl(settings) + splitRcLayoutWgsl(layout) + splitRcProbeStorageWgsl(group);
+}
+
 /** The screen textures the visible probes come from. */
 export interface SplitRcScreen {
     /**
@@ -106,7 +146,9 @@ interface ProbePipelines {
 export class SplitRcProbes {
     /**
      * The start of every shader that finds probes: the settings and layout as
-     * constants, the math, and the probe storage bound in group 0.
+     * constants, the math, and the probe storage bound in group 0. A shader
+     * that needs group 0 for something else (a platform kernel) takes
+     * {@link shaderHeadAt}.
      */
     readonly shaderHead: string;
     /** Layout and bind group of group 0: the frame constants and the probe storage. */
@@ -184,26 +226,12 @@ export class SplitRcProbes {
             return buffer;
         });
 
-        const compute = GPUShaderStage.COMPUTE;
-        const probeGroupLayout = device.createBindGroupLayout({
-            label: 'Split RC probes',
-            entries: [
-                { binding: PROBE_GROUP_BINDING.frame, visibility: compute, buffer: { type: 'uniform' } },
-                { binding: PROBE_GROUP_BINDING.storage, visibility: compute, buffer: { type: 'storage' } },
-            ],
-        });
+        const probeGroupLayout = device.createBindGroupLayout(PROBE_GROUP_LAYOUT);
         const passGroupLayout = device.createBindGroupLayout({
             label: 'Split RC pass',
-            entries: [{ binding: PASS_GROUP_BINDING.pass, visibility: compute, buffer: { type: 'uniform' } }],
+            entries: [{ binding: PASS_GROUP_BINDING.pass, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } }],
         });
-        // 'unfilterable-float' takes 32-bit and 16-bit float textures alike; the passes only load texels.
-        const screenGroupLayout = device.createBindGroupLayout({
-            label: 'Split RC screen',
-            entries: [
-                { binding: SCREEN_GROUP_BINDING.worldPosition, visibility: compute, texture: { sampleType: 'unfilterable-float' } },
-                { binding: SCREEN_GROUP_BINDING.worldNormal, visibility: compute, texture: { sampleType: 'unfilterable-float' } },
-            ],
-        });
+        const screenGroupLayout = device.createBindGroupLayout(SCREEN_GROUP_LAYOUT);
 
         const probeGroup = device.createBindGroup({
             label: 'Split RC probes',
@@ -221,7 +249,7 @@ export class SplitRcProbes {
             }),
         );
 
-        const shaderHead = splitRcMathWgsl(settings) + splitRcLayoutWgsl(layout) + splitRcProbeStorageWgsl(REBUILD_GROUP.probes);
+        const shaderHead = splitRcShaderHead(settings, layout, REBUILD_GROUP.probes);
         const module = device.createShaderModule({
             label: 'Split RC probe passes',
             code: shaderHead + splitRcProbePassesWgsl(layout),
@@ -260,6 +288,11 @@ export class SplitRcProbes {
             { clearTables, requestKeptProbes, requestPixelProbes, requestParentProbes, assignSlots, listFreeSlots },
             { shaderHead, probeGroupLayout, probeGroup, passGroupLayout, passGroups, screenGroupLayout },
         );
+    }
+
+    /** {@link shaderHead} with the probe group bound at `group` instead of 0: its layout is {@link PROBE_GROUP_LAYOUT} there. */
+    shaderHeadAt(group: number): string {
+        return splitRcShaderHead(this.settings, this.layout, group);
     }
 
     /** The frame the last {@link rebuild} was for. Counts from 1; 0 before the first. */

@@ -142,6 +142,8 @@ export interface ProbeRecord extends Probe {
     expiry: number;
     /** The rays the probe has seen (a float; the deposit passes write it). */
     raysSeen: number;
+    /** Of those, the rays deposited into it this frame: a whole number, counted beside its level. */
+    frameRays: number;
 }
 
 export interface CascadeState {
@@ -205,6 +207,7 @@ export async function readState(device: GPUDevice, store: SplitRcProbes): Promis
                         expiry: probes[base + PROBE_WORD.expiry],
                         // The rays of the frames before, and this frame's.
                         raysSeen: floatProbes[base + PROBE_WORD.raysSeen] + (levelAndFrameRays >>> PROBE_LEVEL_BITS),
+                        frameRays: levelAndFrameRays >>> PROBE_LEVEL_BITS,
                     };
                 },
             };

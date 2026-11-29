@@ -136,7 +136,7 @@ async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], 
     device.queue.submit([encoder.finish()]);
 
     const rayBuffers = rays.buffers;
-    assert(rayBuffers && rays.grid, 'the frame should have made ray and lane buffers');
+    assert(rayBuffers && rayBuffers.rays && rays.grid, 'the frame should have made ray and lane buffers');
     assert(fixture.lastJobCount === rays.grid.lanes, `the transport was handed ${fixture.lastJobCount} rays for ${rays.grid.lanes} lanes`);
     assert(rayBuffers.lanes.size === rays.grid.lanes * LANE_BYTES, `the lanes' buffer holds ${rayBuffers.lanes.size} bytes for ${rays.grid.lanes} lanes`);
 
@@ -145,7 +145,7 @@ async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], 
     const binCount = layout.bins - firstBin;
     const [rayData, lanes, sumsData] = await Promise.all([
         readBuffer(device, rayBuffers.rays),
-        readLanes(device, rayBuffers.lanes),
+        readLanes(device, rayBuffers.lanes, rays.placement),
         readBuffer(device, deposits.binSums, binCount * BIN_SUMS_BYTES, firstBin * BIN_SUMS_BYTES),
     ]);
     const probes = await readState(device, store);

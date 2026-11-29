@@ -29,7 +29,7 @@
  */
 
 import { BLOCK_PLACE_SALT } from '../ray-grid.ts';
-import { SPLIT_RC_RESULT_WGSL } from '../transport.ts';
+import { SPLIT_RC_RESULT_WGSL, type SplitRcRayPlacement } from '../transport.ts';
 import { wgslFloat } from './math.ts';
 import { splitRcPassWgsl, splitRcScreenWgsl } from './probes.ts';
 
@@ -94,8 +94,89 @@ struct SplitRcRay {
 const SPLIT_RC_NO_RAY = ${NO_RAY}u;
 `;
 
+/** Where a pass binds the lanes' records, and the rays when they are a buffer of their own. */
+export interface SplitRcLaneBindings {
+    group: number;
+    /** The binding of the rays' own buffer. Needed only on the 'own-buffer' placement: 'in-lanes' has none. */
+    rays?: number;
+    lanes: number;
+    /** 'read_write' for a pass that writes rays or records; only then is `splitRcSetLaneRay` declared. */
+    access: 'read' | 'read_write';
+}
+
+/**
+ * The lanes' bindings, `rays` and `lanes`, and the two functions every pass
+ * reaches a lane's ray through: `splitRcLaneRay(lane)` and, for a pass that
+ * may write, `splitRcSetLaneRay(lane, ray)`. This is the only WGSL that
+ * differs between the placements (`SplitRcRayPlacement` in `transport.ts`):
+ * a pass reads a lane's source and result as `lanes[lane].source` and
+ * `lanes[lane].result` on either. Needs `SPLIT_RC_RAY_WGSL` and
+ * `SPLIT_RC_RESULT_WGSL` before it.
+ */
+export function splitRcLaneBindingsWgsl(placement: SplitRcRayPlacement, bindings: SplitRcLaneBindings): string {
+    const { group, access } = bindings;
+    if (placement === 'own-buffer') {
+        if (bindings.rays === undefined) throw new Error("Split RC: the 'own-buffer' placement binds the rays, and no binding was given for them");
+        const setter =
+            access === 'read_write'
+                ? /* wgsl */ `
+fn splitRcSetLaneRay(lane: u32, ray: SplitRcRay) {
+    rays[lane] = ray;
+}`
+                : '';
+        return /* wgsl */ `
+// One ray a lane, packed 32 bytes apart, as a transport traces them.
+@group(${group}) @binding(${bindings.rays}) var<storage, ${access}> rays: array<SplitRcRay>;
+// One record a lane: where its ray starts from, and what the transport found for it.
+@group(${group}) @binding(${bindings.lanes}) var<storage, ${access}> lanes: array<SplitRcLane>;
+
+fn splitRcLaneRay(lane: u32) -> SplitRcRay {
+    return rays[lane];
+}
+${setter}
+`;
+    }
+    const setter =
+        access === 'read_write'
+            ? /* wgsl */ `
+fn splitRcSetLaneRay(lane: u32, ray: SplitRcRay) {
+    lanes[lane].ray = SplitRcStoredRay(splitRcStoredVector(ray.origin), ray.tMin, splitRcStoredVector(ray.direction), ray.tMax);
+}`
+            : '';
+    return /* wgsl */ `
+// A ray as a lane's record holds it (STORED_RAY_BYTES in split/transport.ts): SplitRcRay's fields in
+// the same order, each vector as three floats, so the record stays 4-byte aligned (68 bytes, not 80).
+struct SplitRcStoredRay {
+    origin: array<f32, 3>,
+    tMin: f32,
+    direction: array<f32, 3>,
+    // 0 for a lane without a ray.
+    tMax: f32,
+}
+
+// One ray lane's record with its ray inside (LANE_WITH_RAY_BYTES, LANE_WITH_RAY_WORD in
+// split/transport.ts): SplitRcLane's fields where SplitRcLane has them, then the ray. Only the fused
+// trace-and-deposit kernel traces these, so no ray buffer is needed.
+struct SplitRcLaneWithRay {
+    result: SplitRcStoredResult,
+    source: u32,
+    ray: SplitRcStoredRay,
+}
+
+// One record a lane: its ray, where the ray starts from, and what it found.
+@group(${group}) @binding(${bindings.lanes}) var<storage, ${access}> lanes: array<SplitRcLaneWithRay>;
+
+fn splitRcLaneRay(lane: u32) -> SplitRcRay {
+    let stored = lanes[lane].ray;
+    return SplitRcRay(splitRcVectorOf(stored.origin), stored.tMin, splitRcVectorOf(stored.direction), stored.tMax);
+}
+${setter}
+`;
+}
+
 /** The ray passes. Needs the store's shader head (math, layout, probe storage in group 0) before it. */
-export const SPLIT_RC_RAY_PASSES_WGSL = /* wgsl */ `
+export function splitRcRayPassesWgsl(placement: SplitRcRayPlacement): string {
+    return /* wgsl */ `
 ${splitRcPassWgsl(RAY_GROUP.pass)}
 ${splitRcScreenWgsl(RAY_GROUP.screen)}
 ${SPLIT_RC_RAY_WGSL}
@@ -130,11 +211,10 @@ const RAY_UNBOUNDED = ${wgslFloat(RAY_UNBOUNDED)};
 @group(${RAY_GROUP.rays}) @binding(${RAY_GROUP_BINDING.probeRays}) var<storage, read_write> probeRays: array<SplitRcProbeRays>;
 // The next unused place of the R2 sequence this frame. Starts at 0 every frame; the frame's jitter moves the whole sequence.
 @group(${RAY_GROUP.rays}) @binding(${RAY_GROUP_BINDING.runCursor}) var<storage, read_write> runCursor: atomic<u32>;
-// One ray a lane, for the transport.
-@group(${RAY_GROUP.rays}) @binding(${RAY_GROUP_BINDING.rays}) var<storage, read_write> rays: array<SplitRcRay>;
-// One record a lane. These passes write its source: the pixel the lane's ray starts from (y × screen
-// width + x), or SPLIT_RC_NO_RAY. The deposit reads the ray's surface from it.
-@group(${RAY_GROUP.rays}) @binding(${RAY_GROUP_BINDING.lanes}) var<storage, read_write> lanes: array<SplitRcLane>;
+// One ray a lane, for the transport, and one record a lane. These passes write the ray and the
+// record's source: the pixel the lane's ray starts from (y × screen width + x), or SPLIT_RC_NO_RAY.
+// The deposit reads the ray's surface from it.
+${splitRcLaneBindingsWgsl(placement, { group: RAY_GROUP.rays, rays: RAY_GROUP_BINDING.rays, lanes: RAY_GROUP_BINDING.lanes, access: 'read_write' })}
 
 // The pixel a lane's block traces from this frame (tracedPixel() in ray-grid.ts). It may lie off
 // the screen for a block that hangs over the edge.
@@ -285,7 +365,7 @@ fn generateRays(@builtin(global_invocation_id) id: vec3u) {
     let ray = laneRay(lane);
     if (!ray.valid) {
         // A direction of unit length and no reach: the transport has nothing to trace.
-        rays[lane] = SplitRcRay(vec3f(0.0), 0.0, vec3f(0.0, 1.0, 0.0), 0.0);
+        splitRcSetLaneRay(lane, SplitRcRay(vec3f(0.0), 0.0, vec3f(0.0, 1.0, 0.0), 0.0));
         lanes[lane].source = SPLIT_RC_NO_RAY;
         return;
     }
@@ -294,7 +374,8 @@ fn generateRays(@builtin(global_invocation_id) id: vec3u) {
     let line = splitRcProjectLine(splitRcRayPoint(place, splitRcFrame.jitter));
     let direction = splitRcFaceForward(line, ray.surface.normal);
     let origin = ray.surface.position + ray.surface.normal * (splitRcProbeSpacing(ray.level, 0u) * RAY_ORIGIN_OFFSET);
-    rays[lane] = SplitRcRay(origin, 0.0, direction, RAY_UNBOUNDED);
+    splitRcSetLaneRay(lane, SplitRcRay(origin, 0.0, direction, RAY_UNBOUNDED));
     lanes[lane].source = ray.pixel.y * textureDimensions(splitRcWorldPosition).x + ray.pixel.x;
 }
 `;
+}

@@ -1,15 +1,19 @@
 /**
  * The pieces `rc-split-technique`'s checks share: a run of the technique on
- * its own platform with the page's screen, the scenes' triangle soups, and
- * the readback and comparison of the technique's irradiance.
+ * its own platform with the page's screen, a run of both of its paths on one
+ * platform, a solver's frame driven by the page, the scenes' triangle soups,
+ * and the readback and comparison of the technique's irradiance.
  */
 
 import type { FrameCamera, FrameInput } from '../../../../packages/ddgi-core/src/platform/contract/frame.ts';
 import type { InstanceHandle, MaterialHandle } from '../../../../packages/ddgi-core/src/platform/contract/handles.ts';
 import type { SceneApi } from '../../../../packages/ddgi-core/src/platform/contract/scene.ts';
+import type { GpuTimerScope } from '../../../../packages/ddgi-core/src/platform/contract/timing.ts';
 import { GIPlatformImpl } from '../../../../packages/ddgi-core/src/platform/gi-platform.ts';
+import type { SplitRcScreen } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/probes.ts';
 import type { SplitRcOptions } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/solver.ts';
-import { SplitRcTechnique } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/technique.ts';
+import { SplitRcTechnique, type SplitRcTracePath } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/technique.ts';
+import type { SplitRcFusedTrace } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/split/transport.ts';
 import type { RcRGB } from '../../../../packages/ddgi-core/src/techniques/radiance-cascades/transport.ts';
 import { assert } from '../../client.ts';
 import { halves, readTexture } from '../radiance-cache-probes/readback.ts';
@@ -74,6 +78,25 @@ export function halfCoveredAnswer(point: Vector): number[] {
 }
 
 // ---------------------------------------------------------------------------
+// Which path a technique takes
+// ---------------------------------------------------------------------------
+
+/**
+ * Storage buffers the fused kernel binds, by the design (DECISIONS
+ * 2026-11-29): the platform's tracer and scene 5, the probe storage, the
+ * lanes' records and the history, and with the second bounce last frame's
+ * merged light.
+ */
+export const FUSED_STORAGE_BUFFERS = { withBounce: 9, withoutBounce: 8 } as const;
+
+/** The path a technique with these settings must take on this device: forced by `fusedTrace`, else fused where the device binds enough storage buffers. */
+export function expectedTracePath(device: GPUDevice, settings: SplitRcOptions): SplitRcTracePath {
+    if (settings.fusedTrace !== undefined) return settings.fusedTrace ? 'fused' : 'separate';
+    const needed = settings.secondBounce ? FUSED_STORAGE_BUFFERS.withBounce : FUSED_STORAGE_BUFFERS.withoutBounce;
+    return device.limits.maxStorageBuffersPerShaderStage >= needed ? 'fused' : 'separate';
+}
+
+// ---------------------------------------------------------------------------
 // A run: one platform, the technique, a screen
 // ---------------------------------------------------------------------------
 
@@ -94,9 +117,12 @@ export interface Run {
 export async function startRun(device: GPUDevice, storage: ScreenStorage, settings: SplitRcOptions, side: number, describe: (scene: SceneApi) => void): Promise<Run> {
     const platform = new GIPlatformImpl(device, { label: `rc-split-technique ${storage.name}` });
     // The page's known answers are without the second bounce unless a check asks for it; the technique's own default is on.
-    const technique = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, ...settings }));
+    const techniqueSettings: SplitRcOptions = { secondBounce: false, ...settings };
+    const technique = platform.addTechnique(new SplitRcTechnique(techniqueSettings));
     platform.setOutput(technique);
     await platform.prepare();
+    const expectedPath = expectedTracePath(device, techniqueSettings);
+    assert(technique.tracePath === expectedPath, `the technique took the ${technique.tracePath} path, expected ${expectedPath} (${device.limits.maxStorageBuffersPerShaderStage} storage buffers a stage allowed)`);
     describe(platform.scene);
     let screen = await PageScreen.create(platform, device, storage, side);
     const reversed = storage.reversedDepth;
@@ -144,8 +170,113 @@ export async function startRun(device: GPUDevice, storage: ScreenStorage, settin
     return run;
 }
 
+// ---------------------------------------------------------------------------
+// Both paths on one platform, and a solver's frame driven by the page
+// ---------------------------------------------------------------------------
+
+/**
+ * One platform with two techniques of the same settings, one forced onto
+ * each path, and one screen: both read the same depth and normals from the
+ * same tracer. Their frames are driven by the page (`DrivenSolver`), after a
+ * first frame through the platform has made each one's world positions.
+ */
+export interface PairRun {
+    readonly platform: GIPlatformImpl;
+    readonly separate: SplitRcTechnique;
+    readonly fused: SplitRcTechnique;
+    readonly screen: PageScreen;
+    /** One frame of the platform, the page's screen and both techniques: afterwards each holds the view's world positions. */
+    frameThroughPlatform(view: PageView): Promise<void>;
+    settle(view: PageView): Promise<void>;
+    dispose(): void;
+}
+
+export async function startPairRun(device: GPUDevice, storage: ScreenStorage, settings: SplitRcOptions, side: number, describe: (scene: SceneApi) => void): Promise<PairRun> {
+    const platform = new GIPlatformImpl(device, { label: `rc-split-technique both paths, ${storage.name}` });
+    const separate = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, ...settings, fusedTrace: false }));
+    const fused = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, ...settings, fusedTrace: true }));
+    platform.setOutput(separate);
+    await platform.prepare();
+    assert(separate.tracePath === 'separate' && fused.tracePath === 'fused', `the two techniques took the ${separate.tracePath} and ${fused.tracePath} paths`);
+    describe(platform.scene);
+    const screen = await PageScreen.create(platform, device, storage, side);
+    const reversed = storage.reversedDepth;
+    const input = (camera: FrameCamera): FrameInput => ({ deltaTime: 1 / 60, budget: { units: 0 }, camera });
+    return {
+        platform,
+        separate,
+        fused,
+        screen,
+        async frameThroughPlatform(view) {
+            const camera = view.frameCamera(reversed);
+            const encoder = device.createCommandEncoder({ label: 'rc-split-technique frame of both paths' });
+            platform.encode(encoder, input(camera));
+            screen.encode(encoder, camera, view.rays);
+            platform.encodeScreen(encoder, screen.screen);
+            device.queue.submit([encoder.finish()]);
+            await device.queue.onSubmittedWorkDone();
+        },
+        async settle(view) {
+            const camera = view.frameCamera(reversed);
+            for (let round = 0; round < 2; round++) {
+                const encoder = device.createCommandEncoder({ label: 'rc-split-technique settle' });
+                platform.encode(encoder, input(camera));
+                device.queue.submit([encoder.finish()]);
+                await platform.rays.whenBuilt();
+            }
+            await device.queue.onSubmittedWorkDone();
+        },
+        dispose() {
+            screen.dispose();
+            platform.dispose();
+        },
+    };
+}
+
+/**
+ * A technique's solver run by the page with `solver.encode`, as the
+ * technique's `encodeScreen` runs it, minus the world positions pass: the
+ * positions are the ones the technique's last frame through the platform
+ * made, so the view must not have changed since. For timing with the page's
+ * own timer, and for handing the fused path a fused trace of the page's.
+ */
+export class DrivenSolver {
+    private readonly solverScreen: SplitRcScreen;
+    private readonly shaded: GPUTextureView;
+
+    constructor(
+        readonly technique: SplitRcTechnique,
+        screen: PageScreen,
+    ) {
+        const positions = technique.worldPositions;
+        const irradiance = technique.irradiance;
+        assert(positions && irradiance, 'the technique should have run a frame through the platform first');
+        const { width, height, normal, normalEncoding } = screen.screen;
+        this.solverScreen = { worldPosition: positions.createView(), worldNormal: normal.createView({ baseMipLevel: 0, mipLevelCount: 1 }), width, height, normalEncoding };
+        this.shaded = irradiance.createView({ baseMipLevel: 0, mipLevelCount: 1 });
+    }
+
+    /**
+     * Encodes one frame of the solver. On the fused path `fusedTrace`, if
+     * given, stands in for the technique's own (a page's wrapper of it).
+     */
+    encode(encoder: GPUCommandEncoder, camera: FrameCamera, options: { timer?: GpuTimerScope; fusedTrace?: SplitRcFusedTrace } = {}): void {
+        const { technique } = this;
+        const solver = technique.solver;
+        assert(solver, 'the technique should be prepared');
+        const tracer = technique.tracePath === 'fused' ? { fusedTrace: options.fusedTrace ?? technique.fusedTrace! } : { transport: technique.transport! };
+        solver.encode(encoder, {
+            ...tracer,
+            screen: this.solverScreen,
+            camera: [camera.position[0], camera.position[1], camera.position[2]],
+            shaded: this.shaded,
+            timer: options.timer,
+        });
+    }
+}
+
 /** A look-down view as the page's general view. */
-function asPageView(view: DownView | PageView): PageView {
+export function asPageView(view: DownView | PageView): PageView {
     return 'rays' in view ? view : downPageView(view);
 }
 

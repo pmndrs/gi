@@ -20,6 +20,11 @@
  *    section 5). With the second bounce on, the rays that start at last
  *    frame's hits add themselves the same way, in a pass of their own.
  *
+ * How a ray adds itself is one piece of WGSL, `splitRcDepositWgsl`, that
+ * the passes of step 2 and the platform's fused trace-and-deposit kernel
+ * (`platform-fused-trace.ts`) both include: on that path the kernel that
+ * traces a ray deposits it, and the passes of step 2 are not compiled.
+ *
  * The sums are floats, and many rays add to one sum at once. WGSL has atomic
  * adds for integers only, so a sum is kept as a float's bits in an integer
  * and added to with compare-and-swap: read the bits, add as floats, write
@@ -35,8 +40,8 @@ import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatc
 import type { SplitRcHistorySettings } from '../history.ts';
 import { wgslFloat } from './math.ts';
 import { splitRcPassWgsl, splitRcScreenWgsl } from './probes.ts';
-import { SPLIT_RC_RESULT_WGSL } from '../transport.ts';
-import { SPLIT_RC_RAY_WGSL } from './rays.ts';
+import { SPLIT_RC_RESULT_WGSL, type SplitRcRayPlacement } from '../transport.ts';
+import { splitRcLaneBindingsWgsl, SPLIT_RC_RAY_WGSL } from './rays.ts';
 
 /** The bind groups of the deposit passes. Group 0 is the probe storage in every Split RC pass. */
 export const DEPOSIT_GROUP = { probes: 0, pass: 1, light: 2, screen: 3 } as const;
@@ -107,19 +112,14 @@ struct SplitRcBinSums {
 `;
 
 /**
- * The deposit passes. Needs the store's shader head (math, layout, probe
- * storage in group 0) before it.
+ * How a traced ray adds itself to the history: the functions the deposit
+ * passes and the fused trace-and-deposit kernel share. Whoever includes it
+ * declares, before it: the store's shader head (math, layout, probe
+ * storage), the screen (`splitRcScreenWgsl`), `SplitRcResult`
+ * (`SPLIT_RC_RESULT_WGSL`), and the sums as
+ * `binSums: array<atomic<u32>>`, read_write.
  */
-export function splitRcDepositPassesWgsl(history: SplitRcHistorySettings): string {
-    return /* wgsl */ `
-${splitRcPassWgsl(DEPOSIT_GROUP.pass)}
-${splitRcScreenWgsl(DEPOSIT_GROUP.screen)}
-${SPLIT_RC_RAY_WGSL}
-${SPLIT_RC_RESULT_WGSL}
-${SPLIT_RC_LINEAR_DISPATCH_WGSL}
-${splitRcHistoryWgsl(history)}
-
-const AGE_THREADS_PER_PROBE = ${AGE_THREADS_PER_PROBE}u;
+export const SPLIT_RC_DEPOSIT_WGSL = /* wgsl */ `
 // Frames a second-bounce probe stays after a ray was last deposited into it (SECONDARY_PROBE_FRAMES in wgsl/deposits.ts).
 const SECONDARY_PROBE_FRAMES = ${SECONDARY_PROBE_FRAMES}u;
 // The most a ray adds to a sum, so that sums stay finite (MAX_RAY_RADIANCE in wgsl/deposits.ts).
@@ -130,14 +130,6 @@ const BIN_SUMS_FLOATS = ${BIN_SUMS_BYTES / 4}u;
 const BIN_RADIANCE = ${BIN_SUMS_FLOAT.radiance}u;
 const BIN_PASSED = ${BIN_SUMS_FLOAT.passed}u;
 const BIN_RAYS = ${BIN_SUMS_FLOAT.rays}u;
-
-// The sums of every direction of every probe slot of every cascade, each float as its bits:
-// BIN_SUMS_FLOATS a direction, and SPLIT_RC_BIN_OFFSET and SPLIT_RC_BINS say where a probe's are.
-@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.binSums}) var<storage, read_write> binSums: array<atomic<u32>>;
-// One ray a lane, as the ray passes left them.
-@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.rays}) var<storage, read> rays: array<SplitRcRay>;
-// One record a lane: where its ray starts from, and what the transport found for it.
-@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.lanes}) var<storage, read> lanes: array<SplitRcLane>;
 
 // Adds to one of the sums. Other rays may be adding to it at this moment, so the new bits are
 // written only if the sum still holds the bits that were read. A write that loses, or that WGSL's
@@ -208,6 +200,65 @@ fn depositFromCell(firstCell: vec3i, level: i32, direction: vec3f, result: Split
     }
 }
 
+// Adds a ray from the screen to the probes of its pixel's surface, in each level of detail the
+// surface uses. 'source' is the lane's: the pixel the ray starts at (y x screen width + x).
+fn depositPixelRay(source: u32, direction: vec3f, result: SplitRcResult) {
+    let width = textureDimensions(splitRcWorldPosition).x;
+    let surface = splitRcPixelSurface(vec2u(source % width, source / width));
+    if (!surface.valid) {
+        return;
+    }
+    // The transport promises finite results. One that is not would sit in a direction's sums for
+    // dozens of frames, so the ray is dropped.
+    if (!isFiniteResult(result)) {
+        return;
+    }
+    // The ray was drawn in one level, but a surface that blends two levels has probes in both, and
+    // both need its light.
+    let levels = splitRcLevelsOf(surface.position, splitRcFrame.camera, 0.0);
+    for (var i = 0u; i < 2u; i++) {
+        if (levels.weight[i] > 0.0) {
+            // A probe a pixel asked for lives this frame anyway: no keeping.
+            depositFromCell(splitRcSurfaceCell(surface.position, surface.normal, levels.level[i], 0u), levels.level[i], direction, result, 0u);
+        }
+    }
+}
+
+// Adds a ray of the second bounce, which starts at one of last frame's hits, to the second-bounce
+// probe there. 'key' is the lane's source: that probe's key. No pixel may ever see such a probe,
+// so the ray tells it to stay.
+fn depositHitRay(key: u32, direction: vec3f, result: SplitRcResult) {
+    if (!isFiniteResult(result)) {
+        return;
+    }
+    let place = splitRcDecodeKey(key, splitRcFrame.camera, 0u);
+    depositFromCell(place.cell, place.level, direction, result, SECONDARY_PROBE_FRAMES);
+}
+`;
+
+/**
+ * The deposit passes. Needs the store's shader head (math, layout, probe
+ * storage in group 0) before it.
+ */
+export function splitRcDepositPassesWgsl(history: SplitRcHistorySettings, placement: SplitRcRayPlacement): string {
+    return /* wgsl */ `
+${splitRcPassWgsl(DEPOSIT_GROUP.pass)}
+${splitRcScreenWgsl(DEPOSIT_GROUP.screen)}
+${SPLIT_RC_RAY_WGSL}
+${SPLIT_RC_RESULT_WGSL}
+${SPLIT_RC_LINEAR_DISPATCH_WGSL}
+${splitRcHistoryWgsl(history)}
+
+const AGE_THREADS_PER_PROBE = ${AGE_THREADS_PER_PROBE}u;
+
+// The sums of every direction of every probe slot of every cascade, each float as its bits:
+// BIN_SUMS_FLOATS a direction, and SPLIT_RC_BIN_OFFSET and SPLIT_RC_BINS say where a probe's are.
+@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.binSums}) var<storage, read_write> binSums: array<atomic<u32>>;
+// One ray a lane, as the ray passes left them, and one record a lane: where its ray starts from,
+// and what the transport found for it.
+${splitRcLaneBindingsWgsl(placement, { group: DEPOSIT_GROUP.light, rays: LIGHT_GROUP_BINDING.rays, lanes: LIGHT_GROUP_BINDING.lanes, access: 'read' })}
+${SPLIT_RC_DEPOSIT_WGSL}
+
 // 1, for every cascade, before the frame's rays: ages each living probe's directions and its rays
 // seen (ageBin() and ageRaysSeen() in history.ts). Up to AGE_THREADS_PER_PROBE threads a slot, each
 // with every that-many-th direction. No ray adds while this runs, so plain loads and stores do.
@@ -264,26 +315,8 @@ fn depositRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups
     if (source == SPLIT_RC_NO_RAY) {
         return;
     }
-    let width = textureDimensions(splitRcWorldPosition).x;
-    let surface = splitRcPixelSurface(vec2u(source % width, source / width));
-    if (!surface.valid) {
-        return;
-    }
-    // The transport promises finite results. One that is not would sit in a direction's sums for
-    // dozens of frames, so the ray is dropped.
     let result = splitRcResultOf(lanes[lane].result);
-    if (!isFiniteResult(result)) {
-        return;
-    }
-    // The ray was drawn in one level, but a surface that blends two levels has probes in both, and
-    // both need its light.
-    let levels = splitRcLevelsOf(surface.position, splitRcFrame.camera, 0.0);
-    for (var i = 0u; i < 2u; i++) {
-        if (levels.weight[i] > 0.0) {
-            // A probe a pixel asked for lives this frame anyway: no keeping.
-            depositFromCell(splitRcSurfaceCell(surface.position, surface.normal, levels.level[i], 0u), levels.level[i], rays[lane].direction, result, 0u);
-        }
-    }
+    depositPixelRay(source, splitRcLaneRay(lane).direction, result);
 }
 
 // The second bounce's deposit (section 6, "Multibounce"; compute_secondary_rays() in Chandra): the
@@ -301,11 +334,7 @@ fn depositHitRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgro
         return;
     }
     let result = splitRcResultOf(lanes[lane].result);
-    if (!isFiniteResult(result)) {
-        return;
-    }
-    let place = splitRcDecodeKey(key, splitRcFrame.camera, 0u);
-    depositFromCell(place.cell, place.level, rays[lane].direction, result, SECONDARY_PROBE_FRAMES);
+    depositHitRay(key, splitRcLaneRay(lane).direction, result);
 }
 `;
 }

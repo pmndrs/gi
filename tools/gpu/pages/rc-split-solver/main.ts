@@ -154,7 +154,7 @@ async function furnaceChecks(device: GPUDevice) {
             // Where the last frame's hits landed, from what the tracer wrote: every ray must hit
             // the box, and the cascades this height is here for must get hits.
             assert(solver.rays.buffers, 'the solver should have traced rays');
-            const { results: traced, sources } = await readLanes(device, solver.rays.buffers.lanes);
+            const { results: traced, sources } = await readLanes(device, solver.rays.buffers.lanes, solver.rays.placement);
             const hitsPerCascade = new Array<number>(solver.settings.cascades).fill(0);
             sources.forEach((source, lane) => {
                 if (source === NO_RAY) return;

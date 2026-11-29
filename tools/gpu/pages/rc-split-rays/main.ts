@@ -103,10 +103,11 @@ async function frame(
     rays.generate(encoder, screen.screen);
     device.queue.submit([encoder.finish()]);
     const buffers = rays.buffers;
-    assert(buffers, 'generate() should have made the ray buffers');
+    assert(buffers && buffers.rays, 'generate() should have made the ray buffers');
+    const rayBuffer = buffers.rays;
     const [[probeRays, cursor, rayFloats], lanes] = await Promise.all([
-        Promise.all([rays.probeRays, rays.runCursor, buffers.rays].map((buffer) => readBuffer(device, buffer))),
-        readLanes(device, buffers.lanes),
+        Promise.all([rays.probeRays, rays.runCursor, rayBuffer].map((buffer) => readBuffer(device, buffer))),
+        readLanes(device, buffers.lanes, rays.placement),
     ]);
     return {
         probes: await readState(device, store),
