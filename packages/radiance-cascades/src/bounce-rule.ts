@@ -1,0 +1,58 @@
+/**
+ * The second bounce's rules, on the CPU (section 6 of the paper,
+ * "Multibounce"). `wgsl/bounce.ts` does the same on the GPU and explains
+ * the scheme; the GPU page `rc-split-bounce` checks the two against each
+ * other.
+ */
+
+import { keyOf, secondaryLevel, surfaceCell } from './cells.ts';
+import { binDirection, faceForward, projectLine, type Vec3 } from './directions.ts';
+import type { Merged } from './merge-rule.ts';
+import { pcg3d, unitFraction } from './sequence.ts';
+import { probeSpacing, type SplitRcSettings } from './settings.ts';
+import { BOUNCE_DIRECTION_SALT, MIN_BOUNCE_WEIGHT } from './wgsl/bounce.ts';
+import { RAY_ORIGIN_OFFSET } from './wgsl/rays.ts';
+
+/** Where a surface point's second-bounce probe is, or null where the levels of detail end. */
+export function secondaryProbeAt(settings: SplitRcSettings, position: Vec3, normal: Vec3, camera: Vec3): { level: number; key: number } | null {
+    const level = secondaryLevel(settings, position, camera);
+    if (level < 0) return null;
+    return { level, key: keyOf(surfaceCell(settings, position, normal, level, 0), level) };
+}
+
+/**
+ * The ray a lane traces from a hit: a random direction on the hit's side,
+ * from a point lifted off the surface by the share of the spacing a pixel's
+ * ray there would be.
+ *
+ * @param ownLevel The hit's own level of detail (`levelOf()`), not its coarser probe's.
+ */
+export function hitRay(settings: SplitRcSettings, lane: number, frame: number, position: Vec3, normal: Vec3, ownLevel: number): { origin: Vec3; direction: Vec3 } {
+    const [a, b] = pcg3d(lane, frame, BOUNCE_DIRECTION_SALT);
+    const direction = faceForward(projectLine([unitFraction(a), unitFraction(b)]), normal);
+    const lift = probeSpacing(settings, ownLevel, 0) * RAY_ORIGIN_OFFSET;
+    return { origin: [position[0] + normal[0] * lift, position[1] + normal[1] * lift, position[2] + normal[2] * lift], direction };
+}
+
+/**
+ * The average light over the cosine lobe of a normal, from a second-bounce
+ * probe's merged directions: what a hit there reflects, times its albedo.
+ * Directions without light are left out. Black with none.
+ *
+ * @param merged The probe's merged light per direction, from the frame before.
+ * @param theta The first cascade's polar resolution.
+ */
+export function secondaryLight(merged: readonly Merged[], normal: Vec3, theta: number): [number, number, number] {
+    const sum = [0, 0, 0];
+    let weight = 0;
+    merged.forEach((light, bin) => {
+        if (!light) return;
+        const from = binDirection(bin, theta);
+        const cosine = from[0] * normal[0] + from[1] * normal[1] + from[2] * normal[2];
+        if (!(cosine > 0)) return;
+        for (let channel = 0; channel < 3; channel++) sum[channel] += light[channel] * cosine;
+        weight += cosine;
+    });
+    const divisor = Math.max(weight, MIN_BOUNCE_WEIGHT);
+    return [sum[0] / divisor, sum[1] / divisor, sum[2] / divisor];
+}
