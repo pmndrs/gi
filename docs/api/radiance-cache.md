@@ -179,7 +179,7 @@ Costs below are measured on the RTX 3060 laptop at 1280 × 720, from the design 
 | `secondBounce` | `'auto'` | Where the world cache's second bounce comes from. `'auto'`: from a technique stacked under the cache (`gi.setFallback(cache, ddgi)`) whose shading module answers anywhere in the world, else GI-1.2's own rays. `'gi1-rays'`: always the rays (Capsaicin's way). `'fallback'`: always the stacked technique, with a warning when there is none. With DDGI: every later bounce, about half the world cache's work, faster reaction (register E10). Changing what runs empties the world cache. |
 | `useMultibounce` | `true` | GI-1.2's second bounce. Off: one bounce beyond the probes' hits. The second-bounce buffers (535 MB) stay allocated either way. |
 | `denoiser` | `true` | The image-space GI denoiser (`Gi1Denoiser` from `denoiser`, below). Off shows the raw interpolation, which flickers. |
-| `worldCache` | `'gi1-hash-grid'` | The world cache's backend. `'sharc'` is a variant (below). Read at `prepare`. |
+| `worldCache` | `'gi1-hash-grid'` | The world cache's backend. `'sharc'` is a variant (below). `'auto'` picks for you at `prepare`: the GI-1.2 grid when a DDGI volume is stacked under the cache (`gi.setFallback(cache, ddgi)`), SHaRC when nothing is. Stack before `prepare`; a change after it keeps the cache that was made and warns once. `cache.worldCacheInUse` says which runs. Read at `prepare`. |
 | `cellShading` | `'per-hit'` | How cells are lit. `'per-hit'`: every hit draws a light and traces a shadow ray (GI-1.2). `'budgeted'` is a variant (below). |
 | `neuralCache` | `'off'` | `'tail'` is a variant (below). Read at `prepare`. |
 | `ssgi` | `false` | Capsaicin's near-field screen-space GI and bent-normal occlusion. Off because its noise outweighed what it added (Sponza changed 21–27% a frame with one slice). On, the cache also asks for `albedo` and `lighting`, six more screen-sized textures, and `ssgiHistoryFrames` of lag after an occluder moves. Read at `prepare` and fixed at construction. |
@@ -281,6 +281,7 @@ P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-ca
 | `cache.memoryBytes` | GPU bytes the technique holds. |
 | `cache.resetHistory()` | Forgets the world cache and the probes' history at the next frame (a scene swap). |
 | `cache.resetScreenHistory()` | Forgets the probes' history only (a camera cut). The world cache keeps its cells. |
+| `cache.worldCacheInUse` | `'gi1-hash-grid'`, `'sharc'`, or `null` before `prepare`: the world cache that was made, so what `worldCache: 'auto'` picked. |
 | `cache.worldCache`, `cache.worldCacheBackend`, `cache.neuralTail` | The world cache (GI-1.2's grid, or whichever backend fills the slot) and the neural tail once prepared. For tests and pages; their types aren't exported. |
 
 **GPU time:** with `gpuTiming`, `gi.stats.passes` holds the cache's passes, one per Capsaicin section, named `radiance-cache/<section>` (`radiance-cache/ReprojectScreenProbes`, `radiance-cache/SampleScreenProbes` and so on; the world cache, SHaRC and the neural tail name theirs the same way). The cache's work runs in `encodeScreen`, after `encode`, so the platform resolves the frame's timestamps again at the end of the screen stage (since pmndrs/gi#52).
@@ -318,6 +319,7 @@ Every name `@pmndrs/gi/radiance-cache` exports. A unit test (`tools/docs/docs-co
 | `RadianceCacheSettings` | Every setting ("Settings" above). |
 | `DEFAULT_RADIANCE_CACHE_SETTINGS` | Their defaults, frozen. |
 | `WorldCacheKind` | `'gi1-hash-grid' \| 'sharc'`. |
+| `WorldCacheSetting` | `WorldCacheKind \| 'auto'`: what `worldCache` takes. `resolveWorldCache(setting, stacked)` gives the backend a setting means. |
 | `SCREEN_HISTORY_SETTINGS` | The settings whose change starts the probes' history over: `probeBlend`, `emptyCellFill`, `backupFillsAsHistory`. |
 | `PROBE_SIZE`, `PROBE_CELLS`, `PROBE_SPAWN_TILE_SIZE`, `SAMPLING_MODE` | The screen probes' fixed sizes: 8 × 8 cells, 64 rays, one probe per 16 × 16 pixels a frame, `'QuarterSpp'`. |
 | `screenProbeLayout(width, height)`, `ScreenProbeLayout` | The probe counts, atlas size and most rays for a screen. |
