@@ -21,6 +21,13 @@ Rules:
 
 ---
 
+## 2026-11-29 · P6.9 (#105), the M5 half: the variants timed on the M5 Pro · Mac agent (Fable 5.2)
+Did (branch `mac-105-variants-timing`, from `origin/main` at `d9093ce2`; no code change): ran `radiance-cache-variants-timing` whole, three times back to back. Rows in `bench/results/radiance-cache-variants-m5.csv` (bench README section), the table and its reading in `docs/design/radiance-cache-variants.md` "GPU time", TASKS P6.9.
+Verified (Apple M5 Pro, macOS 26.6.2, Chrome 158.0.8127.88 headless, `vendor=apple architecture=metal-3`, AC power, bench lock): the page PASS three times (633, 786, 711 s), all ten presets on all seven scenes, the neural tail included.
+Not verified: a VALID verdict, which a Mac can't give (no `nvidia-smi`; macOS reported no thermal or performance warning before any run). The RTX's remaining 41 split runs. `rc-variants-timing-split.ts` doesn't run on the Mac as it is: it asks for `--gpu nvidia` (started once here by mistake; all 46 runs stopped at once and their files were removed).
+Numbers (GPU ms a frame, 1280 × 720, radiance cache + DDGI, median of 3 [range]), Sponza / Bistro interior / Bistro exterior: budgeted 15.2 [13.2-15.5] / 19.0 [18.0-22.0] / 19.2 [18.6-21.9]; gi12-ddgi 17.9 [12.7-18.3] / 22.2 / 20.9; sharc 19.2 [13.0-19.6] / 24.6 / 24.3; gi12-rays 20.9 [14.1-23.2] / 28.0 / 25.0; sharc-ddgi 21.7 / 27.0 / 28.4; neural-tail 22.5 / 28.0 / 26.9 (tail's own 2.2-3.3). RC3.6's three presets are within 2 ms of gi12-rays. The third run was up to 44% faster on the scenes it timed first, so the order is the result, and it matches the RTX's.
+Next: Dennis decides whether the M5 table is enough for #105 or the RTX's VALID split runs are still wanted.
+
 ## 2026-11-29 · #27: vitest 4 and typescript-eslint for the dev-only alerts · upkeep (Fable 5.2)
 Did (branch `deps-vitest-tseslint-27`): root `package.json` `vitest` `^3.0.0` → `^4.1.12` (installs 4.1.12; 5.1.2 exists and was not taken, the issue asks for 4.1.12+) and `typescript-eslint` `^8.20.0` → `^8.74.0` (8.72.1 → 8.74.0, which brings minimatch 11.0.1); `pnpm-lock.yaml`. No config or test needed a change for vitest 4.
 Verified (Windows, Node 24.13.1, pnpm 10.23.0): `pnpm audit` went from 6 advisories (vitest, `@vitest/mocker` ×2, tinypool ×2 critical, minimatch; all dev-only) to "No known vulnerabilities found". Then the CI steps in order: lint, typecheck, `pnpm test` (140 files; 2,004 pass, 14 skipped, 1 fail: bench-lock's clock-sampling test under load, 37/37 alone, #8), `pnpm test:release` (27 pass, 1 skipped), `pnpm build`, `pnpm verify:packed --skip-build`, and `examples:build` with `PAGES_BASE=/gi/` from PowerShell.
