@@ -21,6 +21,12 @@ Rules:
 
 ---
 
+## 2026-11-29 · Sibling migration step C (#97): the ray walk on `@pmndrs/bvh` · siblings agent (Fable 5.2)
+Did (branch `sibling-c-ray-walk`, worktree `dev\gi-sib-c`): `packages/core/src/platform/trace/wgsl.ts` has no walk of its own: the trace module is the package's `traceModuleWgsl` compiled with `TRACE_WALK_OPTIONS` (f32 nodes, ray masks off, no built-in filter), plus gi's contract (`GiRay` an alias of `BvhRay`, `GiHit`, `giTraceClosest`, `giTraceAny`) and the filter `bvhTrianglePasses`, which calls `giMaterialPasses`. `cpu-traversal.ts` wraps the package's `createCpuTracer` with gi's materials as its filter. The trace bench's counted and tie-break walks (`tools/gpu/pages/trace-bench/counted-walk-wgsl.ts`) copy the package's walk; `surface-ray-variants.test.ts` holds them to its text. DECISIONS 2026-11-29, the plan (§5), TASKS, a note at the top of docs/design/trace.md. About 890 lines out, 230 in.
+Verified (RTX 3060 Laptop, headless Chrome, bench lock `--no-cool-wait`): lint, typecheck, `pnpm test` (140 files, 2,005 pass; one vitest worker timeout during the 55 s storage-buffers test under load, which passes alone). GPU: `trace-oracle` PASS (94 s).
+Not verified yet: the other ten walk pages (DECISIONS 2026-11-29 lists them), queued behind another agent's bench-lock runs; their results go in the PR. Not run, by Dennis's ruling of 2026-11-29: the full `pnpm test:gpu`, the remaining radiance-cache pages, `examples-site`, any timing. The Mac.
+Next: step D (#98) after this merges. A follow-up issue for the long runs after step E.
+
 ## 2026-11-29 · P6.5b: both settings on by default · lead (Opus 5.5)
 Did (branch `cache-reset-defaults`): Dennis picked both on after #91 merged them off. `probeChangeResetAll: true` and `cellChangeResetIndirect: 'replace'` in `DEFAULT_RADIANCE_CACHE_SETTINGS` (`packages/cache/src/settings.ts`), and `'replace'` in `DEFAULT_HASH_GRID_CACHE_OPTIONS` and the hash grid's fallback (`world-cache/capacity.ts`, `hash-grid-cache.ts`). Toggle help (`compare-toggles.ts`), its test, `radiance-cache-switch-off`'s baseline run renamed `both off` (it already pinned both off). DECISIONS 2026-11-29, radiance-cache.md, variants doc, TASKS P6.5b done.
 Verified (RTX 3060 Laptop, headless Chrome, bench lock `--no-cool-wait`, timing INVALID): lint, typecheck, `pnpm test` (140 files, 2,017 pass); GPU `--filter radiance-cache` 24/24 PASS at the new defaults (change-noise 1,023 s alone on the GPU); `examples-site` PASS after `examples:build` with `PAGES_BASE=/gi/`.
