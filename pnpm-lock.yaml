@@ -17,6 +17,12 @@ importers:
       '@pmndrs/bvh':
         specifier: 0.1.1
         version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/raytracer':
+        specifier: 0.1.0
+        version: 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/reflections':
+        specifier: 0.1.0
+        version: 0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.1(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)
       '@pmndrs/upscaler':
         specifier: 0.6.0
         version: 0.6.0(@babylonjs/core@9.33.2)(three@0.187.0)
@@ -29,6 +35,9 @@ importers:
       '@webgpu/types':
         specifier: ^0.1.64
         version: 0.1.74
+      denoiser:
+        specifier: 2.1.0
+        version: 2.1.0(three@0.187.0)
       eslint:
         specifier: ^9.18.0
         version: 9.39.5
@@ -630,6 +639,26 @@ packages:
 
   '@pmndrs/raytracer@0.1.0':
     resolution: {integrity: sha512-MqSddR0bsbwlZ58/9+yeuLO8LQADocEXsy4jobnh1amEfImPHiB9WjERGoS+mUzL/jlJg7vyE3O3N2jaJkHYBA==}
+
+  '@pmndrs/reflections@0.1.0':
+    resolution: {integrity: sha512-ENlXE9+8rpvLvHkxChbz5b8OexKw6hdw9GJJlxHnf37pyFrR0daYxOf3m3WDlxzxLPK6eFK4bNmLqm42DVyMIQ==}
+    peerDependencies:
+      '@babylonjs/core': '>=9.35.0 <10'
+      '@pmndrs/bvh': ^0.1.0
+      '@pmndrs/raytracer': ^0.1.0
+      pixi.js: '>=8.22.0 <9'
+      three: '>=0.187.0'
+    peerDependenciesMeta:
+      '@babylonjs/core':
+        optional: true
+      '@pmndrs/bvh':
+        optional: true
+      '@pmndrs/raytracer':
+        optional: true
+      pixi.js:
+        optional: true
+      three:
+        optional: true
 
   '@pmndrs/upscaler@0.6.0':
     resolution: {integrity: sha512-L8yyjU1vc3vB283OThPb1NO2DS4o1Ul7k7YcI6uPFtuPtXmlad/S+NUgUBFc3oRaAnIId0y9Go7BD/iz305H6g==}
@@ -1763,6 +1792,13 @@ snapshots:
     transitivePeerDependencies:
       - '@babylonjs/core'
       - three
+
+  '@pmndrs/reflections@0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.1(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)':
+    optionalDependencies:
+      '@babylonjs/core': 9.33.2
+      '@pmndrs/bvh': 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/raytracer': 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
+      three: 0.187.0
 
   '@pmndrs/upscaler@0.6.0(@babylonjs/core@9.33.2)(three@0.187.0)':
     dependencies:
