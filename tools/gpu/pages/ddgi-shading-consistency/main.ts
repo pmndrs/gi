@@ -222,9 +222,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     let surface = giSurfaceAt(ray, hit);
     let screenUV = (vec2f(id.xy) + 0.5) / vec2f(size);
-    let irradiance = giIrradiance(surface.position, surface.normal, direction, screenUV, ${resources});
-    let coverage = giCoverage(surface.position, surface.normal, ${resources});
-    let headOn = giIrradiance(surface.position, surface.normal, -surface.normal, screenUV, ${resources});
+    let irradiance = ${shading.entryPoints.irradiance}(surface.position, surface.normal, direction, screenUV, ${resources});
+    let coverage = ${shading.entryPoints.coverage}(surface.position, surface.normal, ${resources});
+    let headOn = ${shading.entryPoints.irradiance}(surface.position, surface.normal, -surface.normal, screenUV, ${resources});
     testPixels[base] = vec4f(surface.albedo * 0.318309886183791 * irradiance, coverage);
     testPixels[base + 1u] = vec4f(surface.position, 1.0);
     testPixels[base + 2u] = vec4f(surface.normal, 0.0);
@@ -255,7 +255,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
     let point = testPoints[id.x];
     let normal = normalize(point.normal.xyz);
-    let coverage = giCoverage(point.position.xyz, normal, ${resources});
+    let coverage = ${shading.entryPoints.coverage}(point.position.xyz, normal, ${resources});
     let field = ddgiAccumulateVolume(${firstVolume}, point.position.xyz, normal, -normal, ${atlasArguments});
     testResults[id.x] = vec2f(coverage, field.weight);
 }

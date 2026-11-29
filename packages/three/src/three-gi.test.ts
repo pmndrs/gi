@@ -7,7 +7,8 @@ import { jitterPixelsToNdc, ThreeGI, upscalerJitter } from './three-gi.ts';
 function fakeShading(): ShadingModule & { version: number } {
     return {
         techniqueId: 'fake',
-        code: 'fn giIrradiance() -> vec3f { return vec3f(0.0); }',
+        code: 'fn fakeIrradiance() -> vec3f { return vec3f(0.0); }',
+        entryPoints: { irradiance: 'fakeIrradiance', coverage: 'fakeCoverage', debugColor: 'fakeDebugColor' },
         parameters: [],
         provides: { radiance: false },
         globalsCode: () => '',

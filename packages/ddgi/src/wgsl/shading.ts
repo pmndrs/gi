@@ -3,10 +3,10 @@
  * (`platform/contract/shading-module.ts`) on top of the one sampling function.
  *
  * ```wgsl
- * fn giIrradiance(position: vec3f, normal: vec3f, viewDirection: vec3f, screenUV: vec2f, <resources>) -> vec3f
- * fn giCoverage(position: vec3f, normal: vec3f, <resources>) -> f32
- * fn giDebugColor(position: vec3f, normal: vec3f, view: u32, screenUV: vec2f, <resources>) -> vec3f
- * fn giProbeIrradiance(point: u32, direction: vec3f, <resources>) -> vec3f
+ * fn ddgiShadingIrradiance(position: vec3f, normal: vec3f, viewDirection: vec3f, screenUV: vec2f, <resources>) -> vec3f
+ * fn ddgiShadingCoverage(position: vec3f, normal: vec3f, <resources>) -> f32
+ * fn ddgiShadingDebugColor(position: vec3f, normal: vec3f, view: u32, screenUV: vec2f, <resources>) -> vec3f
+ * fn ddgiShadingProbeIrradiance(point: u32, direction: vec3f, <resources>) -> vec3f
  * ```
  *
  * `<resources>` are the module's parameters in order
@@ -21,13 +21,13 @@
  * ddgiProbeData: texture_2d_array<f32>, ddgiVolumeTable: texture_2d<f32>
  * ```
  *
- * `giIrradiance` and `giCoverage` are `ddgiSampleVolumes`, the blend of
+ * `ddgiShadingIrradiance` and `ddgiShadingCoverage` are `ddgiSampleVolumes`, the blend of
  * every volume (m3-moving.md §4.1) that the update kernel also uses for
  * bounce light, so renderers and the update share one code path; one volume
- * goes through it as several do. No `giRadiance`: the module says
+ * goes through it as several do. No radiance entry point: the module says
  * `provides.radiance = false`.
  *
- * `giProbeIrradiance` is DDGI's own, for the `points` debug view's
+ * `ddgiShadingProbeIrradiance` is DDGI's own, for the `points` debug view's
  * `irradianceFunction` (TU.5, DV-03 in docs/divergence.md): one probe's light
  * from its own tile, so an adapter can shade each probe's sphere with it.
  */
@@ -38,9 +38,9 @@ import { DDGI_SAMPLE_WGSL } from './sample.ts';
 export { COVERAGE_FADE_SPACINGS, COVERAGE_FULL_MARGIN_SPACINGS, COVERAGE_FULL_WEIGHT } from '../volumes.ts';
 
 /** The shading module's function that gives one probe's own light (the `points` view's `irradianceFunction`). */
-export const DDGI_PROBE_IRRADIANCE_FUNCTION = 'giProbeIrradiance';
+export const DDGI_PROBE_IRRADIANCE_FUNCTION = 'ddgiShadingProbeIrradiance';
 
-/** Ids of DDGI's screen debug views, the `view` argument of `giDebugColor` (id 0 is the `points` view). */
+/** Ids of DDGI's screen debug views, the `view` argument of `ddgiShadingDebugColor` (id 0 is the `points` view). */
 export const DDGI_DEBUG_VIEW = {
     points: 0,
     giOnly: 1,
@@ -84,7 +84,7 @@ const DDGI_COLOR_STATE_NO_SURFACE: vec3f = ${wgslColor(DDGI_DEBUG_COLORS.stateNo
 const DDGI_COLOR_STATE_NOT_UPDATED: vec3f = ${wgslColor(DDGI_DEBUG_COLORS.stateNotUpdatedYet)};
 const DDGI_COLOR_UNKNOWN_VIEW: vec3f = ${wgslColor(DDGI_DEBUG_COLORS.unknownView)};
 
-// giCoverage and giDebugColor get no view direction (the contract gives
+// ddgiShadingCoverage and ddgiShadingDebugColor get no view direction (the contract gives
 // none), so they look at the surface head-on: the view bias then pushes the
 // point straight off the surface, along with the normal bias.
 fn ddgiHeadOnViewDirection(normal: vec3f) -> vec3f {
@@ -167,7 +167,7 @@ fn ddgiPointProbe(volumeTable: texture_2d<f32>, point: u32) -> DdgiPointProbe {
 // it, and a dark, stale or leaking probe stands out. With light groups the
 // tile is the composed one, the light the picture is lit by. 'point' is the
 // probe's index in the points debug view; one past the last gives black.
-fn giProbeIrradiance(
+fn ddgiShadingProbeIrradiance(
     point: u32,
     direction: vec3f,
     ddgiIrradiance: texture_2d_array<f32>,
@@ -189,7 +189,7 @@ fn giProbeIrradiance(
 // Irradiance E at a surface point (the renderer applies albedo / pi), every
 // volume blended by priority. screenUV is for screen-space techniques; DDGI
 // doesn't use it.
-fn giIrradiance(
+fn ddgiShadingIrradiance(
     position: vec3f,
     normal: vec3f,
     viewDirection: vec3f,
@@ -211,7 +211,7 @@ fn giIrradiance(
 // gathered (design doc, "Coverage"; m3-moving.md §4.1). With one volume, its
 // edge fade times whether any active probe can see the point. Renderers fade
 // to their own environment light where it is low.
-fn giCoverage(
+fn ddgiShadingCoverage(
     position: vec3f,
     normal: vec3f,
     ddgiIrradiance: texture_2d_array<f32>,
@@ -230,7 +230,7 @@ fn giCoverage(
 // A colour for one of DDGI's screen debug views (DDGI_DEBUG_VIEW in shading.ts). DDGI's views
 // are drawn from the field at the point; the screen position (the contract's, for screen-space
 // techniques) is not needed.
-fn giDebugColor(
+fn ddgiShadingDebugColor(
     position: vec3f,
     normal: vec3f,
     view: u32,
@@ -246,14 +246,14 @@ fn giDebugColor(
     switch view {
         // The indirect light alone, on a white matte surface: E / pi.
         case DDGI_DEBUG_VIEW_GI_ONLY: {
-            let irradiance = giIrradiance(
+            let irradiance = ddgiShadingIrradiance(
                 position, normal, viewDirection, vec2f(0.0),
                 ddgiIrradiance, ddgiIrradianceSampler, ddgiDistance, ddgiDistanceSampler, ddgiProbeData, ddgiVolumeTable,
             );
             return irradiance / DDGI_PI;
         }
         case DDGI_DEBUG_VIEW_COVERAGE: {
-            let coverage = giCoverage(
+            let coverage = ddgiShadingCoverage(
                 position, normal,
                 ddgiIrradiance, ddgiIrradianceSampler, ddgiDistance, ddgiDistanceSampler, ddgiProbeData, ddgiVolumeTable,
             );
