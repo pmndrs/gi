@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { invertMat4, multiplyMat4 } from './camera.ts';
-import { cutCameraMatrices } from './cut-detection.ts';
+import { cutCameraMatrices, cutDetectionReadsDepth } from './cut-detection.ts';
 
 /** A perspective projection, column-major, depth 0 at the near plane and 1 at the far one (WebGPU's). */
 function perspective(near: number, far: number): number[] {
@@ -18,6 +18,13 @@ function transform(matrix: ArrayLike<number>, point: readonly [number, number, n
     for (let row = 0; row < 4; row++) for (let column = 0; column < 4; column++) out[row] += matrix[column * 4 + row] * point[column];
     return out;
 }
+
+describe('cutDetectionReadsDepth', () => {
+    it('takes depth formats and refuses the float colour depth FrameScreen also allows', () => {
+        for (const format of ['depth24plus', 'depth32float', 'depth24plus-stencil8', 'depth32float-stencil8', 'depth16unorm'] as const) expect(cutDetectionReadsDepth(format), format).toBe(true);
+        for (const format of ['r32float', 'r16float', 'rgba16float'] as const) expect(cutDetectionReadsDepth(format), format).toBe(false);
+    });
+});
 
 describe('cutCameraMatrices', () => {
     const projection = perspective(0.1, 100);

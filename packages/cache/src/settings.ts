@@ -147,6 +147,7 @@ export interface RadianceCacheSettings {
      * surfaces mostly match nothing there (a new shot, a teleport) starts the screen history
      * over (the screen probes, the denoiser, SSGI), one or two frames later. The world cache
      * keeps its cells. Default false: without it only the host's `resetHistory()` does that.
+     * Needs the screen's depth in a depth format (three's is); a float colour depth is skipped.
      * Read at `prepare` (it compiles two pipelines).
      */
     cutDetection: boolean;

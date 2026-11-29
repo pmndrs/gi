@@ -712,7 +712,13 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         for (const [name, value] of Object.entries(this.tail?.stats ?? {})) tail[`neural tail ${name}`] = value;
         const cuts = this.cutDetection?.counts;
         const cut: Record<string, number> = cuts
-            ? { 'cut detection frames': cuts.frames, 'cut verdicts read': cuts.verdicts, 'camera cuts': cuts.cuts, 'cut inconsistent share (latest)': cuts.lastInconsistentShare }
+            ? {
+                  'cut detection frames': cuts.frames,
+                  'cut detection frames skipped (float colour depth)': cuts.framesSkipped,
+                  'cut verdicts read': cuts.verdicts,
+                  'camera cuts': cuts.cuts,
+                  'cut inconsistent share (latest)': cuts.lastInconsistentShare,
+              }
             : {};
         return { ...screen, ...worldCacheCounters(this.cache), ...tail, ...cut };
     }
