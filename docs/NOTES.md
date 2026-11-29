@@ -273,7 +273,7 @@ One bullet per fact, each with its source. Add a bullet when something cost you 
 
 ## Test assets
 
-- **Sponza license:** the Khronos glTF Sample Assets Sponza now points at the CRYENGINE marketplace license, which allows "Games in object code form only" (§2.1.4). Crytek's 2010 note says it was "donated to the public for radiosity". These conflict, so it's on hold for Dennis. Source: `Models/Sponza/README.md` and `LICENSE.md` in glTF-Sample-Assets, checked 2026-11-04.
+- **Sponza license:** the Khronos glTF Sample Assets Sponza now points at the CRYENGINE marketplace license, which allows "Games in object code form only" (§2.1.4). Crytek's 2010 note says it was "donated to the public for radiosity". These conflict, so it stays unused (`sources.json` skips `sponza-khronos`). Example X3 uses Intel's New Sponza instead, as a compressed copy the examples site serves (DECISIONS 2026-11-29). Source: `Models/Sponza/README.md` and `LICENSE.md` in glTF-Sample-Assets, checked 2026-11-04.
 - **Intel Sponza:** `https://cdrdv2.intel.com/v1/dl/getContent/830833` redirects to a signed CloudFront URL for `main_sponza.zip` (3,987,608,266 bytes), with no login.
   - Add-ons have their own IDs: curtains 726650, ivy 726656, trees 726662, candles 726676.
   - Git-bash's `curl` fails TLS to cdrdv2 ("self signed certificate in certificate chain"). Windows `curl.exe` works. Node `fetch` worked during T0.4 but has been refused since 2026-11-05 (see below).

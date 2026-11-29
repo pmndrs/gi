@@ -48,6 +48,7 @@ Every page has an explainer panel, top left: what you're seeing, how it works, w
 | # | Example | Shows |
 | --- | --- | --- |
 | X2 | **Scale** (`together/x2-scale`) | A generated town about 200 m across (the `block-world` scene, from a seed), flown through: DDGI with several volumes (`DDGISettings.volumes`: a coarse one over the town, and one or two finer windows that follow the camera, with their outlines), or the radiance cache with SHaRC and no volume, switched live. GPU time per pass and memory for each method as you fly. |
+| X3 | **Balls in the courtyard** (`together/x3-courtyard-balls`) | Big glowing and PBR balls tossed into Sponza's atrium, bouncing and rolling until they settle (right-click throws another), under DDGI or one of three radiance-cache variants, switched live. Sponza is Intel's New Sponza with its curtains, in a 35.9 MB compressed copy the site serves (`public/assets/sponza/`, CC BY 4.0 with Intel's preface; `tools/assets/sponza-web.ts` rebuilds it); if it can't load, the procedural courtyard. A chart of the picture's brightness marks each throw. |
 
 ### Split Radiance Cascades (`cascades/`)
 

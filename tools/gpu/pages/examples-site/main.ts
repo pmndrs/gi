@@ -9,7 +9,7 @@
  * contract.ts EXAMPLES_SITE_BASE), so a link or asset that ignores the base
  * fails to load. Then:
  *
- * 1. **The site:** under 50 MB; every page's scripts, styles and links
+ * 1. **The site:** under 50 MB, with X3's Sponza copy (`assets/sponza/`) counted on its own against its own cap; every page's scripts, styles and links
  *    resolve inside the base and load; the landing page links every example
  *    page the build made.
  * 2. **Every example, as a visitor opens it:** each page in an iframe, in
@@ -35,6 +35,13 @@ import { imageMean, waitForRailControl } from '../rc-rail/frame.ts';
 
 /** The built site may be at most this big (docs/design/m5-release.md). */
 const MAX_SITE_BYTES = 50 * 2 ** 20;
+/**
+ * X3's compressed copy of Intel's Sponza (DECISIONS 2026-11-29) is counted
+ * on its own, against its own cap a little above its size, so it can't use
+ * up the rest of the site's 50 MB.
+ */
+const SPONZA_FOLDER = 'assets/sponza/';
+const MAX_SPONZA_BYTES = 36 * 2 ** 20;
 /** GI frames an example must have run before it's judged. */
 const MIN_GI_FRAMES = 60;
 /**
@@ -108,11 +115,15 @@ async function checkSite(log: (line: string) => void, data: Record<string, unkno
     if (!files.some((file) => file.path === 'index.html')) {
         throw new Error(`examples/dist has no index.html: build the site first with PAGES_BASE=${EXAMPLES_SITE_BASE} pnpm examples:build`);
     }
-    const totalBytes = files.reduce((total, file) => total + file.bytes, 0);
+    const isSponza = (file: SiteFile): boolean => file.path.startsWith(SPONZA_FOLDER);
+    const totalBytes = files.filter((file) => !isSponza(file)).reduce((total, file) => total + file.bytes, 0);
+    const sponzaBytes = files.filter(isSponza).reduce((total, file) => total + file.bytes, 0);
     data.siteFiles = files.length;
     data.siteMegabytes = Number((totalBytes / 2 ** 20).toFixed(2));
-    log(`site: ${files.length} files, ${(totalBytes / 2 ** 20).toFixed(1)} MB`);
-    if (totalBytes > MAX_SITE_BYTES) throw new Error(`the built site is ${(totalBytes / 2 ** 20).toFixed(1)} MB, over ${MAX_SITE_BYTES / 2 ** 20} MB`);
+    data.sponzaMegabytes = Number((sponzaBytes / 2 ** 20).toFixed(2));
+    log(`site: ${files.length} files, ${(totalBytes / 2 ** 20).toFixed(1)} MB, and ${(sponzaBytes / 2 ** 20).toFixed(1)} MB of Sponza (${SPONZA_FOLDER})`);
+    if (totalBytes > MAX_SITE_BYTES) throw new Error(`the built site is ${(totalBytes / 2 ** 20).toFixed(1)} MB without ${SPONZA_FOLDER}, over ${MAX_SITE_BYTES / 2 ** 20} MB`);
+    if (sponzaBytes > MAX_SPONZA_BYTES) throw new Error(`${SPONZA_FOLDER} is ${(sponzaBytes / 2 ** 20).toFixed(1)} MB, over its own ${MAX_SPONZA_BYTES / 2 ** 20} MB`);
 
     const pages = files.filter((file) => file.path.endsWith('.html'));
     const checked = new Set<string>();
