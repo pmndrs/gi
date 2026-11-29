@@ -92,9 +92,10 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     readonly id = SPLIT_RC_TECHNIQUE_ID;
     /**
      * Rays through the platform's tracer, the host's depth and normals every
-     * frame, and a device that can hold the solver's largest buffer at the
-     * current settings (`gi.limitNeeds` reports it; 157 MiB at the defaults,
-     * above the 128 MiB a WebGPU device binds unless asked for more).
+     * frame, and a device that can hold the solver's largest buffer and
+     * bind its largest binding at the current settings (`gi.limitNeeds`
+     * reports both; 157 MiB and 79 MiB at the defaults, which a device with
+     * default limits allows: the history is two ranges of one buffer there).
      *
      * No storage-buffer count is declared: every pass fits WebGPU's default
      * of 8 on the separate passes, and the fused kernel's 9 is taken only
