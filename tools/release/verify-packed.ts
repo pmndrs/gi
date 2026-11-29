@@ -639,7 +639,7 @@ function main(): void {
             ...checkImportGraph(unpacked),
         ];
         if (failures.length) throw new Error(`The tarball:\n${failures.join('\n')}`);
-        console.log(`Contents and import graphs clean: ${REQUIRED_FILES.join(', ')} present; ${PINNED_DEPENDENCIES.join(', ')} pinned; every entry reaches @pmndrs/bvh (root, /worker) and besides it /core, /ddgi and /radiance-cascades no package, '.' and /three only three, /radiance-cache only denoiser/ffx.`);
+        console.log(`Contents and import graphs clean: ${REQUIRED_FILES.join(', ')} present; ${PINNED_DEPENDENCIES.join(', ')} pinned; every entry reaches @pmndrs/bvh (root, /worker) and besides it /core, /ddgi and /radiance-cascades no package, '.' and /three only three, /radiance-cache only denoiser/ffx and @pmndrs/motion-vectors/webgpu.`);
 
         for (const [name, consumer] of Object.entries(CONSUMERS)) {
             const directory = join(temporaryRoot, `consumer-${name}`);
