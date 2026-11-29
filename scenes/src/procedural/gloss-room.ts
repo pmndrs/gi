@@ -40,7 +40,7 @@ export function buildGlossRoom(): ProceduralScene {
     const builder = new SceneBuilder();
     const wall = builder.addDiffuse('wall', [0.72, 0.7, 0.66]);
     const terracotta = builder.addDiffuse('wall-terracotta', [0.62, 0.24, 0.12]);
-    const floor = builder.addDiffuse(GLOSS_ROOM_MATERIALS.floor, [0.3, 0.28, 0.26]);
+    const floor = builder.addDiffuse(GLOSS_ROOM_MATERIALS.floor, [0.1, 0.09, 0.085]);
     const ceiling = builder.addDiffuse('ceiling', [0.8, 0.8, 0.8]);
     const mirror = builder.addMaterial({ name: GLOSS_ROOM_MATERIALS.mirror, albedo: [0.92, 0.92, 0.92], metalness: 1 });
     const shade = builder.addDiffuse('lamp-shade', [0.12, 0.12, 0.12]);
