@@ -20,7 +20,7 @@
  * (PLAN, "Browser and device limits").
  */
 
-import type { FrameCamera } from '../../../platform/contract/frame.ts';
+import type { FrameCamera } from '@pmndrs/gi-core/platform/contract/frame';
 import { eyeRelativeClipInverse } from './camera.ts';
 import { GPU_BUFFER_USAGE, GPU_SHADER_STAGE, GPU_TEXTURE_USAGE } from './gpu-constants.ts';
 

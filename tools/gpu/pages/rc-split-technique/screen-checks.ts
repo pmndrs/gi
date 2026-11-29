@@ -17,7 +17,7 @@
 
 import type { FrameCamera } from '../../../../packages/core/src/platform/contract/frame.ts';
 import type { ShadingModule } from '../../../../packages/core/src/platform/contract/shading-module.ts';
-import { SPLIT_RC_SHADING_PARAMETER } from '../../../../packages/core/src/techniques/radiance-cascades/split/technique-shading.ts';
+import { SPLIT_RC_SHADING_PARAMETER } from '../../../../packages/radiance-cascades/src/technique-shading.ts';
 import { assert } from '../../client.ts';
 import { readTexture } from '../radiance-cache-probes/readback.ts';
 import { readBuffer } from '../rc-split-shared/util.ts';

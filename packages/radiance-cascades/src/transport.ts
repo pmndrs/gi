@@ -133,7 +133,7 @@ fn splitRcUnpackAlbedo(word: u32) -> vec3f {
     return vec3f(vec3u(word, word >> 10u, word >> 20u) & vec3u(${ALBEDO_STEPS}u)) / ${ALBEDO_STEPS}.0;
 }
 
-// A result as a lane record holds it (RESULT_BYTES, RESULT_FLOAT in split/transport.ts): the
+// A result as a lane record holds it (RESULT_BYTES, RESULT_FLOAT in transport.ts): the
 // fields of SplitRcResult in the same order and places, each vector as three floats. A vec3f
 // would align the record to 16 bytes and pad it from 36 bytes to 48.
 struct SplitRcStoredResult {
@@ -143,7 +143,7 @@ struct SplitRcStoredResult {
     albedo: u32,
 }
 
-// One ray lane's record (LANE_BYTES, LANE_WORD in split/transport.ts). The lane's ray is in the
+// One ray lane's record (LANE_BYTES, LANE_WORD in transport.ts). The lane's ray is in the
 // rays' own buffer, at the same index. (A solver made for the fused kernel keeps the ray inside a
 // longer record instead, SplitRcLaneWithRay in wgsl/rays.ts; a transport never sees that one.)
 struct SplitRcLane {

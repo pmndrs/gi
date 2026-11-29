@@ -15,11 +15,11 @@
  */
 
 import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
-import type { SplitRcOptions } from '../../../../packages/core/src/techniques/radiance-cascades/split/solver.ts';
-import { binDirection, decodeDirection } from '../../../../packages/core/src/techniques/radiance-cascades/split/directions.ts';
-import { polarResolution } from '../../../../packages/core/src/techniques/radiance-cascades/split/settings.ts';
-import { LANE_BYTES, packAlbedo, RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
-import { RAY_BYTES, RAY_UNBOUNDED } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
+import type { SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
+import { binDirection, decodeDirection } from '../../../../packages/radiance-cascades/src/directions.ts';
+import { polarResolution } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { LANE_BYTES, packAlbedo, RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/radiance-cascades/src/transport.ts';
+import { RAY_BYTES, RAY_UNBOUNDED } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
 import { assert } from '../../client.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
 import { readTexture } from '../radiance-cache-probes/readback.ts';

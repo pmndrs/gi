@@ -8,7 +8,7 @@
  * read the screen through {@link SplitRcProbes.screenGroup}.
  */
 
-import { GILimitError } from '../../../platform/contract/errors.ts';
+import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import { EMPTY_KEY } from './cells.ts';
 import type { Vec3 } from './directions.ts';
 import { splitRcLayout, type SplitRcLayout } from './layout.ts';

@@ -109,9 +109,6 @@ importers:
       '@pmndrs/bvh':
         specifier: 0.1.1
         version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
-      '@pmndrs/raytracer':
-        specifier: 0.1.0
-        version: 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
 
   packages/ddgi:
     dependencies:
@@ -159,6 +156,9 @@ importers:
       '@pmndrs/gi-ddgi-three':
         specifier: workspace:*
         version: link:../ddgi-three
+      '@pmndrs/gi-radiance-cascades':
+        specifier: workspace:*
+        version: link:../radiance-cascades
       '@pmndrs/gi-three':
         specifier: workspace:*
         version: link:../three
@@ -177,6 +177,18 @@ importers:
       vite:
         specifier: ^6.1.0
         version: 6.4.5(@types/node@24.19.2)(tsx@4.23.15)
+
+  packages/radiance-cascades:
+    dependencies:
+      '@pmndrs/bvh':
+        specifier: 0.1.1
+        version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/gi-core':
+        specifier: workspace:*
+        version: link:../core
+      '@pmndrs/raytracer':
+        specifier: 0.1.0
+        version: 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
 
   packages/three:
     dependencies:

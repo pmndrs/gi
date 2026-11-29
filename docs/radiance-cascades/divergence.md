@@ -1,6 +1,6 @@
 # Split RC: audit of our solver against the paper and its source
 
-**The solver audited in sections 1 to 6 no longer exists.** It was removed on 2026-11-27 (SRC.4 step 1.9), once the rebuild in `split/` was complete; those sections describe it as it was at commit `c1ce9b7` and are kept as the record of why it was rebuilt. Section 7 is about the rebuilt solver.
+**The solver audited in sections 1 to 6 no longer exists.** It was removed on 2026-11-27 (SRC.4 step 1.9), once the rebuild in `packages/radiance-cascades/src/` was complete; those sections describe it as it was at commit `c1ce9b7` and are kept as the record of why it was rebuilt. Section 7 is about the rebuilt solver.
 
 Rewritten 2026-11-27 by the lead (Mac, Fable 5.2) after Dennis asked for a full audit. The earlier version of this file compared us with Chandra only and did not re-read the paper. This one starts from the paper.
 
@@ -10,7 +10,7 @@ Rewritten 2026-11-27 by the lead (Mac, Fable 5.2) after Dennis asked for a full 
 2. Chandra, the authors' implementation, at [`9af00e8`](https://github.com/entropylost/chandra/tree/9af00e8de135a4126cb137d1ec62b451bd6b8e37). `CH/` = its `src/`.
 3. The Three.js port the gallery ships as `?backend=three` (`GAL/RealtimeRadianceCascades.js`, from zalo's three.js PR at `5425061`). It follows Chandra function by function and names the Chandra function each pass comes from.
 
-`RC/` = `packages/core/src/techniques/radiance-cascades/`, `GAL/` = `examples/cascades/11-radiance-cascades/`.
+`RC/` = `packages/radiance-cascades/src/`, `GAL/` = `examples/cascades/11-radiance-cascades/`.
 
 **The rule from here on** (DECISIONS 2026-11-27): build the paper's structure first, with no shortcuts for memory or effort. Only after that baseline matches the Three.js port do we change things, and every change gets a recorded reason and a measurement.
 
@@ -96,7 +96,7 @@ Not differences from the paper. Things a rebuild should fix on the way.
 
 ## 7. Where the rebuild departs from the paper's text
 
-The new solver (`split/`, SRC.4) follows the paper and Chandra. These are the places it doesn't, each with its reason. The list grows as steps are built. "Chandra" here means its source as read at commit `9af00e8` (the files are named in section 8), not what the Three.js port says about it: the port was converted by an agent and is not a source for what is right (Dennis, 2026-11-27). Section 7.1 says where each choice the paper leaves open comes from.
+The new solver (`packages/radiance-cascades/src/`, SRC.4) follows the paper and Chandra. These are the places it doesn't, each with its reason. The list grows as steps are built. "Chandra" here means its source as read at commit `9af00e8` (the files are named in section 8), not what the Three.js port says about it: the port was converted by an agent and is not a source for what is right (Dennis, 2026-11-27). Section 7.1 says where each choice the paper leaves open comes from.
 
 | Part | The paper | The rebuild | Why |
 | --- | --- | --- | --- |

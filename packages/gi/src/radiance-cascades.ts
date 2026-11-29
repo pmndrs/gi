@@ -1,12 +1,7 @@
-export * from '@pmndrs/gi-core/techniques/radiance-cascades/transport';
-export * from '@pmndrs/gi-core/techniques/radiance-cascades/split/solver';
-export type { SplitRcSettings } from '@pmndrs/gi-core/techniques/radiance-cascades/split/settings';
-export type { SplitRcHistorySettings } from '@pmndrs/gi-core/techniques/radiance-cascades/split/history';
-export type { SplitRcScreen, SplitRcProbeStats, SplitRcCascadeStats } from '@pmndrs/gi-core/techniques/radiance-cascades/split/probes';
-export type { SplitRcTransport, SplitRcRayJob } from '@pmndrs/gi-core/techniques/radiance-cascades/split/transport';
-export { SHADED_FORMAT } from '@pmndrs/gi-core/techniques/radiance-cascades/split/wgsl/shading';
-export { binSumsBytes } from '@pmndrs/gi-core/techniques/radiance-cascades/split/deposits';
-export * from '@pmndrs/gi-core/techniques/radiance-cascades/split/technique';
-export { SplitRcPositions, POSITION_FORMAT, type SplitRcPositionCamera, type SplitRcPositionInput } from '@pmndrs/gi-core/techniques/radiance-cascades/split/positions';
-export { SplitRcPlatformTransport, type SplitRcPlatformTransportOptions } from '@pmndrs/gi-core/techniques/radiance-cascades/split/platform-transport';
-export { SplitRcShadingModule } from '@pmndrs/gi-core/techniques/radiance-cascades/split/technique-shading';
+// `@pmndrs/gi/radiance-cascades`: Split Radiance Cascades, engine-free. It runs on
+// the platform from `@pmndrs/gi/core` (`gi.addTechnique(new SplitRcTechnique())`),
+// or without it through `SplitRadianceCascades` and a transport.
+//
+// Its stand-alone transport traces with @pmndrs/raytracer, bundled here, over
+// @pmndrs/bvh trees (a dependency).
+export * from '@pmndrs/gi-radiance-cascades';

@@ -1,7 +1,7 @@
 /**
  * SRC.4 step 1.2: the Split RC math in WGSL against its CPU twin.
  *
- * `packages/core/src/techniques/radiance-cascades/split/wgsl/math.ts`
+ * `packages/radiance-cascades/src/wgsl/math.ts`
  * repeats `settings.ts`, `directions.ts`, `cells.ts` and `sequence.ts` on
  * the GPU. The unit tests check the CPU functions against the paper. This
  * page runs every WGSL function on seeded random cases and compares each
@@ -36,7 +36,7 @@ import {
     probePosition,
     rayLevel,
     surfaceCell,
-} from '../../../../packages/core/src/techniques/radiance-cascades/split/cells.ts';
+} from '../../../../packages/radiance-cascades/src/cells.ts';
 import {
     binDirection,
     binOf,
@@ -47,15 +47,15 @@ import {
     parentBin,
     projectLine,
     type Vec3,
-} from '../../../../packages/core/src/techniques/radiance-cascades/split/directions.ts';
-import { pcg3d, r2Point, rayPoint } from '../../../../packages/core/src/techniques/radiance-cascades/split/sequence.ts';
+} from '../../../../packages/radiance-cascades/src/directions.ts';
+import { pcg3d, r2Point, rayPoint } from '../../../../packages/radiance-cascades/src/sequence.ts';
 import {
     polarResolution,
     probeSpacing,
     resolveSplitRcSettings,
     type SplitRcSettings,
-} from '../../../../packages/core/src/techniques/radiance-cascades/split/settings.ts';
-import { splitRcMathWgsl } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/math.ts';
+} from '../../../../packages/radiance-cascades/src/settings.ts';
+import { splitRcMathWgsl } from '../../../../packages/radiance-cascades/src/wgsl/math.ts';
 import { assert, runGpuTest } from '../../client.ts';
 import { Mismatches, randomDirection, readBuffer, seededRandom } from '../rc-split-shared/util.ts';
 

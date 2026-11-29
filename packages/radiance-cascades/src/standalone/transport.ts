@@ -3,10 +3,10 @@ import {
     type Mat4, type MeshGeometry, type TraceSceneInstance, type TraceInstance,
 } from '@pmndrs/bvh';
 import { buildCaps, dispatchGrid, RtIntervalTracer, sceneFormatOf } from '@pmndrs/raytracer';
-import type { GpuTimerScope } from './split/timing.ts';
-import { LANE_BYTES } from './split/transport.ts';
+import type { GpuTimerScope } from '../timing.ts';
+import { LANE_BYTES } from '../transport.ts';
 import { RC_TRANSPORT_WGSL } from './transport-wgsl.ts';
-import { GPU_BUFFER_USAGE } from './split/gpu-constants.ts';
+import { GPU_BUFFER_USAGE } from '../gpu-constants.ts';
 
 export type RcRGB = readonly [number, number, number];
 export interface RcSurfaceMaterial {
@@ -44,7 +44,7 @@ export interface RcRayJob {
     /** 32 B per ray, packed: origin.xyz, tMin, unit direction.xyz, tMax. The interval tracer reads them as they are. */
     rays: GPUBuffer;
     /**
-     * A `SplitRcLane` record per ray (`split/transport.ts`). The transport writes each record's result (linear outgoing RGB,
+     * A `SplitRcLane` record per ray (`../transport.ts`). The transport writes each record's result (linear outgoing RGB,
      * first-hit distance (-1 for a miss), and the hit's normal and albedo) and leaves its source alone.
      */
     results: GPUBuffer;

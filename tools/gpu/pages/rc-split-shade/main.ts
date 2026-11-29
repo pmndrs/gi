@@ -1,7 +1,7 @@
 /**
  * SRC.4 step 1.6: shading from Split RC's probes on the GPU, section 6 of
  * the paper
- * (`packages/core/src/techniques/radiance-cascades/split/shading.ts`).
+ * (`packages/radiance-cascades/src/shading.ts`).
  *
  * A stand-in transport gives every ray a known result. After each frame the
  * page reads back what the merge stored, the irradiance maps and the shaded
@@ -39,20 +39,20 @@
  * `pnpm test:gpu --filter rc-split-shade`
  */
 
-import { intervalEnds, keyOf, levelsOf } from '../../../../packages/core/src/techniques/radiance-cascades/split/cells.ts';
-import { binSumsBytes, SplitRcDeposits } from '../../../../packages/core/src/techniques/radiance-cascades/split/deposits.ts';
-import { decodeDirection, type Vec3 } from '../../../../packages/core/src/techniques/radiance-cascades/split/directions.ts';
-import { IRRADIANCE_SIZE, IRRADIANCE_TEXELS, splitRcLayout } from '../../../../packages/core/src/techniques/radiance-cascades/split/layout.ts';
-import { SplitRcMerge } from '../../../../packages/core/src/techniques/radiance-cascades/split/merge.ts';
-import type { Merged } from '../../../../packages/core/src/techniques/radiance-cascades/split/merge-rule.ts';
-import { SplitRcProbes } from '../../../../packages/core/src/techniques/radiance-cascades/split/probes.ts';
-import { SplitRcRays } from '../../../../packages/core/src/techniques/radiance-cascades/split/rays.ts';
-import { r2Point } from '../../../../packages/core/src/techniques/radiance-cascades/split/sequence.ts';
-import { polarResolution, resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/core/src/techniques/radiance-cascades/split/settings.ts';
-import { SplitRcShading } from '../../../../packages/core/src/techniques/radiance-cascades/split/shading.ts';
-import { irradianceMap, octahedralEncode, shade, type IrradianceTexel, type ShadingProbe } from '../../../../packages/core/src/techniques/radiance-cascades/split/shading-rule.ts';
-import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/merge.ts';
-import { IRRADIANCE_TEXEL_BYTES, MAX_SHADED } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/shading.ts';
+import { intervalEnds, keyOf, levelsOf } from '../../../../packages/radiance-cascades/src/cells.ts';
+import { binSumsBytes, SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
+import { decodeDirection, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import { IRRADIANCE_SIZE, IRRADIANCE_TEXELS, splitRcLayout } from '../../../../packages/radiance-cascades/src/layout.ts';
+import { SplitRcMerge } from '../../../../packages/radiance-cascades/src/merge.ts';
+import type { Merged } from '../../../../packages/radiance-cascades/src/merge-rule.ts';
+import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
+import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
+import { r2Point } from '../../../../packages/radiance-cascades/src/sequence.ts';
+import { polarResolution, resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { SplitRcShading } from '../../../../packages/radiance-cascades/src/shading.ts';
+import { irradianceMap, octahedralEncode, shade, type IrradianceTexel, type ShadingProbe } from '../../../../packages/radiance-cascades/src/shading-rule.ts';
+import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/merge.ts';
+import { IRRADIANCE_TEXEL_BYTES, MAX_SHADED } from '../../../../packages/radiance-cascades/src/wgsl/shading.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
 import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
 import { asFloats, readState, roomSurfaces, seenFrom, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';

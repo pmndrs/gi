@@ -9,7 +9,7 @@
  * (`SplitRcRayPlacement` 'in-lanes'), and then there is no ray buffer.
  */
 
-import { GILimitError } from '../../../platform/contract/errors.ts';
+import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import { rayGrid, type RayGrid } from './ray-grid.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';

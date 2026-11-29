@@ -1,6 +1,6 @@
 /**
  * SRC.4 step 1.8: Split RC's second bounce
- * (`packages/core/src/techniques/radiance-cascades/split/bounce.ts`).
+ * (`packages/radiance-cascades/src/bounce.ts`).
  *
  * 1. **Each pass against the CPU version** (`bounce-rule.ts`), with a
  *    stand-in transport whose hits have a normal and an albedo. A frame is
@@ -48,23 +48,23 @@
  * `pnpm test:gpu --filter rc-split-bounce`
  */
 
-import { SplitRcBounce } from '../../../../packages/core/src/techniques/radiance-cascades/split/bounce.ts';
-import { hitRay, secondaryLight, secondaryProbeAt } from '../../../../packages/core/src/techniques/radiance-cascades/split/bounce-rule.ts';
-import { cascadeOfDistance, decodeKey, keyOf, KEY_OFFSET, levelIndex, levelOf, parentCell } from '../../../../packages/core/src/techniques/radiance-cascades/split/cells.ts';
-import { SplitRcDeposits } from '../../../../packages/core/src/techniques/radiance-cascades/split/deposits.ts';
-import { binDirection, decodeDirection, type Vec3 } from '../../../../packages/core/src/techniques/radiance-cascades/split/directions.ts';
-import { ageRaysSeen } from '../../../../packages/core/src/techniques/radiance-cascades/split/history.ts';
-import { SplitRcMerge } from '../../../../packages/core/src/techniques/radiance-cascades/split/merge.ts';
-import type { Merged } from '../../../../packages/core/src/techniques/radiance-cascades/split/merge-rule.ts';
-import { SplitRcProbes } from '../../../../packages/core/src/techniques/radiance-cascades/split/probes.ts';
-import { SplitRcRays } from '../../../../packages/core/src/techniques/radiance-cascades/split/rays.ts';
-import { polarResolution, probeSpacing } from '../../../../packages/core/src/techniques/radiance-cascades/split/settings.ts';
-import { SplitRadianceCascades } from '../../../../packages/core/src/techniques/radiance-cascades/split/solver.ts';
-import { RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
-import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT, MAX_RAY_RADIANCE, SECONDARY_PROBE_FRAMES } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/deposits.ts';
-import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/merge.ts';
-import { NO_RAY, RAY_BYTES, RAY_FLOAT, RAY_UNBOUNDED } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
-import { createRcTransport, type RcRGB } from '../../../../packages/core/src/techniques/radiance-cascades/transport.ts';
+import { SplitRcBounce } from '../../../../packages/radiance-cascades/src/bounce.ts';
+import { hitRay, secondaryLight, secondaryProbeAt } from '../../../../packages/radiance-cascades/src/bounce-rule.ts';
+import { cascadeOfDistance, decodeKey, keyOf, KEY_OFFSET, levelIndex, levelOf, parentCell } from '../../../../packages/radiance-cascades/src/cells.ts';
+import { SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
+import { binDirection, decodeDirection, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import { ageRaysSeen } from '../../../../packages/radiance-cascades/src/history.ts';
+import { SplitRcMerge } from '../../../../packages/radiance-cascades/src/merge.ts';
+import type { Merged } from '../../../../packages/radiance-cascades/src/merge-rule.ts';
+import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
+import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
+import { polarResolution, probeSpacing } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { SplitRadianceCascades } from '../../../../packages/radiance-cascades/src/solver.ts';
+import { RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/radiance-cascades/src/transport.ts';
+import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT, MAX_RAY_RADIANCE, SECONDARY_PROBE_FRAMES } from '../../../../packages/radiance-cascades/src/wgsl/deposits.ts';
+import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/merge.ts';
+import { NO_RAY, RAY_BYTES, RAY_FLOAT, RAY_UNBOUNDED } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
+import { createRcTransport, type RcRGB } from '../../../../packages/radiance-cascades/src/standalone/transport.ts';
 import { assert, runGpuTest } from '../../client.ts';
 import { candidateBins } from '../rc-split-shared/bins.ts';
 import { FixtureTransport, type FixtureRule } from '../rc-split-shared/fixture.ts';

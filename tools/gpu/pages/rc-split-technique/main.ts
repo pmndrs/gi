@@ -1,6 +1,6 @@
 /**
  * SRC.5b: Split RC as a technique on the GI platform (`SplitRcTechnique`,
- * `packages/core/src/techniques/radiance-cascades/split/technique.ts`),
+ * `packages/radiance-cascades/src/technique.ts`),
  * engine-free, set up as `radiance-cache-probes` is: a `GIPlatformImpl`, the
  * technique attached as its output, and a screen drawn by primary rays
  * through the platform's tracer (`screen.ts`).
@@ -72,12 +72,12 @@ import { GILimitError } from '../../../../packages/core/src/platform/contract/er
 import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import { GpuTimer } from '../../../../packages/core/src/platform/timing/gpu-timer.ts';
-import { cascadeOfDistance } from '../../../../packages/core/src/techniques/radiance-cascades/split/cells.ts';
-import type { SplitRcOptions } from '../../../../packages/core/src/techniques/radiance-cascades/split/solver.ts';
-import { SplitRcTechnique } from '../../../../packages/core/src/techniques/radiance-cascades/split/technique.ts';
-import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
-import { NO_RAY } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
-import { createRcTransport, type RcRGB } from '../../../../packages/core/src/techniques/radiance-cascades/transport.ts';
+import { cascadeOfDistance } from '../../../../packages/radiance-cascades/src/cells.ts';
+import type { SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
+import { SplitRcTechnique } from '../../../../packages/radiance-cascades/src/technique.ts';
+import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/radiance-cascades/src/transport.ts';
+import { NO_RAY } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
+import { createRcTransport, type RcRGB } from '../../../../packages/radiance-cascades/src/standalone/transport.ts';
 import { assert, drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
 import { lifeChecks } from './life-checks.ts';

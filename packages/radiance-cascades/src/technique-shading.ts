@@ -24,7 +24,7 @@
  * technique's bounce source.
  */
 
-import type { ShadingModule, ShadingParameter } from '../../../platform/contract/shading-module.ts';
+import type { ShadingModule, ShadingParameter } from '@pmndrs/gi-core/platform/contract/shading-module';
 
 /** The one parameter's name, which is also its WGSL parameter name. */
 export const SPLIT_RC_SHADING_PARAMETER = 'splitRcIrradiance';

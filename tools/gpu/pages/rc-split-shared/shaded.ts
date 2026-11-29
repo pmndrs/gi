@@ -4,7 +4,7 @@
  */
 
 import { halfToFloat } from '../../../../packages/core/src/platform/sky/half-float.ts';
-import { SHADED_FORMAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/shading.ts';
+import { SHADED_FORMAT } from '../../../../packages/radiance-cascades/src/wgsl/shading.ts';
 import { TestScreen } from './probes.ts';
 
 /** A test screen with the texture the shading writes to. */

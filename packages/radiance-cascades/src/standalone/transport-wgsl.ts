@@ -1,8 +1,8 @@
-import { SPLIT_RC_RESULT_WGSL } from './split/transport.ts';
+import { SPLIT_RC_RESULT_WGSL } from '../transport.ts';
 
 /**
  * The transport's shading passes. A ray's result is Split RC's 32-byte
- * result (`SplitRcResult` in `split/transport.ts`): radiance, distance, and
+ * result (`SplitRcResult` in `../transport.ts`): radiance, distance, and
  * the hit's normal and albedo for the second bounce. It goes into the result
  * of the ray's lane record (`SplitRcLane`), whose source the passes leave alone.
  */

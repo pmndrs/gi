@@ -9,7 +9,7 @@
  * it traces it (`platform-fused-trace.ts`), with the same WGSL.
  */
 
-import { GILimitError } from '../../../platform/contract/errors.ts';
+import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import { linearDispatch } from './dispatch.ts';
 import { resolveSplitRcHistory, type SplitRcHistorySettings } from './history.ts';
 import type { SplitRcLayout } from './layout.ts';

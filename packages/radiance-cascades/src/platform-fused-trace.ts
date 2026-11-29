@@ -29,8 +29,8 @@
  * counts them from the platform's modules.
  */
 
-import type { TechniqueContext } from '../../../platform/contract/technique.ts';
-import type { ComputeKernel, WgslModule } from '../../../platform/contract/wgsl.ts';
+import type { TechniqueContext } from '@pmndrs/gi-core/platform/contract/technique';
+import type { ComputeKernel, WgslModule } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { checkScreenOfRays } from './deposits.ts';
 import { LINEAR_WORKGROUP_SIZE, linearDispatch, SPLIT_RC_LINEAR_DISPATCH_WGSL } from './dispatch.ts';
 import { rayConeSpread, splitRcPlatformTraceWgsl } from './platform-transport.ts';

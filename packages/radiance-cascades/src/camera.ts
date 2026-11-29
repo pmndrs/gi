@@ -13,8 +13,8 @@
  * no camera helpers yet, so each keeps its own copy.
  */
 
-import type { FrameCamera } from '../../../platform/contract/frame.ts';
-import type { Mat4 } from '../../../platform/contract/math.ts';
+import type { FrameCamera } from '@pmndrs/gi-core/platform/contract/frame';
+import type { Mat4 } from '@pmndrs/gi-core/platform/contract/math';
 
 /** Column-major 4 × 4 product `a × b`. */
 function multiply(a: Mat4, b: Mat4): number[] {

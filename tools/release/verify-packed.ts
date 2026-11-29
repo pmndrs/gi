@@ -247,11 +247,11 @@ export const VITE_APP = {
     source: `import { createGI, requiredLimits } from '@pmndrs/gi/core';
 import { DDGITechnique, ddgiPreset } from '@pmndrs/gi/ddgi';
 import { RadianceCacheTechnique } from '@pmndrs/gi/radiance-cache';
-import { NativeRadianceCascades, createRcTransport } from '@pmndrs/gi/radiance-cascades';
+import { SplitRadianceCascades, SplitRcTechnique, createRcTransport } from '@pmndrs/gi/radiance-cascades';
 import { createGIRenderer, DDGIVolume } from '@pmndrs/gi/three';
 
 // Published on globalThis so the bundler keeps every subpath's code.
-Object.assign(globalThis, { createGI, requiredLimits, DDGITechnique, ddgiPreset, RadianceCacheTechnique, NativeRadianceCascades, createRcTransport, createGIRenderer, DDGIVolume });
+Object.assign(globalThis, { createGI, requiredLimits, DDGITechnique, ddgiPreset, RadianceCacheTechnique, SplitRadianceCascades, SplitRcTechnique, createRcTransport, createGIRenderer, DDGIVolume });
 `,
 };
 

@@ -144,7 +144,7 @@ fn splitRcSetLaneRay(lane: u32, ray: SplitRcRay) {
 }`
             : '';
     return /* wgsl */ `
-// A ray as a lane's record holds it (STORED_RAY_BYTES in split/transport.ts): SplitRcRay's fields in
+// A ray as a lane's record holds it (STORED_RAY_BYTES in transport.ts): SplitRcRay's fields in
 // the same order, each vector as three floats, so the record stays 4-byte aligned (68 bytes, not 80).
 struct SplitRcStoredRay {
     origin: array<f32, 3>,
@@ -155,7 +155,7 @@ struct SplitRcStoredRay {
 }
 
 // One ray lane's record with its ray inside (LANE_WITH_RAY_BYTES, LANE_WITH_RAY_WORD in
-// split/transport.ts): SplitRcLane's fields where SplitRcLane has them, then the ray. Only the fused
+// transport.ts): SplitRcLane's fields where SplitRcLane has them, then the ray. Only the fused
 // trace-and-deposit kernel traces these, so no ray buffer is needed.
 struct SplitRcLaneWithRay {
     result: SplitRcStoredResult,

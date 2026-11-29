@@ -44,9 +44,9 @@ import { DEFAULT_DDGI_SETTINGS, type DDGISettingsInput } from '@pmndrs/gi-ddgi/s
 import { loadMlp } from '@pmndrs/gi-cache/neural-cache/mlp-loader';
 import { RADIANCE_CACHE_STORAGE_BUFFERS_PER_STAGE, RadianceCacheTechnique } from '@pmndrs/gi-cache/radiance-cache-technique';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, type RadianceCacheSettings } from '@pmndrs/gi-cache/settings';
-import { SplitRadianceCascades } from '@pmndrs/gi-core/techniques/radiance-cascades/split/solver';
-import { SplitRcTechnique } from '@pmndrs/gi-core/techniques/radiance-cascades/split/technique';
-import { createRcTransport } from '@pmndrs/gi-core/techniques/radiance-cascades/transport';
+import { SplitRadianceCascades } from '@pmndrs/gi-radiance-cascades/solver';
+import { SplitRcTechnique } from '@pmndrs/gi-radiance-cascades/technique';
+import { createRcTransport } from '@pmndrs/gi-radiance-cascades/standalone/transport';
 
 /** The most storage buffers per stage Chrome gives on Apple GPUs (M5 Pro, 2026-11-26). */
 const APPLE_STORAGE_BUFFERS_PER_STAGE = 10;
@@ -363,14 +363,14 @@ const PIPELINE_SOURCES: Readonly<Record<string, RegExp | 'no storage buffers'>> 
     'core/src/platform/textures/texture-store.ts': /gi\/texture-store/,
     'core/src/platform/trace/trace-gpu.ts': /batch (closest|any)/,
     'ddgi/src/irradiance-sh.ts': /export-sh/,
-    'core/src/techniques/radiance-cascades/split/bounce.ts': /^Split RC (requestHitProbes|generateHitRays|addBounceLight)$/,
-    'core/src/techniques/radiance-cascades/split/deposits.ts': /^Split RC (ageHistory|depositRays|depositHitRays)$/,
-    'core/src/techniques/radiance-cascades/split/merge.ts': /^Split RC mergeCascade$/,
-    'core/src/techniques/radiance-cascades/split/positions.ts': /^Split RC world positions$/,
-    'core/src/techniques/radiance-cascades/split/probes.ts': /^Split RC (clearTables|request(Kept|Pixel|Parent)Probes|assignSlots|listFreeSlots)$/,
-    'core/src/techniques/radiance-cascades/split/rays.ts': /^Split RC (clearProbeRays|countRays|sumRaysIntoParents|assignRuns|generateRays)$/,
-    'core/src/techniques/radiance-cascades/split/shading.ts': /^Split RC (projectIrradiance|shadePixels)$/,
-    'core/src/techniques/radiance-cascades/transport.ts': /^RC transport /,
+    'radiance-cascades/src/bounce.ts': /^Split RC (requestHitProbes|generateHitRays|addBounceLight)$/,
+    'radiance-cascades/src/deposits.ts': /^Split RC (ageHistory|depositRays|depositHitRays)$/,
+    'radiance-cascades/src/merge.ts': /^Split RC mergeCascade$/,
+    'radiance-cascades/src/positions.ts': /^Split RC world positions$/,
+    'radiance-cascades/src/probes.ts': /^Split RC (clearTables|request(Kept|Pixel|Parent)Probes|assignSlots|listFreeSlots)$/,
+    'radiance-cascades/src/rays.ts': /^Split RC (clearProbeRays|countRays|sumRaysIntoParents|assignRuns|generateRays)$/,
+    'radiance-cascades/src/shading.ts': /^Split RC (projectIrradiance|shadePixels)$/,
+    'radiance-cascades/src/standalone/transport.ts': /^RC transport /,
     'three/src/instance-id-resolve.ts': 'no storage buffers',
 };
 
@@ -527,7 +527,7 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
 
     // Reads what the tests above counted, so it runs after them (alone, with -t, it reports everything uncounted).
     it('every source file that makes a pipeline is covered above (counted, or declares no storage buffer)', () => {
-        const makers = ['core/src', 'ddgi/src', 'cache/src', 'three/src', 'ddgi-three/src']
+        const makers = ['core/src', 'ddgi/src', 'cache/src', 'radiance-cascades/src', 'three/src', 'ddgi-three/src']
             .flatMap((directory) => sourceFiles(join(PACKAGES, directory)))
             .filter((path) => MAKES_PIPELINE.test(readFileSync(path, 'utf8')))
             .map((path) => relative(PACKAGES, path).replaceAll('\\', '/'))

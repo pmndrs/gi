@@ -4,7 +4,7 @@
  * ray. `merge-rule.ts` explains the rule; `wgsl/merge.ts` holds the shader.
  */
 
-import { GILimitError } from '../../../platform/contract/errors.ts';
+import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import type { SplitRcDeposits } from './deposits.ts';
 import { linearDispatch } from './dispatch.ts';
 import type { SplitRcLayout } from './layout.ts';

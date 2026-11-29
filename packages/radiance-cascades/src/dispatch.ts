@@ -7,7 +7,7 @@
  * thread works out its number from its row.
  */
 
-import { GILimitError } from '../../../platform/contract/errors.ts';
+import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 
 /** Threads a workgroup of a pass dispatched with {@link linearDispatch}. */
 export const LINEAR_WORKGROUP_SIZE = 64;

@@ -1,7 +1,7 @@
 /**
  * SRC.4 step 1.4: ray splitting and history of Split RC on the GPU, sections
  * 5 and 5.2 of the paper
- * (`packages/core/src/techniques/radiance-cascades/split/deposits.ts`).
+ * (`packages/radiance-cascades/src/deposits.ts`).
  *
  * A fixture stands in for the transport: it writes a result for every ray
  * from a rule the page sets (every ray the same, split by direction, or
@@ -50,18 +50,18 @@
  */
 
 import { GILimitError } from '../../../../packages/core/src/platform/contract/errors.ts';
-import { cascadeOfDistance, intervalEnds, keyOf, levelsOf, parentCell, surfaceCell } from '../../../../packages/core/src/techniques/radiance-cascades/split/cells.ts';
-import { binSumsBytes, SplitRcDeposits } from '../../../../packages/core/src/techniques/radiance-cascades/split/deposits.ts';
-import { binOf, type Vec3 } from '../../../../packages/core/src/techniques/radiance-cascades/split/directions.ts';
-import { LINEAR_WORKGROUP_SIZE, linearDispatch, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../../../../packages/core/src/techniques/radiance-cascades/split/dispatch.ts';
-import { ageBin, ageRaysSeen, type SplitRcHistorySettings } from '../../../../packages/core/src/techniques/radiance-cascades/split/history.ts';
-import { splitRcLayout } from '../../../../packages/core/src/techniques/radiance-cascades/split/layout.ts';
-import { SplitRcProbes } from '../../../../packages/core/src/techniques/radiance-cascades/split/probes.ts';
-import { SplitRcRays } from '../../../../packages/core/src/techniques/radiance-cascades/split/rays.ts';
-import { resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/core/src/techniques/radiance-cascades/split/settings.ts';
-import { LANE_BYTES, RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
-import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT, MAX_RAY_RADIANCE } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/deposits.ts';
-import { NO_RAY, RAY_BYTES, RAY_FLOAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/rays.ts';
+import { cascadeOfDistance, intervalEnds, keyOf, levelsOf, parentCell, surfaceCell } from '../../../../packages/radiance-cascades/src/cells.ts';
+import { binSumsBytes, SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
+import { binOf, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import { LINEAR_WORKGROUP_SIZE, linearDispatch, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../../../../packages/radiance-cascades/src/dispatch.ts';
+import { ageBin, ageRaysSeen, type SplitRcHistorySettings } from '../../../../packages/radiance-cascades/src/history.ts';
+import { splitRcLayout } from '../../../../packages/radiance-cascades/src/layout.ts';
+import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
+import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
+import { resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { LANE_BYTES, RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/radiance-cascades/src/transport.ts';
+import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT, MAX_RAY_RADIANCE } from '../../../../packages/radiance-cascades/src/wgsl/deposits.ts';
+import { NO_RAY, RAY_BYTES, RAY_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
 import { BIN_MARGIN, candidateBins } from '../rc-split-shared/bins.ts';
 import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';

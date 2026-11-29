@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
     createRcTransport, type RcPointLight, type RcRGB, type RcSurfaceMaterial,
-} from '../../../packages/core/src/techniques/radiance-cascades/transport.ts';
+} from '../../../packages/radiance-cascades/src/standalone/transport.ts';
 
 export interface IntervalSceneOptions {
     movingMeshes?: readonly THREE.Mesh[];

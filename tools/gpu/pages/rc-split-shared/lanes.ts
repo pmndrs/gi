@@ -1,5 +1,5 @@
 /**
- * The lanes' records (`SplitRcLane` in `split/transport.ts`) read back on
+ * The lanes' records (`SplitRcLane` in `packages/radiance-cascades/src/transport.ts`) read back on
  * the CPU, for the Split RC GPU pages and the transport pages.
  *
  * A record is a ray's result followed by the lane's source, and on the
@@ -19,7 +19,7 @@ import {
     RESULT_BYTES,
     STORED_RAY_BYTES,
     type SplitRcRayPlacement,
-} from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
+} from '../../../../packages/radiance-cascades/src/transport.ts';
 import { readBuffer } from './util.ts';
 
 export interface LaneData {

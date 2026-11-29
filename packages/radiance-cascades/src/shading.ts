@@ -4,7 +4,7 @@
  * `shading-rule.ts` explains the method; `wgsl/shading.ts` holds the shaders.
  */
 
-import { GILimitError } from '../../../platform/contract/errors.ts';
+import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import { linearDispatch } from './dispatch.ts';
 import { IRRADIANCE_TEXELS } from './layout.ts';
 import type { SplitRcMerge } from './merge.ts';

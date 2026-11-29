@@ -3,10 +3,10 @@
  * nothing, and writes each ray's result from a rule the page sets.
  */
 
-import { linearDispatch } from '../../../../packages/core/src/techniques/radiance-cascades/split/dispatch.ts';
-import type { SplitRcSettings } from '../../../../packages/core/src/techniques/radiance-cascades/split/settings.ts';
-import { SPLIT_RC_RESULT_WGSL, type SplitRcRayJob, type SplitRcTransport } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
-import { splitRcMathWgsl } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/math.ts';
+import { linearDispatch } from '../../../../packages/radiance-cascades/src/dispatch.ts';
+import type { SplitRcSettings } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { SPLIT_RC_RESULT_WGSL, type SplitRcRayJob, type SplitRcTransport } from '../../../../packages/radiance-cascades/src/transport.ts';
+import { splitRcMathWgsl } from '../../../../packages/radiance-cascades/src/wgsl/math.ts';
 
 
 /** A ray's result as the transport writes it: radiance in rgb, hit distance (-1 for a miss). */

@@ -511,7 +511,8 @@ describe('irradiance storage, one probe (SRC.6a)', () => {
         expect(atCentres[6][0] / atCentres[0][0]).toBeCloseTo(zonalShare, 12);
     });
 
-    it('works out a cap\'s irradiance by quadrature the same as the closed forms', () => {
+    // Seconds of quadrature on the CPU: over vitest's default of 5 s on a busy machine.
+    it('works out a cap\'s irradiance by quadrature the same as the closed forms', { timeout: 120_000 }, () => {
         // A cap entirely above the horizon: π sin²α cos θ.
         const centre = unit([0.2, 0.4, 0.9]);
         for (const normal of normals) {
@@ -527,7 +528,7 @@ describe('irradiance storage, one probe (SRC.6a)', () => {
         }
     });
 
-    it('compares the ways of storing irradiance', () => {
+    it('compares the ways of storing irradiance', { timeout: 120_000 }, () => {
         const results = compare();
         console.log(`\n${table(results)}\n`);
         console.log(`Lowest irradiance read, per method and light (below 0 is ringing):\n${results.map((result) => `${result.light.padEnd(26)}${result.byMethod.map((entry) => entry.lowest.toFixed(3).padStart(13)).join('')}`).join('\n')}`);

@@ -1,7 +1,7 @@
 /**
  * SRC.4 step 1.5: the merge of Split RC's cascades on the GPU, Eq. 6 and 7
  * of the paper
- * (`packages/core/src/techniques/radiance-cascades/split/merge.ts`).
+ * (`packages/radiance-cascades/src/merge.ts`).
  *
  * A stand-in transport gives every ray a known result. After each frame the
  * page reads back what the deposits left (every direction's sums, every
@@ -39,18 +39,18 @@
  * `pnpm test:gpu --filter rc-split-merge`
  */
 
-import { intervalEnds, keyOf, levelsOf } from '../../../../packages/core/src/techniques/radiance-cascades/split/cells.ts';
-import { binSumsBytes, SplitRcDeposits } from '../../../../packages/core/src/techniques/radiance-cascades/split/deposits.ts';
-import type { Vec3 } from '../../../../packages/core/src/techniques/radiance-cascades/split/directions.ts';
-import type { BinSums, SplitRcHistorySettings } from '../../../../packages/core/src/techniques/radiance-cascades/split/history.ts';
-import { splitRcLayout } from '../../../../packages/core/src/techniques/radiance-cascades/split/layout.ts';
-import { SplitRcMerge } from '../../../../packages/core/src/techniques/radiance-cascades/split/merge.ts';
-import { mergeCascades, MIN_FAR_WEIGHT, surroundingCells, type MergeProbe } from '../../../../packages/core/src/techniques/radiance-cascades/split/merge-rule.ts';
-import { SplitRcProbes } from '../../../../packages/core/src/techniques/radiance-cascades/split/probes.ts';
-import { SplitRcRays } from '../../../../packages/core/src/techniques/radiance-cascades/split/rays.ts';
-import { probeSpacing, resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/core/src/techniques/radiance-cascades/split/settings.ts';
-import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/deposits.ts';
-import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/core/src/techniques/radiance-cascades/split/wgsl/merge.ts';
+import { intervalEnds, keyOf, levelsOf } from '../../../../packages/radiance-cascades/src/cells.ts';
+import { binSumsBytes, SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
+import type { Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import type { BinSums, SplitRcHistorySettings } from '../../../../packages/radiance-cascades/src/history.ts';
+import { splitRcLayout } from '../../../../packages/radiance-cascades/src/layout.ts';
+import { SplitRcMerge } from '../../../../packages/radiance-cascades/src/merge.ts';
+import { mergeCascades, MIN_FAR_WEIGHT, surroundingCells, type MergeProbe } from '../../../../packages/radiance-cascades/src/merge-rule.ts';
+import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
+import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
+import { probeSpacing, resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/deposits.ts';
+import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/merge.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
 import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
 import { asFloats, readState, roomSurfaces, seenFrom, TestScreen, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';

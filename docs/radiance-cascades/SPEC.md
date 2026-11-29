@@ -4,7 +4,7 @@
 
 Diffuse global illumination from sparse probes, after Freeman and Sannikov, *Split Radiance Cascades: Real-Time Global Illumination via Sparse Radiance Probes*. Probes exist only where the screen shows a surface. They sit in four cascades: each cascade has probes twice as far apart, four times the directions, and rays four times as long as the one before. One ray a pixel is traced each frame; its hit distance decides which cascade's probes it lights, and the cascades are then merged from the farthest in. Farther from the camera everything is coarser, in levels of detail.
 
-The solver is `SplitRadianceCascades`, in [`packages/core/src/techniques/radiance-cascades/split/`](../../packages/core/src/techniques/radiance-cascades/split/), exported from `@pmndrs/gi/radiance-cascades`. It is plain WebGPU and WGSL and imports no engine. `SplitRcTechnique` runs it as a technique on the GI platform (phase 2 of [the plan](PLAN.md)); it is not yet in the viewer. It has no reflections (phase 3).
+The solver is `SplitRadianceCascades`, in [`packages/radiance-cascades/src/`](../../packages/radiance-cascades/src/), exported from `@pmndrs/gi/radiance-cascades`. It is plain WebGPU and WGSL and imports no engine. `SplitRcTechnique` runs it as a technique on the GI platform (phase 2 of [the plan](PLAN.md)); it is not yet in the viewer. It has no reflections (phase 3).
 
 It replaced a first native version, a dense grid that did not follow the paper. [The audit](divergence.md) says why; that version was removed on 2026-11-27 and is in the repository's history at commit `c1ce9b7`.
 
@@ -47,7 +47,7 @@ World positions need 32-bit floats. At 16 bits they step by 7.8 mm between 8 and
 
 ## How a frame runs
 
-Each stage is one file in `split/`, with its WGSL in `split/wgsl/` and, for the rules that can be worked out by hand, a CPU version the tests compare the GPU with.
+Each stage is one file in `packages/radiance-cascades/src/`, with its WGSL in `packages/radiance-cascades/src/wgsl/` and, for the rules that can be worked out by hand, a CPU version the tests compare the GPU with.
 
 1. **Probes** (`probes.ts`, paper section 4). Every pixel asks for the first-cascade probe of its cell, in the one or two levels of detail it uses; every probe asks for the probe around it in the next cascade. Probes live in one hash table per cascade and keep their slot from frame to frame.
 2. **Rays** (`rays.ts`, section 5.1). One ray a pixel (or one per block of pixels). Each probe's rays take a run of a low-discrepancy sequence, and the runs of the probes inside a coarser probe follow each other, so the coarser probe's directions fill evenly too.
@@ -80,7 +80,7 @@ All are optional. The defaults are the paper's (section 7), and Chandra's where 
 ## What the host provides
 
 - **The screen:** world positions and normals of what the camera sees, and the camera's position. Normals are signed floats, or `n × 0.5 + 0.5` with `normalEncoding: 'unorm'`.
-- **A transport** ([`split/transport.ts`](../../packages/core/src/techniques/radiance-cascades/split/transport.ts)): something with `beginFrame()` and `encode(encoder, { rays, results, count })` that writes, for every ray, 32 bytes: the radiance leaving the hit towards the ray's start (what the surface emits plus the direct light it reflects, or the sky's for a miss), the hit distance (−1 for a miss), and the hit's normal and albedo for the second bounce. `createRcTransport` ([`transport.ts`](../../packages/core/src/techniques/radiance-cascades/transport.ts)) is one: opaque diffuse and emissive triangles, point lights with shadows, rigid instances that can move.
+- **A transport** ([`transport.ts`](../../packages/radiance-cascades/src/transport.ts)): something with `beginFrame()` and `encode(encoder, { rays, results, count })` that writes, for every ray, 32 bytes: the radiance leaving the hit towards the ray's start (what the surface emits plus the direct light it reflects, or the sky's for a miss), the hit distance (−1 for a miss), and the hit's normal and albedo for the second bounce. `createRcTransport` ([`transport.ts`](../../packages/radiance-cascades/src/standalone/transport.ts)) is one: opaque diffuse and emissive triangles, point lights with shadows, rigid instances that can move.
 - **A texture to write to**, in `SHADED_FORMAT` (`rgba16float`).
 
 ## Memory

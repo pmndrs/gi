@@ -37,9 +37,9 @@
  * kernel, or when told to (`SplitRcTechnique`).
  */
 
-import { LIGHT_GROUP_COUNT } from '../../../platform/contract/scene.ts';
-import type { TechniqueContext } from '../../../platform/contract/technique.ts';
-import type { ComputeKernel } from '../../../platform/contract/wgsl.ts';
+import { LIGHT_GROUP_COUNT } from '@pmndrs/gi-core/platform/contract/scene';
+import type { TechniqueContext } from '@pmndrs/gi-core/platform/contract/technique';
+import type { ComputeKernel } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { LINEAR_WORKGROUP_SIZE, linearDispatch, SPLIT_RC_LINEAR_DISPATCH_WGSL } from './dispatch.ts';
 import { LANE_BYTES, SPLIT_RC_RESULT_WGSL, type SplitRcRayJob, type SplitRcTransport } from './transport.ts';
 import { wgslFloat } from './wgsl/math.ts';

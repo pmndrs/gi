@@ -8,7 +8,7 @@
  * are the same passes, untimed.
  */
 
-import type { GpuTimerScope } from '../../../platform/contract/timing.ts';
+import type { GpuTimerScope } from '@pmndrs/gi-core/platform/contract/timing';
 
 export type { GpuTimerScope };
 

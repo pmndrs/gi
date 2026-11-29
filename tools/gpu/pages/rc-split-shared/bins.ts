@@ -3,7 +3,7 @@
  * a deposit with the CPU's.
  */
 
-import { encodeDirection, type Vec3 } from '../../../../packages/core/src/techniques/radiance-cascades/split/directions.ts';
+import { encodeDirection, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
 
 /** How close, in bins, a direction may be to a bin's edge before the bins on both sides count as possible. */
 export const BIN_MARGIN = 1e-3;

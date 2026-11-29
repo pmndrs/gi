@@ -10,11 +10,11 @@ import type { InstanceHandle, MaterialHandle } from '../../../../packages/core/s
 import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
 import type { GpuTimerScope } from '../../../../packages/core/src/platform/contract/timing.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
-import type { SplitRcScreen } from '../../../../packages/core/src/techniques/radiance-cascades/split/probes.ts';
-import type { SplitRcOptions } from '../../../../packages/core/src/techniques/radiance-cascades/split/solver.ts';
-import { SplitRcTechnique, type SplitRcTracePath } from '../../../../packages/core/src/techniques/radiance-cascades/split/technique.ts';
-import type { SplitRcFusedTrace } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
-import type { RcRGB } from '../../../../packages/core/src/techniques/radiance-cascades/transport.ts';
+import type { SplitRcScreen } from '../../../../packages/radiance-cascades/src/probes.ts';
+import type { SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
+import { SplitRcTechnique, type SplitRcTracePath } from '../../../../packages/radiance-cascades/src/technique.ts';
+import type { SplitRcFusedTrace } from '../../../../packages/radiance-cascades/src/transport.ts';
+import type { RcRGB } from '../../../../packages/radiance-cascades/src/standalone/transport.ts';
 import { assert } from '../../client.ts';
 import { halves, readTexture } from '../radiance-cache-probes/readback.ts';
 import { downPageView, PageScreen, pixelPoint, type DownView, type PageView, type ScreenStorage, type Vector } from './screen.ts';

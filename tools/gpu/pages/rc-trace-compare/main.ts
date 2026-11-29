@@ -41,7 +41,7 @@ import { BVHComputeData } from 'three-mesh-bvh/webgpu';
 import { RealtimeRadianceCascades } from '../../../../examples/cascades/11-radiance-cascades/RealtimeRadianceCascades.js';
 import { createIntervalScene } from '../../../../examples/cascades/11-radiance-cascades/interval-scene.ts';
 import { makePassage } from '../../../../examples/cascades/11-radiance-cascades/scene.ts';
-import { LANE_BYTES } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
+import { LANE_BYTES } from '../../../../packages/radiance-cascades/src/transport.ts';
 // The tracer packages the transport uses, by name: the workspace root depends on both.
 import { buildCaps, RtIntervalTracer, sceneFormatOf } from '@pmndrs/raytracer';
 import { assembleTraceScene, createTinyBvhBuilder, uploadTraceScene } from '@pmndrs/bvh';

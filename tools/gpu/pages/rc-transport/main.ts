@@ -1,5 +1,5 @@
-import { LANE_BYTES, RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/core/src/techniques/radiance-cascades/split/transport.ts';
-import { createRcTransport } from '../../../../packages/core/src/techniques/radiance-cascades/transport.ts';
+import { LANE_BYTES, RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/radiance-cascades/src/transport.ts';
+import { createRcTransport } from '../../../../packages/radiance-cascades/src/standalone/transport.ts';
 import { assert, runGpuTest } from '../../client.ts';
 import { splitLanes } from '../rc-split-shared/lanes.ts';
 

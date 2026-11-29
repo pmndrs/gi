@@ -43,9 +43,9 @@
  * with the bounce on, and the fused path with it off.
  */
 
-import type { FrameScreen } from '../../../platform/contract/frame.ts';
-import type { DebugView } from '../../../platform/contract/stats.ts';
-import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueRequirements, TechniqueScreenFrame } from '../../../platform/contract/technique.ts';
+import type { FrameScreen } from '@pmndrs/gi-core/platform/contract/frame';
+import type { DebugView } from '@pmndrs/gi-core/platform/contract/stats';
+import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueRequirements, TechniqueScreenFrame } from '@pmndrs/gi-core/platform/contract/technique';
 import { SplitRcPlatformFusedTrace } from './platform-fused-trace.ts';
 import { SplitRcPlatformTransport } from './platform-transport.ts';
 import { SplitRcPositions } from './positions.ts';
