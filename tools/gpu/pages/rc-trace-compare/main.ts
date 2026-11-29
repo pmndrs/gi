@@ -14,7 +14,12 @@
  * - ours: the gallery's transport (`createIntervalScene`, all four of its
  *   passes), and the same tracer (`RtIntervalTracer`) on its own, closest
  *   hit and visibility, over the scene's tree with its nodes quantized (the
- *   transport's format) and with 32-bit float nodes;
+ *   transport's format) and with 32-bit float nodes; and the same again over
+ *   a second tree of the same triangles, from the package's scalar H-PLOC
+ *   builder (leaves of one triangle). Counted on the CPU (NOTES, 2026-11-29),
+ *   the default builder's tree costs a ray a third more box tests than the
+ *   port's tree and the H-PLOC tree about as many, so this says how much of
+ *   the walk's time is the tree;
  * - the port's: the scene merged into one world-space geometry and a
  *   three-mesh-bvh SAH tree with leaves of 4, exactly as the port's
  *   `setScene` builds them, traced by the library's `raycastFirstHit` as the
@@ -284,19 +289,28 @@ try {
     // Split RC's lane records, whose results the transport writes.
     const transportResults = output(rays.count * LANE_BYTES);
 
-    // Ours on its own, over the same triangles: quantized nodes (the transport's format) and f32 nodes.
+    // Ours on its own, over the same triangles: the default builder's tree (the transport's) and the
+    // H-PLOC builder's, each with quantized nodes (the transport's format) and f32 nodes.
     const builder = await createTinyBvhBuilder();
-    const layout = builder.buildLayout({ positions, triangleMaterials: new Uint16Array(positions.length / 9) }, { triangleLeaves: 'records' }).layout;
+    const triangles = { positions, triangleMaterials: new Uint16Array(positions.length / 9) };
+    const trees = [
+        // The default tree keeps the names earlier runs recorded.
+        { suffix: '', layout: builder.buildLayout(triangles, { triangleLeaves: 'records' }).layout },
+        { suffix: ', H-PLOC tree', layout: builder.buildLayout(triangles, { triangleLeaves: 'records', builder: 'hploc' }).layout },
+    ];
     const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
     const caps = buildCaps({ features: device.features, limits: device.limits as unknown as Record<string, unknown> });
-    const oursTracers = await Promise.all((['quantized', 'f32'] as const).map(async (nodeFormat) => {
+    const treesAndFormats = trees.flatMap((tree) => (['quantized', 'f32'] as const).map((nodeFormat) => ({ ...tree, nodeFormat })));
+    const oursTracers = await Promise.all(treesAndFormats.map(async ({ suffix, layout, nodeFormat }) => {
         const packed = assembleTraceScene([layout], [{ meshIndex: 0, instanceIndex: 0, objectToWorld: identity, material: 0 }], undefined, { nodeFormat });
-        const scene = uploadTraceScene(device, packed, `trace compare ${nodeFormat}`);
+        const scene = uploadTraceScene(device, packed, `trace compare ${nodeFormat}${suffix}`);
         const options = { ...sceneFormatOf(packed), source: 'rays' as const, convention: 'open-low' as const };
         const closest = await RtIntervalTracer.create(device, caps, { ...options, output: 'hit' });
         const visible = await RtIntervalTracer.create(device, caps, { ...options, output: 'visible' });
         return {
-            nodeFormat, scene, closest, visible, hits: output(rays.count * closest.resultBytes),
+            // What tells this tracer from the others in the names of its timings and agreements.
+            label: `${nodeFormat} nodes${suffix}`,
+            scene, closest, visible, hits: output(rays.count * closest.resultBytes),
             bounceHits: output(Math.max(hitRays.count, 1) * closest.resultBytes), seen: output(Math.max(shadow.count, 1) * 4),
         };
     }));
@@ -332,21 +346,21 @@ try {
         },
         ...oursTracers.flatMap((tracer) => [
             {
-                name: `ours, closest hit, ${tracer.nodeFormat} nodes`,
+                name: `ours, closest hit, ${tracer.label}`,
                 run: () => timer.batch((encoder, scope) => {
                     tracer.closest.beginFrame();
                     tracer.closest.encode(encoder, tracer.scene, { source: rayBuffer, results: tracer.hits, count: rays.count, timestampWrites: scope.computePass('closest') });
                 }),
             },
             {
-                name: `ours, closest hit of the hits' rays, ${tracer.nodeFormat} nodes`,
+                name: `ours, closest hit of the hits' rays, ${tracer.label}`,
                 run: () => timer.batch((encoder, scope) => {
                     tracer.closest.beginFrame();
                     tracer.closest.encode(encoder, tracer.scene, { source: hitRayBuffer, results: tracer.bounceHits, count: hitRays.count, timestampWrites: scope.computePass('closest') });
                 }),
             },
             {
-                name: `ours, shadow rays, ${tracer.nodeFormat} nodes`,
+                name: `ours, shadow rays, ${tracer.label}`,
                 run: () => timer.batch((encoder, scope) => {
                     tracer.visible.beginFrame();
                     tracer.visible.encode(encoder, tracer.scene, { source: shadowBuffer, results: tracer.seen, count: shadow.count, timestampWrites: scope.computePass('visibility') });
@@ -410,12 +424,12 @@ try {
     const agreement: Record<string, number> = {};
     for (const tracer of oursTracers) {
         const words = tracer.closest.resultBytes / 4;
-        agreement[`closest, ${tracer.nodeFormat}`] = sameClosest(new Float32Array(await read(tracer.hits)), words, portT, rays.count);
-        agreement[`hits' rays, ${tracer.nodeFormat}`] = sameClosest(new Float32Array(await read(tracer.bounceHits)), words, portBounceT, hitRays.count);
+        agreement[`closest, ${tracer.label}`] = sameClosest(new Float32Array(await read(tracer.hits)), words, portT, rays.count);
+        agreement[`hits' rays, ${tracer.label}`] = sameClosest(new Float32Array(await read(tracer.bounceHits)), words, portBounceT, hitRays.count);
         const seen = new Uint32Array(await read(tracer.seen));
         let sameVisibility = 0;
         for (let ray = 0; ray < shadow.count; ray++) if ((seen[ray] === 1) === (portVisible[ray * 4 + 1] === 1)) sameVisibility++;
-        agreement[`shadow, ${tracer.nodeFormat}`] = sameVisibility / Math.max(shadow.count, 1);
+        agreement[`shadow, ${tracer.label}`] = sameVisibility / Math.max(shadow.count, 1);
     }
     data.agreement = agreement;
     for (const [what, share] of Object.entries(agreement)) assert(share >= MIN_AGREEMENT, `the tracers agree on only ${(share * 100).toFixed(2)}% of rays (${what})`);
