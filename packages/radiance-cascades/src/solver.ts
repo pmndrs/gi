@@ -32,15 +32,19 @@
 
 import { SplitRcBounce } from './bounce.ts';
 import type { Vec3 } from './directions.ts';
-import { SplitRcDeposits } from './deposits.ts';
+import { binSumsBytes, SplitRcDeposits } from './deposits.ts';
 import type { SplitRcHistorySettings } from './history.ts';
+import { splitRcLayout } from './layout.ts';
 import { SplitRcMerge } from './merge.ts';
 import { SplitRcProbes, type SplitRcProbeStats, type SplitRcScreen } from './probes.ts';
 import { SplitRcRays } from './rays.ts';
-import type { SplitRcSettings } from './settings.ts';
+import { resolveSplitRcSettings, type SplitRcSettings } from './settings.ts';
 import { prefixedTimer, SPLIT_RC_TIMER_PREFIX, type GpuTimerScope } from './timing.ts';
 import { SplitRcShading } from './shading.ts';
 import type { SplitRcFusedTrace, SplitRcTransport } from './transport.ts';
+import { MERGED_BYTES } from './wgsl/merge.ts';
+import { probeStorageLayout } from './wgsl/probes.ts';
+import { IRRADIANCE_TEXEL_BYTES } from './wgsl/shading.ts';
 
 /** Every setting of the solver. All are optional; the defaults are the paper's. */
 export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitRcHistorySettings> {
@@ -106,6 +110,26 @@ export interface SplitRcMemory {
     /** The irradiance maps. */
     irradiance: number;
     total: number;
+}
+
+/**
+ * Bytes of the largest storage buffer the solver makes for these settings,
+ * whatever the screen: the probe storage, the history, the merged light or
+ * the irradiance maps. At the default settings it is the history, 157 MiB. A
+ * device's `maxStorageBufferBindingSize` and `maxBufferSize` must allow it,
+ * or `create` throws.
+ *
+ * The rays' buffers are not counted: they follow the screen's size, which is
+ * not known before a frame, and are checked when a frame needs them
+ * (`SplitRcRays`).
+ *
+ * @throws RangeError for settings the storage can't represent.
+ */
+export function splitRcLargestBufferBytes(options: SplitRcOptions = {}): number {
+    // Only the probes' settings shape the storage: the other options ride along unread.
+    const layout = splitRcLayout(resolveSplitRcSettings(definedOnly(options)));
+    // Each stage's own size, as it checks it against the device when it is created.
+    return Math.max(probeStorageLayout(layout).words * 4, binSumsBytes(layout), layout.mergedValues * MERGED_BYTES, layout.irradianceTexels * IRRADIANCE_TEXEL_BYTES);
 }
 
 export class SplitRadianceCascades {

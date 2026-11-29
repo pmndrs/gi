@@ -19,7 +19,9 @@
  *   on each of its two trace paths (one fused kernel, or separate passes),
  *   and stand-alone with the transport it then traces through. Everything
  *   fits WebGPU's default of 8 but the fused kernel with the second bounce,
- *   which binds 9 (DECISIONS 2026-11-29);
+ *   which binds 9 (DECISIONS 2026-11-29). The technique takes that kernel
+ *   only where the device allows it, so it declares no count; what it does
+ *   declare is the size of its largest buffer;
  * - a guard: every source file in packages/ that makes a pipeline is listed
  *   here, as counted (its pipelines must turn up in an inventory) or as
  *   binding no storage buffers (its source must declare none). A new file
@@ -44,7 +46,7 @@ import { DEFAULT_DDGI_SETTINGS, type DDGISettingsInput } from '@pmndrs/gi-ddgi/s
 import { loadMlp } from '@pmndrs/gi-cache/neural-cache/mlp-loader';
 import { RADIANCE_CACHE_STORAGE_BUFFERS_PER_STAGE, RadianceCacheTechnique } from '@pmndrs/gi-cache/radiance-cache-technique';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, type RadianceCacheSettings } from '@pmndrs/gi-cache/settings';
-import { SplitRadianceCascades } from '@pmndrs/gi-radiance-cascades/solver';
+import { SplitRadianceCascades, splitRcLargestBufferBytes } from '@pmndrs/gi-radiance-cascades/solver';
 import { SplitRcTechnique } from '@pmndrs/gi-radiance-cascades/technique';
 import { createRcTransport } from '@pmndrs/gi-radiance-cascades/standalone/transport';
 
@@ -503,6 +505,44 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
                 expect(describeOver(fused, APPLE_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
             }
         }
+    });
+
+    it(`Split RC declares no storage-buffer count: a device at ${DEFAULT_STORAGE_BUFFERS_PER_STAGE} runs it, on the separate passes when the second bounce is on`, async () => {
+        const pathAt = async (storageBuffersPerStage: number, secondBounce: boolean) => {
+            const { device } = createInventoryGpu();
+            Object.assign(device.limits, { maxStorageBuffersPerShaderStage: storageBuffersPerStage });
+            const platform = new GIPlatformImpl(device);
+            const technique = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_RC_PROBES, secondBounce }));
+            expect(platform.limitNeeds.maxStorageBuffersPerShaderStage).toBeUndefined();
+            await platform.prepare();
+            const path = technique.tracePath;
+            platform.dispose();
+            return path;
+        };
+        // The fused kernel wherever the device allows what it binds, the separate passes elsewhere.
+        expect(await pathAt(DEFAULT_STORAGE_BUFFERS_PER_STAGE, true)).toBe('separate');
+        expect(await pathAt(SPLIT_RC_FUSED_WITH_BOUNCE, true)).toBe('fused');
+        expect(await pathAt(APPLE_STORAGE_BUFFERS_PER_STAGE, true)).toBe('fused');
+        expect(await pathAt(DEFAULT_STORAGE_BUFFERS_PER_STAGE, false)).toBe('fused');
+    });
+
+    it('Split RC declares the size of its largest buffer, and it is the largest the solver makes before a screen', async () => {
+        for (const settings of [SPLIT_RC_PROBES, {}, { maxProbes: 16384, directions: 2 }]) {
+            const { device } = createInventoryGpu();
+            const sizes: number[] = [];
+            const createBuffer = device.createBuffer.bind(device);
+            device.createBuffer = (descriptor: GPUBufferDescriptor) => {
+                sizes.push(descriptor.size);
+                return createBuffer(descriptor);
+            };
+            const solver = await SplitRadianceCascades.create(device, settings);
+            solver.dispose();
+            const declared = splitRcLargestBufferBytes(settings);
+            expect(declared).toBe(Math.max(...sizes));
+            expect(new SplitRcTechnique(settings).requirements.limits).toEqual({ maxStorageBufferBindingSize: declared, maxBufferSize: declared });
+        }
+        // The paper's default of 32,768 probes: the history, over the 128 MiB a WebGPU device binds by default.
+        expect(splitRcLargestBufferBytes()).toBeGreaterThan(128 * 1024 * 1024);
     });
 
     it(`the platform's pipelines made after prepare (mesh packing, ray batches, the SH export): at most ${APPLE_STORAGE_BUFFERS_PER_STAGE}`, async () => {

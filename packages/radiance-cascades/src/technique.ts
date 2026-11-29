@@ -36,6 +36,8 @@
  * default. Create the device with the platform's `requiredLimits`, which ask
  * for the adapter's maximum, or lower `maxProbes`; otherwise `prepare` throws
  * a `GILimitError` that says what was needed (DECISIONS 2026-11-28). The
+ * technique declares that size in its `requirements`, so a host can read it
+ * from `gi.limitNeeds` before making the device. The
  * fused path needs `maxStorageBuffersPerShaderStage` of 9 with the second
  * bounce, one over WebGPU's default of 8 (DECISIONS 2026-11-29): a device
  * made with `requiredLimits` gets the adapter's maximum (10 on Apple
@@ -50,7 +52,7 @@ import { SplitRcPlatformFusedTrace } from './platform-fused-trace.ts';
 import { SplitRcPlatformTransport } from './platform-transport.ts';
 import { SplitRcPositions } from './positions.ts';
 import type { SplitRcProbeStats } from './probes.ts';
-import { SplitRadianceCascades, type SplitRcOptions } from './solver.ts';
+import { SplitRadianceCascades, splitRcLargestBufferBytes, type SplitRcOptions } from './solver.ts';
 import { SplitRcShadingModule } from './technique-shading.ts';
 import { SHADED_FORMAT } from './wgsl/shading.ts';
 import { GPU_TEXTURE_USAGE } from './gpu-constants.ts';
@@ -86,8 +88,24 @@ interface Prepared {
 
 export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     readonly id = SPLIT_RC_TECHNIQUE_ID;
-    /** Rays through the platform's tracer, and the host's depth and normals every frame. */
-    readonly requirements: TechniqueRequirements = { queries: ['rays'], screen: true };
+    /**
+     * Rays through the platform's tracer, the host's depth and normals every
+     * frame, and a device that can hold the solver's largest buffer at the
+     * current settings (`gi.limitNeeds` reports it; 157 MiB at the defaults,
+     * above the 128 MiB a WebGPU device binds unless asked for more).
+     *
+     * No storage-buffer count is declared: every pass fits WebGPU's default
+     * of 8 on the separate passes, and the fused kernel's 9 is taken only
+     * where the device allows it (DECISIONS 2026-11-29). A declared 9 would
+     * make `prepare` throw on a device where the technique runs.
+     *
+     * Read again at every use, since the settings may change before the next
+     * `prepare`.
+     */
+    get requirements(): TechniqueRequirements {
+        const largestBuffer = splitRcLargestBufferBytes(this.settings);
+        return { queries: ['rays'], screen: true, limits: { maxStorageBufferBindingSize: largestBuffer, maxBufferSize: largestBuffer } };
+    }
     readonly settings: SplitRcTechniqueSettings;
     /** Reads the irradiance texture by screen position. */
     readonly shading: SplitRcShadingModule;
