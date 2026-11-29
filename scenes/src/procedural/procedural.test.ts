@@ -11,6 +11,7 @@ import {
     FURNACE_EMISSION,
     FURNACE_EXPECTED_RADIANCE,
 } from './furnace-room';
+import { buildGlossRoom, GLOSS_ROOM_LAMP, GLOSS_ROOM_MATERIALS, GLOSS_ROOM_SIZE_M } from './gloss-room';
 import { createUnitBox, createUnitQuad, sceneBounds, triangleCount } from './geometry';
 import { buildProcedural, proceduralBuilders } from './index';
 import { OPEN_GROUND_HALF_SIZE_M } from './open-ground';
@@ -166,6 +167,34 @@ describe('emissive-room', () => {
         expect(scene.materials[findInstance(scene, 'strip-west').material].name).toBe(EMISSIVE_ROOM_MATERIALS.strip);
         expect(scene.materials[findInstance(scene, 'strip-east').material].name).toBe(EMISSIVE_ROOM_MATERIALS.strip);
         expect(scene.materials[findInstance(scene, 'screen-panel').material].name).toBe(EMISSIVE_ROOM_MATERIALS.screen);
+    });
+});
+
+describe('gloss-room', () => {
+    const scene = buildGlossRoom();
+
+    it('names the materials the X1 page makes glossy, and the mirror is a metal', () => {
+        expect(scene.materials[findInstance(scene, 'room-floor').material].name).toBe(GLOSS_ROOM_MATERIALS.floor);
+        const mirror = scene.materials[findInstance(scene, 'mirror').material];
+        expect(mirror.name).toBe(GLOSS_ROOM_MATERIALS.mirror);
+        expect(mirror.metalness).toBe(1);
+    });
+
+    it('has the lamp as its one light, inside the room and below its bulb, and the bulb as its one emitter', () => {
+        expect(scene.lights.map((light) => `${light.type} ${light.label}`)).toEqual(['point lamp']);
+        GLOSS_ROOM_LAMP.forEach((value, axis) => {
+            expect(value).toBeGreaterThan(0);
+            expect(value).toBeLessThan(GLOSS_ROOM_SIZE_M[axis]);
+        });
+        const emitters = scene.instances.filter((instance) => Math.max(...scene.materials[instance.material].emissive) > 0);
+        expect(emitters.map((instance) => instance.name)).toEqual(['lamp-bulb']);
+        const bulb = emitters[0];
+        expect(bulb.transform[13] - boxSize(bulb)[1] / 2).toBeGreaterThan(GLOSS_ROOM_LAMP[1]);
+    });
+
+    it('puts the green box behind the first camera, against the south wall', () => {
+        const box = findInstance(scene, 'box-green');
+        expect(box.transform[14] + boxSize(box)[2] / 2).toBeLessThan(1.3);
     });
 });
 

@@ -69,6 +69,7 @@ describe('exported procedural scenes', async () => {
             'emissive-room',
             'furnace-room',
             'glass-wall',
+            'gloss-room',
             'open-ground',
             'textured-furnace',
             'thin-wall',

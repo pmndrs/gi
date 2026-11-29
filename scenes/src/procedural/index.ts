@@ -6,6 +6,7 @@ import { buildCourtyard } from './courtyard';
 import { buildDarkRoom } from './dark-room';
 import { buildEmissiveRoom } from './emissive-room';
 import { buildFurnaceRoom } from './furnace-room';
+import { buildGlossRoom } from './gloss-room';
 import { buildOpenGround } from './open-ground';
 import { buildAlphaChecker, buildGlassWall } from './see-through-walls';
 import { buildTexturedFurnace } from './textured-furnace';
@@ -37,6 +38,8 @@ export const proceduralBuilders: Readonly<Record<string, ProceduralBuilder>> = {
     'glass-wall': buildGlassWall,
     // C5's room lit by emissive surfaces only.
     'emissive-room': buildEmissiveRoom,
+    // Examples, X1: a room with a floor and a mirror the page polishes, for GI and reflections together.
+    'gloss-room': buildGlossRoom,
 };
 
 export function buildProcedural(name: string, options?: BuilderOptions): ProceduralScene {
@@ -59,6 +62,7 @@ export {
     buildEmissiveRoom,
     buildFurnaceRoom,
     buildGlassWall,
+    buildGlossRoom,
     buildOpenGround,
     buildTexturedFurnace,
     buildThinWall,

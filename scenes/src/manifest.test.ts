@@ -287,6 +287,7 @@ describe('the manifests in scenes/manifests', async () => {
             'furnace-room',
             'furnished-room',
             'glass-wall',
+            'gloss-room',
             'open-ground',
             'sponza',
             'sponza-candles',
