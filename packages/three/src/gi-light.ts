@@ -25,7 +25,8 @@
  *   light claims that slot (coverage above 0), and drives the environment-diffuse workaround below.
  *   It costs as much as the irradiance (another pass over the probes), so it
  *   is computed only when `computeCoverage` is on; `ThreeGI` turns it off
- *   when nothing needs it (no `scene.environment` and no other probe lights).
+ *   when nothing needs it (no `scene.environment` or `scene.environmentNode`,
+ *   no material with an `envMap` or `envNode`, and no other probe lights).
  *   With it off, coverage reads as 1 everywhere.
  *
  * The module's resources reach three as `ExternalTexture`s (re-read from

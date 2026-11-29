@@ -171,6 +171,8 @@ const decal = gi.scene.createMaterial({ albedo: [0.3, 0.25, 0.2], albedoTexture:
 
 The hello example's own version is `toPlatformMaterial` in `scene.ts`. Its unit test (`scene.test.ts`) holds it to the repository's full scene description, so no field of the scene data is lost on the way to GI.
 
+How your renderer draws these is its own business; GI only reads the material. Keep the two in step, though, or the picture and its light disagree. The hello renderer alpha-tests cutouts in its depth prepass and its shadow map, so their holes show what's behind them and let its light through. It draws glass after everything opaque, blended, back to front, writing no depth and casting no shadow, since GI's rays pass it too (`RendererPass` in `scene.ts`, and `renderer.ts`).
+
 ## Step 5: lights and the sky
 
 The platform's light units are three.js's physical ones, so a three adapter passes values straight through and other adapters convert once:
