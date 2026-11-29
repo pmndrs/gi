@@ -137,7 +137,8 @@ export function mapToHemiOctahedronInverse(direction: Direction): [number, numbe
     const absX = Math.abs(direction[0]);
     const absY = Math.abs(direction[1]);
     const absZ = Math.abs(direction[2]);
-    const radius = Math.sqrt(1 - absZ);
+    // Clamped as the WGSL is (register D45): z a little over 1, from a direction stored as halves, is the pole.
+    const radius = Math.sqrt(Math.max(1 - absZ, 0));
     const a = Math.max(absX, absY);
     const b = a === 0 ? 0 : Math.min(absX, absY) / a;
     let phi = Math.atan(b) * (2 / Math.PI);
