@@ -421,7 +421,7 @@ function rayValue(state: FrameState, index: number): number {
 /** One scenario, each frame judged by every judge (one `Run` each). */
 async function runScenario(device: GPUDevice, kind: SceneKind, settings: Partial<RadianceCacheSettings>, frames: number, judges: readonly Judge[]): Promise<Run[]> {
     const platform = new GIPlatformImpl(device, { label: `neural tail page ${kind}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(settings));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
     platform.setOutput(technique);
     await platform.prepare();
     const camera = describe(platform, kind);
@@ -537,7 +537,7 @@ async function runLag(device: GPUDevice, settings: Partial<RadianceCacheSettings
     const AFTER = 200;
     const STILL = 30;
     const platform = new GIPlatformImpl(device, { label: 'neural tail page lag' });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(settings));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
     platform.setOutput(technique);
     await platform.prepare();
     const camera = describe(platform, 'corner');
@@ -693,7 +693,7 @@ async function scanScene(device: GPUDevice, id: string, loader: 'manifest' | 'vi
     const bookmark = manifest.cameras[0];
     const camera: PageCamera = { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 1000 };
     const platform = new GIPlatformImpl(device, { label: `neural tail page scan ${id}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(TAIL));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...TAIL }));
     platform.setOutput(technique);
     await platform.prepare();
     let beforeFrame = (): void => {};
@@ -789,7 +789,7 @@ async function runWithDdgi(device: GPUDevice, settings: Partial<RadianceCacheSet
     };
     const platform = new GIPlatformImpl(device, { label: 'neural tail page ddgi' });
     try {
-        const technique = platform.addTechnique(new RadianceCacheTechnique(settings));
+        const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
         platform.setOutput(technique);
         const ddgi = platform.addTechnique(new DDGITechnique({ volume: { center: [0, 1.5, -4], size: [24, 2, 24], spacing: 1 } }));
         platform.setFallback(technique, ddgi);
@@ -827,7 +827,7 @@ async function runWithDdgi(device: GPUDevice, settings: Partial<RadianceCacheSet
 
 async function runRecentre(device: GPUDevice): Promise<{ gateOpenBefore: boolean; stepsBefore: number; useNeuralTailBefore: number; useNeuralTailOnRecentre: number; gateAfter: boolean[]; stepsAfter: number[]; reopenedAfter: number | null; finalMeanError: number }> {
     const platform = new GIPlatformImpl(device, { label: 'neural tail page recentre' });
-    const technique = platform.addTechnique(new RadianceCacheTechnique({ ...TAIL, neural: { boundsHalfSize: 4 } }));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...TAIL, neural: { boundsHalfSize: 4 } }));
     platform.setOutput(technique);
     await platform.prepare();
     const camera = describe(platform, 'furnace');
@@ -906,7 +906,7 @@ async function prepareOnly(device: GPUDevice, settings: Partial<RadianceCacheSet
     };
     const platform = new GIPlatformImpl(device, { label: 'neural tail page prepare' });
     try {
-        const technique = platform.addTechnique(new RadianceCacheTechnique(settings));
+        const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
         platform.setOutput(technique);
         await platform.prepare();
         return { tail: technique.neuralTail !== null, precision: technique.neuralTail?.network?.precision ?? null, warnings: warnings.filter((message) => message.includes('neuralCache')) };
@@ -925,7 +925,7 @@ async function memoryAt(device: GPUDevice, width: number, height: number): Promi
     const camera: PageCamera = { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 1000 };
     const platform = new GIPlatformImpl(device, { label: `neural tail page memory ${width}x${height}` });
     try {
-        const technique = platform.addTechnique(new RadianceCacheTechnique(TAIL));
+        const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...TAIL }));
         platform.setOutput(technique);
         await platform.prepare();
         describeScene(platform, manifest);
@@ -971,7 +971,7 @@ async function targetsOn(device: GPUDevice, id: string): Promise<{ frames: numbe
     const camera: PageCamera = { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 2000 };
     const platform = new GIPlatformImpl(device, { label: `neural tail page targets ${id}` });
     try {
-        const technique = platform.addTechnique(new RadianceCacheTechnique(TAIL));
+        const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...TAIL }));
         platform.setOutput(technique);
         await platform.prepare();
         const beforeFrame = await describeLoaded(platform, device, manifest);

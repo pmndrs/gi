@@ -107,7 +107,7 @@ function oneOf<T extends string>(value: unknown, name: string, values: readonly 
 function settingName(settings: TimedSettings): string {
     const parts = [settings.useMultibounce ? 'mb_on' : 'mb_off'];
     if (settings.cellShading !== DEFAULT_RADIANCE_CACHE_SETTINGS.cellShading) parts.push(settings.cellShading);
-    if (settings.worldCache !== DEFAULT_RADIANCE_CACHE_SETTINGS.worldCache) parts.push(settings.worldCache);
+    if (settings.worldCache !== 'gi1-hash-grid') parts.push(settings.worldCache);
     if (settings.ssgi) parts.push('ssgi');
     return parts.join('_');
 }
@@ -155,7 +155,7 @@ async function timeScene(context: ThreePageContext, sceneId: string): Promise<Sc
 
     const initial: Partial<RadianceCacheSettings> = { useMultibounce: MULTIBOUNCE_SETTINGS[0], cellShading: CELL_SHADING, worldCache: WORLD_CACHE, ssgi: SSGI };
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-timing ${sceneId}`, gpuTiming: true });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(initial));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...initial }));
     platform.setOutput(technique);
     const preparing = platform.prepare();
     // Chrome sends the compile requests when this JavaScript task ends (ThreeGI's file comment).

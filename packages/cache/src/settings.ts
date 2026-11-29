@@ -21,7 +21,7 @@ import type { SharcSettings } from './world-cache/sharc/sharc-settings.ts';
 
 /**
  * Which backend fills the world-cache slot (docs/design/radiance-cache.md,
- * "World cache as a slot"): Capsaicin's GI-1.2 hash grid (the default), or
+ * "World cache as a slot"): Capsaicin's GI-1.2 hash grid, or
  * the SHaRC-style hash cache ported from pmndrs/pathtracer (phase 6
  * experiment P6.1, register E1-E7).
  */
@@ -279,11 +279,12 @@ export interface RadianceCacheSettings {
      */
     cacheFeedback: boolean;
     /**
-     * The world-cache backend (P6.1): `gi1-hash-grid` (Capsaicin's, the
-     * default; the `hashGridCache*` and multibounce options above are its),
-     * `sharc`, or `auto` (P6.7): the grid when a technique with a world-space
-     * field is stacked under this one (`gi.setFallback(radianceCache, ddgi)`),
-     * SHaRC when none is ({@link resolveWorldCache}). Read at `prepare`:
+     * The world-cache backend (P6.1): `gi1-hash-grid` (Capsaicin's; the
+     * `hashGridCache*` and multibounce options above are its), `sharc`, or
+     * `auto` (P6.7, the default since Dennis's pick of 2026-11-30): the grid
+     * when a technique with a world-space field is stacked under this one
+     * (`gi.setFallback(radianceCache, ddgi)`), SHaRC when none is
+     * ({@link resolveWorldCache}). Read at `prepare`:
      * changing it makes the other cache there, and so does stacking or
      * unstacking a technique under `auto` (stack before `prepare`; a change
      * after it keeps the cache that was made and warns once).
@@ -429,7 +430,7 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     secondBounce: 'auto',
     fallbackIndirectSampleCount: 4,
     cacheFeedback: false,
-    worldCache: 'gi1-hash-grid',
+    worldCache: 'auto',
     sharc: Object.freeze({}),
     // Ours (RC4.1, decided: DECISIONS 2026-11-19); compare-toggles.ts lists Capsaicin's values.
     probeBlend: 'running-mean',

@@ -21,7 +21,7 @@ export const PAGE_COMPARE_VALUES: CompareValues = compareValuesFromText(typeof e
 
 /** A radiance cache at `base` (the page's own settings), with the run's compare values over them. */
 export function pageRadianceCache(base: Partial<RadianceCacheSettings> = {}): RadianceCacheTechnique {
-    const technique = new RadianceCacheTechnique(base);
+    const technique = new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...base });
     setCompareValues(technique.settings, PAGE_COMPARE_VALUES);
     return technique;
 }

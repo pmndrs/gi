@@ -256,7 +256,7 @@ function describeOpenFloorSky(platform: GIPlatformImpl): void {
 
 async function startScenario(device: GPUDevice, name: string, options: ScenarioOptions): Promise<Scenario> {
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-ddgi-bounce ${name}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(options.settings));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...options.settings }));
     platform.setOutput(technique);
     const openFloor = options.scene.kind === 'openFloorSky';
     let camera: PageCamera = openFloor ? OPEN_FLOOR_CAMERA : FURNACE.camera;
@@ -704,7 +704,7 @@ async function runSponzaLag(device: GPUDevice, label: string, settings: Partial<
     const bookmark = manifest.cameras[0];
     const camera: PageCamera = { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 1000 };
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-ddgi-bounce sponza ${label}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(settings));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
     platform.setOutput(technique);
     const ddgi = platform.addTechnique(new DDGITechnique({ volume: { center: manifest.volume.center, size: manifest.volume.size, spacing: manifest.volume.probeSpacing } }));
     platform.setFallback(technique, ddgi);

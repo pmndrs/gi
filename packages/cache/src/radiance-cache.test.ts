@@ -70,8 +70,11 @@ describe("the world cache a setting means (P6.7, pmndrs/gi#103)", () => {
         expect(() => resolveWorldCache('grid' as never, false)).toThrow(/worldCache is 'gi1-hash-grid', 'sharc' or 'auto'/);
     });
 
-    it("stays the GI-1.2 grid by default (the default is Dennis's pick)", () => {
-        expect(DEFAULT_RADIANCE_CACHE_SETTINGS.worldCache).toBe('gi1-hash-grid');
+    it("is the default (Dennis's pick, 2026-11-30): the grid over a volume, SHaRC alone", () => {
+        expect(DEFAULT_RADIANCE_CACHE_SETTINGS.worldCache).toBe('auto');
+        expect(new RadianceCacheTechnique().settings.worldCache).toBe('auto');
+        expect(resolveWorldCache(DEFAULT_RADIANCE_CACHE_SETTINGS.worldCache, true)).toBe('gi1-hash-grid');
+        expect(resolveWorldCache(DEFAULT_RADIANCE_CACHE_SETTINGS.worldCache, false)).toBe('sharc');
         expect(new RadianceCacheTechnique().worldCacheInUse).toBeNull();
     });
 });

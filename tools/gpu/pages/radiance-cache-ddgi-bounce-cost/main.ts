@@ -112,7 +112,7 @@ async function measureScene(device: GPUDevice, id: string): Promise<Record<strin
     await timer.ready;
     if (!timer.enabled) throw new Error(`the GPU timer is ${timer.status}: timestamp-query is needed`);
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-ddgi-bounce-cost ${id}` });
-    const technique = new RadianceCacheTechnique();
+    const technique = new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid' });
     const ddgi = new DDGITechnique({ volume: { center: manifest.volume.center, size: manifest.volume.size, spacing: manifest.volume.probeSpacing } });
     withTimer(technique, timer);
     withTimer(ddgi, timer);

@@ -8,7 +8,7 @@ The radiance cache is the GI platform's second technique, next to DDGI. It light
 
 It gives indirect diffuse light only. three.js draws direct light, emission and reflections as it always does.
 
-There is no volume to place. In exchange it needs the host's depth, normals and motion every frame, about 1.1 GiB of GPU memory, and a device with more than WebGPU's default limits.
+There is no volume to place. In exchange it needs the host's depth, normals and motion every frame, GPU memory (about 0.2 GiB alone at 1280 × 720, about 1.1 GiB with a DDGI volume stacked under it, when its world cache is the GI-1.2 hash grid), and a device with more than WebGPU's default limits.
 
 It is built from AMD's GI-1.0, as GI-1.2 in [Capsaicin](https://github.com/GPUOpen-LibrariesAndSDKs/Capsaicin) v1.3 ships it (MIT). It isn't a one-to-one port. Capsaicin's errors are fixed, among them:
 
@@ -147,7 +147,7 @@ From the host it asks for rays through the platform's tracer (the scene copy eve
 
 ## Memory
 
-At the default settings the cache holds about **1.1 GiB** of GPU memory at 1280 × 720 (1,124 MiB, of which the world cache is 1,053 MiB). That is Capsaicin's own hash-grid capacity (2^14 buckets × 16 tiles × 85 cells), kept on purpose. The screen probes' share grows with the screen; the world cache's doesn't.
+The default world cache follows the stack (`worldCache: 'auto'`). Over a DDGI volume it is the GI-1.2 hash grid, and the cache holds about **1.1 GiB** of GPU memory at 1280 × 720 (1,124 MiB, of which the world cache is 1,053 MiB). That is Capsaicin's own hash-grid capacity (2^14 buckets × 16 tiles × 85 cells), kept on purpose. With nothing stacked it is SHaRC, 56 MiB in place of the grid. The screen probes' share grows with the screen; the world cache's doesn't.
 
 - `cache.memoryBytes` gives the technique's bytes, and `gi.stats.memory` the platform's total.
 - The world cache's capacity comes from `hashGridCacheNumBuckets`, `hashGridCacheNumTilesPerBucket` and `hashGridCacheTileCellRatio`, read at `prepare`. Only Capsaicin's values are checked.
@@ -179,7 +179,7 @@ Costs below are measured on the RTX 3060 laptop at 1280 × 720, from the design 
 | `secondBounce` | `'auto'` | Where the world cache's second bounce comes from. `'auto'`: from a technique stacked under the cache (`gi.setFallback(cache, ddgi)`) whose shading module answers anywhere in the world, else GI-1.2's own rays. `'gi1-rays'`: always the rays (Capsaicin's way). `'fallback'`: always the stacked technique, with a warning when there is none. With DDGI: every later bounce, about half the world cache's work, faster reaction (register E10). Changing what runs empties the world cache. |
 | `useMultibounce` | `true` | GI-1.2's second bounce. Off: one bounce beyond the probes' hits. The second-bounce buffers (535 MB) stay allocated either way. |
 | `denoiser` | `true` | The image-space GI denoiser (`Gi1Denoiser` from `denoiser`, below). Off shows the raw interpolation, which flickers. |
-| `worldCache` | `'gi1-hash-grid'` | The world cache's backend. `'sharc'` is a variant (below). `'auto'` picks for you at `prepare`: the GI-1.2 grid when a DDGI volume is stacked under the cache (`gi.setFallback(cache, ddgi)`), SHaRC when nothing is. Stack before `prepare`; a change after it keeps the cache that was made and warns once. `cache.worldCacheInUse` says which runs. Read at `prepare`. |
+| `worldCache` | `'auto'` | The world cache's backend. `'auto'` picks at `prepare`: the GI-1.2 grid (`'gi1-hash-grid'`) when a DDGI volume is stacked under the cache (`gi.setFallback(cache, ddgi)`), SHaRC (`'sharc'`, below) when nothing is. Name either one to have it whatever is stacked; the `hashGridCache*`, `cellShading`, `secondBounce`, `cacheFeedback` and `neuralCache` settings are the grid's and do nothing under SHaRC. Stack before `prepare`; a change after it keeps the cache that was made and warns once. `cache.worldCacheInUse` says which runs. Read at `prepare`. |
 | `cellShading` | `'per-hit'` | How cells are lit. `'per-hit'`: every hit draws a light and traces a shadow ray (GI-1.2). `'budgeted'` is a variant (below). |
 | `neuralCache` | `'off'` | `'tail'` is a variant (below). Read at `prepare`. |
 | `ssgi` | `false` | Capsaicin's near-field screen-space GI and bent-normal occlusion. Off because its noise outweighed what it added (Sponza changed 21–27% a frame with one slice). On, the cache also asks for `albedo` and `lighting`, six more screen-sized textures, and `ssgiHistoryFrames` of lag after an occluder moves. Read at `prepare` and fixed at construction. |
@@ -268,7 +268,7 @@ It also turns off, with a warning, with `worldCache: 'sharc'`, with the second b
 
 ## Variants compared
 
-P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-cache-variants.md](../design/radiance-cache-variants.md); DECISIONS 2026-11-28). The default stays the GI-1.2 hash grid with DDGI's bounces when a volume is stacked: it has the smallest bias on every view (3.1% averaged). Budgeted cells (3.4%), SHaRC (5.9%), the neural tail (11.3%), `cacheFeedback` and `useTemporalFeedback` stay opt-in. Don't stack DDGI under SHaRC: SHaRC ignores it. Planned: SHaRC as the default when no volume is stacked (TASKS P6.7), and a smaller grid (P6.8). `RADIANCE_CACHE_VARIANT_PRESETS` sets every toggle of one variant at once.
+P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-cache-variants.md](../design/radiance-cache-variants.md); DECISIONS 2026-11-28). The default is the GI-1.2 hash grid with DDGI's bounces when a volume is stacked: it has the smallest bias on every view (3.1% averaged). With no volume the default is SHaRC (`worldCache: 'auto'`, DECISIONS 2026-11-30): the grid alone reads 23-59% dark in closed rooms, SHaRC 0-12%. Budgeted cells (3.4%), the neural tail (11.3%), `cacheFeedback` and `useTemporalFeedback` stay opt-in. Don't stack DDGI under SHaRC: SHaRC ignores it. Planned: a smaller grid (P6.8). `RADIANCE_CACHE_VARIANT_PRESETS` sets every toggle of one variant at once.
 
 ## Reading results and debug views
 
