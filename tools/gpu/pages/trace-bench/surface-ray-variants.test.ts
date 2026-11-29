@@ -197,7 +197,7 @@ function codeOnly(text: string): string {
 describe('bench walks', () => {
     it("are the production walk line for line once counters are off (so traversal order can't drift)", () => {
         const production = traceModuleWgsl({ group: 0, firstBinding: 0 });
-        for (const [kind, productionName] of [['closest', 'giWalkClosest'], ['any', 'giWalkAny']] as const) {
+        for (const [kind, productionName] of [['closest', 'bvhWalkClosest'], ['any', 'bvhWalkAny']] as const) {
             const copy = benchWalkWgsl({ kind, name: productionName, counters: false, tieBreak: 'none' });
             expect(codeOnly(functionText(copy, productionName))).toBe(codeOnly(functionText(production, productionName)));
         }
@@ -208,7 +208,7 @@ describe('bench walks', () => {
         for (const tieBreak of TIE_BREAKS.filter((entry) => entry !== 'none')) {
             const broken = codeOnly(benchWalkWgsl({ kind: 'closest', name: 'walk', counters: false, tieBreak }));
             expect(broken).not.toBe(plain);
-            expect(broken.replace(/if \(leftEntry < rightEntry \|\| \(leftEntry == rightEntry && [^{]*\) \{/, 'if (leftEntry <= rightEntry) {')).toBe(plain);
+            expect(broken.replace(/if \(leftEntry < rightEntry \|\| \(leftEntry == rightEntry && [^{]*\) \{/, 'if (leftEntry < rightEntry || leftEntry == ray.tMin) {')).toBe(plain);
         }
     });
 
