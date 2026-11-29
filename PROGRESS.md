@@ -5,13 +5,6 @@ Newest entries go at the top. One entry per work session on a task, under 15 lin
 Template:
 
 ```
-## 2026-11-30 · P6.8 (#104) · radiance-cache agent (Fable 5.2)
-Did: `hashGridCacheSize: 'capsaicin' | 'compact'` (packages/cache/src/world-cache/capacity.ts, settings.ts; compare toggle `rcgridsize`). Compact is 131,072 tiles in 2^11 buckets of 64 (`COMPACT_HASH_GRID_CACHE_SIZE`), half of Capsaicin's; Capsaicin's stays the default (Dennis picks). `radiance-cache-overflow` now counts capacities (`VITE_RC_OVERFLOW_CAPACITIES=14x4,11x6`), screen heights (`_SIZES=720,1080`) and scenes (`_SCENES`) over 300 still and 300 moving frames; unset, it is RC3.2's run. `radiance-cache-hash-grid` runs whole at the compact size with `VITE_RC_HASH_GRID_SIZE=compact`; `radiance-cache-cell-cost` with `VITE_RC_CELL_COST_GRID_SIZE=compact`. Docs: DECISIONS 2026-11-30, docs/api/radiance-cache.md (Memory, settings, Limits), NOTES.
-Verified (RTX 3060, Chrome, bench lock, 1k textures): lint, typecheck, test (2,023 pass), verify:packed, examples:build; `radiance-cache-hash-grid` at both sizes, `-overflow`, `-world-cache`, `-viewer` pass.
-Not verified: no picture or accuracy comparison of compact against Capsaicin's size, only counts; GPU time of 64-slot buckets (cell-cost runs queued, numbers go in the PR); the other radiance-cache pages weren't rerun (the default capacity is unchanged); nothing on the Mac or the Intel UHD.
-Numbers: memory 1,025 MiB -> 513 MiB (multibounce), 515 -> 258 without. Refused inserts as a share of hits over 300 moving frames, Capsaicin / compact: Sponza 720p 0.0000% / 0.0006%, Bistro exterior 720p 0.0014% / 0.050%, Sponza 1080p 0.08% / 1.0%, Bistro 1080p 0.40% / 2.7%. Still, 720p: 0 / 0 on both. Full table in DECISIONS.
-Next: Dennis picks the default. A capacity that follows the screen (about 0.1 tile per pixel, 64-slot buckets) is the better fix for 1080p, where Capsaicin's own size refuses inserts; it needs the capacity moved out of `prepare`.
-
 ## YYYY-MM-DD · T0.x · agent (model)
 Did: what changed, with file paths.
 Verified: the command or check, and its result. Say which device and browser.
@@ -27,6 +20,14 @@ Rules:
 - If you learned something that will matter again, add it to `docs/NOTES.md` too.
 
 ---
+
+## 2026-11-30 · P6.8 (#104) · radiance-cache agent (Fable 5.2)
+Did: `hashGridCacheSize: 'capsaicin' | 'compact'` (packages/cache/src/world-cache/capacity.ts, settings.ts; compare toggle `rcgridsize`). Compact is 131,072 tiles in 2^11 buckets of 64 (`COMPACT_HASH_GRID_CACHE_SIZE`), half of Capsaicin's; Capsaicin's stays the default (Dennis picks). `radiance-cache-overflow` now counts capacities (`VITE_RC_OVERFLOW_CAPACITIES=14x4,11x6`), screen heights (`_SIZES=720,1080`) and scenes (`_SCENES`) over 300 still and 300 moving frames; unset, it is RC3.2's run. `radiance-cache-hash-grid` runs whole at the compact size with `VITE_RC_HASH_GRID_SIZE=compact`; `radiance-cache-cell-cost` with `VITE_RC_CELL_COST_GRID_SIZE=compact`. Docs: DECISIONS 2026-11-30, docs/api/radiance-cache.md (Memory, settings, Limits), NOTES.
+Verified (RTX 3060, Chrome, bench lock, 1k textures): lint, typecheck, test (2,023 pass), verify:packed, examples:build; `radiance-cache-hash-grid` at both sizes, `-overflow`, `-world-cache`, `-viewer` pass.
+Not verified: no picture or accuracy comparison of compact against Capsaicin's size, only counts; GPU time of 64-slot buckets (cell-cost runs queued, numbers go in the PR); the other radiance-cache pages weren't rerun (the default capacity is unchanged); nothing on the Mac or the Intel UHD.
+Numbers: memory 1,025 MiB -> 513 MiB (multibounce), 515 -> 258 without. Refused inserts as a share of hits over 300 moving frames, Capsaicin / compact: Sponza 720p 0.0000% / 0.0006%, Bistro exterior 720p 0.0014% / 0.050%, Sponza 1080p 0.08% / 1.0%, Bistro 1080p 0.40% / 2.7%. Still, 720p: 0 / 0 on both. Full table in DECISIONS.
+Next: Dennis picks the default. A capacity that follows the screen (about 0.1 tile per pixel, 64-slot buckets) is the better fix for 1080p, where Capsaicin's own size refuses inserts; it needs the capacity moved out of `prepare`.
+
 
 ## 2026-11-29 · P6.5b: both settings on by default · lead (Opus 5.5)
 Did (branch `cache-reset-defaults`): Dennis picked both on after #91 merged them off. `probeChangeResetAll: true` and `cellChangeResetIndirect: 'replace'` in `DEFAULT_RADIANCE_CACHE_SETTINGS` (`packages/cache/src/settings.ts`), and `'replace'` in `DEFAULT_HASH_GRID_CACHE_OPTIONS` and the hash grid's fallback (`world-cache/capacity.ts`, `hash-grid-cache.ts`). Toggle help (`compare-toggles.ts`), its test, `radiance-cache-switch-off`'s baseline run renamed `both off` (it already pinned both off). DECISIONS 2026-11-29, radiance-cache.md, variants doc, TASKS P6.5b done.
