@@ -1,13 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { RealtimeRadianceCascades } from './RealtimeRadianceCascades.js';
-import { FLOOR_ROUGHNESSES, makePassage, REPLAY_FRAMES, type CameraPose, type EmitterMotion, type LampCue, type PassagePreset } from './scene.ts';
+import { makePassage, REPLAY_FRAMES, type CameraPose, type LampCue } from './scene.ts';
 
 import { makeDoorChamber, type DoorMode } from './door-scene.ts';
 import { createReconstruction, type ReconstructionMode } from './reconstruction.ts';
-import { createNativeAdapter, type RawBackend } from './native-adapter.ts';
+import { createSplitAdapter, type RawBackend } from './split-adapter.ts';
 import { frameTimestamps, receiverMeter } from './measurement.ts';
 
-type View = 'lit' | 'indirect' | 'direct' | 'specular' | 'diffuse';
+type View = 'lit' | 'indirect' | 'direct';
 interface VerifyOptions {
     frames: number;
     frame?: number;
@@ -20,9 +20,13 @@ interface VerifyOptions {
     captureSize?: 'display';
     linearReceiver?: boolean;
     door?: DoorMode;
-    specular?: 'off' | 'on';
-    roughness?: number;
-    motion?: EmitterMotion;
+    /**
+     * Draws each frame as soon as the GPU has finished the one before, without
+     * waiting for the display. At the display's rate a light frame leaves the
+     * GPU idle most of the time and it lowers its clock, so GPU times then
+     * depend on how hard the frame works it (NOTES, "at 60 Hz with a light load").
+     */
+    backToBack?: boolean;
 }
 
 const params = new URLSearchParams(location.search);
@@ -46,41 +50,37 @@ const pose = select('camera');
 const cue = select('cue');
 const backend = select('backend'), scene = select('scene'), door = select('door');
 const resolve = select('resolve'), ratio = select('ratio'), outputSize = select('outputSize');
-const specular = select('specular'), motion = select('motion');
-const roughness = document.querySelector<HTMLInputElement>('#roughness')!;
-const roughnessValue = document.querySelector<HTMLOutputElement>('#roughness-value')!;
-if (params.has('roughness')) roughness.value = params.get('roughness')!;
-const glossy = ['polished', 'roughness', 'reflection-motion'].includes(scene.value);
+// The solver's settings. A solver is created with them, so changing one starts a fresh one.
+const spacing = select('spacing'), probeBudget = select('probes'), levelDistance = select('levelDistance');
+const pixelsPerRay = select('stride'), bounce = select('bounce');
+const solverSettings = [spacing, probeBudget, levelDistance, pixelsPerRay, bounce];
+
+/** The rebuilt solver's passes, in the groups the panel shows. A pass in none of them counts as "other". */
+const PASS_GROUPS: [label: string, has: (pass: string) => boolean][] = [
+    ['trace', pass => pass.includes('/trace/')],
+    ['deposit', pass => pass.endsWith('/deposit')],
+    ['probes and rays', pass => pass.endsWith('/probes') || pass.endsWith('/rays')],
+    ['history and merge', pass => pass.endsWith('/history') || pass.endsWith('/merge')],
+    ['shading', pass => pass.endsWith('/shading')],
+];
+/** Frames of pass times the panel's medians are taken over. */
+const PASS_TIME_FRAMES = 90;
+/** Rendered frames between two readings of the probe counts and pass times. */
+const READOUT_INTERVAL = 30;
+
+function median(values: number[]): number {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted.length ? (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2 : 0;
+}
 const sharpness = document.querySelector<HTMLInputElement>('#sharpness')!;
 if (params.has('sharpness')) sharpness.value = params.get('sharpness')!;
-if (verify && !params.has('backend') && !glossy) backend.value = 'three';
 if (!verify && !params.has('resolve')) resolve.value = 'upscale';
 if (!verify && !params.has('ratio')) ratio.value = '1.5';
 door.closest('label')!.hidden = scene.value !== 'door';
 cue.closest('label')!.hidden = scene.value === 'door';
-const nativeGloss = glossy && backend.value === 'interval';
-for (const option of view.options) {
-    if (option.value === 'specular' || option.value === 'diffuse') option.disabled = !nativeGloss;
-}
-if (view.selectedOptions[0].disabled) view.value = 'lit';
-specular.closest('label')!.hidden = motion.closest('label')!.hidden = !glossy;
-roughness.closest('label')!.hidden = !glossy || scene.value === 'roughness';
-specular.disabled = roughness.disabled = !nativeGloss;
-if (glossy && !nativeGloss) specular.value = 'off';
 if (scene.value === 'door') {
     pose.options[1].text = 'Inspect receiver';
     document.querySelector('#description')!.textContent = 'The shutter closes over a constant amber lamp. Inspect the opposite wall to watch its indirect light fade and return.';
-} else if (glossy) {
-    const moving = scene.value === 'reflection-motion';
-    if (!params.has('motion')) motion.value = moving ? 'sequence' : 'still';
-    if (!params.has('camera') && moving) pose.value = 'receiver';
-    if (!params.has('cue') && moving) cue.value = 'blue';
-    pose.options[1].text = 'Inspect floor';
-    const description = scene.value === 'roughness'
-        ? `Five floor strips share one finish, with roughness ${FLOOR_ROUGHNESSES.join(', ')} from left to right.`
-        : moving ? 'The overhead emitter moves above the fixed camera’s field of view. Watch its reflection travel across the floor.'
-        : 'Follow the gallery rail over polished metal and inspect the broad reflection from its overhead emitter.';
-    document.querySelector('#description')!.textContent = nativeGloss ? description : `${description} The Three.js reference provides diffuse GI only.`;
 }
 const nextFrame = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
 
@@ -113,20 +113,58 @@ async function start() {
     renderer.toneMappingExposure = 1.1;
     const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 40);
     const chamber = scene.value === 'door' ? makeDoorChamber() : null;
-    const passage = chamber ? null : makePassage(scene.value as PassagePreset);
+    const passage = chamber ? null : makePassage();
     const world = chamber ?? passage!;
-    const stride = params.get('stride') === '1' ? 1 : 2;
+    const stride = Number(pixelsPerRay.value);
     const options = {
-        spacing: 0.10, levelDistance: 1.5, levels: 10, maxProbes: 4096,
-        blendingRadius: 2, orientations: false, rayStride: stride, secondary: true,
+        spacing: Number(spacing.value), levelDistance: Number(levelDistance.value), levels: 10, maxProbes: Number(probeBudget.value),
+        // `bounce=off` turns the second bounce off, in the port and in the rebuilt solver.
+        blendingRadius: 2, orientations: false, rayStride: stride, secondary: bounce.value !== 'off',
         qualityDecay: 0.94, quality: 1, adaptiveLOD: false, adaptiveQuality: false, velocity: false,
     };
-    const moving = chamber ? [chamber.door.mesh] : passage?.panel ? [passage.panel] : [];
+    const moving = chamber ? [chamber.door.mesh] : [];
+    if (verify && params.get('lights') === 'off') {
+        // Measuring only: without point lights neither solver traces a shadow ray, so the
+        // difference against a run with them is what the shadow rays and the light sampling cost.
+        const pointLights: THREE.PointLight[] = [];
+        world.scene.traverse(object => { if (object instanceof THREE.PointLight) pointLights.push(object); });
+        for (const light of pointLights) light.removeFromParent();
+    }
     const reference = backend.value === 'three' ? new RealtimeRadianceCascades(options) : null;
+    // Measuring only (`portKernels=1` with a verification request): the port's frame is one
+    // `renderer.compute(array)` call, which three times as one group. Handing three its kernels
+    // one call at a time gives each a timestamp of its own. The kernels, their order and their
+    // inputs are the port's; only the grouping into passes and submits changes.
+    const timePortKernels = verify && reference !== null && timing && params.get('portKernels') === '1';
+    let portKernelUids: [name: string, uid: string][] = [];
+    if (timePortKernels) {
+        type Compute = (nodes: unknown, dispatchSize?: unknown) => unknown;
+        const computeTogether = (renderer.compute as Compute).bind(renderer);
+        const timestampUid = (node: unknown) => (renderer.backend as unknown as { getTimestampUID(node: unknown): string }).getTimestampUID(node);
+        (renderer as unknown as { compute: Compute }).compute = (nodes, dispatchSize) => {
+            const passes = (reference as unknown as { _passes: unknown })._passes;
+            if (nodes !== passes || !Array.isArray(nodes)) return computeTogether(nodes, dispatchSize);
+            for (const kernel of nodes as { name: string }[]) {
+                computeTogether(kernel);
+                portKernelUids.push([kernel.name, timestampUid(kernel)]);
+            }
+            return undefined;
+        };
+    }
     status.textContent = 'Preparing scene and cascade passes…';
     await nextFrame();
     reference?.setScene(renderer,world.scene,moving);
-    const native = reference ? null : await createNativeAdapter(renderer,world.scene,stride,moving,chamber ? 'door' : glossy ? 'glossy' : 'gallery');
+    // The rebuilt solver runs the port's settings, from the same object, so the two arms can be compared.
+    const native = reference ? null : await createSplitAdapter(renderer,world.scene,moving,{
+        spacing: options.spacing, levelDistance: options.levelDistance, levels: options.levels, maxProbes: options.maxProbes,
+        blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride, secondBounce: options.secondary },
+        // Every pass of the rebuilt solver is timed for the panel's readout, and for a measured
+        // verification request that asks with `passes=1`.
+        !verify || params.get('passes') === '1',
+        // Measuring only (`trees=tinybvh` or `trees=objects` with a verification request): the scene's
+        // trees from tinybvh's builder on the CPU, or every mesh as its own tree, against the default
+        // (the GPU's H-PLOC builder, the fixed meshes in one tree).
+        { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined, separateObjects: verify && params.get('trees') === 'objects' });
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;
@@ -153,6 +191,23 @@ async function start() {
     let intervals: number[] = [];
     let lastTime = 0;
     let lastHud = 0;
+    // The panel's readouts: probes alive in each cascade, what each cascade holds, and the last
+    // frames' pass times by group. Read every so often, off the frame.
+    let probeCounts: number[] = [];
+    let probeCapacities: number[] = reference?.capacities ?? [];
+    let passFrames: Record<string, number>[] = [];
+    let readingOut = false;
+
+    async function readOut() {
+        if (reference) {
+            probeCounts = await reference.readStats(renderer);
+            return;
+        }
+        const stats = await native!.readStats();
+        probeCounts = stats.cascades.map(cascade => cascade.probes);
+        probeCapacities = stats.cascades.map(cascade => cascade.capacity);
+        passFrames = [...passFrames, ...await native!.takePassTimings()].slice(-PASS_TIME_FRAMES);
+    }
 
     function timings() {
         if (!referenceTiming || !reference || pendingTiming) return;
@@ -166,9 +221,7 @@ async function start() {
         world.pose(camera, frame, pose.value as CameraPose);
         lamp = world.light(frame, cue.value as LampCue);
         chamber?.door.update(frame,door.value as DoorMode);
-        if (glossy) passage?.updateReflection(frame, motion.value as EmitterMotion, Number(roughness.value));
-        if (native) native.specularEnabled.value = nativeGloss && specular.value === 'on' && view.value !== 'direct' && view.value !== 'diffuse' ? 1 : 0;
-        rc.mode.value = view.value === 'indirect' ? 1 : view.value === 'specular' ? 2 : view.value === 'diffuse' ? 3 : 0;
+        rc.mode.value = view.value === 'indirect' ? 1 : 0;
         rc.intensity.value = view.value === 'direct' ? 0 : 1;
         const sample = !verify && !reference && !samplingQueue && device.features.has('timestamp-query') && renderedFrames % 30 === 0
             ? frameTimestamps(device,1,presentedTexture) : null;
@@ -182,6 +235,29 @@ async function start() {
         }
         renderedFrames++;
         if (readTiming) timings();
+        if (!verify && !readingOut && renderedFrames % READOUT_INTERVAL === 0) {
+            readingOut = true;
+            void readOut().catch(() => { probeCounts = []; }).finally(() => { readingOut = false; });
+        }
+    }
+    /** The panel's lines about probes and pass times. */
+    function readouts(): string {
+        const lanes = Math.ceil(reconstruction.renderWidth / stride) * Math.ceil(reconstruction.renderHeight / stride);
+        const lines = [`Rays ${(lanes * (options.secondary ? 2 : 1)).toLocaleString('en')} a frame${options.secondary ? ', half from the bounce' : ''}`];
+        if (probeCounts.length) {
+            lines.push(`Probes ${probeCounts.map(count => count.toLocaleString('en')).join(' / ')}`,
+                `   of ${probeCapacities.map(count => count.toLocaleString('en')).join(' / ')}${probeCounts.some((count, n) => count >= probeCapacities[n]) ? ' · a cascade is full' : ''}`);
+        }
+        if (passFrames.length) {
+            const groups = [...PASS_GROUPS, ['other', (pass: string) => !PASS_GROUPS.some(([, has]) => has(pass))] as const];
+            const sumOf = (frame: Record<string, number>, has: (pass: string) => boolean) =>
+                Object.entries(frame).reduce((sum, [pass, ms]) => sum + (has(pass) ? ms : 0), 0);
+            // At the display's rate a light frame lets the GPU lower its clock, so these read higher than
+            // the timing page's back-to-back numbers (NOTES).
+            lines.push(`Solver passes ${median(passFrames.map(frame => sumOf(frame, () => true))).toFixed(2)} ms of GPU at this frame rate`,
+                ...groups.map(([label, has]) => `   ${label} ${median(passFrames.map(frame => sumOf(frame, has))).toFixed(2)}`));
+        }
+        return lines.join('\n');
     }
     function hud() {
         play.textContent = playing ? 'Pause' : 'Play';
@@ -189,10 +265,22 @@ async function start() {
         const value = reference ? computeMs : queueMs;
         const ms = value === null ? '—' : `${value.toFixed(2)} ms`;
         status.textContent = `Frame ${frame} / ${REPLAY_FRAMES - 1} · ${lamp} · ${playing ? 'playing' : 'paused'}`;
-        roughnessValue.value = Number(roughness.value).toFixed(2);
-        metrics.textContent = `${reconstruction.renderWidth}×${reconstruction.renderHeight} → ${width}×${height} · 1 ray / ${stride * stride} px\nProbe storage ${(rc.memory / 2 ** 20).toFixed(1)} MiB\n${reference ? 'RC compute' : 'GPU frame span'} ${ms}\nFrame interval ${mean ? mean.toFixed(2) + ' ms' : '—'}`;
+        metrics.textContent = `${reconstruction.renderWidth}×${reconstruction.renderHeight} → ${width}×${height} · 1 ray / ${stride * stride} px\nSolver storage ${(rc.memory / 2 ** 20).toFixed(1)} MiB\n${reference ? 'RC compute' : 'GPU frame span'} ${ms}\nFrame interval ${mean ? mean.toFixed(2) + ' ms' : '—'}\n${readouts()}`;
     }
     function advance() { frame = (frame + 1) % REPLAY_FRAMES; }
+    /**
+     * Starts a new frame of three's by hand, for frames drawn back to back.
+     * three starts one only from its animation loop, once a display refresh,
+     * and its node graph redraws a texture once per frame of its own: without
+     * this, the image the upscaler reads (and the solver's update inside it)
+     * ran once or twice in 120 back-to-back draws (SRC.5c). This is what the
+     * loop itself does at a refresh (`Animation.js` in three r187).
+     */
+    function tickThreeFrame() {
+        const three = renderer as unknown as { _nodes: { nodeFrame: { update(): void; frameId: number } }; info: { frame: number } };
+        three._nodes.nodeFrame.update();
+        three.info.frame = three._nodes.nodeFrame.frameId;
+    }
     function stopClock() { playing = false; lastTime = 0; intervals = []; }
     play.onclick = () => {
         if (playing) stopClock();
@@ -202,25 +290,15 @@ async function start() {
     step.onclick = () => { stopClock(); advance(); draw(); hud(); };
     replay.onclick = () => {
         const url = new URL(location.href);
-        for (const control of [view, pose, cue,backend,scene,door,resolve,ratio,sharpness,outputSize,specular,motion,roughness]) url.searchParams.set(control.id, control.value);
+        for (const control of [view, pose, cue,backend,scene,door,resolve,ratio,sharpness,outputSize, ...solverSettings]) url.searchParams.set(control.id, control.value);
         history.replaceState(null, '', url);
         // A new addon starts with empty probes, ray sequence and history. Keep inspection settings.
         location.reload();
     };
-    scene.onchange = () => {
-        const moving = scene.value === 'reflection-motion';
-        motion.value = moving ? 'sequence' : 'still';
-        pose.value = moving ? 'receiver' : 'rail';
-        cue.value = moving ? 'blue' : 'sequence';
-        replay.click();
-    };
-    backend.onchange = () => {
-        if (glossy && backend.value === 'interval') specular.value = 'on';
-        replay.click();
-    };
+    scene.onchange = backend.onchange = () => replay.click();
+    for (const control of solverSettings) control.onchange = () => replay.click();
     const inspect = () => { reconstruction.resetHistory(); draw(); hud(); };
-    for (const control of [pose,cue,view,door,specular,motion]) control.onchange = inspect;
-    roughness.oninput = inspect;
+    for (const control of [pose,cue,view,door]) control.onchange = inspect;
     function reconfigure() { resize(); draw(); hud(); }
     for (const control of [resolve,ratio,outputSize]) control.onchange = reconfigure;
     sharpness.oninput = reconfigure;
@@ -245,29 +323,20 @@ async function start() {
             async render(request: VerifyOptions) {
                 stopClock();
                 if (!Number.isInteger(request.frames) || request.frames < 1) throw new RangeError('frames must be a positive integer');
-                if ((request.view === 'specular' || request.view === 'diffuse' || request.specular === 'on') && !nativeGloss) {
-                    throw new Error('Rough specular requires a polished-floor scene and the native WebGPU solver.');
-                }
-                if (request.roughness !== undefined && (!Number.isFinite(request.roughness) || request.roughness < 0 || request.roughness > 1 || scene.value === 'roughness')) {
-                    throw new RangeError('Use roughness in [0, 1] on a single-finish floor.');
-                }
                 if (request.frame !== undefined) frame = ((Math.trunc(request.frame) % REPLAY_FRAMES) + REPLAY_FRAMES) % REPLAY_FRAMES;
                 if ((request.camera && request.camera !== pose.value) || (request.view && request.view !== view.value)
-                    || (request.cue && request.cue !== cue.value) || (request.specular && request.specular !== specular.value)
-                    || (request.roughness !== undefined && request.roughness !== Number(roughness.value))
-                    || (request.motion && request.motion !== motion.value)) reconstruction.resetHistory();
+                    || (request.cue && request.cue !== cue.value)) reconstruction.resetHistory();
                 if (request.door) door.value = request.door;
                 if (request.view) view.value = request.view;
                 if (request.camera) pose.value = request.camera;
                 if (request.cue) cue.value = request.cue;
-                if (request.specular) specular.value = request.specular;
-                if (request.motion) motion.value = request.motion;
-                if (request.roughness !== undefined) roughness.value = String(request.roughness);
                 const measured = request.measure === true;
                 if (measured && request.frames > 120) throw new RangeError('timestamp windows are limited to 120 frames');
                 const frameIntervalsMs: number[] = [];
                 const queryIds: string[] = [];
-                const peakProbes = reference?.capacities.map(() => 0) ?? [];
+                // Probes alive in each cascade at their fullest, and what each cascade can hold.
+                const peakProbes: number[] = [];
+                let capacities: number[] = reference?.capacities ?? [];
                 const linearReceiver = [];
                 const gpu = measured && device.features.has('timestamp-query') ? frameTimestamps(device,request.frames,presentedTexture) : null;
                 let previousTick: number | null = null;
@@ -276,17 +345,52 @@ async function start() {
                     // Start with empty pools, including queries queued during asynchronous warm-up reads.
                     await pendingTiming;
                     await drainTimers();
+                    // Drop the pass times of the frames before the measured ones.
+                    await native?.takePassTimings();
+                }
+                const untimedBefore = native?.untimedFrames ?? 0;
+                // With `portKernels=1`: each measured frame's kernel timestamps, then their times by kernel name.
+                const kernelFrames: [name: string, uid: string][][] = [];
+                const portKernelMs: Record<string, number>[] = [];
+                let untimedPortKernels = 0;
+                portKernelUids = [];
+                // three's compute pool holds 1,024 passes and forgets every time when it is read, so the
+                // kernels' times are read every few frames (the port runs up to 35 kernels a frame).
+                async function readPortKernels() {
+                    if (!kernelFrames.length) return;
+                    await renderer.resolveTimestampsAsync('compute');
+                    const pool = (renderer.backend as unknown as { timestampQueryPool: { compute?: { timestamps: Map<string, number> } } }).timestampQueryPool.compute;
+                    for (const kernels of kernelFrames.splice(0)) {
+                        const byName: Record<string, number> = {};
+                        for (const [name, uid] of kernels) {
+                            const ms = pool?.timestamps.get(uid);
+                            if (ms === undefined || !Number.isFinite(ms)) untimedPortKernels++;
+                            else byName[name] = (byName[name] ?? 0) + ms;
+                        }
+                        portKernelMs.push(byName);
+                    }
                 }
                 for (let i = 0; i < request.frames; i++) {
-                    const tick = await nextFrame();
+                    let tick: number;
+                    if (request.backToBack) {
+                        await device.queue.onSubmittedWorkDone();
+                        tickThreeFrame();
+                        tick = performance.now();
+                    } else {
+                        tick = await nextFrame();
+                    }
                     firstTick ??= tick;
                     if (measured && previousTick !== null) frameIntervalsMs.push(tick - previousTick);
                     previousTick = tick;
                     if (request.advance !== false && (request.frame === undefined || i > 0)) advance();
+                    if (measured) await native?.waitForPassTimer();
                     gpu?.begin(i);
                     draw(!measured);
                     gpu?.end(i);
-                    if (measured && referenceTiming) {
+                    if (measured && timePortKernels) {
+                        kernelFrames.push(portKernelUids.splice(0));
+                        if (kernelFrames.length === 16) await readPortKernels();
+                    } else if (measured && referenceTiming) {
                         // Same identifier used by the pinned addon's readGPUTime(). Resolve all frames in one batch.
                         const uid = (rc as unknown as { _timestampUID: string | null })._timestampUID;
                         if (uid !== null) queryIds.push(uid);
@@ -298,15 +402,25 @@ async function start() {
                         if (capture.height !== h) capture.height = h;
                         ctx.drawImage(renderer.domElement, 0, 0, w, h);
                     }
-                    if (request.linearReceiver && chamber && meter) {
-                        linearReceiver.push({ luma: await meter.sample(rc.getCompositeNode()), elapsedMs: tick - firstTick, doorOpenness: chamber.door.openness });
+                    if (request.linearReceiver && meter) {
+                        // The gallery has no shutter: its receiver is always open.
+                        linearReceiver.push({ luma: await meter.sample(rc.getCompositeNode()), elapsedMs: tick - firstTick, doorOpenness: chamber?.door.openness ?? 1 });
                     }
-                    if (request.occupancy && reference) {
-                        const counts = await reference.readStats(renderer);
-                        for (let n = 0; n < counts.length; n++) peakProbes[n] = Math.max(peakProbes[n], counts[n]);
+                    if (request.occupancy) {
+                        let counts: number[];
+                        if (reference) {
+                            counts = await reference.readStats(renderer);
+                        } else {
+                            const stats = await native!.readStats();
+                            counts = stats.cascades.map(cascade => cascade.probes);
+                            capacities = stats.cascades.map(cascade => cascade.capacity);
+                        }
+                        for (let n = 0; n < counts.length; n++) peakProbes[n] = Math.max(peakProbes[n] ?? 0, counts[n]);
                     }
                 }
                 const gpuFrameMs = gpu ? await gpu.finish() : [];
+                await readPortKernels();
+                const passMs = measured && native ? await native.takePassTimings() : [];
                 const gpuComputeMs: number[] = [];
                 if (measured && referenceTiming) {
                     await drainTimers();
@@ -320,21 +434,19 @@ async function start() {
                 }
                 hud();
                 return {
-                    backend: reference ? 'three' : 'interval', linearReceiver,
-                    reflection: glossy ? {
-                        enabled: nativeGloss && specular.value === 'on', gathered: native?.specularEnabled.value === 1,
-                        roughness: scene.value === 'roughness' ? [...FLOOR_ROUGHNESSES] : Number(roughness.value),
-                        motion: motion.value, ...passage?.reflectionState(camera),
-                    } : null,
+                    backend: reference ? 'three' : backend.value, linearReceiver,
+                    secondBounce: options.secondary,
                     reconstruction: { mode:resolve.value,ready:reconstruction.ready,displayWidth:width,displayHeight:height,
                         renderWidth:reconstruction.renderWidth,renderHeight:reconstruction.renderHeight,updates:reconstruction.updates,
                         historyResets:reconstruction.historyResets,jitterX:reconstruction.jitterX,jitterY:reconstruction.jitterY },
                     pixels: ctx.getImageData(0, 0, capture.width, capture.height).data, width:capture.width, height:capture.height, frame, renderedFrames, computeMs,
-                    occupancy: request.occupancy && reference ? { peakProbes, capacities: reference.capacities, probeBytes: rc.memory } : undefined,
+                    // `treesBuiltBy`: the rebuilt solver's ray tracing trees by builder; the port builds its own.
+                    occupancy: request.occupancy ? { peakProbes, capacities, probeBytes: rc.memory, treesBuiltBy: native?.treesBuiltBy } : undefined,
                     measurement: measured ? {
                         // Query-pool objects exist only after Three has instrumented a pass.
                         threeTimestampPools: Object.values((renderer.backend as unknown as { timestampQueryPool: Record<string, unknown> }).timestampQueryPool).filter(Boolean).length,
-                        frameIntervalsMs, gpuFrameMs, gpuComputeMs, timestampSupported: timing, renderWidth: reconstruction.renderWidth, renderHeight: reconstruction.renderHeight,
+                        frameIntervalsMs, gpuFrameMs, gpuComputeMs, passMs, untimedFrames: (native?.untimedFrames ?? 0) - untimedBefore,
+                        portKernelMs, untimedPortKernels, timestampSupported: timing, renderWidth: reconstruction.renderWidth, renderHeight: reconstruction.renderHeight,
                         stride, probeBytes: rc.memory, hitScratchBytes: rc.hitScratchBytes,
                     } : undefined,
                 };

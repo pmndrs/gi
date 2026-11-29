@@ -1,0 +1,4 @@
+{
+    "description": "SRC.4 step 1.7: the whole Split RC solver (`SplitRadianceCascades`) with the real ray tracer, on scenes with a known answer. Inside a closed box that glows the same everywhere every pixel gets that light, whatever cascade each ray's hit lands in; under an open sky every pixel gets the sky; under a glowing ceiling that covers half the sky each pixel gets the share of the ceiling it sees. Also a screen resize, a reset, and the memory report.",
+    "timeoutMs": 180000
+}
