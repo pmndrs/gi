@@ -394,6 +394,8 @@ async function outsideVolumeCheck(context: ThreePageContext): Promise<{ match: M
     scene.threeGI.dispose();
     scene.platform.dispose();
     return { match: stats, report };
+}
+
 /** Case 6 (file comment): the composite behind a blended card that writes no depth, against GI per fragment. */
 async function noDepthCardCheck(context: ThreePageContext): Promise<MatchStatistics> {
     const scene = await loadCompositeScene(context.device, 'cornell-box-point', { ...SHOT_SIZE, giFrames: GI_FRAMES, probesPerFrame: PROBES_PER_FRAME, log: context.log });
