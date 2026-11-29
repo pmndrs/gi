@@ -1,5 +1,7 @@
 # Tracing design (T0.10 spike)
 
+> **2026-11-29:** the walk this note designs is now `@pmndrs/bvh`'s (`traceModuleWgsl`; sibling migration step C, pmndrs/gi#97). gi keeps the contract on top of it (`GiRay`, `GiHit`, `giTraceClosest`, `giTraceAny`, in `platform/trace/wgsl.ts`) and its material test as the walk's triangle filter. The WGSL names below (`GiBvhNode`, `giWalkClosest` and the like) are the package's `Bvh*` / `bvh*` names today; the layout and the measurements still hold. Two rules differ from what is written here: the closest-hit tie rule and a hit exactly at `tMax` (DECISIONS 2026-11-29).
+
 Status: **design for the spike.** The spike builds this, measures it against three-mesh-bvh, and the decision goes in `docs/DECISIONS.md`. Plain-language summary first, then details.
 
 ## In one paragraph
