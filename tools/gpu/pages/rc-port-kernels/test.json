@@ -1,0 +1,5 @@
+{
+    "description": "GPU time of every kernel of the Three.js port beside every pass of the rebuilt Split RC solver, on the gallery's moving rail, back to back, with the second bounce on and off, and with the point lights removed. Measures; asserts only that every frame and kernel was timed.",
+    "manual": true,
+    "timeoutMs": 1500000
+}

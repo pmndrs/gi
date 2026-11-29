@@ -19,6 +19,18 @@ describe('url state', () => {
         expect(serializeUrlState({ ...DEFAULT_URL_STATE, rcCompare: { probeBlend: 'running-mean' } })).toBe('');
     });
 
+    it("keeps Split RC's technique and settings through a link, and doesn't take them for scene settings", () => {
+        const state = parseUrlState('?technique=split-rc&wipe=split-rc,ddgi&splitspacing=0.125&splitprobes=8192&splitreach=8&splitlevels=12&splitstride=2&splitbounce=1');
+        expect(state.technique).toBe('split-rc');
+        expect(state.wipe).toEqual(['split-rc', 'ddgi']);
+        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true });
+        expect(state.sceneSettings).toEqual({});
+        expect(parseUrlState(`?${serializeUrlState(state)}`)).toEqual(state);
+        // The defaults write nothing; values outside the panel's choices fall back to them.
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE })).toBe('');
+        expect(parseUrlState('?splitspacing=0.07&splitprobes=-1&splitstride=9&splitbounce=yes').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+    });
+
     it('reads the documented parameters', () => {
         const state = parseUrlState('?scene=sponza&camera=2&technique=vxgi&gi=only&wipe=lpg,vxgi&split=0.25&ev=-1.5&tone=agx&nav=fly&upscale=quality');
         expect(state).toMatchObject({
