@@ -3,6 +3,10 @@
  * A reserved word used as a name (`active` broke the B1a refit; `active` and
  * `target` broke the B1 kernels), or a function with the same name as a
  * module-scope variable (WGSL has one namespace for both).
+ *
+ * It came from the frozen BVH copy (`packages/bvh/src/wgsl-names.ts`) with the
+ * scan, when gi moved onto the published `@pmndrs/bvh`, which doesn't export
+ * it (pmndrs/gi#63; docs/plans/sibling-migration.md §3, item 3).
  */
 
 // WGSL's reserved words (WGSL spec, "Reserved Words").

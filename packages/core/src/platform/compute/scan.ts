@@ -1,6 +1,6 @@
 /**
- * Exclusive prefix sum of a `u32` array on the GPU: reduce, then scan
- * (docs/design/bvh-framework.md, "Sort and scan"). Three dispatches:
+ * Exclusive prefix sum of a `u32` array on the GPU: reduce, then scan. Three
+ * dispatches:
  *
  * 1. `scanReduce`, one workgroup per tile of {@link SCAN_TILE_ITEMS}: the
  *    tile's sum.
@@ -14,22 +14,24 @@
  * between workgroups, so a decoupled look-back could hang); the dispatch
  * boundaries do the synchronising. Inside a workgroup the work is done with
  * subgroup operations, or with the declared fallback in workgroup memory on
- * devices without `subgroups` (gpu-workgroup-scan.ts).
+ * devices without `subgroups` (workgroup-scan.ts).
  *
  * **One scan, several uses.** What the scan reads and what it does with each
  * prefix is a {@link ScanIo}: a few lines of WGSL with the data bindings and
- * three functions. The default, {@link IN_PLACE_SCAN_IO}, scans `scanData` in
- * place and leaves the grand total after the last tile sum; the LBVH and
- * H-PLOC builders number the nodes they keep with it, and the radix sort
- * scans its digit offsets. The platform's GPU utilities
- * (packages/core/src/platform/compute) use the same kernels with their
- * own ios: a scan into another buffer, and stream compaction, whose store
- * writes each kept item's index at its prefix.
+ * three functions. The platform's utilities (gpu-compute.ts) give it three
+ * (./wgsl.ts): a scan into another buffer, a scan in place, and stream
+ * compaction, whose store writes each kept item's index at its prefix.
+ *
+ * **Where it came from.** The frozen BVH copy's `gpu-scan.ts`, with the
+ * radiance cache's `ScanIo` changes (RC1.3), moved here when gi moved onto the
+ * published `@pmndrs/bvh` (pmndrs/gi#63, docs/plans/sibling-migration.md §3,
+ * item 3). The BVH package keeps its own scan, internal and subgroups-only, for
+ * its builders. This one is gi's.
  */
 
-import { dispatchWorkgroups2d, SCAN_WORKGROUP_SIZE, WORKGROUP_INDEX_WGSL, workgroupScanWgsl, type ScanReduction } from './gpu-workgroup-scan.ts';
+import { dispatchWorkgroups2d, SCAN_WORKGROUP_SIZE, WORKGROUP_INDEX_WGSL, workgroupScanWgsl, type ScanReduction } from './workgroup-scan.ts';
 
-export type { ScanReduction } from './gpu-workgroup-scan.ts';
+export type { ScanReduction } from './workgroup-scan.ts';
 
 /** Items each thread sums or scans, one after another, in a tile. */
 const ITEMS_PER_THREAD = 8;
@@ -84,7 +86,7 @@ export function scanParams(count: number): Uint32Array<ArrayBuffer> {
  *
  * `scanStore` runs after every `scanLoad` of the same thread's items, so an
  * io may overwrite its input in place. The io's names must not collide with
- * the scan's (`scan...`; checked by gpu-wgsl.test.ts for the ios here).
+ * the scan's (`scan...`; compute.test.ts checks the platform's ios).
  */
 export interface ScanIo {
     /** Shown in pipeline labels. */
@@ -92,37 +94,16 @@ export interface ScanIo {
     readonly wgsl: string;
 }
 
-/** The default io: `scanData` (binding 2) scanned in place, the grand total after the last tile sum. */
-export const IN_PLACE_SCAN_IO: ScanIo = {
-    name: 'in place',
-    wgsl: /* wgsl */ `
-@group(0) @binding(${SCAN_IO_FIRST_BINDING}) var<storage, read_write> scanData: array<u32>;
-
-fn scanLoad(at: u32) -> u32 {
-    return scanData[at];
-}
-
-fn scanStore(at: u32, value: u32, prefix: u32) {
-    scanData[at] = prefix;
-}
-
-// The grand total goes after the last tile sum.
-fn scanStoreTotal(total: u32) {
-    scanTileSums[scanParams.tileCount] = total;
-}
-`,
-};
-
-/** Which path the kernels take and what they read and write. Defaults: subgroups, {@link IN_PLACE_SCAN_IO}. */
+/** Which path the kernels take (default subgroups) and what they read and write. */
 export interface ScanKernelOptions {
     readonly reduction?: ScanReduction;
-    readonly io?: ScanIo;
+    readonly io: ScanIo;
 }
 
 /** WGSL of the three scan kernels. With `subgroups` (the default) the device needs that feature. */
-export function scanWgsl(options: ScanKernelOptions = {}): string {
+export function scanWgsl(options: ScanKernelOptions): string {
     const reduction = options.reduction ?? 'subgroups';
-    const io = options.io ?? IN_PLACE_SCAN_IO;
+    const io = options.io;
     const enable = reduction === 'subgroups' ? 'enable subgroups;\n' : '';
     return /* wgsl */ `${enable}
 struct ScanParams {
@@ -240,62 +221,27 @@ fn ${SCAN_ENTRY_POINTS.downsweep}(
 `;
 }
 
-/** The scan's three pipelines, compiled once and shared by every scan on a device. */
+/** The scan's three pipelines, compiled once and shared by every scan with the same io on a device. */
 export interface ScanPipelines {
     readonly reduce: GPUComputePipeline;
     readonly tileSums: GPUComputePipeline;
     readonly downsweep: GPUComputePipeline;
 }
 
-/**
- * Compiles the three kernels. `layout` defaults to `'auto'` (one layout per
- * pipeline, which {@link createScanBindGroups} expects); an io whose kernels
- * don't all use the same bindings should pass one explicit layout instead.
- */
-export async function createScanPipelines(device: GPUDevice, label: string, options: ScanKernelOptions & { readonly layout?: GPUPipelineLayout } = {}): Promise<ScanPipelines> {
+/** Compiles the three kernels with one explicit layout, so one bind group serves all three. */
+export async function createScanPipelines(device: GPUDevice, label: string, options: ScanKernelOptions & { readonly layout: GPUPipelineLayout }): Promise<ScanPipelines> {
     const module = device.createShaderModule({ label: `${label} scan`, code: scanWgsl(options) });
-    const layout = options.layout ?? 'auto';
-    const pipeline = (entryPoint: string) => device.createComputePipelineAsync({ label: `${label} ${entryPoint}`, layout, compute: { module, entryPoint } });
+    const pipeline = (entryPoint: string) => device.createComputePipelineAsync({ label: `${label} ${entryPoint}`, layout: options.layout, compute: { module, entryPoint } });
     const [reduce, tileSums, downsweep] = await Promise.all([pipeline(SCAN_ENTRY_POINTS.reduce), pipeline(SCAN_ENTRY_POINTS.acrossTiles), pipeline(SCAN_ENTRY_POINTS.downsweep)]);
     return { reduce, tileSums, downsweep };
 }
 
-/** Where one in-place scan reads and writes: the data, its tile sums, and its `ScanParams` (at a 256-byte aligned offset). */
-export interface ScanBinding {
-    readonly data: GPUBufferBinding;
-    readonly tileSums: GPUBufferBinding;
-    readonly params: GPUBufferBinding;
-    /** Items to scan; the same number as in the params. */
-    readonly count: number;
-}
-
-/** Bind groups for one scan, made once per buffer set and reused. */
+/** Bind groups for one scan, one per kernel (they may be the same group), and the item count. */
 export interface ScanBindGroups {
     readonly reduce: GPUBindGroup;
     readonly tileSums: GPUBindGroup;
     readonly downsweep: GPUBindGroup;
     readonly count: number;
-}
-
-/** Bind groups for an in-place scan ({@link IN_PLACE_SCAN_IO}) on pipelines with `'auto'` layouts. */
-export function createScanBindGroups(device: GPUDevice, pipelines: ScanPipelines, binding: ScanBinding, label: string): ScanBindGroups {
-    // 'auto' layouts are per pipeline, so each kernel gets its own bind group over the same buffers.
-    const group = (pipeline: GPUComputePipeline) =>
-        device.createBindGroup({
-            label,
-            layout: pipeline.getBindGroupLayout(0),
-            entries: [
-                { binding: SCAN_BINDING.tileSums, resource: binding.tileSums },
-                { binding: SCAN_BINDING.params, resource: binding.params },
-                { binding: SCAN_IO_FIRST_BINDING, resource: binding.data },
-            ],
-        });
-    return {
-        reduce: group(pipelines.reduce),
-        tileSums: group(pipelines.tileSums),
-        downsweep: group(pipelines.downsweep),
-        count: binding.count,
-    };
 }
 
 /**

@@ -1,6 +1,11 @@
 /**
- * A workgroup-wide exclusive prefix sum built on subgroup operations, shared by
- * the GPU scan (gpu-scan.ts) and the radix sort (gpu-radix-sort.ts).
+ * A workgroup-wide exclusive prefix sum built on subgroup operations, used by
+ * the platform's scan (scan.ts). It came from the frozen BVH copy
+ * (`packages/bvh/src/gpu-workgroup-scan.ts`) with the scan, when gi moved onto
+ * the published `@pmndrs/bvh` (pmndrs/gi#63): the BVH package's own scan is
+ * internal and subgroups-only, and its declared no-subgroups fallback is
+ * tinybvh, so it never needs the workgroup-memory path below. This is gi's
+ * code now (docs/plans/sibling-migration.md §3, item 3).
  *
  * **Order without assumptions.** A prefix sum needs an order of the threads,
  * and the obvious one, `local_invocation_index`, says nothing about which
@@ -20,8 +25,8 @@
  * prefix and `subgroupAdd` the subgroup's total. The elected lane stores the
  * total in its slot; after a barrier, one thread per word turns the slot totals
  * into exclusive prefixes (a short serial walk: at most 64 slots); after a
- * second barrier every thread adds its slot's prefix. Several words are scanned
- * at once, which the radix sort uses for its digit counts packed two to a word.
+ * second barrier every thread adds its slot's prefix. Several words can be
+ * scanned at once.
  *
  * **The declared fallback without subgroups** (DECISIONS 2026-11-04: subgroups
  * first, one fallback): the same three names, `ScanOrder`, `scanTakeOrder` and
@@ -29,8 +34,7 @@
  * `local_invocation_index` (no lanes are involved, so nothing about them is
  * assumed), and each word is scanned by a Hillis-Steele scan over the
  * workgroup's threads. A kernel written against these names runs on either
- * path unchanged; the platform's GPU utilities use it on devices without
- * `subgroups` (packages/core/src/platform/compute).
+ * path unchanged.
  */
 
 /** How a workgroup combines its threads' values: subgroup operations first, or the declared fallback in workgroup memory. */
@@ -60,7 +64,7 @@ export function workgroupScanWgsl(words: number, reduction: ScanReduction = 'sub
 
 function subgroupScanWgsl(words: number): string {
     return /* wgsl */ `
-// ---- Workgroup scan in subgroup order (gpu-workgroup-scan.ts) ----------------
+// ---- Workgroup scan in subgroup order (workgroup-scan.ts) ----------------
 
 const SCAN_WORDS: u32 = ${words}u;
 const SCAN_MAX_SUBGROUPS: u32 = ${MAX_SUBGROUPS_PER_WORKGROUP}u;
@@ -126,7 +130,7 @@ fn scanExclusive(values: array<u32, SCAN_WORDS>, order: ScanOrder, localIndex: u
 
 function workgroupMemoryScanWgsl(words: number): string {
     return /* wgsl */ `
-// ---- Workgroup scan in workgroup memory, the fallback without subgroups (gpu-workgroup-scan.ts) ----
+// ---- Workgroup scan in workgroup memory, the fallback without subgroups (workgroup-scan.ts) ----
 
 const SCAN_WORDS: u32 = ${words}u;
 const SCAN_THREADS: u32 = ${SCAN_WORKGROUP_SIZE}u;
