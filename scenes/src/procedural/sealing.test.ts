@@ -23,6 +23,7 @@ import { buildDarkRoom, DARK_ROOM_SIZE_M } from './dark-room';
 import { buildEmissiveRoom, EMISSIVE_ROOM_SIZE_M } from './emissive-room';
 import { buildFurnaceRoom, FURNACE_SIZE_M } from './furnace-room';
 import { SceneBuilder } from './geometry';
+import { buildGlossRoom, GLOSS_ROOM_SIZE_M } from './gloss-room';
 import { buildThinWall, THIN_WALL_THICKNESS_M } from './thin-wall';
 import {
     buildClosedDoor,
@@ -221,6 +222,13 @@ describe('sealing', () => {
         const scene = buildEmissiveRoom();
         for (const origin of [[3, 1.4, 2.4], [0.3, 2.5, 0.3], [5.7, 0.2, 4.4]] as Vec[]) {
             expectContained(scene, origin, seams, () => true, 'emissive room');
+        }
+    });
+
+    it('gloss room: no ray leaves, including rays along every seam', () => {
+        const seams = boxEdgePoints([0, 0, 0], GLOSS_ROOM_SIZE_M);
+        for (const origin of [[3, 1.7, 1.3], [5.5, 2.6, 6.5], [0.6, 0.3, 0.6]] as Vec[]) {
+            expectContained(buildGlossRoom(), origin, seams, () => true, 'gloss room');
         }
     });
 

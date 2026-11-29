@@ -1,0 +1,50 @@
+{
+    "id": "gloss-room",
+    "title": "Room with a polished floor",
+    "description": "One closed room with a hanging lamp, a mirror on the far wall, a matte terracotta wall and a few boxes, one behind the first camera; the X1 example polishes the floor and the mirror, for GI and reflections together.",
+    "tags": ["interior", "reflections"],
+    "units": "meters",
+    "upAxis": "y",
+    "parts": [
+        { "kind": "procedural", "builder": "gloss-room" }
+    ],
+    "cameras": [
+        { "name": "from-the-door", "position": [3.0, 1.7, 1.3], "target": [3.1, 0.4, 4.8], "fovYDeg": 65 },
+        { "name": "at-the-mirror", "position": [4.6, 1.5, 2.2], "target": [3.0, 1.3, 7.0], "fovYDeg": 65 }
+    ],
+    "lights": [
+        { "type": "point", "label": "lamp", "color": [1, 0.92, 0.8], "intensity": 14, "position": [1.8, 2.5, 3.2], "range": 0 }
+    ],
+    "motions": [
+        {
+            "id": "light-sweep",
+            "label": "lamp sweeps at 1 m/s and back",
+            "target": "light:lamp",
+            "loop": true,
+            "keyframes": [
+                { "t": 0, "position": [1.0, 2.3, 3.2] },
+                { "t": 3, "position": [4.0, 2.3, 3.2] },
+                { "t": 6, "position": [1.0, 2.3, 3.2] }
+            ]
+        },
+        {
+            "id": "light-step",
+            "label": "lamp jumps every 3 s",
+            "target": "light:lamp",
+            "interpolation": "step",
+            "loop": true,
+            "keyframes": [
+                { "t": 0, "position": [1.0, 2.3, 3.2] },
+                { "t": 3, "position": [4.0, 2.3, 3.2] },
+                { "t": 6, "position": [1.0, 2.3, 3.2] }
+            ]
+        }
+    ],
+    "environment": { "type": "none" },
+    "volume": { "center": [3.0, 1.5, 3.5], "size": [6.4, 3.4, 7.4], "probeSpacing": 0.5 },
+    "nativeCapable": false,
+    "referenceCube": { "position": [1.2, 0.5, 2.0] },
+    "credits": [
+        { "asset": null, "license": "MIT", "attribution": "MIT, this repo." }
+    ]
+}
