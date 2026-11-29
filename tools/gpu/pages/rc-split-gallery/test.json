@@ -1,0 +1,5 @@
+{
+    "description": "SRC.4 step 1.7: the gallery and the door scene run on the rebuilt Split RC solver, and its indirect light is measured against the Three.js arm, with the second bounce off in both and on in both: the receiver's scene-linear brightness on a still view, and how much the image changes from frame to frame. Needs the built examples site (`PAGES_BASE=/gi/ pnpm examples:build`).",
+    "timeoutMs": 600000,
+    "manual": true
+}

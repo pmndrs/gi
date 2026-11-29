@@ -9,6 +9,11 @@ export default defineConfig({
         environment: 'node',
         // A package with no tests yet (the M0 skeleton) is not a failure.
         passWithNoTests: true,
+        // A test's time limit is here to stop a hang, not to measure speed. With vitest's
+        // 5 s default, a different handful of sub-second tests timed out on every run that
+        // shared the CPU with a render or another agent's suite (pmndrs/gi#8). Tests that
+        // need longer still set their own limit; no test's own limit was changed.
+        testTimeout: 30_000,
         // Agent worktrees under .claude/ are full checkouts; without this every
         // one of them runs its own copy of the suite.
         exclude: [

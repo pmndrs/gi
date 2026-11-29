@@ -1,0 +1,4 @@
+{
+    "description": "SRC.4 step 1.4: ray splitting and history. A fixture transport gives every ray a known result; every direction of every probe then holds last frame's sums aged by the rule plus the frame's rays (ray counts exact for a new probe, the rest to a tolerance); a sky miss, a near occluder, hits exactly at each interval's end and rays split by direction land as the paper's section 5 says, in two levels of detail; 65,536 rays into one probe at once lose none; missing probes; three screen sizes; and the default settings on a device with the buffer they need.",
+    "timeoutMs": 180000
+}

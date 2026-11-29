@@ -1,0 +1,109 @@
+/**
+ * Split RC's settings as the viewer exposes them: the ones that trade quality
+ * for speed and memory (docs/radiance-cascades/SPEC.md, "Settings"), the
+ * choices the panel offers, and how a link writes them. The other settings
+ * stay at the solver's defaults.
+ *
+ * No engine imports, so the link's parsing (ui/url-state.ts) stays
+ * unit-tested.
+ */
+
+// The solver's defaults are not part of the published surface; read by path, as the radiance cache's compare toggles are.
+import { DEFAULT_SPLIT_RC_SETTINGS, MAX_LEVEL_SPAN_CELLS, MAX_LEVELS } from '../../../../packages/radiance-cascades/src/settings.ts';
+
+export interface SplitRcViewerSettings {
+    /** Distance between first-cascade probes near the camera, in metres. */
+    spacing: number;
+    /** Most first-cascade probes; each further cascade holds about a third of the one before. */
+    maxProbes: number;
+    /** How far from the camera the finest level of detail reaches, in metres; each level doubles it. */
+    levelDistance: number;
+    /** Levels of detail. Surfaces beyond the last get no light. */
+    levels: number;
+    /** Pixels along each side of the block that traces one ray a frame (1 is one ray a pixel). */
+    rayStride: number;
+    /** Light that bounced more than once; doubles the rays traced. */
+    secondBounce: boolean;
+}
+
+export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
+    spacing: DEFAULT_SPLIT_RC_SETTINGS.spacing,
+    maxProbes: DEFAULT_SPLIT_RC_SETTINGS.maxProbes,
+    levelDistance: DEFAULT_SPLIT_RC_SETTINGS.levelDistance,
+    levels: DEFAULT_SPLIT_RC_SETTINGS.levels,
+    rayStride: 1,
+    // On, as the technique's default is: scenes lit by emitters need it (DECISIONS 2026-11-28).
+    secondBounce: true,
+};
+
+/** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
+export const SPLIT_RC_SPACING_CHOICES = [0.03125, 0.0625, 0.125, 0.25, 0.5] as const;
+export const SPLIT_RC_PROBE_CHOICES = [4096, 8192, 16384, 32768, 65536, 131072] as const;
+export const SPLIT_RC_LEVEL_DISTANCE_CHOICES = [1, 2, 4, 8, 16] as const;
+export const SPLIT_RC_LEVEL_CHOICES = [4, 8, 12, 16] as const;
+export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4] as const;
+
+/** Whether two settings would make the same solver (every setting is read at `prepare`). */
+export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
+    return (
+        a.spacing === b.spacing &&
+        a.maxProbes === b.maxProbes &&
+        a.levelDistance === b.levelDistance &&
+        a.levels === b.levels &&
+        a.rayStride === b.rayStride &&
+        a.secondBounce === b.secondBounce
+    );
+}
+
+/**
+ * Why the solver would refuse these settings, in plain words, or null. Its keys
+ * hold 9 bits of cell a level, so a level may span fewer than 510 cells:
+ * 2 × levelDistance / spacing (`resolveSplitRcSettings`).
+ */
+export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string | null {
+    const span = (2 * settings.levelDistance) / settings.spacing;
+    if (span >= MAX_LEVEL_SPAN_CELLS) {
+        return `the finest level reaches ${settings.levelDistance} m, which is ${span} probe spacings across; it must stay under ${MAX_LEVEL_SPAN_CELLS}: use a wider spacing or a shorter reach`;
+    }
+    return null;
+}
+
+/** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce'] as const;
+
+/** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
+export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
+    const settings = { ...DEFAULT_SPLIT_RC_VIEWER_SETTINGS };
+    const pick = <T extends number>(name: string, choices: readonly T[]): T | null => {
+        const text = params.get(name);
+        if (text === null || text.trim() === '') return null;
+        const value = Number(text);
+        return choices.find((choice) => choice === value) ?? null;
+    };
+    settings.spacing = pick('splitspacing', SPLIT_RC_SPACING_CHOICES) ?? settings.spacing;
+    settings.maxProbes = pick('splitprobes', SPLIT_RC_PROBE_CHOICES) ?? settings.maxProbes;
+    settings.levelDistance = pick('splitreach', SPLIT_RC_LEVEL_DISTANCE_CHOICES) ?? settings.levelDistance;
+    const levels = pick('splitlevels', SPLIT_RC_LEVEL_CHOICES);
+    if (levels !== null && levels <= MAX_LEVELS) settings.levels = levels;
+    settings.rayStride = pick('splitstride', SPLIT_RC_RAY_STRIDE_CHOICES) ?? settings.rayStride;
+    const bounce = params.get('splitbounce');
+    if (bounce === '1') settings.secondBounce = true;
+    if (bounce === '0') settings.secondBounce = false;
+    return settings;
+}
+
+/** Writes only the settings that differ from the defaults, so links stay short. */
+export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: URLSearchParams): void {
+    const defaults = DEFAULT_SPLIT_RC_VIEWER_SETTINGS;
+    if (settings.spacing !== defaults.spacing) params.set('splitspacing', String(settings.spacing));
+    if (settings.maxProbes !== defaults.maxProbes) params.set('splitprobes', String(settings.maxProbes));
+    if (settings.levelDistance !== defaults.levelDistance) params.set('splitreach', String(settings.levelDistance));
+    if (settings.levels !== defaults.levels) params.set('splitlevels', String(settings.levels));
+    if (settings.rayStride !== defaults.rayStride) params.set('splitstride', String(settings.rayStride));
+    if (settings.secondBounce !== defaults.secondBounce) params.set('splitbounce', settings.secondBounce ? '1' : '0');
+}
+
+/** A spacing in centimetres below a metre ("6.25 cm"), else in metres. */
+export function formatMetres(metres: number): string {
+    return metres < 1 ? `${Number((metres * 100).toFixed(2))} cm` : `${Number(metres.toFixed(2))} m`;
+}

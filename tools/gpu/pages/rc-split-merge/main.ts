@@ -1,0 +1,633 @@
+/**
+ * SRC.4 step 1.5: the merge of Split RC's cascades on the GPU, Eq. 6 and 7
+ * of the paper
+ * (`packages/radiance-cascades/src/merge.ts`).
+ *
+ * A stand-in transport gives every ray a known result. After each frame the
+ * page reads back what the deposits left (every direction's sums, every
+ * probe's rays seen) and what the merge stored, and checks the merge two
+ * ways:
+ *
+ * - **Against the CPU version** (`mergeCascades()` in `merge-rule.ts`), fed
+ *   with the sums read back: every value every living probe stores must
+ *   match, and a slot without a probe must be untouched.
+ * - **Against the paper's rule, stated directly**, on a dense floor after
+ *   eight frames of rays:
+ *   - under a uniform sky every first-cascade direction shows the sky, also
+ *     at the floor's edge where surrounding probes are missing (the
+ *     interpolation divides by the weight of the probes that exist);
+ *   - a near occluder hides everything beyond it;
+ *   - a hit in each farther cascade shows through the clear ones before it;
+ *   - light that changes steadily across the floor, and across a wall,
+ *     seen in the second cascade, arrives at each first-cascade probe as
+ *     the value at that probe's own position: the surrounding probes
+ *     interpolated by distance. One parent alone would give its own value.
+ *
+ * Scenes:
+ * 1. A room on four levels of detail with mixed results, seven frames with
+ *    two camera moves: probes with every number of surrounding probes,
+ *    probes that have seen different numbers of rays, directions without
+ *    light, new probes in used slots.
+ * 2. The paper's rule, case by case (above).
+ * 3. Pools too small: probes whose surrounding probes are mostly missing.
+ * 4. The rays stop: probes keep their light but their count of rays seen
+ *    shrinks, and below a floor the light from beyond fades (the port's
+ *    rule).
+ * 5. The default settings, on a device with the larger buffers they need.
+ *
+ * Correctness only, nothing timed.
+ * `pnpm test:gpu --filter rc-split-merge`
+ */
+
+import { intervalEnds, keyOf, levelsOf } from '../../../../packages/radiance-cascades/src/cells.ts';
+import { binSumsBytes, SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
+import type { Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import type { BinSums, SplitRcHistorySettings } from '../../../../packages/radiance-cascades/src/history.ts';
+import { splitRcLayout } from '../../../../packages/radiance-cascades/src/layout.ts';
+import { SplitRcMerge } from '../../../../packages/radiance-cascades/src/merge.ts';
+import { mergeCascades, MIN_FAR_WEIGHT, surroundingCells, type MergeProbe } from '../../../../packages/radiance-cascades/src/merge-rule.ts';
+import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
+import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
+import { probeSpacing, resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/deposits.ts';
+import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/merge.ts';
+import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
+import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
+import { asFloats, readState, roomSurfaces, seenFrom, TestScreen, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
+import { Mismatches, readBuffer } from '../rc-split-shared/util.ts';
+
+// ---------------------------------------------------------------------------
+// A solver up to the merge, and a frame of it read back
+// ---------------------------------------------------------------------------
+
+interface Rig {
+    device: GPUDevice;
+    store: SplitRcProbes;
+    rays: SplitRcRays;
+    deposits: SplitRcDeposits;
+    merge: SplitRcMerge;
+    fixture: FixtureTransport;
+}
+
+async function createRig(device: GPUDevice, settings: Partial<SplitRcSettings>, history: Partial<SplitRcHistorySettings> = {}): Promise<Rig> {
+    const store = await SplitRcProbes.create(device, settings);
+    const rays = await SplitRcRays.create(device, store);
+    const deposits = await SplitRcDeposits.create(device, store, rays, history);
+    const merge = await SplitRcMerge.create(device, store, deposits);
+    const fixture = await FixtureTransport.create(device, store.settings);
+    return { device, store, rays, deposits, merge, fixture };
+}
+
+function disposeRig(rig: Rig): void {
+    rig.fixture.dispose();
+    rig.merge.dispose();
+    rig.deposits.dispose();
+    rig.rays.dispose();
+    rig.store.dispose();
+}
+
+interface FrameState {
+    probes: StoreState;
+    /** `SplitRcBinSums` of every direction, as floats. */
+    binSums: Float32Array;
+    /** Every stored value after the merge, as floats and as their bits. */
+    merged: Float32Array;
+    mergedBits: Uint32Array;
+}
+
+const sumFloats = BIN_SUMS_BYTES / 4;
+const mergedFloats = MERGED_BYTES / 4;
+
+/** A whole frame: probes, rays, the history's ageing, the stand-in trace, deposit and merge, then everything the merge read and wrote. */
+async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], camera: Vec3, rule: FixtureRule): Promise<FrameState> {
+    const { device, store, rays, deposits, merge, fixture } = rig;
+    screen.write(pixels);
+    fixture.set(rule);
+    const encoder = device.createCommandEncoder();
+    store.rebuild(encoder, screen.screen, camera);
+    rays.generate(encoder, screen.screen);
+    deposits.startFrame(encoder);
+    fixture.beginFrame();
+    deposits.trace(encoder, fixture);
+    deposits.deposit(encoder, screen.screen);
+    merge.merge(encoder);
+    device.queue.submit([encoder.finish()]);
+    const [sums, merged] = await Promise.all([deposits.binSums, merge.merged].map((buffer) => readBuffer(device, buffer)));
+    return {
+        probes: await readState(device, store),
+        binSums: new Float32Array(sums),
+        merged: new Float32Array(merged),
+        mergedBits: new Uint32Array(merged),
+    };
+}
+
+// ---------------------------------------------------------------------------
+// The check against the CPU version
+// ---------------------------------------------------------------------------
+
+/** How far a merged value the GPU computed may be from the CPU's, relative to its size. Four cascades of 32-bit sums and divisions. */
+const FLOAT_TOLERANCE = 2e-5;
+
+function isClose(gpu: number, cpu: number): boolean {
+    return Math.abs(gpu - cpu) <= FLOAT_TOLERANCE * Math.abs(cpu) + 1e-7;
+}
+
+/** The living probes of every cascade as the merge reads them, by key, and the slot of each. */
+function readProbes(rig: Rig, state: FrameState): { probes: Map<number, MergeProbe>[]; slots: Map<number, number>[] } {
+    const { layout } = rig.store;
+    const probes: Map<number, MergeProbe>[] = [];
+    const slots: Map<number, number>[] = [];
+    for (const [cascade, { capacity, binOffset, bins }] of layout.cascades.entries()) {
+        const ofCascade = new Map<number, MergeProbe>();
+        const slotsOfCascade = new Map<number, number>();
+        for (let slot = 0; slot < capacity; slot++) {
+            const record = state.probes.cascades[cascade].record(slot);
+            if (record.alive !== state.probes.frame) continue;
+            const sums: BinSums[] = [];
+            for (let bin = 0; bin < bins; bin++) {
+                const base = (binOffset + slot * bins + bin) * sumFloats;
+                sums.push({
+                    radiance: [state.binSums[base + BIN_SUMS_FLOAT.radiance], state.binSums[base + BIN_SUMS_FLOAT.radiance + 1], state.binSums[base + BIN_SUMS_FLOAT.radiance + 2]],
+                    passed: state.binSums[base + BIN_SUMS_FLOAT.passed],
+                    rays: state.binSums[base + BIN_SUMS_FLOAT.rays],
+                });
+            }
+            const key = keyOf(record.cell, record.level);
+            assert(!ofCascade.has(key), `cascade ${cascade} has two living probes with one key`);
+            ofCascade.set(key, { cell: record.cell, level: record.level, raysSeen: record.raysSeen, bins: sums });
+            slotsOfCascade.set(key, slot);
+        }
+        probes.push(ofCascade);
+        slots.push(slotsOfCascade);
+    }
+    return { probes, slots };
+}
+
+interface FrameStats {
+    /** Living probes per cascade. */
+    probes: number[];
+    /** Stored values with light and without, over all cascades. */
+    known: number;
+    unknown: number;
+    /** Probes below the last cascade by how many of their eight surrounding probes exist: index 0 to 8. */
+    probesBySurroundingProbes: number[];
+    /** Probes whose surrounding probes have seen different numbers of rays, so the weight by rays seen matters. */
+    probesWithUnevenSurroundings: number;
+    /** Slots without a probe, checked to be untouched. */
+    emptySlots: number;
+}
+
+/** Checks everything the merge stored against `mergeCascades()` run on the sums read back. */
+function checkFrame(what: string, rig: Rig, state: FrameState, previous: FrameState | null): FrameStats {
+    const { settings, layout } = rig.store;
+    const { probes, slots } = readProbes(rig, state);
+    const expected = mergeCascades(settings, probes);
+    const wrong = new Mismatches();
+    const stats: FrameStats = {
+        probes: probes.map((ofCascade) => ofCascade.size),
+        known: 0,
+        unknown: 0,
+        probesBySurroundingProbes: new Array<number>(9).fill(0),
+        probesWithUnevenSurroundings: 0,
+        emptySlots: 0,
+    };
+    for (const [cascade, { mergedOffset, mergedValues, capacity }] of layout.cascades.entries()) {
+        const living = new Set<number>();
+        for (const [key, probe] of probes[cascade]) {
+            const slot = slots[cascade].get(key)!;
+            living.add(slot);
+            const values = expected[cascade].get(key)!;
+            assert(values.length === mergedValues, `the CPU merge gave cascade ${cascade} ${values.length} values a probe, the layout has ${mergedValues}`);
+            values.forEach((cpu, value) => {
+                const base = (mergedOffset + slot * mergedValues + value) * mergedFloats;
+                const gpu = [state.merged[base], state.merged[base + 1], state.merged[base + 2], state.merged[base + MERGED_FLOAT.known]];
+                const where = `${what}: cascade ${cascade}, slot ${slot}, value ${value}`;
+                if (!cpu) {
+                    stats.unknown += 1;
+                    wrong.expect(gpu.every((float) => float === 0), () => `${where} should hold nothing, the GPU stored [${gpu}]`);
+                    return;
+                }
+                stats.known += 1;
+                wrong.expect(gpu[3] === 1, () => `${where} should hold light [${cpu}], the GPU marked it ${gpu[3]}`);
+                wrong.expect(cpu.every((channel, index) => isClose(gpu[index], channel)), () => `${where}: GPU [${gpu.slice(0, 3)}], CPU [${cpu}]`);
+            });
+
+            if (cascade === layout.cascades.length - 1) continue;
+            const seen = surroundingCells(probe.cell).flatMap(({ cell }) => {
+                const neighbour = probes[cascade + 1].get(keyOf(cell, probe.level));
+                return neighbour ? [neighbour.raysSeen] : [];
+            });
+            stats.probesBySurroundingProbes[seen.length] += 1;
+            if (new Set(seen).size > 1) stats.probesWithUnevenSurroundings += 1;
+        }
+        // A slot without a probe keeps what it held.
+        for (let slot = 0; slot < capacity; slot++) {
+            if (living.has(slot)) continue;
+            stats.emptySlots += 1;
+            for (let float = (mergedOffset + slot * mergedValues) * mergedFloats; float < (mergedOffset + (slot + 1) * mergedValues) * mergedFloats; float++) {
+                const before = previous ? previous.mergedBits[float] : 0;
+                wrong.expect(state.mergedBits[float] === before, () => `${what}: cascade ${cascade}, slot ${slot} holds no probe, but its stored values changed`);
+            }
+        }
+    }
+    wrong.assertNone(`${what}: the merge against the CPU version`);
+    return stats;
+}
+
+function addStats(total: FrameStats | null, frame: FrameStats): FrameStats {
+    if (!total) return structuredClone(frame);
+    return {
+        probes: frame.probes,
+        known: total.known + frame.known,
+        unknown: total.unknown + frame.unknown,
+        probesBySurroundingProbes: total.probesBySurroundingProbes.map((count, index) => count + frame.probesBySurroundingProbes[index]),
+        probesWithUnevenSurroundings: total.probesWithUnevenSurroundings + frame.probesWithUnevenSurroundings,
+        emptySlots: total.emptySlots + frame.emptySlots,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Scene 1: a room with mixed results, over seven frames
+// ---------------------------------------------------------------------------
+
+const ROOM_SETTINGS = { spacing: 0.125, levelDistance: 1, levels: 5, blendingRadius: 1.25 } as const;
+
+async function roomChecks(device: GPUDevice) {
+    const rig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 1024 });
+    const screen = new TestScreen(device, 96, 64);
+    try {
+        const anchor: Vec3 = [400.3, 0, -212.9];
+        const surfaces = roomSurfaces(anchor, screen.width, screen.height);
+        const home = asFloats([anchor[0], 0.9, anchor[2]]);
+        const moved = asFloats([anchor[0] + 0.6, 0.9, anchor[2] + 0.35]);
+        let total: FrameStats | null = null;
+        let previous: FrameState | null = null;
+        for (const [index, camera] of [home, home, home, moved, moved, home, home].entries()) {
+            const pixels = seenFrom(rig.store.settings, surfaces, camera);
+            const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 200 + index });
+            total = addStats(total, checkFrame(`room, frame ${index + 1}`, rig, state, previous));
+            previous = state;
+        }
+        assert(total, 'the room ran no frames');
+        // One more frame with rays so bright that two would overflow a float sum (the deposit
+        // bounds each at 1e30): the merge must still match, and hold no infinity or not-a-number.
+        const pixels = seenFrom(rig.store.settings, surfaces, home);
+        const flooded = await runFrame(rig, screen, pixels, home, { kind: 'mixed', seed: 299, absurdRays: true });
+        checkFrame('room, a frame with absurdly bright rays', rig, flooded, previous);
+        assert(flooded.merged.every(Number.isFinite), 'the merge stored a value that is not a finite number');
+        assert(flooded.merged.some((value) => value > 1e20), 'no absurdly bright ray reached the merge');
+        // The scene must reach the cases the check is there for.
+        const bySurrounding = total.probesBySurroundingProbes;
+        assert(bySurrounding.filter((count) => count > 0).length >= 4, `probes should have many different numbers of surrounding probes: ${bySurrounding}`);
+        assert(bySurrounding[0] === 0, `${bySurrounding[0]} probes have no surrounding probe at all, though every probe asks for the one around it`);
+        assert(total.probesWithUnevenSurroundings > 0, 'no probe had surrounding probes with different rays seen');
+        assert(total.known > 0 && total.unknown > 0, `the merge should store light for some directions and none for others: ${total.known} and ${total.unknown}`);
+        assert(total.emptySlots > 0, 'no slot was without a probe');
+        return { ...total, megabytes: rig.merge.bytes / 2 ** 20 };
+    } finally {
+        screen.destroy();
+        disposeRig(rig);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scene 2: the paper's rule, case by case
+// ---------------------------------------------------------------------------
+
+/** Frames of rays before the rule is checked, so nearly every direction of every cascade has light. */
+const RULE_FRAMES = 8;
+
+/** The least share of first-cascade directions with light that must show exactly what the rule says. The rest lack a ray somewhere along the way. */
+const LEAST_EXACT_SHARE = 0.98;
+
+async function ruleChecks(device: GPUDevice) {
+    const rig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 1024 });
+    const screen = new TestScreen(device, 48, 48);
+    const { settings, layout } = rig.store;
+    const last = settings.cascades - 1;
+    const first = layout.cascades[0];
+    try {
+        // Where the test surfaces start: on cell faces of every cascade.
+        const corner: Vec3 = [3, 0, -5];
+        /**
+         * 12 x 12 first-cascade cells of a plane, a pixel every quarter cell, seen from 0.3 m in
+         * front of its middle, where every pixel is in the first level alone. Axis 1 gives a floor
+         * facing up, axis 0 a wall facing +x.
+         */
+        const plane = (normalAxis: 0 | 1) => {
+            const [across, along] = [0, 1, 2].filter((axis) => axis !== normalAxis);
+            const origin = [corner[0], 1, corner[2]];
+            origin[normalAxis] = corner[normalAxis];
+            const normal = [0, 0, 0];
+            normal[normalAxis] = 1;
+            const surfaces: Pixel[] = [];
+            for (let y = 0; y < screen.height; y++) {
+                for (let x = 0; x < screen.width; x++) {
+                    const position = [0, 0, 0];
+                    position[normalAxis] = origin[normalAxis] + settings.spacing * 0.1;
+                    position[across] = origin[across] + (x + 0.5) * settings.spacing * 0.25;
+                    position[along] = origin[along] + (y + 0.5) * settings.spacing * 0.25;
+                    surfaces.push({ position: asFloats(position), normal: normal as unknown as Vec3 });
+                }
+            }
+            const eye = [0, 0, 0];
+            eye[normalAxis] = origin[normalAxis] + 0.3;
+            eye[across] = origin[across] + 0.75;
+            eye[along] = origin[along] + 0.75;
+            const camera = asFloats(eye);
+            const pixels = seenFrom(settings, surfaces, camera);
+            assert(pixels.every((pixel) => pixel !== null), 'the plane should have no pixel near a boundary');
+            for (const pixel of pixels) {
+                const used = levelsOf(settings, pixel!.position, camera).filter(({ weight }) => weight > 0);
+                assert(used.length === 1 && used[0].level === 0, 'the plane should lie in the first level alone');
+            }
+            return { pixels, camera, across, along };
+        };
+        const floor = plane(1);
+        const ends = intervalEnds(settings, 0);
+        /** A radiance as the transport's 32-bit result holds it. */
+        const stored = (radiance: number) => Math.fround(radiance);
+
+        let previous: FrameState | null = null;
+        const run = async (what: string, rule: FixtureRule, scene = floor) => {
+            rig.store.reset();
+            let state: FrameState | null = null;
+            for (let frame = 1; frame <= RULE_FRAMES; frame++) {
+                state = await runFrame(rig, screen, scene.pixels, scene.camera, rule);
+                checkFrame(`${what}, frame ${frame}`, rig, state, previous);
+                previous = state;
+            }
+            return state!;
+        };
+        /** Every first-cascade direction with light, of the living probes: its probe's cell and its light. */
+        const firstCascadeLight = (state: FrameState) => {
+            const light: { cell: Vec3; bin: number; value: [number, number, number] }[] = [];
+            for (let slot = 0; slot < first.capacity; slot++) {
+                const record = state.probes.cascades[0].record(slot);
+                if (record.alive !== state.probes.frame) continue;
+                for (let bin = 0; bin < first.mergedValues; bin++) {
+                    const base = (first.mergedOffset + slot * first.mergedValues + bin) * mergedFloats;
+                    if (state.merged[base + MERGED_FLOAT.known] === 0) continue;
+                    light.push({ cell: record.cell, bin, value: [state.merged[base], state.merged[base + 1], state.merged[base + 2]] });
+                }
+            }
+            return light;
+        };
+        const exactShares: Record<string, number> = {};
+
+        // Every ray the same: whatever cascade the hit lands in, the first cascade must show it.
+        const uniform: [string, Result][] = [
+            ['a uniform sky', [0.4, 0.2, 0.1, -1]],
+            ['a near occluder', [0.05, 0.4, 0.1, ends[0] * 0.25]],
+            ['a hit far beyond the last interval\'s start', [0.3, 0.3, 0.9, ends[last - 1] * 100]],
+        ];
+        for (let cascade = 1; cascade < last; cascade++) uniform.push([`a hit in cascade ${cascade}`, [0.1, 0.6, 0.3, ends[cascade - 1] * 2]]);
+        for (const [what, result] of uniform) {
+            const state = await run(what, { kind: 'uniform', result });
+            const light = firstCascadeLight(state);
+            const expected = [stored(result[0]), stored(result[1]), stored(result[2])];
+            // 144 probes with 16 directions on the floor's side.
+            assert(light.length >= 144 * 14, `${what}: only ${light.length} first-cascade directions have light`);
+            let exact = 0;
+            for (const { cell, bin, value } of light) {
+                if (value.every((channel, index) => isClose(channel, expected[index]))) {
+                    exact += 1;
+                    continue;
+                }
+                // A direction that is not exact lacks light somewhere beyond it: darker, in proportion, never brighter or another colour.
+                const share = value[1] / expected[1];
+                assert(
+                    share >= 0 && share < 1 && value.every((channel, index) => Math.abs(channel - expected[index] * share) < 1e-4),
+                    `${what}: cell [${cell}], direction ${bin} shows [${value}], expected [${expected}] or a share of it`,
+                );
+            }
+            exactShares[what] = exact / light.length;
+            assert(exactShares[what] >= LEAST_EXACT_SHARE, `${what}: only ${(exactShares[what] * 100).toFixed(1)}% of the first cascade's directions show the result exactly`);
+            if (result[3] > 0 && result[3] <= ends[0]) {
+                // Nothing reached the cascades beyond the occluder, and nothing is missing for it.
+                assert(exact === light.length, `${what}: ${light.length - exact} directions don't show the occluder`);
+                for (let cascade = 1; cascade <= last; cascade++) {
+                    const { mergedOffset, mergedValues, capacity } = layout.cascades[cascade];
+                    for (let slot = 0; slot < capacity; slot++) {
+                        if (state.probes.cascades[cascade].record(slot).alive !== state.probes.frame) continue;
+                        for (let value = 0; value < mergedValues; value++) {
+                            assert(state.merged[(mergedOffset + slot * mergedValues + value) * mergedFloats + MERGED_FLOAT.known] === 0, `${what}: cascade ${cascade} holds light, though no ray reached it`);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Light that changes steadily across a surface, seen by the second cascade. Every ray that
+        // starts in one second-cascade cell sees that cell's value, so each second-cascade probe
+        // holds its own position's value in every direction. A first-cascade probe must then show
+        // the value at its own position: the surrounding probes interpolated by distance. On the
+        // floor that tests the weights along x and z, on the wall those along y and z.
+        // Large enough that the light stays positive over both surfaces, whose z is below zero.
+        const base = 8;
+        const parentSpacing = probeSpacing(settings, 0, 1);
+        const surfaces: [string, ReturnType<typeof plane>][] = [['the floor', floor], ['a wall', plane(0)]];
+        for (const [name, scene] of surfaces) {
+            const what = `light that changes across ${name}`;
+            const slope: [number, number, number] = [0, 0, 0];
+            slope[scene.across] = 1.5;
+            slope[scene.along] = 0.75;
+            const state = await run(what, { kind: 'gradient', base, slope, cellSize: parentSpacing, distance: ends[0] * 2 }, scene);
+            const { probes } = readProbes(rig, state);
+            const valueAt = (cell: Vec3, cascade: number) => {
+                const spacing = probeSpacing(settings, 0, cascade);
+                return stored(base + [0, 1, 2].reduce((sum, axis) => sum + slope[axis] * (cell[axis] + 0.5) * spacing, 0));
+            };
+            let interior = 0;
+            let exact = 0;
+            let oneParentWouldDiffer = 0;
+            for (const { cell, bin, value } of firstCascadeLight(state)) {
+                // The surface's probes are one layer thick, so four of the eight surrounding probes can exist.
+                const around = surroundingCells(cell).filter((neighbour) => probes[1].has(keyOf(neighbour.cell, 0)));
+                if (around.length !== 4) continue;
+                interior += 1;
+                const expected = valueAt(cell, 0);
+                // The value its nearest surrounding probe holds: what a merge that reads one parent would show.
+                const nearest = around.reduce((best, neighbour) => (neighbour.weight > best.weight ? neighbour : best));
+                if (Math.abs(valueAt(nearest.cell, 1) - expected) > 0.01) oneParentWouldDiffer += 1;
+                if (value.every((channel) => Math.abs(channel - expected) < 2e-4)) {
+                    exact += 1;
+                    continue;
+                }
+                // A direction that is not exact has a surrounding probe without light in it, and shows a
+                // mix of the others: still between the least and the most of the four.
+                const held = around.map((neighbour) => valueAt(neighbour.cell, 1));
+                assert(
+                    value[0] >= Math.min(...held) - 2e-4 && value[0] <= Math.max(...held) + 2e-4,
+                    `${what}: cell [${cell}], direction ${bin} shows ${value[0]}, outside what its surrounding probes hold (${held})`,
+                );
+            }
+            // 10 x 10 of the 12 x 12 probes have all four in-plane neighbours.
+            assert(interior >= 100 * 14, `${what}: only ${interior} directions of probes with all their surrounding probes have light`);
+            exactShares[what] = exact / interior;
+            assert(exact / interior >= LEAST_EXACT_SHARE, `${what}: only ${((exact / interior) * 100).toFixed(1)}% of interior directions show the value at their own probe's position`);
+            assert(oneParentWouldDiffer === interior, `${what}: every interior probe should sit away from its nearest surrounding probe`);
+        }
+        return { cases: uniform.length + surfaces.length, framesPerCase: RULE_FRAMES, exactShares };
+    } finally {
+        screen.destroy();
+        disposeRig(rig);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scene 3: pools too small
+// ---------------------------------------------------------------------------
+
+async function fullPoolChecks(device: GPUDevice) {
+    // 560 cells two apart (as in rc-split-deposit): the second cascade holds 427 of the 560 probes
+    // asked of it, so many first-cascade probes lack the probe around them and read only farther ones.
+    const rig = await createRig(device, { spacing: 0.25, levelDistance: 63, levels: 2, maxProbes: 1024 });
+    const { settings } = rig.store;
+    const screen = new TestScreen(device, 60, 56);
+    try {
+        const camera = asFloats([1.3, 1.1, 0.7]);
+        const pixels: Pixel[] = [];
+        for (let index = 0; index < 560 * 6; index++) {
+            const cell = Math.floor(index / 6);
+            const within = 0.1 + 0.12 * (index % 6);
+            pixels.push({
+                position: asFloats([((cell % 28) - 14) * 2 * settings.spacing + within * settings.spacing, 0.025, (Math.floor(cell / 28) - 10) * 2 * settings.spacing + 0.1]),
+                normal: [0, 1, 0],
+            });
+        }
+        let total: FrameStats | null = null;
+        let previous: FrameState | null = null;
+        for (const frame of [1, 2, 3]) {
+            const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 240 + frame });
+            total = addStats(total, checkFrame(`a full second cascade, frame ${frame}`, rig, state, previous));
+            previous = state;
+        }
+        assert(total && total.probes[1] === rig.store.layout.cascades[1].capacity, `the second cascade should be full, it holds ${total?.probes[1]}`);
+        return { probes: total.probes, probesBySurroundingProbes: total.probesBySurroundingProbes };
+    } finally {
+        screen.destroy();
+        disposeRig(rig);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scene 4: the rays stop
+// ---------------------------------------------------------------------------
+
+async function fadingChecks(device: GPUDevice) {
+    // A probe's rays seen shrink to a tenth each frame here, so they pass the floor within a few frames.
+    const rig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 1024 }, { decay: 0.1 });
+    const screen = new TestScreen(device, 48, 48);
+    const { settings, layout } = rig.store;
+    const first = layout.cascades[0];
+    try {
+        const corner: Vec3 = [3, 0, -5];
+        const surfaces: Pixel[] = [];
+        for (let y = 0; y < screen.height; y++) {
+            for (let x = 0; x < screen.width; x++) {
+                surfaces.push({
+                    position: asFloats([corner[0] + (x + 0.5) * settings.spacing * 0.25, settings.spacing * 0.1, corner[2] + (y + 0.5) * settings.spacing * 0.25]),
+                    normal: [0, 1, 0],
+                });
+            }
+        }
+        const camera = asFloats([corner[0] + 0.75, 0.3, corner[2] + 0.75]);
+        const pixels = seenFrom(settings, surfaces, camera);
+        const sky: Result = [0.4, 0.2, 0.1, -1];
+        // A result that is not a number: the ray is dropped, so the probes live on without new rays.
+        const dropped: Result = [Number.NaN, 0, 0, 1];
+        /** The brightest green any first-cascade direction shows, and the least rays seen of a living second-cascade probe. */
+        const measure = (state: FrameState) => {
+            let brightest = 0;
+            for (let slot = 0; slot < first.capacity; slot++) {
+                if (state.probes.cascades[0].record(slot).alive !== state.probes.frame) continue;
+                for (let bin = 0; bin < first.mergedValues; bin++) {
+                    brightest = Math.max(brightest, state.merged[(first.mergedOffset + slot * first.mergedValues + bin) * mergedFloats + 1]);
+                }
+            }
+            let leastSeen = Infinity;
+            const second = layout.cascades[1];
+            for (let slot = 0; slot < second.capacity; slot++) {
+                if (state.probes.cascades[1].record(slot).alive !== state.probes.frame) continue;
+                leastSeen = Math.min(leastSeen, state.probes.cascades[1].record(slot).raysSeen);
+            }
+            return { brightest, leastSeen };
+        };
+        const brightestPerFrame: number[] = [];
+        let previous: FrameState | null = null;
+        for (let frame = 1; frame <= 10; frame++) {
+            const state = await runFrame(rig, screen, pixels, camera, { kind: 'uniform', result: frame === 1 ? sky : dropped });
+            checkFrame(`the rays stop, frame ${frame}`, rig, state, previous);
+            previous = state;
+            const { brightest, leastSeen } = measure(state);
+            brightestPerFrame.push(brightest);
+            // While the surrounding probes' rays seen are well above the floor, the sky still arrives whole.
+            if (leastSeen > MIN_FAR_WEIGHT * 100) assert(isClose(brightest, Math.fround(sky[1])), `frame ${frame}: the brightest direction shows ${brightest} of the sky's ${sky[1]}, with ${leastSeen} rays seen`);
+        }
+        const lastFrame = brightestPerFrame[brightestPerFrame.length - 1];
+        assert(isClose(brightestPerFrame[1], Math.fround(sky[1])), `one frame after the rays stopped the sky should still arrive whole, the brightest direction shows ${brightestPerFrame[1]}`);
+        assert(lastFrame > 0 && lastFrame < sky[1] * 0.5, `nine frames after the rays stopped the light from beyond should have faded, the brightest direction shows ${lastFrame}`);
+        return { brightestGreenPerFrame: brightestPerFrame };
+    } finally {
+        screen.destroy();
+        disposeRig(rig);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scene 5: the default settings
+// ---------------------------------------------------------------------------
+
+async function defaultSizeChecks() {
+    const settings = resolveSplitRcSettings();
+    const largest = binSumsBytes(splitRcLayout(settings));
+    const adapter = await navigator.gpu.requestAdapter();
+    assert(adapter, 'no adapter for the default-size device');
+    if (adapter.limits.maxStorageBufferBindingSize < largest || adapter.limits.maxBufferSize < largest) {
+        return { skipped: `this adapter binds at most ${adapter.limits.maxStorageBufferBindingSize} bytes; the default settings need ${largest}` };
+    }
+    const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: largest, maxBufferSize: largest } });
+    const errors = watchDevice(device);
+    try {
+        const rig = await createRig(device, {});
+        const screen = new TestScreen(device, 256, 192);
+        try {
+            // A dense floor, as in rc-split-rays: a pixel every 1.5 cm, 1.6 m under the camera.
+            const camera = asFloats([12.3, 1.6, -4.1]);
+            const surfaces: Pixel[] = [];
+            for (let y = 0; y < screen.height; y++) {
+                for (let x = 0; x < screen.width; x++) {
+                    surfaces.push({ position: asFloats([camera[0] + (x - screen.width / 2 + 0.5) * 0.015, 0.004, camera[2] + (y - screen.height / 2 + 0.5) * 0.015]), normal: [0, 1, 0] });
+                }
+            }
+            const pixels = seenFrom(settings, surfaces, camera);
+            let total: FrameStats | null = null;
+            let previous: FrameState | null = null;
+            for (const frame of [1, 2]) {
+                const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 260 + frame });
+                total = addStats(total, checkFrame(`default settings, frame ${frame}`, rig, state, previous));
+                previous = state;
+            }
+            // 3.8 m x 2.9 m of floor in 6.25 cm cells.
+            assert(total && total.probes[0] > 2500, `the default-size floor should have over 2,500 first-cascade probes, it has ${total?.probes[0]}`);
+            await drainDevice(device);
+            assert(errors.length === 0, `the default-size device reported: ${errors.join(' | ')}`);
+            return { probes: total.probes, valuesWithLight: total.known, valuesWithout: total.unknown, mergedMegabytes: rig.merge.bytes / 2 ** 20 };
+        } finally {
+            screen.destroy();
+            disposeRig(rig);
+        }
+    } finally {
+        device.destroy();
+    }
+}
+
+await runGpuTest(async ({ device }) => {
+    const room = await roomChecks(device);
+    const rule = await ruleChecks(device);
+    const fullPools = await fullPoolChecks(device);
+    const fading = await fadingChecks(device);
+    const defaultSize = await defaultSizeChecks();
+    return { room, rule, fullPools, fading, defaultSize, floatTolerance: FLOAT_TOLERANCE };
+});
