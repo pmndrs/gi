@@ -9,7 +9,7 @@
 
 import type { ModelPart, SceneManifest } from '../../../../scenes/src/manifest.ts';
 import repositoryPackageUrl from '../../../../package.json?url';
-import { BENCH_SCENE_SUBSETS, FALLBACK_TOWARD_SUN } from './config.ts';
+import { BENCH_SCENE_SUBSETS, FALLBACK_TOWARD_SUN, GENERATED_SCENE_IDS, type GeneratedSceneId } from './config.ts';
 import { fetchGltfGeometry, modelTransformMatrix, type BenchInstance, type BenchMeshGeometry } from './gltf-geometry.ts';
 import { normalizeVector, worldBounds, type Box, type Vec3 } from './rays.ts';
 
@@ -95,11 +95,39 @@ export function volumeBox(volume: SceneManifest['volume']): Box {
 }
 
 /**
+ * A scene made on the page (`GENERATED_SCENE_IDS`): no model file and no
+ * manifest, so its own probe box stands in for the manifest's volume and the
+ * sun is the fallback one. Loaded on demand, since only these scenes need three.
+ */
+async function loadGeneratedScene(id: GeneratedSceneId, volume: 'manifest' | 'scene'): Promise<BenchScene> {
+    const start = performance.now();
+    const { galleryGeometry, GALLERY_PROBE_BOX } = await import('./gallery-scene.ts');
+    const { meshes, instances } = galleryGeometry(id);
+    const geometryBounds = worldBounds(meshes, instances);
+    return {
+        id,
+        meshes,
+        instances,
+        uniqueTriangles: meshes.reduce((total, mesh) => total + mesh.indices.length / 3, 0),
+        instancedTriangles: instances.reduce((total, instance) => total + meshes[instance.meshIndex].indices.length / 3, 0),
+        geometryBounds,
+        probeBox: volume === 'manifest' ? GALLERY_PROBE_BOX : geometryBounds,
+        probeBoxSource: volume,
+        towardSun: normalizeVector(FALLBACK_TOWARD_SUN),
+        sunSource: 'fallback',
+        skippedPrimitives: 0,
+        modelFiles: [],
+        loadMs: performance.now() - start,
+    };
+}
+
+/**
  * Downloads and flattens a manifest scene, or a subset of one
  * (`BENCH_SCENE_SUBSETS`: only the listed assets, with the manifest's volume
- * and sun). `volume` picks which box the probes fill.
+ * and sun), or makes a generated one. `volume` picks which box the probes fill.
  */
 export async function loadBenchScene(id: string, volume: 'manifest' | 'scene'): Promise<BenchScene> {
+    if ((GENERATED_SCENE_IDS as readonly string[]).includes(id)) return loadGeneratedScene(id as GeneratedSceneId, volume);
     const start = performance.now();
     const subset = BENCH_SCENE_SUBSETS[id];
     const manifest = findManifest(subset?.manifest ?? id);

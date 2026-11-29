@@ -57,9 +57,12 @@ export interface DdgiFrameStats {
 
 export type DdgiStatsHelpKey = 'statsProbes' | 'statsBudget' | 'statsDdgiUpdate' | 'statsRefit' | 'statsMemory' | 'statsSync' | 'statsRecompiles' | 'statsStates';
 
+/** The help keys of the stats box's lines: DDGI's, and Split RC's (split-rc-stats.ts). */
+export type StatsHelpKey = DdgiStatsHelpKey | 'statsSplitRc';
+
 export interface StatsLine {
     text: string;
-    help: DdgiStatsHelpKey;
+    help: StatsHelpKey;
 }
 
 function megabytes(bytes: number): string {

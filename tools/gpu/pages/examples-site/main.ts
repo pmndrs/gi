@@ -269,11 +269,13 @@ async function runExample(url: string, thumbnails: Array<{ name: string; thumbna
     const isHello = name.startsWith('webgpu/hello');
     const isRail = name.startsWith('cascades/11-radiance-cascades/');
     const started = performance.now();
-    const frame = await openFrame(isHello ? `${url}?view=gi` : isRail ? `${url}?verify=1` : url);
+    const frame = await openFrame(isHello ? `${url}?view=gi` : isRail ? `${url}?verify=1&backend=split` : url);
     try {
         if (isRail) {
             const control = await waitForRailControl(frame);
+            // The solver a visitor gets: verification alone would pick the Three.js port.
             const capture = await control.render({ frames: MIN_GI_FRAMES, view: 'indirect', cue: 'blue', camera: 'receiver', advance: false });
+            if (capture.backend !== 'split') throw new Error(`${name}: asked for the rebuilt solver, the gallery ran ${capture.backend}`);
             const canvasLuminance = imageMean(capture).luma;
             if (capture.renderedFrames < MIN_GI_FRAMES || !(canvasLuminance > MIN_CANVAS_LUMINANCE)) {
                 throw new Error(`${name}: ${capture.renderedFrames} RC frames, indirect canvas mean ${canvasLuminance}`);
