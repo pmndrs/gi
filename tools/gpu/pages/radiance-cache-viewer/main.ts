@@ -341,7 +341,10 @@ async function checkCompareToggles(core: ViewerCore, compareControls: RcCompareC
         const inUseLine = section.querySelector<HTMLElement>('[data-compare="world-cache-in-use"]');
         if (!inUseLine) throw new Error('the compare section has no "World cache in use" line');
         const auto: Record<string, unknown> = {};
+        // One click at a time: a click that remakes the technique while the last one's prepare is in flight
+        // leaves that prepare to reject on a disposed technique.
         clickToggle(section, worldCacheToggle, 'auto');
+        await settle();
         for (const alone of [false, true]) {
             clickToggle(section, aloneToggle, alone);
             await settle();
@@ -364,6 +367,7 @@ async function checkCompareToggles(core: ViewerCore, compareControls: RcCompareC
         }
         results.worldCacheAuto = auto;
         clickToggle(section, aloneToggle, aloneToggle.defaultValue);
+        await settle();
         clickToggle(section, worldCacheToggle, worldCacheToggle.defaultValue);
         await settle();
         await drawFrames(core, COMPARE_FRAMES);
