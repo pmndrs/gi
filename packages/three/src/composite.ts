@@ -78,10 +78,9 @@
  * leave `occlusion` off with it, or turn its SSGI off. The node warns.
  */
 
-import { BlendMode, MaterialBlending, Node, NodeUpdateType, PhysicalLightingModel, type Camera, type NodeBuilder, type PassNode, type TextureNode } from 'three/webgpu';
+import { BlendMode, MaterialBlending, Node, NodeUpdateType, type Camera, type NodeBuilder, type PassNode, type TextureNode } from 'three/webgpu';
 import GTAONode from 'three/addons/tsl/display/GTAONode.js';
 import {
-    DFGLUT,
     Fn,
     If,
     ambientOcclusion,
@@ -94,16 +93,14 @@ import {
     positionViewDirection,
     roughness,
     sample,
-    specularColor,
-    specularF90,
     uniform,
     unpackRGBToNormal,
     uv,
-    vec3,
+    type vec3,
     vec4,
 } from 'three/tsl';
 import { compositeTakesGI, compositedModel, flowContextData, hasCompositeMark, markCompositePass, type MarkablePass } from './composite-mark.ts';
-import { GI_COMPOSITE_WON, ShadingModuleNodes, sharedEntry, type GILight } from './gi-light.ts';
+import { GI_COMPOSITE_WON, ShadingModuleNodes, physicalMultiScatterWeight, sharedEntry, type GILight } from './gi-light.ts';
 
 /** The MRT output name the composite reads the GI weight from. */
 export const GI_ALBEDO_OUTPUT = 'giAlbedo';
@@ -112,38 +109,40 @@ export const GI_NORMAL_OUTPUT = 'normal';
 
 type TslNode = ReturnType<typeof vec3>;
 
-/** Whether this render lights the material with a GI light (camera layers and visibility decide, in `LightsNode`). */
-function rendersGILight(builder: NodeBuilder): boolean {
-    const lightsNode = (builder as unknown as { lightsNode: { getLights(): ReadonlyArray<{ isGILight?: boolean }> } | null }).lightsNode;
-    return lightsNode?.getLights().some((light) => light.isGILight === true) ?? false;
+/**
+ * `PhysicalLightingModel`'s weights on `E / π` for GI's irradiance E, with
+ * three's own scattering terms ({@link physicalMultiScatterWeight}: without
+ * iridescence, which routes a material away from the composite,
+ * composite-mark.ts):
+ * - `diffuse`: `diffuseContribution × (1 − F_ss − F_ms)`, the share the
+ *   specular lobe leaves to the diffuse layer (r187 `indirectDiffuse`, with
+ *   the dielectric scattering terms `start` computes);
+ * - `multiScatter`: the specular lobe's multi-scatter term, which three takes
+ *   from the environment's irradiance and the GI light gives back from GI's
+ *   where it replaces the environment's diffuse light (gi-light.ts, issue
+ *   #96). Zero when the light doesn't replace it.
+ */
+function physicalIndirectWeights(replacesEnvironmentDiffuse: boolean): { diffuse: TslNode; multiScatter: TslNode | null } {
+    const scattering = physicalMultiScatterWeight();
+    const diffuse = diffuseContribution.mul((scattering.singleScatterDielectric as unknown as TslNode).add(scattering.multiScatterDielectric as unknown as TslNode).oneMinus()) as unknown as TslNode;
+    return { diffuse, multiScatter: replacesEnvironmentDiffuse ? (scattering.multiScatter as unknown as TslNode) : null };
 }
 
 /**
- * `PhysicalLightingModel`'s weight on indirect diffuse light:
- * `diffuseContribution × (1 − F_ss − F_ms)`, the share the specular lobe
- * leaves to the diffuse layer (r187 `indirectDiffuse`, with the dielectric
- * scattering terms `start` computes). Built with three's own
- * `computeMultiscattering` and `DFGLUT` on the material's own properties, so
- * it follows three if the formula changes. Without iridescence, which routes
- * a material away from the composite (composite-mark.ts), the dielectric F0
- * is `specularColor`.
+ * three's occlusion of indirect specular light from the material's ambient
+ * occlusion (r187 `PhysicalLightingModel.ambientOcclusion`), which the
+ * multi-scatter part of the weight gets, as it does per fragment.
  */
-function physicalIndirectDiffuseWeight(): TslNode {
+function specularOcclusion(occlusion: TslNode): TslNode {
     const dotNV = normalView.dot(positionViewDirection).clamp();
-    // computeMultiscattering reads only `this.dfg`, which `start` sets the same way.
-    const scattering = { dfg: DFGLUT({ roughness, dotNV }) };
-    const singleScattering = vec3().toVar('threeGiSingleScattering');
-    const multiScattering = vec3().toVar('threeGiMultiScattering');
-    // The typings (0.187) list an older signature; r187's takes (singleScatter, multiScatter, specularF90, f0, iridescenceF0).
-    const computeMultiscattering = PhysicalLightingModel.prototype.computeMultiscattering as unknown as (
-        this: object,
-        singleScatter: unknown,
-        multiScatter: unknown,
-        specularF90: unknown,
-        f0: unknown,
-    ) => void;
-    computeMultiscattering.call(scattering, singleScattering, multiScattering, specularF90, specularColor);
-    return diffuseContribution.mul(singleScattering.add(multiScattering).oneMinus()) as unknown as TslNode;
+    const exponent = roughness.mul(-16.0).oneMinus().negate().exp2();
+    return occlusion.sub(dotNV.add(occlusion).pow(exponent).oneMinus()).clamp() as unknown as TslNode;
+}
+
+/** The GI light this render lights the material with, if any (camera layers and visibility decide, in `LightsNode`). */
+function renderedGILight(builder: NodeBuilder): { readonly replaceEnvironmentDiffuse?: boolean } | null {
+    const lightsNode = (builder as unknown as { lightsNode: { getLights(): ReadonlyArray<{ isGILight?: boolean; replaceEnvironmentDiffuse?: boolean }> } | null }).lightsNode;
+    return lightsNode?.getLights().find((light) => light.isGILight === true) ?? null;
 }
 
 /**
@@ -154,7 +153,11 @@ function physicalIndirectDiffuseWeight(): TslNode {
  *   (1 − F_ss − F_ms)` for Standard and Physical materials, `diffuseColor`
  *   for Lambert and Phong, times the material's ambient occlusion (its AO
  *   map, and a pass context's AO such as GTAO's `builtinAOContext`) as three
- *   applies it to indirect diffuse. Alpha 1.
+ *   applies it to indirect diffuse. For Standard and Physical materials,
+ *   plus the specular lobe's multi-scatter weight (with three's specular
+ *   occlusion) when the GI light replaces the environment's diffuse light:
+ *   that term is also `weight × E / π`, so the composite adds it with the
+ *   diffuse (issue #96). Alpha 1.
  * - Every other surface: 0, because it shades GI itself or gets none. A
  *   transparent surface writes its alpha, so the material's blending dims
  *   what's behind it (file comment).
@@ -174,17 +177,26 @@ export class GIAlbedoNode extends Node {
 
     setup(builder: NodeBuilder): Node {
         const material = builder.material;
-        if (!compositeTakesGI(builder) || !rendersGILight(builder)) {
+        const light = renderedGILight(builder);
+        if (!compositeTakesGI(builder) || !light) {
             const alpha = material?.transparent ? diffuseColor.a : 1;
             return vec4(0, 0, 0, alpha) as unknown as Node;
         }
-        const lightingWeight = compositedModel(material) === 'physical' ? physicalIndirectDiffuseWeight() : (diffuseColor.rgb as unknown as TslNode);
-        // Zero where another probe light won the slot: that light is shaded per fragment (gi-light.ts, GI_COMPOSITE_WON).
-        const weight = lightingWeight.mul(GI_COMPOSITE_WON) as unknown as TslNode;
         // `ambientOcclusion` holds the material's AO only when `setupAmbientOcclusion` found some; otherwise it's never written.
         const hasAmbientOcclusion = (builder.context as { ambientOcclusion?: unknown }).ambientOcclusion !== undefined;
-        const occluded = hasAmbientOcclusion ? weight.mul(ambientOcclusion) : weight;
-        return vec4(occluded, 1) as unknown as Node;
+        const materialOcclusion = ambientOcclusion as unknown as TslNode;
+        let lightingWeight: TslNode;
+        if (compositedModel(material) === 'physical') {
+            const weights = physicalIndirectWeights(light.replaceEnvironmentDiffuse === true);
+            lightingWeight = hasAmbientOcclusion ? (weights.diffuse.mul(materialOcclusion) as unknown as TslNode) : weights.diffuse;
+            // The multi-scatter part is indirect specular: three occludes it its specular way (issue #96).
+            if (weights.multiScatter) lightingWeight = lightingWeight.add(hasAmbientOcclusion ? weights.multiScatter.mul(specularOcclusion(materialOcclusion)) : weights.multiScatter) as unknown as TslNode;
+        } else {
+            const diffuse = diffuseColor.rgb as unknown as TslNode;
+            lightingWeight = hasAmbientOcclusion ? (diffuse.mul(materialOcclusion) as unknown as TslNode) : diffuse;
+        }
+        // Zero where another probe light won the slot: that light is shaded per fragment (gi-light.ts, GI_COMPOSITE_WON).
+        return vec4(lightingWeight.mul(GI_COMPOSITE_WON), 1) as unknown as Node;
     }
 }
 
