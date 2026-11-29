@@ -88,6 +88,10 @@ export default defineConfig({
                 // Name the shared chunks for what they hold. The core apart from the three adapter, so the
                 // plain-WebGPU example doesn't download three.
                 manualChunks(id) {
+                    // Vite's helper for dynamic imports goes with the packages: `@pmndrs/reflections` (X1) imports
+                    // `@pmndrs/raytracer` and `@pmndrs/bvh` dynamically, and with the helper in gi-core, vendor and
+                    // gi-core imported each other and gi-core read vendor before it had run.
+                    if (id.includes('vite/preload-helper')) return 'vendor';
                     if (id.includes('/node_modules/')) return id.includes('/three/') ? 'three' : 'vendor';
                     if (id.includes('/packages/three/') || id.includes('/packages/ddgi-three/')) return 'gi-three';
                     if (id.includes('/packages/')) return 'gi-core';
