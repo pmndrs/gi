@@ -13,9 +13,15 @@
  *   network's own pipelines, SSGI, the denoiser and the probe filter among
  *   them) from several starting points, and must be the ones listed in
  *   CACHE_BINDING_AXES, which are crossed;
- * - DDGI the same way; Split RC (the solver and the transport it traces
- *   through); the platform's pipelines made after `prepare` (mesh packing,
- *   ray batches, the SH export);
+ * - DDGI the same way; the platform's pipelines made after `prepare` (mesh
+ *   packing, ray batches, the SH export);
+ * - Split RC with and without its second bounce, three ways: as a technique
+ *   on each of its two trace paths (one fused kernel, or separate passes),
+ *   and stand-alone with the transport it then traces through. Everything
+ *   fits WebGPU's default of 8 but the fused kernel with the second bounce,
+ *   which binds 9 (DECISIONS 2026-11-29). The technique takes that kernel
+ *   only where the device allows it, so it declares no count; what it does
+ *   declare is the size of its largest buffer;
  * - a guard: every source file in packages/ that makes a pipeline is listed
  *   here, as counted (its pipelines must turn up in an inventory) or as
  *   binding no storage buffers (its source must declare none). A new file
@@ -40,12 +46,13 @@ import { DEFAULT_DDGI_SETTINGS, type DDGISettingsInput } from '@pmndrs/gi-ddgi/s
 import { loadMlp } from '@pmndrs/gi-cache/neural-cache/mlp-loader';
 import { RADIANCE_CACHE_STORAGE_BUFFERS_PER_STAGE, RadianceCacheTechnique } from '@pmndrs/gi-cache/radiance-cache-technique';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, type RadianceCacheSettings } from '@pmndrs/gi-cache/settings';
-import { NativeRadianceCascades } from '@pmndrs/gi-core/techniques/radiance-cascades/native';
-import { createRcTransport } from '@pmndrs/gi-core/techniques/radiance-cascades/transport';
+import { SplitRadianceCascades, splitRcLargestBufferBytes } from '@pmndrs/gi-radiance-cascades/solver';
+import { SplitRcTechnique } from '@pmndrs/gi-radiance-cascades/technique';
+import { createRcTransport } from '@pmndrs/gi-radiance-cascades/standalone/transport';
 
 /** The most storage buffers per stage Chrome gives on Apple GPUs (M5 Pro, 2026-11-26). */
 const APPLE_STORAGE_BUFFERS_PER_STAGE = 10;
-/** What a device three.js makes itself has (WebGPU's default; NOTES). DDGI and Split RC fit it. */
+/** What a device three.js makes itself has (WebGPU's default; NOTES). DDGI fits it, and so does Split RC on its separate passes. */
 const DEFAULT_STORAGE_BUFFERS_PER_STAGE = 8;
 
 /** The optional sibling the neural tail runs on, where this checkout has it at its pin; null otherwise. */
@@ -290,16 +297,44 @@ async function ddgiPipelines(configuration: DDGIConfiguration, features: readonl
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
-async function splitRadianceCascadesPipelines(roughSpecular: boolean, features: readonly string[]): Promise<InventoryPipeline[]> {
+/**
+ * What Split RC's fused trace-and-deposit kernel binds with the second
+ * bounce: the platform's tracer and scene (5), the probe storage, the lanes,
+ * the history and last frame's merged light. One over the default
+ * (DECISIONS 2026-11-29); without the bounce it binds 8.
+ */
+const SPLIT_RC_FUSED_WITH_BOUNCE = 9;
+
+/** A small probe store: what a pipeline binds does not depend on how many probes there are. */
+const SPLIT_RC_PROBES = { maxProbes: 4096 };
+
+/** Split RC as a technique on the platform: the solver's passes and the platform's tracer, on the trace path asked for. */
+async function splitRcTechniquePipelines(secondBounce: boolean, fusedTrace: boolean, features: readonly string[]): Promise<InventoryPipeline[]> {
     return inventory(features, async (device) => {
-        await NativeRadianceCascades.create(device, { bounds: { min: [-1, -1, -1], max: [1, 1, 1] }, grid: [8, 8, 8], firstInterval: 0.1, maxDistance: 4, roughSpecular });
-        // The transport the solver traces through: its own kernels and @pmndrs/raytracer's interval tracers.
-        await createRcTransport(device, {
+        const platform = new GIPlatformImpl(device);
+        const technique = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_RC_PROBES, secondBounce, fusedTrace }));
+        await platform.prepare();
+        expect(technique.tracePath).toBe(fusedTrace ? 'fused' : 'separate');
+        platform.dispose();
+    });
+}
+
+/**
+ * Split RC without the platform: the solver's passes and the stand-alone
+ * transport. The transport makes its own kernels, @pmndrs/raytracer's
+ * interval tracers and, at its default, @pmndrs/bvh's GPU tree builder.
+ */
+async function splitRcStandalonePipelines(secondBounce: boolean, features: readonly string[]): Promise<InventoryPipeline[]> {
+    return inventory(features, async (device) => {
+        const solver = await SplitRadianceCascades.create(device, { ...SPLIT_RC_PROBES, secondBounce });
+        solver.dispose();
+        const transport = await createRcTransport(device, {
             meshes: [{ positions: Float32Array.of(-1, -1, 0, 0, 1, 0, 1, -1, 0) }],
             instances: [{ meshIndex: 0, instanceIndex: 0, objectToWorld: IDENTITY }],
             materials: [{ albedo: [1, 1, 1], emission: [0, 0, 0] }],
             lights: [{ position: [0, 0, 2], intensity: [1, 1, 1] }],
         });
+        transport.dispose();
     });
 }
 
@@ -320,7 +355,7 @@ const MAKES_PIPELINE = /\bcreate(Compute|Render)Pipeline(Async)?\s*\(/;
 const PIPELINE_SOURCES: Readonly<Record<string, RegExp | 'no storage buffers'>> = {
     'core/src/platform/compute/gpu-compute.ts': /gi\/indirect-args|gi\/compaction/,
     'core/src/platform/compute/scan.ts': /gi\/(scan |compaction)/,
-    'core/src/platform/kernel-builder.ts': /radiance-cache\/|ddgi\//,
+    'core/src/platform/kernel-builder.ts': /radiance-cache\/|ddgi\/|split-rc\//,
     'core/src/platform/scene/gpu-mesh-packing.ts': /gi mesh pack/,
     'core/src/platform/scene/gpu-pose-copy.ts': /gi\/pose-copy/,
     'core/src/platform/screen/screen-history.ts': /gi\/screen-history/,
@@ -330,8 +365,14 @@ const PIPELINE_SOURCES: Readonly<Record<string, RegExp | 'no storage buffers'>> 
     'core/src/platform/textures/texture-store.ts': /gi\/texture-store/,
     'core/src/platform/trace/trace-gpu.ts': /batch (closest|any)/,
     'ddgi/src/irradiance-sh.ts': /export-sh/,
-    'core/src/techniques/radiance-cascades/native.ts': /^RC (begin|gather)/,
-    'core/src/techniques/radiance-cascades/transport.ts': /^RC transport /,
+    'radiance-cascades/src/bounce.ts': /^Split RC (requestHitProbes|generateHitRays|addBounceLight)$/,
+    'radiance-cascades/src/deposits.ts': /^Split RC (ageHistory|depositRays|depositHitRays)$/,
+    'radiance-cascades/src/merge.ts': /^Split RC mergeCascade$/,
+    'radiance-cascades/src/positions.ts': /^Split RC world positions$/,
+    'radiance-cascades/src/probes.ts': /^Split RC (clearTables|request(Kept|Pixel|Parent)Probes|assignSlots|listFreeSlots)$/,
+    'radiance-cascades/src/rays.ts': /^Split RC (clearProbeRays|countRays|sumRaysIntoParents|assignRuns|generateRays)$/,
+    'radiance-cascades/src/shading.ts': /^Split RC (projectIrradiance|shadePixels)$/,
+    'radiance-cascades/src/standalone/transport.ts': /^RC transport /,
     'three/src/instance-id-resolve.ts': 'no storage buffers',
 };
 
@@ -432,17 +473,76 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
         expect(over).toEqual([]);
     });
 
-    it(`Split RC, the solver (with and without rough specular) and its transport: at most ${DEFAULT_STORAGE_BUFFERS_PER_STAGE}`, async () => {
+    it(`Split RC: at most ${DEFAULT_STORAGE_BUFFERS_PER_STAGE}, but the fused kernel with the second bounce, which binds ${SPLIT_RC_FUSED_WITH_BOUNCE}`, async () => {
         for (const { name: featureName, features } of FEATURE_SETS) {
-            for (const roughSpecular of [false, true]) {
-                const pipelines = await splitRadianceCascadesPipelines(roughSpecular, features);
-                print(`Split RC, roughSpecular ${roughSpecular}, ${featureName}`, pipelines);
-                const labels = pipelines.map((pipeline) => pipeline.label).join('\n');
-                expect(labels).toMatch(/^RC transport /m);
-                expect(labels).toMatch(/^RC interval /m);
-                expect(describeOver(pipelines, DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
+            for (const secondBounce of [false, true]) {
+                const bounce = secondBounce ? 'second bounce' : 'no second bounce';
+
+                const standalone = await splitRcStandalonePipelines(secondBounce, features);
+                print(`Split RC stand-alone, ${bounce}, ${featureName}`, standalone);
+                const standaloneLabels = standalone.map((pipeline) => pipeline.label).join('\n');
+                expect(standaloneLabels).toMatch(/^Split RC depositRays$/m);
+                expect(standaloneLabels).toMatch(/^RC transport /m);
+                expect(standaloneLabels).toMatch(/^RC interval /m);
+                expect(describeOver(standalone, DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
+
+                const separate = await splitRcTechniquePipelines(secondBounce, false, features);
+                print(`Split RC technique, separate passes, ${bounce}, ${featureName}`, separate);
+                const separateLabels = separate.map((pipeline) => pipeline.label).join('\n');
+                expect(separateLabels).toMatch(/split-rc\/trace$/m);
+                expect(separateLabels).toMatch(/^Split RC depositRays$/m);
+                expect(describeOver(separate, DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
+
+                const fused = await splitRcTechniquePipelines(secondBounce, true, features);
+                print(`Split RC technique, fused, ${bounce}, ${featureName}`, fused);
+                // The fused kernel deposits, so the separate deposit passes are not made.
+                expect(fused.map((pipeline) => pipeline.label).join('\n')).not.toMatch(/^Split RC depositRays$/m);
+                const kernel = fused.filter((pipeline) => /split-rc\/trace-deposit$/.test(pipeline.label));
+                expect(kernel).toHaveLength(1);
+                expect(kernel[0].storageBuffers).toBe(secondBounce ? SPLIT_RC_FUSED_WITH_BOUNCE : DEFAULT_STORAGE_BUFFERS_PER_STAGE);
+                // Every other pipeline of the fused path fits the default.
+                expect(describeOver(fused.filter((pipeline) => pipeline !== kernel[0]), DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
+                expect(describeOver(fused, APPLE_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
             }
         }
+    });
+
+    it(`Split RC declares no storage-buffer count: a device at ${DEFAULT_STORAGE_BUFFERS_PER_STAGE} runs it, on the separate passes when the second bounce is on`, async () => {
+        const pathAt = async (storageBuffersPerStage: number, secondBounce: boolean) => {
+            const { device } = createInventoryGpu();
+            Object.assign(device.limits, { maxStorageBuffersPerShaderStage: storageBuffersPerStage });
+            const platform = new GIPlatformImpl(device);
+            const technique = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_RC_PROBES, secondBounce }));
+            expect(platform.limitNeeds.maxStorageBuffersPerShaderStage).toBeUndefined();
+            await platform.prepare();
+            const path = technique.tracePath;
+            platform.dispose();
+            return path;
+        };
+        // The fused kernel wherever the device allows what it binds, the separate passes elsewhere.
+        expect(await pathAt(DEFAULT_STORAGE_BUFFERS_PER_STAGE, true)).toBe('separate');
+        expect(await pathAt(SPLIT_RC_FUSED_WITH_BOUNCE, true)).toBe('fused');
+        expect(await pathAt(APPLE_STORAGE_BUFFERS_PER_STAGE, true)).toBe('fused');
+        expect(await pathAt(DEFAULT_STORAGE_BUFFERS_PER_STAGE, false)).toBe('fused');
+    });
+
+    it('Split RC declares the size of its largest buffer, and it is the largest the solver makes before a screen', async () => {
+        for (const settings of [SPLIT_RC_PROBES, {}, { maxProbes: 16384, directions: 2 }]) {
+            const { device } = createInventoryGpu();
+            const sizes: number[] = [];
+            const createBuffer = device.createBuffer.bind(device);
+            device.createBuffer = (descriptor: GPUBufferDescriptor) => {
+                sizes.push(descriptor.size);
+                return createBuffer(descriptor);
+            };
+            const solver = await SplitRadianceCascades.create(device, settings);
+            solver.dispose();
+            const declared = splitRcLargestBufferBytes(settings);
+            expect(declared).toBe(Math.max(...sizes));
+            expect(new SplitRcTechnique(settings).requirements.limits).toEqual({ maxStorageBufferBindingSize: declared, maxBufferSize: declared });
+        }
+        // The paper's default of 32,768 probes: the history, over the 128 MiB a WebGPU device binds by default.
+        expect(splitRcLargestBufferBytes()).toBeGreaterThan(128 * 1024 * 1024);
     });
 
     it(`the platform's pipelines made after prepare (mesh packing, ray batches, the SH export): at most ${APPLE_STORAGE_BUFFERS_PER_STAGE}`, async () => {
@@ -467,7 +567,7 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
 
     // Reads what the tests above counted, so it runs after them (alone, with -t, it reports everything uncounted).
     it('every source file that makes a pipeline is covered above (counted, or declares no storage buffer)', () => {
-        const makers = ['core/src', 'ddgi/src', 'cache/src', 'three/src', 'ddgi-three/src']
+        const makers = ['core/src', 'ddgi/src', 'cache/src', 'radiance-cascades/src', 'three/src', 'ddgi-three/src']
             .flatMap((directory) => sourceFiles(join(PACKAGES, directory)))
             .filter((path) => MAKES_PIPELINE.test(readFileSync(path, 'utf8')))
             .map((path) => relative(PACKAGES, path).replaceAll('\\', '/'))
