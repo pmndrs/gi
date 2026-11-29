@@ -218,11 +218,11 @@ export interface RadianceCacheSettings {
     cellChangeResetHistory: number;
     /**
      * With `cellChangeReset`: what a marked cell's second-bounce (indirect) value does
-     * (TASKS P6.5b, the switch-off lag). `'one-sample'` (E9's, the default): cut to one sample
+     * (TASKS P6.5b, the switch-off lag). `'one-sample'` (E9's): cut to one sample
      * of its mean, then averaged with that frame's samples (made the frame before, so before the
      * change) and later ones; once a frame's samples fill the count again the blend's step is
      * 1/16, and a light switched off fades out of the indirect values over about 46 frames to
-     * 5% of the step. `'replace'`: that frame's samples are dropped and the next frame's replace
+     * 5% of the step. `'replace'` (the default since 2026-11-29, P6.5b): that frame's samples are dropped and the next frame's replace
      * the value (the old mean is read until they come). Read every frame.
      */
     cellChangeResetIndirect: 'one-sample' | 'replace';
@@ -323,7 +323,7 @@ export interface RadianceCacheSettings {
      * light, and the off-screen probe cache's cells whose last ray crosses the change are dropped
      * from the history gather (`ForgetCachedProbes`). Only on the frame a change starts or stops:
      * a change that goes on (a turning sun) re-arms every 8 frames, and resetting every probe there
-     * doubled its noise, so the re-arms keep D46's reset. Off (the default, D46): those keep the light
+     * doubled its noise, so the re-arms keep D46's reset. On by default (2026-11-29). Off (D46 alone): those keep the light
      * from before the change and the gather averages it back in every frame; in dark-room a light
      * switched off then lingers for 200-400 frames. Read every frame.
      */
@@ -396,7 +396,7 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     cellShadingBudget: 20000,
     cellChangeReset: true,
     cellChangeResetHistory: 0,
-    cellChangeResetIndirect: 'one-sample',
+    cellChangeResetIndirect: 'replace',
     secondBounce: 'auto',
     fallbackIndirectSampleCount: 4,
     cacheFeedback: false,
@@ -410,7 +410,7 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     rayGuidingUniformShare: 0.125,
     rayGuidingCorrection: true,
     probeChangeReset: true,
-    probeChangeResetAll: false,
+    probeChangeResetAll: true,
     probeHistory: true,
     neuralCache: 'off',
     neural: Object.freeze({}),

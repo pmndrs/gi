@@ -75,9 +75,9 @@ export interface HashGridCacheOptions {
     cellChangeResetHistory: number;
     /**
      * With `cellChangeReset`: what a marked cell's indirect (second-bounce) value does.
-     * `'one-sample'` (E9's, the default): cut to one sample of its mean, then that frame's samples
+     * `'one-sample'` (E9's): cut to one sample of its mean, then that frame's samples
      * (made the frame before, before the change) and later ones averaged in, so with the count
-     * back at the cap the old light fades by 1/16 a frame. `'replace'`: that frame's samples are
+     * back at the cap the old light fades by 1/16 a frame. `'replace'` (the default, P6.5b): that frame's samples are
      * dropped and the next frame's replace the value (the mean is kept until then). Read every frame.
      */
     cellChangeResetIndirect?: 'one-sample' | 'replace';
@@ -185,7 +185,7 @@ export const DEFAULT_HASH_GRID_CACHE_OPTIONS: Readonly<HashGridCacheOptions> = O
     cellShadingBudget: 20000,
     cellChangeReset: true,
     cellChangeResetHistory: 0,
-    cellChangeResetIndirect: 'one-sample',
+    cellChangeResetIndirect: 'replace',
     useMultibounce: true,
     hashGridCacheDiscardMultibounceRayProbability: 0.7,
     hashGridCacheMaxMultibounceSampleCount: 16,

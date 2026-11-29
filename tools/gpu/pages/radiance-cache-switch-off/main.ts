@@ -15,12 +15,11 @@
  * - `raw`: the interpolated irradiance (the SH projection and interpolation, no history);
  * - `denoised`: the GI denoiser's output (RC4.3), what the composite reads.
  *
- * Runs: the defaults; each of P6.5b's two toggles (`probeChangeResetAll`, the screen probes'
+ * Runs: both of P6.5b's toggles off (the defaults before 2026-11-29); each alone (`probeChangeResetAll`, the screen probes'
  * change reset reaching the reprojected and cached history; `cellChangeResetIndirect: 'replace'`,
- * the world cache's second bounce replaced after a change); both; and the world cache's own pace
+ * the world cache's second bounce replaced after a change); both (the defaults); and the world cache's own pace
  * (`probeHistory` off, the screen probes keeping nothing, with the second bounce replaced).
- * `VITE_RC_COMPARE` sets every run's other settings (each run sets both toggles, the defaults
- * run to their defaults).
+ * `VITE_RC_COMPARE` sets every run's other settings (each run sets both toggles itself).
  *
  * Per stage and switch: frames to settle by C4's rule (within 5% of the final value, here the
  * mean of the last `FINAL_FRAMES`, held to the end), frames to come within 5% of the step, the
@@ -29,12 +28,12 @@
  * 15 times stricter on a switch-off than on a switch-on here (the flashlight's light left is
  * about 6% of the lamp's), so the lag is read on the step.
  *
- * What it found (DECISIONS 2026-11-29): at the defaults the world cache follows in a few frames
+ * What it found (DECISIONS 2026-11-29): with both off the world cache follows in a few frames
  * and the screen probes hold the light (the atlas still has 69% of the step at frame 8, 28% at
  * 32): about one probe tile in four blends a frame and the others are only reprojected, which
  * D46's change reset never reached. Gates: with both toggles on, the denoised irradiance comes
  * within 5% of the step after the switch-off within `SWITCH_OFF_GATE` frames (the world cache's
- * own pace is about 17, the defaults 87), and no slower than the defaults after the switch-on;
+ * own pace is about 17, both off 87), and no slower than both off after the switch-on;
  * every mean finite; no device errors.
  *
  * `node tools/reference/bench-lock.ts run --no-cool-wait -- pnpm test:gpu --filter radiance-cache-switch-off --gpu nvidia`
@@ -63,7 +62,7 @@ const AT_FRAMES = [1, 2, 4, 8, 16, 32, 64, 128, 256] as const;
 const SWITCH_OFF_GATE = 40;
 /** The run the gates read, and the run they compare it with. */
 const GATED_RUN = 'both toggles';
-const BASELINE_RUN = 'defaults';
+const BASELINE_RUN = 'both off';
 let badValues = 0;
 
 const HALF_TABLE = Float32Array.from({ length: 65536 }, (_, bits) => halfBitsToFloat(bits));
@@ -226,10 +225,10 @@ async function measure(device: GPUDevice, settings: Partial<RadianceCacheSetting
     }
 }
 
-/** The runs: the defaults, then with stages taken out. */
+/** The runs: both toggles off, each, both (the defaults), then with stages taken out. */
 const RUNS: Record<string, Partial<RadianceCacheSettings>> = {
-    // The two toggles at their defaults, set here so `VITE_RC_COMPARE` can't turn them on in the
-    // run the gate compares with.
+    // Both toggles off, set here so `VITE_RC_COMPARE` can't turn them on in the run the gate
+    // compares with.
     [BASELINE_RUN]: { probeChangeResetAll: false, cellChangeResetIndirect: 'one-sample' },
     'probe reset all': { probeChangeResetAll: true, cellChangeResetIndirect: 'one-sample' },
     'indirect replace': { probeChangeResetAll: false, cellChangeResetIndirect: 'replace' },
@@ -255,7 +254,7 @@ try {
     if (gatedOff === null || gatedOff > SWITCH_OFF_GATE) failures.push(`${GATED_RUN}: the denoised irradiance took ${gatedOff ?? 'more than the window'} frames to come within 5% of the step after the switch-off, gate ${SWITCH_OFF_GATE}`);
     const gatedOn = runs[GATED_RUN].on.denoised?.framesStep ?? null;
     const baselineOn = runs[BASELINE_RUN].on.denoised?.framesStep ?? null;
-    if (gatedOn === null || (baselineOn !== null && gatedOn > baselineOn)) failures.push(`${GATED_RUN}: ${gatedOn ?? 'never'} frames after the switch-on, the defaults ${baselineOn ?? 'never'}`);
+    if (gatedOn === null || (baselineOn !== null && gatedOn > baselineOn)) failures.push(`${GATED_RUN}: ${gatedOn ?? 'never'} frames after the switch-on, ${BASELINE_RUN} ${baselineOn ?? 'never'}`);
     reportGpuTest({
         status: failures.length === 0 && deviceErrors.length === 0 ? 'pass' : 'fail',
         message: failures.length === 0 ? undefined : failures.join(' | '),
