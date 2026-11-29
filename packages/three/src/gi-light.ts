@@ -206,6 +206,11 @@ interface LightingContext {
     threeGiCoverage?: Node<'float'>;
     /** Ours, composited builds: 1 once GI claimed the slot (another light may take it later). */
     threeGiCompositeClaimed?: Node<'float'>;
+    /**
+     * Ours, composited builds: the priority of the GI light whose claim is the latest. With two
+     * GI lights in one pass (two platforms, issue #108) that is not always the first light's.
+     */
+    threeGiCompositePriority?: Node<'float'>;
     iblIrradiance?: Node<'vec3'>;
     lightingModel: { indirect(builder: NodeBuilder): void };
 }
@@ -533,13 +538,15 @@ class GILightNode extends AnalyticLightNode<GILight> {
             .and(this.intensityUniform.greaterThan(0));
 
         context.threeGiCompositeClaimed ||= float(0).toVar('threeGiCompositeClaimed');
+        context.threeGiCompositePriority ||= float(0).toVar('threeGiCompositePriority');
         If(claims, () => {
             context.lightProbeIrradiance!.assign(vec3(0));
             context.lightProbePriority!.assign(this.priorityUniform);
             context.threeGiCompositeClaimed!.assign(1);
+            context.threeGiCompositePriority!.assign(this.priorityUniform);
             if (light.replaceEnvironmentDiffuse) context.threeGiCoverage!.assign(coverage.mul(this.intensityUniform.saturate()));
         });
-        recordCompositeWinner(context, this.priorityUniform);
+        recordCompositeWinner(context);
     }
 }
 
@@ -551,7 +558,7 @@ const winnerRecordingModels = new WeakSet<object>();
  * light has had its turn at the probe slot, to write {@link GI_COMPOSITE_WON}
  * (file comment). Once per lighting model.
  */
-function recordCompositeWinner(context: LightingContext, priority: Node<'float'>): void {
+function recordCompositeWinner(context: LightingContext): void {
     const model = context.lightingModel;
     if (!model || winnerRecordingModels.has(model)) return;
     winnerRecordingModels.add(model);
@@ -559,10 +566,11 @@ function recordCompositeWinner(context: LightingContext, priority: Node<'float'>
     model.indirect = (builder: NodeBuilder) => {
         const current = builder.context as unknown as LightingContext;
         const claimed = current.threeGiCompositeClaimed;
+        const priority = current.threeGiCompositePriority;
         const slot = current.lightProbeIrradiance;
         const slotPriority = current.lightProbePriority;
-        if (claimed && slot && slotPriority) {
-            // Still GI's claim: GI's priority and GI's zero. A light that took the slot after GI changed one of them.
+        if (claimed && priority && slot && slotPriority) {
+            // Still a GI light's claim: the latest GI claimant's priority and GI's zero. A light that took the slot after GI changed one of them.
             const stillGi = claimed.greaterThan(0.5).and(slotPriority.equal(priority)).and(slot.dot(slot).equal(0));
             GI_COMPOSITE_WON.assign(select(stillGi, float(1), float(0)));
         }

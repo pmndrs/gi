@@ -84,6 +84,7 @@ import {
     SHOT_SIZE,
     formatMatch,
     loadCompositeScene,
+    luminanceAt,
     matchStatistics,
     opaqueMask,
     type CompositeScene,
@@ -474,13 +475,13 @@ async function twoPlatformsCheck(context: ThreePageContext): Promise<TwoPlatform
     await reader.warm(halves);
     const composited = await reader.read(halves);
 
-    // Surfaces only (the per-fragment image changes with GI or is lit at all), split down the middle.
+    // Lit pixels only (the black around the box says nothing), split down the middle.
     const pixels = SHOT_SIZE.width * SHOT_SIZE.height;
     const surface = new Uint8Array(pixels);
     const left = new Uint8Array(pixels);
     const right = new Uint8Array(pixels);
     for (let pixel = 0; pixel < pixels; pixel++) {
-        if (firstAlone[pixel * 4 + 3] <= 0) continue;
+        if (luminanceAt(firstAlone, pixel) <= 0) continue;
         surface[pixel] = 1;
         // One column each side of the middle is left out: the two halves' filters meet there.
         const x = pixel % SHOT_SIZE.width;
