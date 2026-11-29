@@ -806,7 +806,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 - [#31](https://github.com/pmndrs/gi/issues/31) `giRadiance`, the rough-only reflection fallback.
 
 **Housekeeping and release**
-- [#28](https://github.com/pmndrs/gi/issues/28) The hello example draws cutouts solid and glass opaque.
+- [#28](https://github.com/pmndrs/gi/issues/28) The hello example draws cutouts solid and glass opaque. Fixed on branch `hello-alpha-28` (2026-11-29), in review: cutouts alpha-tested, glass blended.
 - [#121](https://github.com/pmndrs/gi/issues/121) A pmndrs-style pass over the docs: the README as the public home, API and guides, docs-site readiness, internal docs kept apart.
 - [#32](https://github.com/pmndrs/gi/issues/32) Rename the workspace from `ddgi` to `gi`, after the radiance-cache branch merges.
 - [#33](https://github.com/pmndrs/gi/issues/33) Release 0.1.0.

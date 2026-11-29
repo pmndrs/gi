@@ -579,9 +579,9 @@ By default `update` doesn't recompute world matrices: it reads the ones three's 
 
 ## Environment light counted twice
 
-r187 adds the environment's diffuse light (from `scene.environment`, or a material's own `envMap`) on top of GI, so it would be counted twice. The GI light fixes this on Standard and Physical materials: it fades the environment's diffuse light where GI covers the point, and keeps the specular. This is `replaceEnvironmentDiffuse`, on by default.
+r187 adds the environment's diffuse light (from `scene.environment`, `scene.environmentNode`, or a material's own `envMap` or `envNode`) on top of GI, so it would be counted twice. The GI light fixes this on Standard and Physical materials: it fades the environment's diffuse light where GI covers the point, and keeps the specular. This is `replaceEnvironmentDiffuse`, on by default.
 
-- Coverage costs as much as the GI lookup itself, so it is worked out only when something needs it: a `scene.environment`, a material `envMap`, or a `LightProbeGrid` that three will light with. That means a grid that is visible, has an intensity above 0, and is on one of the camera's layers.
+- Coverage costs as much as the GI lookup itself, so it is worked out only when something needs it: a `scene.environment`, a `scene.environmentNode` (how `@pmndrs/reflections`' `reflectionProbes()` lights a scene), a material `envMap` or `envNode`, or a `LightProbeGrid` that three will light with. That means a grid that is visible, has an intensity above 0, and is on one of the camera's layers.
 - Lambert and Phong materials get no diffuse light from the environment at all, so they need no fix.
 - r188 may add a switch for this (PR #35017). The adapter will use it once it lands.
 

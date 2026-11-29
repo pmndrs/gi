@@ -637,6 +637,17 @@ export function envMapOf(material: Material): Texture | null {
     return envMap ?? null;
 }
 
+/**
+ * The material's own environment node (`NodeMaterial.envNode`), if it has
+ * one. three lights the material with it before `scene.environmentNode` and
+ * `scene.environment` (r187 `NodeMaterial.setupEnvironment`). Classic
+ * materials have none.
+ */
+export function envNodeOf(material: Material): object | null {
+    const envNode = (material as Material & { envNode?: object | null }).envNode;
+    return envNode ?? null;
+}
+
 /** Whether any of the material's textures samples uv channel 1, so its meshes need `uv1`. */
 export function usesUvChannel1(material: Material): boolean {
     const { map, emissiveMap, metalnessMap } = fields(material);
@@ -668,6 +679,13 @@ export class MaterialSnapshot {
     albedoMapOverride: Texture | null = null;
     /** The material's own environment map, which three lights it with instead of `scene.environment`. */
     envMap: Texture | null = null;
+    /** The material's own environment node (`envNode`), which three lights it with the same way (issue #94). */
+    envNode: object | null = null;
+
+    /** Whether three lights the material with an environment of its own, whatever the scene has. */
+    get ownEnvironment(): boolean {
+        return this.envMap !== null || this.envNode !== null;
+    }
 
     /** Slots in `numbers`, named so the reads below say what they are. */
     static readonly SLOT = {
@@ -729,6 +747,7 @@ export class MaterialSnapshot {
         this.metalnessMap = metalnessMap ?? null;
         this.albedoMapOverride = giAlbedoMapOverride(userData);
         this.envMap = envMapOf(material);
+        this.envNode = envNodeOf(material);
         readTextureNumbers(this.map, values, slot.mapFirst);
         readTextureNumbers(this.emissiveMap, values, slot.mapFirst + TEXTURE_SNAPSHOT_NUMBERS);
         readTextureNumbers(this.metalnessMap, values, slot.mapFirst + 2 * TEXTURE_SNAPSHOT_NUMBERS);
@@ -741,7 +760,8 @@ export class MaterialSnapshot {
             this.emissiveMap !== other.emissiveMap ||
             this.metalnessMap !== other.metalnessMap ||
             this.albedoMapOverride !== other.albedoMapOverride ||
-            this.envMap !== other.envMap
+            this.envMap !== other.envMap ||
+            this.envNode !== other.envNode
         ) {
             return false;
         }
