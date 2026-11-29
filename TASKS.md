@@ -762,7 +762,6 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 **Bugs**
 - [#6](https://github.com/pmndrs/gi/issues/6) sponza-full's blended cypress foliage draws nearly black (TU.4's verdict).
 - [#7](https://github.com/pmndrs/gi/issues/7) Intel UHD: `DXGI_ERROR_DEVICE_HUNG` in multi-page GPU batches (T3.19).
-- [#8](https://github.com/pmndrs/gi/issues/8) Unit tests time out at 5 s under CPU load (T3.19).
 
 **Accuracy and tuning**
 - [#10](https://github.com/pmndrs/gi/issues/10) Sponza is 22–25% brighter than Cycles (the curtains; nested finer volumes; DV-01 ruled out).
@@ -789,8 +788,8 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 - [#31](https://github.com/pmndrs/gi/issues/31) `giRadiance`, the rough-only reflection fallback.
 
 **Housekeeping and release**
-- [#27](https://github.com/pmndrs/gi/issues/27) Upgrade vitest and typescript-eslint.
 - [#28](https://github.com/pmndrs/gi/issues/28) The hello example draws cutouts solid and glass opaque.
+- [#121](https://github.com/pmndrs/gi/issues/121) A pmndrs-style pass over the docs: the README as the public home, API and guides, docs-site readiness, internal docs kept apart.
 - [#32](https://github.com/pmndrs/gi/issues/32) Rename the workspace from `ddgi` to `gi`, after the radiance-cache branch merges.
 - [#33](https://github.com/pmndrs/gi/issues/33) Release 0.1.0.
 - [#63](https://github.com/pmndrs/gi/issues/63) gi on the published `@pmndrs/bvh`: steps A (the scan into `platform/compute`) and B (pinned 0.1.1, `packages/bvh` and the alias gone, bvh's workers) done on branch `bvh-published`, 2026-11-28; step C (bvh's walk) done on branch `sibling-c-ray-walk`, 2026-11-29 ([#97](https://github.com/pmndrs/gi/issues/97)); steps D (`SceneTrees`, `refine: false`, [#98](https://github.com/pmndrs/gi/issues/98)) and E (measured levers, [#99](https://github.com/pmndrs/gi/issues/99)) open ([docs/plans/sibling-migration.md](docs/plans/sibling-migration.md)). The Mac's BVH and DDGI pages for A and B are owed.
