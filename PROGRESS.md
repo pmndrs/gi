@@ -21,6 +21,11 @@ Rules:
 
 ---
 
+## 2026-11-29 · Docs after #27 and #8 closed · upkeep (Fable 5.2)
+Did (branch `upkeep-docs-closed`): #114 and #115 merged, #27 and #8 closed. TASKS "Later" no longer lists #8 or #27 and lists #121 (the docs pass, scoped by Dennis: README as the public home, API and guides, docs-site readiness, internal docs kept apart). NOTES' `pnpm audit` line gives today's result (none) ahead of the 2026-11-10 one. #112: 31 merged worktrees removed link by link, shared stores' file counts unchanged (485 and 2,542); `gi-combine-inputs`, `gi-gpu-trees-dev` and `gi-rc2-2` kept on Dennis's answers; the issue is his to close. The status board has all of this.
+Verified: lint, typecheck and unit tests (below in the PR). Not verified: nothing else changed.
+Next: #28 (hello's cutouts and glass), in progress on `hello-alpha-28`.
+
 ## 2026-11-29 · #8: unit tests timing out under CPU load · upkeep (Fable 5.2)
 Did (branch `test-timeouts-8`): `vitest.config.ts` `testTimeout: 30_000` (a hang guard; DECISIONS 2026-11-29). `tools/reference/bench-lock.test.ts`: "samples every 200 ms by default" runs on vitest's pretend timers and checks nothing 1 ms before each beat, one sample on it, 6 after 1 s; "samples while running" waits for the third read instead of 60 ms. No production code, assertion tolerance or per-test limit changed. NOTES line.
 Verified (Windows laptop, 16 logical cores, Node 24.13.1): reproduced first, with 16 busy-loop Node processes beside `pnpm test`: 8 of 2,019 failed (6 timeouts at 5 s in `fetch.test.ts`, `pages.test.ts`, `sky.test.ts` ×2, hello's `scene.test.ts`, `trace-bench/bench.test.ts`; the 2 clock tests on their sample counts). After the change, the same load twice: 0 failed, 2,005 passed, 14 skipped both times. The new clock test fails when the sampler's first beat is made 400 ms (checked, then reverted). lint and typecheck pass.
