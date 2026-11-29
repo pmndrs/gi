@@ -57,7 +57,7 @@ function inlineWorkers(): Plugin {
 // platform), `/ddgi` (the DDGI technique), `/radiance-cache` (the radiance
 // cache), `/radiance-cascades` (Split RC), `/three` (the three.js adapter) and
 // `.` (the same as `/three`). The private workspace packages (@pmndrs/gi-core,
-// -three, -ddgi, -ddgi-three, -cache) are bundled in, and so is Split RC's
+// -three, -ddgi, -ddgi-three, -cache, -radiance-cascades) are bundled in, and so is Split RC's
 // interval tracer (@pmndrs/raytracer). The npm dependencies stay external:
 // @pmndrs/bvh (the platform's tree builders and workers, and the BVH the
 // raytracer traces), denoiser, and the peer three.

@@ -12,7 +12,7 @@
 //             `/ddgi` loads it and the platform
 //   three     the three.js adapter (packages/three and packages/ddgi-three); `.` and `/three` load
 //             all three
-//   rc        Split radiance cascades (techniques/radiance-cascades);
+//   rc        Split radiance cascades (packages/radiance-cascades);
 //             `/radiance-cascades` loads it and the platform
 //   radiance-cache
 //             the radiance cache (packages/cache);
@@ -40,7 +40,7 @@ export const ENTRY_LAYERS: Record<string, readonly Layer[]> = {
 /** Rollup's `manualChunks`: the layer chunk a module belongs to, or undefined for the entries and helpers. */
 export function layerChunk(id: string): Layer | undefined {
     const path = id.replaceAll('\\', '/');
-    if (path.includes('/techniques/radiance-cascades/')) return 'rc';
+    if (path.includes('/packages/radiance-cascades/src/')) return 'rc';
     if (path.includes('/packages/cache/src/')) return 'radiance-cache';
     if (path.includes('/packages/three/src/') || path.includes('/packages/ddgi-three/src/')) return 'three';
     if (path.includes('/packages/ddgi/src/')) return 'ddgi';

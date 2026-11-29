@@ -24,12 +24,12 @@ const ENGINE_FREE_IMPORTS = {
     ],
     message: 'The platform and the techniques must stay engine-free: do not import three, babylon, pixi or the three.js packages here. Put engine code in packages/three, or in a technique\'s own <technique>-three package.',
 };
-const ENGINE_FREE_PACKAGES = ['packages/core/**/*.ts', 'packages/ddgi/**/*.ts', 'packages/cache/**/*.ts'];
+const ENGINE_FREE_PACKAGES = ['packages/core/**/*.ts', 'packages/ddgi/**/*.ts', 'packages/cache/**/*.ts', 'packages/radiance-cascades/**/*.ts'];
 
 // The workspace packages (DECISIONS 2026-11-27, "flat and technique-chained"):
 // `core` (the platform), `three` (the three.js layer every technique shares),
-// a package per technique (`ddgi`, `cache`; Split RC still inside `core` until
-// it moves to `radiance-cascades`) and a technique's own three.js part
+// a package per technique (`ddgi`, `cache`, `radiance-cascades`) and a
+// technique's own three.js part
 // (`ddgi-three`), with `gi`, the published package, re-exporting them. Three
 // local rules keep that shape; each resolves a relative import against the
 // importing file and judges the file it lands on, so any number of `../` is
@@ -41,16 +41,22 @@ const ENGINE_FREE_PACKAGES = ['packages/core/**/*.ts', 'packages/ddgi/**/*.ts', 
 //   name followed by `/src/`, is refused: import another package by its name,
 //   through its package.json `exports`.
 // - `local/three-imports-no-technique`: `three` is shared by every technique,
-//   so it imports no technique package (nor Split RC inside core, nor the
-//   published package). Three.js code only one technique uses goes in that
+//   so it imports no technique package (nor the published package). Three.js code only one technique uses goes in that
 //   technique's `<technique>-three` package; code a second technique would
 //   import belongs in `three`.
 // - `local/technique-layers` (technique packages) and `local/core-layers`
-//   (Split RC and the platform inside core): see below.
+//   (the platform inside core): see below.
 const PACKAGES_DIR = fileURLToPath(new URL('./packages/', import.meta.url));
 const CORE_SRC = fileURLToPath(new URL('./packages/core/src/', import.meta.url));
-/** Technique packages under packages/: each builds on the platform contract alone. Split RC joins when it moves out of core. */
-const TECHNIQUE_PACKAGES = new Set(['ddgi', 'cache']);
+/** Technique packages under packages/: each builds on the platform contract alone. */
+const TECHNIQUE_PACKAGES = new Set(['ddgi', 'cache', 'radiance-cascades']);
+/**
+ * Techniques that trace with their own tracer, so they may import the published BVH package:
+ * Split RC's transport runs `@pmndrs/raytracer`'s interval tracer over `@pmndrs/bvh` trees it
+ * builds itself (both npm dependencies of its package). The others reach the platform's tracer
+ * through the contract's ray queries.
+ */
+const TECHNIQUES_WITH_OWN_TRACER = new Set(['radiance-cascades']);
 /** A bare specifier naming one of this repository's packages: `@pmndrs/gi`, `@pmndrs/gi-*`. */
 const OWN_PACKAGE = /^@pmndrs\/(gi|gi-[\w-]+)(\/|$)/;
 /** The published BVH package (an npm dependency of core since pmndrs/gi#63): the platform's, reached by techniques through the contract's ray queries. */
@@ -58,7 +64,7 @@ const BVH_PACKAGE = /^@pmndrs\/bvh(\/|$)/;
 
 const BOUNDARY_MESSAGE = (to) => `This reaches into packages/${to}'s files. Import another package by its name (@pmndrs/gi-…), through its package.json exports.`;
 const SRC_SPECIFIER_MESSAGE = 'A package name followed by /src/ reaches into that package\'s files. Import it through its package.json exports (`@pmndrs/gi-core/platform/contract/math`, not `…/src/…`).';
-const THREE_MESSAGE = 'packages/three is the three.js layer every technique shares, so it may not import a technique package (or Split RC inside core, or the published package). Put three.js code only one technique uses in that technique\'s <technique>-three package (DDGI\'s is packages/ddgi-three); describe what three needs from a technique by its shape (ThreeGI\'s volume).';
+const THREE_MESSAGE = 'packages/three is the three.js layer every technique shares, so it may not import a technique package (or the published package). Put three.js code only one technique uses in that technique\'s <technique>-three package (DDGI\'s is packages/ddgi-three); describe what three needs from a technique by its shape (ThreeGI\'s volume).';
 const TECHNIQUE_PACKAGE_MESSAGE = 'A technique package may import only the platform contract from the workspace (@pmndrs/gi-core/platform/contract/*) and its own files. Reach platform features through the contract (add to it if something is missing), not through platform internals, the core entry point, the BVH package or another technique. Tests may use internals as fixtures.';
 const TECHNIQUE_IMPORT_MESSAGE = 'A technique may import only platform/contract and its own folder. Reach platform features through the contract (add to it if something is missing), not through platform internals, the core entry point, the BVH package or another technique.';
 const PLATFORM_IMPORT_MESSAGE = 'The platform may not import a technique (or the core entry point that assembles them): techniques depend on the platform, never the other way round. Put shared code in the platform and export it through platform/contract.';
@@ -88,28 +94,27 @@ function threeViolation(importer, specifier) {
     if (packageOf(importer) !== 'three' || !OWN_PACKAGE.test(specifier)) return null;
     const own = (name) => specifier === name || specifier.startsWith(`${name}/`);
     if (own('@pmndrs/gi-three')) return null;
-    if (own('@pmndrs/gi-core') && !specifier.startsWith('@pmndrs/gi-core/techniques/')) return null;
+    if (own('@pmndrs/gi-core')) return null;
     return THREE_MESSAGE;
 }
 
 /** A technique package's own code reaches the workspace only through the platform contract. */
 function techniquePackageViolation(importer, specifier) {
-    if (!TECHNIQUE_PACKAGES.has(packageOf(importer)) || isTest(importer) || !(OWN_PACKAGE.test(specifier) || BVH_PACKAGE.test(specifier))) return null;
+    const technique = packageOf(importer);
+    if (!TECHNIQUE_PACKAGES.has(technique) || isTest(importer)) return null;
+    if (BVH_PACKAGE.test(specifier)) return TECHNIQUES_WITH_OWN_TRACER.has(technique) ? null : TECHNIQUE_PACKAGE_MESSAGE;
+    if (!OWN_PACKAGE.test(specifier)) return null;
     return specifier.startsWith('@pmndrs/gi-core/platform/contract/') ? null : TECHNIQUE_PACKAGE_MESSAGE;
 }
 
-// Inside core, the platform and Split RC (until it moves to its own package)
-// keep the layers they had (SPEC "Engine boundary"; docs/design/radiance-cache.md):
-// `platform/contract` is the API the platform promises to keep; everything else
-// in `platform/` may change under a technique. So a technique folder may import
-// `platform/contract` and its own folder, and nothing else from the repo's
-// packages: not the platform's implementation (`platform/trace`, ...), not the
-// core's entry point (it re-exports the whole platform), and not another
-// technique. (Split RC's transport traces with `@pmndrs/raytracer` over the
-// published `@pmndrs/bvh`, npm dependencies, not the repo's packages; the
-// technique packages reach the tracer through the contract's ray queries and
-// may not import `@pmndrs/bvh`.) The platform never imports a technique (or the entry point that
-// assembles them). Tests are exempt: they may use internals as fixtures.
+// Inside core, the platform keeps the layers it had (SPEC "Engine boundary";
+// docs/design/radiance-cache.md): `platform/contract` is the API the platform
+// promises to keep; everything else in `platform/` may change under a
+// technique. The platform never imports a technique (or the entry point that
+// assembles the platform). Every technique is its own package now, so nothing
+// lives in `core/src/techniques/`; a folder put there would be held to the
+// technique rule (`platform/contract` and its own folder only). Tests are
+// exempt: they may use internals as fixtures.
 
 /** Path segments of `file` below gi-core's `src/`, or null when it is outside. */
 function coreSegments(file) {
@@ -221,7 +226,7 @@ export default tseslint.config(
                 patterns: [
                     ENGINE_FREE_IMPORTS,
                     {
-                        group: ['**/techniques/**', '@pmndrs/gi-ddgi', '@pmndrs/gi-ddgi/*', '@pmndrs/gi-cache', '@pmndrs/gi-cache/*'],
+                        group: ['**/techniques/**', '@pmndrs/gi-ddgi', '@pmndrs/gi-ddgi/*', '@pmndrs/gi-cache', '@pmndrs/gi-cache/*', '@pmndrs/gi-radiance-cascades', '@pmndrs/gi-radiance-cascades/*'],
                         message: 'The platform may not import a technique: @pmndrs/gi/core must hold no technique code. Move shared code into the platform.',
                     },
                 ],
@@ -231,8 +236,8 @@ export default tseslint.config(
     {
         // The package shape (see the local rules above): every package keeps to its own
         // files and the others' exports; three imports no technique; a technique package
-        // reaches the workspace through the platform contract; inside core, Split RC and
-        // the platform keep their layers.
+        // reaches the workspace through the platform contract; inside core, the platform
+        // keeps its layers.
         files: ['packages/**/*.ts', 'packages/**/*.mjs'],
         plugins: { local: localPlugin },
         rules: {

@@ -1,4 +1,4 @@
-import { NativeRadianceCascades, type NativeRcTransport } from '../../../../packages/core/src/techniques/radiance-cascades/native.ts';
+import { NativeRadianceCascades, type NativeRcTransport } from '../../../../packages/radiance-cascades/src/native.ts';
 import { halfToFloat } from '../../../../packages/core/src/platform/sky/half-float.ts';
 import { assert, runGpuTest } from '../../client.ts';
 

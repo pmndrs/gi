@@ -1,2 +1,1 @@
-export * from '@pmndrs/gi-core/techniques/radiance-cascades/native';
-export * from '@pmndrs/gi-core/techniques/radiance-cascades/transport';
+export * from '@pmndrs/gi-radiance-cascades';

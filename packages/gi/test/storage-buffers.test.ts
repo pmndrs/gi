@@ -40,8 +40,8 @@ import { DEFAULT_DDGI_SETTINGS, type DDGISettingsInput } from '@pmndrs/gi-ddgi/s
 import { loadMlp } from '@pmndrs/gi-cache/neural-cache/mlp-loader';
 import { RADIANCE_CACHE_STORAGE_BUFFERS_PER_STAGE, RadianceCacheTechnique } from '@pmndrs/gi-cache/radiance-cache-technique';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, type RadianceCacheSettings } from '@pmndrs/gi-cache/settings';
-import { NativeRadianceCascades } from '@pmndrs/gi-core/techniques/radiance-cascades/native';
-import { createRcTransport } from '@pmndrs/gi-core/techniques/radiance-cascades/transport';
+import { NativeRadianceCascades } from '@pmndrs/gi-radiance-cascades/native';
+import { createRcTransport } from '@pmndrs/gi-radiance-cascades/transport';
 
 /** The most storage buffers per stage Chrome gives on Apple GPUs (M5 Pro, 2026-11-26). */
 const APPLE_STORAGE_BUFFERS_PER_STAGE = 10;
@@ -330,8 +330,8 @@ const PIPELINE_SOURCES: Readonly<Record<string, RegExp | 'no storage buffers'>> 
     'core/src/platform/textures/texture-store.ts': /gi\/texture-store/,
     'core/src/platform/trace/trace-gpu.ts': /batch (closest|any)/,
     'ddgi/src/irradiance-sh.ts': /export-sh/,
-    'core/src/techniques/radiance-cascades/native.ts': /^RC (begin|gather)/,
-    'core/src/techniques/radiance-cascades/transport.ts': /^RC transport /,
+    'radiance-cascades/src/native.ts': /^RC (begin|gather)/,
+    'radiance-cascades/src/transport.ts': /^RC transport /,
     'three/src/instance-id-resolve.ts': 'no storage buffers',
 };
 
@@ -467,7 +467,7 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
 
     // Reads what the tests above counted, so it runs after them (alone, with -t, it reports everything uncounted).
     it('every source file that makes a pipeline is covered above (counted, or declares no storage buffer)', () => {
-        const makers = ['core/src', 'ddgi/src', 'cache/src', 'three/src', 'ddgi-three/src']
+        const makers = ['core/src', 'ddgi/src', 'cache/src', 'radiance-cascades/src', 'three/src', 'ddgi-three/src']
             .flatMap((directory) => sourceFiles(join(PACKAGES, directory)))
             .filter((path) => MAKES_PIPELINE.test(readFileSync(path, 'utf8')))
             .map((path) => relative(PACKAGES, path).replaceAll('\\', '/'))

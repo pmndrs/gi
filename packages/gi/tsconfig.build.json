@@ -25,9 +25,11 @@
             "@pmndrs/gi-three": ["packages/three/src/index.ts"],
             "@pmndrs/gi-three/*": ["packages/three/src/*"],
             "@pmndrs/gi-ddgi-three": ["packages/ddgi-three/src/index.ts"],
-            "@pmndrs/gi-ddgi-three/*": ["packages/ddgi-three/src/*"]
+            "@pmndrs/gi-ddgi-three/*": ["packages/ddgi-three/src/*"],
+            "@pmndrs/gi-radiance-cascades": ["packages/radiance-cascades/src/index.ts"],
+            "@pmndrs/gi-radiance-cascades/*": ["packages/radiance-cascades/src/*"]
         }
     },
-    "include": ["src", "../core/src", "../ddgi/src", "../cache/src", "../three/src", "../ddgi-three/src"],
+    "include": ["src", "../core/src", "../ddgi/src", "../cache/src", "../radiance-cascades/src", "../three/src", "../ddgi-three/src"],
     "exclude": ["**/*.test.ts"]
 }
