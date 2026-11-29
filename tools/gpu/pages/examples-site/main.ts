@@ -41,7 +41,7 @@ const MAX_SITE_BYTES = 50 * 2 ** 20;
  * up the rest of the site's 50 MB.
  */
 const SPONZA_FOLDER = 'assets/sponza/';
-const MAX_SPONZA_BYTES = 28 * 2 ** 20;
+const MAX_SPONZA_BYTES = 36 * 2 ** 20;
 /** GI frames an example must have run before it's judged. */
 const MIN_GI_FRAMES = 60;
 /**
