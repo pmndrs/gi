@@ -45,6 +45,8 @@ import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-prob
 
 // Opt in with VITE_RC_SHARED_BOUNCE_BENCH=1. Keep the original cost suite intact.
 const sharedComparison = import.meta.env.VITE_RC_SHARED_BOUNCE_BENCH === '1';
+// VITE_RC_CELL_COST_GRID_SIZE=compact times the same passes at the compact hash grid (P6.8, pmndrs/gi#104).
+const GRID_SIZE = import.meta.env.VITE_RC_CELL_COST_GRID_SIZE === 'compact' ? 'compact' : 'capsaicin';
 const WIDTH = 1280;
 const HEIGHT = 720;
 const WARM_FRAMES = 60;
@@ -150,7 +152,7 @@ async function measureScene(device: GPUDevice, id: string): Promise<Record<strin
     await timer.ready;
     if (!timer.enabled) throw new Error(`the GPU timer is ${timer.status}: timestamp-query is needed`);
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-cell-cost ${id}` });
-    const technique = new RadianceCacheTechnique(sharedComparison ? { secondBounce: 'gi1-rays' } : {});
+    const technique = new RadianceCacheTechnique({ hashGridCacheSize: GRID_SIZE, ...(sharedComparison ? { secondBounce: 'gi1-rays' as const } : {}) });
     // The technique's context with the page's timer (the context's other members, getters included, as they are).
     const attach = technique.attach.bind(technique);
     technique.attach = (context: TechniqueContext) => attach(Object.create(context, { timer: { value: timer } }) as TechniqueContext);
@@ -271,7 +273,7 @@ try {
     await drainDevice(device);
     reportGpuTest({
         status: deviceErrors.length === 0 ? 'pass' : 'fail',
-        data: { width: WIDTH, height: HEIGHT, ...(sharedComparison ? { comparison: 'shared-cell' } : { warmFrames: WARM_FRAMES, settleFrames: SETTLE_FRAMES, timedFrames: TIMED_FRAMES }), scenes },
+        data: { width: WIDTH, height: HEIGHT, hashGridCacheSize: GRID_SIZE, ...(sharedComparison ? { comparison: 'shared-cell' } : { warmFrames: WARM_FRAMES, settleFrames: SETTLE_FRAMES, timedFrames: TIMED_FRAMES }), scenes },
         adapter: summarizeAdapterInfo(device.adapterInfo, device.features),
         deviceErrors,
         startTime,
