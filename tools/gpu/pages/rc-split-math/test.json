@@ -1,0 +1,4 @@
+{
+    "description": "SRC.4 step 1.2: the Split RC math in WGSL (directions, levels of detail, cells and keys, ray splitting, the R2 sequence) gives what its CPU twin gives, on 8,192 seeded cases under two sets of settings.",
+    "timeoutMs": 60000
+}

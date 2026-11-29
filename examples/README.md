@@ -59,13 +59,10 @@ Every page has an explainer panel, top left: what you're seeing, how it works, w
 
 ## Split Radiance Cascades scenes
 
-Run `pnpm examples`, then choose a starting scene. The examples index includes these five links. The radiance cache (GI-1.2) has its own examples, `cache/`; the viewer shows it on every test scene with its compare panel: `pnpm dev`, then [localhost:5200](http://localhost:5200/?technique=rc).
+Run `pnpm examples`, then choose a starting scene. The examples index includes these two links. The separate GI-1.2 radiance-cache viewer from [PR #41](https://github.com/pmndrs/gi/pull/41) runs with `pnpm dev` at [localhost:5200](http://localhost:5200/?technique=rc).
 
 - [Lamp gallery camera rail](http://localhost:5203/cascades/11-radiance-cascades/) follows a repeatable route past rooms with changing emission.
 - [Sliding shutter](http://localhost:5203/cascades/11-radiance-cascades/?scene=door&camera=receiver&view=indirect) holds the camera on a wall while the door blocks and reveals the lamp. Switch the door to Open or Closed to hold either endpoint.
-- [Polished gallery rail](http://localhost:5203/cascades/11-radiance-cascades/?scene=polished) shows how floor reflections change as the camera moves.
-- [Five floor finishes](http://localhost:5203/cascades/11-radiance-cascades/?scene=roughness) shows the same lighting across five roughness values.
-- [Offscreen moving emitter](http://localhost:5203/cascades/11-radiance-cascades/?scene=reflection-motion) holds the camera still while a hidden light moves across the reflected field.
 
 ## No engine
 

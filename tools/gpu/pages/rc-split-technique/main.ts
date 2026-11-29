@@ -1,0 +1,596 @@
+/**
+ * SRC.5b: Split RC as a technique on the GI platform (`SplitRcTechnique`,
+ * `packages/radiance-cascades/src/technique.ts`),
+ * engine-free, set up as `radiance-cache-probes` is: a `GIPlatformImpl`, the
+ * technique attached as its output, and a screen drawn by primary rays
+ * through the platform's tracer (`screen.ts`).
+ *
+ * The platform's tracer and hit shading trace the solver's rays in one
+ * kernel (`platform-transport.ts`), and the world positions are rebuilt
+ * from the screen's depth (`positions.ts`). The scenes and limits are
+ * `rc-split-solver`'s, whose answers are worked out by hand:
+ *
+ * 1. **A closed box that glows the same everywhere,** three heights, so
+ *    hits land in every cascade: every pixel gets the glow.
+ * 2. **A glowing ceiling over half the sky:** each pixel gets the share
+ *    `(1 - sin θ) / 2` of the ceiling's light and the rest of the sky's.
+ * 3. **An open sky** (the ceiling moved 1 km away, the history reset): the
+ *    first frame shows only the sky's colour, and after that every pixel
+ *    gets the sky.
+ *
+ * Every scene runs eight times: normals as signed floats and as 0..1, each
+ * with depth 0 near and reversed, each in a float texture and in a depth
+ * buffer. Also checked: the world positions against the floor points the
+ * camera sees, and the shading module's `giIrradiance` against the
+ * irradiance texture it reads.
+ *
+ * In each of the eight (`screen-checks.ts`): the world positions under a
+ * perspective camera, unjittered and jittered, against the points of a
+ * tilted rectangle the pixels' rays meet, and the shading module where the
+ * sky's pixels have no light; and once, the module on a texture filled by
+ * hand.
+ *
+ * Then light on the platform (`light-checks.ts`): the platform transport
+ * ray by ray against worked-out results, rc-split-bounce's glowing and
+ * reflecting box with the second bounce on and off, and a lamp-lit floor
+ * under a black sky, bare and under a white panel; the box with the bounce
+ * and the lamp-lit floor again with 0..1 normals and a reversed depth
+ * buffer.
+ *
+ * Then the technique's life (`life-checks.ts`): a resize to a larger and a
+ * smaller screen, a reset, a second `prepare` with fewer probes, and use
+ * after `dispose`.
+ *
+ * The technique has two paths (SRC.5e.3): one fused kernel that traces,
+ * shades, adds the bounce's light and deposits each ray, and the separate
+ * passes. Every check above runs the path the technique picks, which on a
+ * device made with `requiredLimits` that allows 9 storage buffers a stage
+ * (the Mac's 10) is the fused one; every run asserts which path it took
+ * (`expectedTracePath`). The platform transport's checks ray by ray and the
+ * trace timing below run the separate passes, the only path with a
+ * transport. Then:
+ * - the furnace, the reflecting box with the bounce and the lamp-lit floor
+ *   again on the separate passes, so that path cannot rot;
+ * - the two paths against each other on the same rays (`path-checks.ts`);
+ * - a second device with WebGPU's default limits (8 storage buffers a
+ *   stage): the separate passes with the bounce, the fused kernel without,
+ *   the fused kernel forced with the bounce refused with a `GILimitError`,
+ *   and the furnace both ways.
+ *
+ * Then the one-kernel trace is timed against the stand-alone transport's
+ * four passes (nearest hit, shade, shadow rays, add the direct light) on the
+ * same rays, back to back, alternating, on the half-covered sky with a
+ * point light, at 512 × 512; and whole solver frames on both paths with the
+ * bounce on, pass by pass, the same way. The timings measure and never fail.
+ *
+ * `pnpm test:gpu --filter rc-split-technique`
+ */
+
+import type { InstanceHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
+import type { GpuTimerScope } from '../../../../packages/core/src/platform/contract/timing.ts';
+import { GILimitError } from '../../../../packages/core/src/platform/contract/errors.ts';
+import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
+import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
+import { GpuTimer } from '../../../../packages/core/src/platform/timing/gpu-timer.ts';
+import { cascadeOfDistance } from '../../../../packages/radiance-cascades/src/cells.ts';
+import type { SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
+import { SplitRcTechnique } from '../../../../packages/radiance-cascades/src/technique.ts';
+import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/radiance-cascades/src/transport.ts';
+import { NO_RAY } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
+import { createRcTransport, type RcRGB } from '../../../../packages/radiance-cascades/src/standalone/transport.ts';
+import { assert, drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
+import { readLanes } from '../rc-split-shared/lanes.ts';
+import { lifeChecks } from './life-checks.ts';
+import { bounceChecks, directLightChecks, transportChecks } from './light-checks.ts';
+import { pathChecks } from './path-checks.ts';
+import {
+    CEILING,
+    CEILING_FRAMES,
+    CEILING_HEIGHT,
+    CEILING_MEAN_TOLERANCE,
+    CEILING_TOLERANCE,
+    describeSkyScene,
+    DrivenSolver,
+    errors,
+    FUSED_STORAGE_BUFFERS,
+    FLAT_TOLERANCE,
+    halfCoveredAnswer,
+    IDENTITY,
+    readIrradiance,
+    rectangle,
+    SKY,
+    soupMesh,
+    startPairRun,
+    startRun,
+} from './run.ts';
+import { checkDownPositions, checkShadingModule, perspectiveChecks, shadingModuleByHand } from './screen-checks.ts';
+import { downPageView, type DownView, type ScreenStorage, type Vector } from './screen.ts';
+
+// ---------------------------------------------------------------------------
+// rc-split-solver's settings (its limits are in run.ts)
+// ---------------------------------------------------------------------------
+
+/** Frames of rays before the box is checked. */
+const FRAMES = 10;
+const SETTINGS: SplitRcOptions = { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 1024 };
+
+/** Pixels along each side of the screen. */
+const SIDE = 48;
+
+/**
+ * Every way `FrameScreen` allows the page to store its screen: normals as
+ * signed floats or 0..1, depth 0 near or reversed, in a float texture or a
+ * depth buffer.
+ */
+const STORAGES: readonly ScreenStorage[] = (['snorm-float', 'unorm'] as const).flatMap((normalEncoding) =>
+    [false, true].flatMap((reversedDepth) =>
+        (['r32float', 'depth32float'] as const).map((depth) => ({
+            name: `${normalEncoding === 'unorm' ? '0..1' : 'signed-float'} normals, ${reversedDepth ? 'reversed' : '0-near'} depth in ${depth === 'r32float' ? 'a float texture' : 'a depth buffer'}`,
+            normalEncoding,
+            depth,
+            reversedDepth,
+        })),
+    ),
+);
+/** The first: signed-float normals, 0-near depth in a float texture, as the light checks have always run. */
+const FIRST_STORAGE = STORAGES[0];
+/** Different from the first in all three: 0..1 normals, reversed depth in a depth buffer. */
+const OTHER_STORAGE = STORAGES[STORAGES.length - 1];
+/** The life checks' storage, unlike either above: 0..1 normals, 0-near depth in a depth buffer. */
+const LIFE_STORAGE = STORAGES[5];
+
+// ---------------------------------------------------------------------------
+// 1. A closed box that glows the same everywhere
+// ---------------------------------------------------------------------------
+
+/** @param extra Settings on top of the furnace's: the second bounce, or a forced path (`fusedTrace`). */
+async function furnaceChecks(device: GPUDevice, storage: ScreenStorage, extra: SplitRcOptions = {}) {
+    const glow: RcRGB = [0.4, 0.2, 0.1];
+    const low: Vector = [-1.5, 0, -1.5];
+    // rc-split-solver's three boxes, 3 m wide: under a ceiling 5 cm up most hits are in the first
+    // cascade, under one 25 cm up in the second, in a room 2 m high in the third and the last.
+    const boxes = [
+        { height: 0.05, expectedCascades: [0] },
+        { height: 0.25, expectedCascades: [1] },
+        { height: 2, expectedCascades: [2, 3] },
+    ] as const;
+    const instances: InstanceHandle[] = [];
+    const run = await startRun(device, storage, { ...SETTINGS, ...extra }, SIDE, (scene) => {
+        const material = scene.createMaterial({ albedo: [0, 0, 0], emissive: glow, emissiveIntensity: 1, doubleSided: true, label: 'glow' });
+        for (const { height } of boxes) {
+            const size: Vector = [3, height, 3];
+            const positions = [
+                ...rectangle(low, [size[0], 0, 0], [0, 0, size[2]]),
+                ...rectangle([low[0], size[1], low[2]], [size[0], 0, 0], [0, 0, size[2]]),
+                ...rectangle(low, [size[0], 0, 0], [0, size[1], 0]),
+                ...rectangle([low[0], 0, low[2] + size[2]], [size[0], 0, 0], [0, size[1], 0]),
+                ...rectangle(low, [0, 0, size[2]], [0, size[1], 0]),
+                ...rectangle([low[0] + size[0], 0, low[2]], [0, 0, size[2]], [0, size[1], 0]),
+            ];
+            const mesh = soupMesh(scene, positions, `box ${height} m`);
+            instances.push(scene.createInstance({ mesh, materials: [material], transform: IDENTITY, visible: false, label: `box ${height} m` }));
+        }
+    });
+    try {
+        const results: Record<string, unknown> = { tracePath: run.technique.tracePath };
+        for (const [index, { height, expectedCascades }] of boxes.entries()) {
+            const what = `${storage.name}: a glowing box ${height} m high`;
+            instances.forEach((instance, other) => run.platform.scene.setVisible(instance, other === index));
+            // The camera inside the box, under its ceiling; the pixels on its floor, 0.75 m across.
+            const view: DownView = { centre: [0.03, 0, 0.02], height: Math.min(0.4, height * 0.8), pitch: 0.0156, side: SIDE };
+            await run.settle(view);
+            run.technique.resetHistory();
+            await run.frames(view, FRAMES);
+            const shaded = await readIrradiance(device, run, SIDE);
+            const result = errors(what, shaded, view, () => glow, Math.max(...glow));
+            assert(result.largest < FLAT_TOLERANCE, `${what}: a pixel is ${(result.largest * 100).toFixed(2)}% off the box's light`);
+            const positionError = (await checkDownPositions(device, run, view, storage, what)).largestMetres;
+
+            // Where the last frame's hits landed, from what the platform's trace wrote: every ray must
+            // hit the box, and the cascades this height is here for must get hits.
+            const solver = run.technique.solver;
+            assert(solver?.rays.buffers, `${what}: the solver should have traced rays`);
+            const { results: traced, sources } = await readLanes(device, solver.rays.buffers.lanes, solver.rays.placement);
+            const hitsPerCascade = new Array<number>(solver.settings.cascades).fill(0);
+            sources.forEach((source, lane) => {
+                if (source === NO_RAY) return;
+                const distance = traced[lane * (RESULT_BYTES / 4) + RESULT_FLOAT.distance];
+                assert(distance > 0, `${what}: a ray left the closed box (distance ${distance})`);
+                hitsPerCascade[cascadeOfDistance(solver.settings, 0, distance)] += 1;
+            });
+            for (const cascade of expectedCascades) {
+                assert(hitsPerCascade[cascade] > SIDE * SIDE * 0.1, `${what}: only ${hitsPerCascade[cascade]} hits landed in cascade ${cascade} (${hitsPerCascade})`);
+            }
+            const stats = await run.technique.readStats();
+            assert(stats.cascades.every(({ probes }) => probes > 0), `${what}: every cascade should have probes: ${stats.cascades.map(({ probes }) => probes)}`);
+            results[`${height} m high`] = { largestError: result.largest, positionErrorMetres: positionError, hitsPerCascade, probes: stats.cascades.map(({ probes }) => probes) };
+        }
+        return results;
+    } finally {
+        run.dispose();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 2 and 3. A floor under the sky, half covered and open
+// ---------------------------------------------------------------------------
+
+async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
+    let ceiling: InstanceHandle | null = null;
+    const run = await startRun(device, storage, { ...SETTINGS, maxProbes: 4096 }, SIDE, (scene) => {
+        ceiling = describeSkyScene(scene).ceiling;
+    });
+    try {
+        // rc-split-solver's patch: 3 m across the ceiling's edge, a pixel a first-cascade cell.
+        const view: DownView = { centre: [0.03, 0, 0.02], height: 0.4, pitch: 0.0625, side: SIDE };
+        await run.settle(view);
+        run.technique.resetHistory();
+        await run.frames(view, CEILING_FRAMES);
+        const covered = await readIrradiance(device, run, SIDE);
+        const what = `${storage.name}: a half-covered sky`;
+        const halfCovered = errors(what, covered, view, halfCoveredAnswer, Math.max(...CEILING));
+        assert(halfCovered.largest < CEILING_TOLERANCE, `${what}: a pixel is ${(halfCovered.largest * 100).toFixed(1)}% of the ceiling's light off`);
+        assert(halfCovered.mean < CEILING_MEAN_TOLERANCE, `${what}: the pixels are ${(halfCovered.mean * 100).toFixed(2)}% of the ceiling's light off on average`);
+        // Across the patch the ceiling's share goes from 9% to 91%: the pixels must follow it.
+        const red = (index: number) => covered[index * 4] / Math.PI;
+        const farLeft = red(24 * SIDE);
+        const farRight = red(24 * SIDE + SIDE - 1);
+        assert(farRight - farLeft > 0.5, `${what}: the ceiling's light should grow across the patch: ${farLeft} at one side, ${farRight} at the other`);
+        const positionError = (await checkDownPositions(device, run, view, storage, what)).largestMetres;
+        await checkShadingModule(device, run, SIDE, what);
+
+        // The ceiling 1 km away: an open sky. The probes are reset, as they hold the ceiling's light.
+        assert(ceiling, 'the scene should have a ceiling');
+        const away = [...IDENTITY];
+        away[12] = 1000;
+        run.platform.scene.setTransform(ceiling, away);
+        await run.settle(view);
+        run.technique.resetHistory();
+        await run.frames(view, 1);
+        const first = await readIrradiance(device, run, SIDE);
+        let lit = 0;
+        for (let pixel = 0; pixel < SIDE * SIDE; pixel++) {
+            if (first[pixel * 4 + 3] === 0) continue;
+            const share = first[pixel * 4 + 2] / Math.PI / SKY[2];
+            if (share > 0) lit += 1;
+            for (let channel = 0; channel < 3; channel++) {
+                const value = first[pixel * 4 + channel] / Math.PI;
+                assert(share <= 1.003 && Math.abs(value - share * SKY[channel]) < 2e-3, `${storage.name}: the first frame after a reset: pixel ${pixel} is not a share of the sky`);
+            }
+        }
+        assert(lit > (SIDE * SIDE) / 2, `${storage.name}: the first frame after a reset lit only ${lit} pixels`);
+        const unknownAfterReset = await checkShadingModule(device, run, SIDE, `${storage.name}: the first frame after a reset`);
+
+        await run.frames(view, CEILING_FRAMES - 1);
+        const open = await readIrradiance(device, run, SIDE);
+        const openSky = errors(`${storage.name}: an open sky`, open, view, () => SKY, Math.max(...SKY));
+        assert(openSky.largest < FLAT_TOLERANCE, `${storage.name}: an open sky: a pixel is ${(openSky.largest * 100).toFixed(2)}% off the sky`);
+
+        // What the technique reports without a readback, and its memory as the sum of what it holds.
+        const technique = run.technique;
+        const solver = technique.solver;
+        assert(solver, 'the technique should have a solver');
+        const counters = technique.counters;
+        assert(counters['rays a frame at most'] === SIDE * SIDE && counters['screen width'] === SIDE, `the counters are ${JSON.stringify(counters)}`);
+        const expectedMemory = solver.memory.total + SIDE * SIDE * (16 + 8) + 80;
+        assert(technique.memoryBytes === expectedMemory, `the technique reports ${technique.memoryBytes} bytes, its parts hold ${expectedMemory}`);
+        return {
+            halfCovered: { ...halfCovered, redAtTheSides: [farLeft, farRight], frames: CEILING_FRAMES },
+            openSky,
+            positionErrorMetres: positionError,
+            pixelsWithoutLightAfterReset: unknownAfterReset,
+            memoryMegabytes: technique.memoryBytes / 2 ** 20,
+        };
+    } finally {
+        run.dispose();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 4. The one-kernel trace against the stand-alone transport's four passes
+// ---------------------------------------------------------------------------
+
+const TIMING_SIDE = 512;
+const TIMING_WARM_ROUNDS = 5;
+const TIMING_ROUNDS = 30;
+const LIGHT_POSITION: Vector = [0.03, 0.7, 0.02];
+const LIGHT_INTENSITY = 2;
+
+function median(values: readonly number[]): number {
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+async function timeTraces(device: GPUDevice) {
+    if (!device.features.has('timestamp-query')) return { skipped: 'the device has no timestamp-query' };
+    const view: DownView = { centre: [0.03, 0, 0.02], height: 0.4, pitch: 3 / TIMING_SIDE, side: TIMING_SIDE };
+    // The separate passes: the platform transport is theirs, and its rays are in their own buffer for the stand-alone transport.
+    const run = await startRun(device, FIRST_STORAGE, { ...SETTINGS, maxProbes: 4096, fusedTrace: false }, TIMING_SIDE, describeTimingScene);
+    // The same triangles, materials, light and sky for the stand-alone transport.
+    const standAlone = await createRcTransport(device, {
+        meshes: [{ positions: Float32Array.from(rectangle([-200, 0, -200], [0, 0, 400], [400, 0, 0])) }, { positions: Float32Array.from(rectangle([0, CEILING_HEIGHT, -200], [400, 0, 0], [0, 0, 400])) }],
+        instances: [
+            { meshIndex: 0, instanceIndex: 0, objectToWorld: IDENTITY },
+            { meshIndex: 1, instanceIndex: 1, objectToWorld: IDENTITY, material: 1 },
+        ],
+        materials: [
+            { albedo: [0.5, 0.5, 0.5], emission: [0, 0, 0], side: 'double' },
+            { albedo: [0, 0, 0], emission: CEILING, side: 'double' },
+        ],
+        lights: [{ position: LIGHT_POSITION, intensity: [LIGHT_INTENSITY, LIGHT_INTENSITY, LIGHT_INTENSITY], distance: 0, decay: 2 }],
+        sky: SKY,
+    });
+    const timer = new GpuTimer(device);
+    try {
+        await timer.ready;
+        if (!timer.enabled) return { skipped: 'the GPU timer is not available' };
+        await run.settle(view);
+        run.technique.resetHistory();
+        await run.frames(view, FRAMES);
+        const solver = run.technique.solver;
+        const platformTransport = run.technique.transport;
+        assert(solver && platformTransport, 'the technique should be prepared');
+        // The frame's rays as the solver made them; both transports trace exactly these.
+        const job = solver.deposits.rayJob();
+        const scoped = (prefix: string): GpuTimerScope => ({ computePass: (name) => timer.computePass(prefix + name) });
+        for (let round = 0; round < TIMING_WARM_ROUNDS + TIMING_ROUNDS; round++) {
+            await timer.waitForFreeSlot();
+            standAlone.beginFrame();
+            timer.beginFrame(round);
+            const encoder = device.createCommandEncoder({ label: 'rc-split-technique trace timing' });
+            // Alternating which goes first, so neither always meets a GPU the other has warmed.
+            const order = round % 2 === 0 ? ['platform', 'stand-alone'] : ['stand-alone', 'platform'];
+            for (const which of order) {
+                if (which === 'platform') platformTransport.encode(encoder, { ...job, timer: scoped('platform/') });
+                else standAlone.encode(encoder, { ...job, timer: scoped('stand-alone/') });
+            }
+            timer.resolve(encoder);
+            device.queue.submit([encoder.finish()]);
+            timer.readback();
+        }
+        await timer.drain();
+        const samples = timer.takeSamples().filter((sample) => sample.frame >= TIMING_WARM_ROUNDS);
+        const total = (passes: readonly { name: string; gpuMs: number }[], prefix: string) => passes.filter(({ name }) => name.startsWith(prefix)).reduce((sum, { gpuMs }) => sum + gpuMs, 0);
+        const platformMs = samples.map((sample) => total(sample.passes, 'platform/'));
+        const standAloneMs = samples.map((sample) => total(sample.passes, 'stand-alone/'));
+        assert(samples.length >= TIMING_ROUNDS / 2, `only ${samples.length} of ${TIMING_ROUNDS} timing rounds came back`);
+        const passNames = [...new Set(samples.flatMap((sample) => sample.passes.map(({ name }) => name)))];
+        return {
+            rays: job.count,
+            rounds: samples.length,
+            passes: passNames,
+            oneKernelMedianMs: median(platformMs),
+            fourPassMedianMs: median(standAloneMs),
+            oneKernelMs: platformMs,
+            fourPassMs: standAloneMs,
+        };
+    } finally {
+        timer.dispose();
+        standAlone.dispose();
+        run.dispose();
+    }
+}
+
+/** The half-covered sky with a point light: the timings' scene. */
+function describeTimingScene(scene: Parameters<typeof describeSkyScene>[0]): void {
+    describeSkyScene(scene);
+    scene.createLight({ type: 'point', position: LIGHT_POSITION, color: [1, 1, 1], intensity: LIGHT_INTENSITY, range: 0, label: 'lamp' });
+}
+
+/** A pass's time per round, by name, summed where a name comes up more than once in a round. */
+function timesByPass(samples: readonly { passes: readonly { name: string; gpuMs: number }[] }[]): Map<string, number[]> {
+    const byName = new Map<string, number[]>();
+    samples.forEach((sample, round) => {
+        for (const { name, gpuMs } of sample.passes) {
+            const times = byName.get(name) ?? [];
+            times[round] = (times[round] ?? 0) + gpuMs;
+            byName.set(name, times);
+        }
+    });
+    return byName;
+}
+
+/**
+ * Whole solver frames on both paths, with the second bounce, timed pass by
+ * pass: the same scene, size and probes as `timeTraces`, both techniques on
+ * one platform and screen, each frame run by the page (`DrivenSolver`) with
+ * the page's own timer, the two paths back to back in each round and in
+ * turns first. The fused path's `trace-deposit` (and `hits/trace-deposit`)
+ * does what the separate path's `trace`, `bounce-light` and `deposit` (and
+ * their `hits/`) do; the passes neither path changed (probe tables, history,
+ * rays, merge, shading) are the control. It measures and never fails on a
+ * time.
+ */
+async function timeFrames(device: GPUDevice) {
+    if (!device.features.has('timestamp-query')) return { skipped: 'the device has no timestamp-query' };
+    const view = downPageView({ centre: [0.03, 0, 0.02], height: 0.4, pitch: 3 / TIMING_SIDE, side: TIMING_SIDE });
+    const run = await startPairRun(device, FIRST_STORAGE, { ...SETTINGS, maxProbes: 4096, secondBounce: true }, TIMING_SIDE, describeTimingScene);
+    const timer = new GpuTimer(device);
+    try {
+        await timer.ready;
+        if (!timer.enabled) return { skipped: 'the GPU timer is not available' };
+        await run.settle(view);
+        await run.frameThroughPlatform(view);
+        const paths = { fused: new DrivenSolver(run.fused, run.screen), separate: new DrivenSolver(run.separate, run.screen) } as const;
+        const camera = view.frameCamera(FIRST_STORAGE.reversedDepth);
+        // The history fills as in timeTraces, which times after FRAMES frames.
+        for (let frame = 0; frame < FRAMES; frame++) {
+            const encoder = device.createCommandEncoder({ label: 'rc-split-technique frame timing, filling' });
+            paths.fused.encode(encoder, camera);
+            paths.separate.encode(encoder, camera);
+            device.queue.submit([encoder.finish()]);
+        }
+        await device.queue.onSubmittedWorkDone();
+        const scoped = (prefix: string): GpuTimerScope => ({ computePass: (name) => timer.computePass(prefix + name) });
+        for (let round = 0; round < TIMING_WARM_ROUNDS + TIMING_ROUNDS; round++) {
+            await timer.waitForFreeSlot();
+            timer.beginFrame(round);
+            const encoder = device.createCommandEncoder({ label: 'rc-split-technique frame timing' });
+            // Alternating which goes first, so neither always meets a GPU the other has warmed.
+            const order = round % 2 === 0 ? (['fused', 'separate'] as const) : (['separate', 'fused'] as const);
+            for (const which of order) paths[which].encode(encoder, camera, { timer: scoped(`${which}/`) });
+            timer.resolve(encoder);
+            device.queue.submit([encoder.finish()]);
+            timer.readback();
+        }
+        await timer.drain();
+        const samples = timer.takeSamples().filter((sample) => sample.frame >= TIMING_WARM_ROUNDS);
+        assert(samples.length >= TIMING_ROUNDS / 2, `only ${samples.length} of ${TIMING_ROUNDS} timing rounds came back`);
+        const byName = timesByPass(samples);
+        const medianOf = (name: string) => {
+            const times = byName.get(name);
+            return times ? median(times.map((time) => time ?? 0)) : 0;
+        };
+        const passesOf = (path: 'fused' | 'separate') => {
+            const prefix = `${path}/split-rc/`;
+            const passes: Record<string, number> = {};
+            for (const name of byName.keys()) if (name.startsWith(prefix)) passes[name.slice(prefix.length)] = medianOf(name);
+            return passes;
+        };
+        const fused = passesOf('fused');
+        const separate = passesOf('separate');
+        const sumOf = (passes: Record<string, number>, names: readonly string[]) => names.reduce((sum, name) => sum + (passes[name] ?? 0), 0);
+        const total = (path: 'fused' | 'separate') =>
+            median(samples.map((sample) => sample.passes.filter(({ name }) => name.startsWith(`${path}/`)).reduce((sum, { gpuMs }) => sum + gpuMs, 0)));
+        const changed = { fused: ['trace-deposit', 'hits/trace-deposit'], separate: ['trace', 'bounce-light', 'deposit', 'hits/trace', 'hits/bounce-light', 'hits/deposit'] } as const;
+        const control = ['probes', 'history', 'hits/rays', 'rays', 'merge', 'shading'] as const;
+        return {
+            rays: run.fused.solver?.rays.grid?.lanes,
+            rounds: samples.length,
+            medianMsByPass: { fused, separate },
+            changedPassesMs: { fused: sumOf(fused, changed.fused), separate: sumOf(separate, changed.separate) },
+            controlPassesMs: { fused: sumOf(fused, control), separate: sumOf(separate, control) },
+            wholeFrameMedianMs: { fused: total('fused'), separate: total('separate') },
+        };
+    } finally {
+        timer.dispose();
+        run.dispose();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A device with WebGPU's default limits
+// ---------------------------------------------------------------------------
+
+/**
+ * On a device made without `requiredLimits`, which allows 8 storage buffers
+ * a stage: with the second bounce the fused kernel needs 9, so the
+ * technique takes the separate passes; without it, 8, so the fused kernel;
+ * forced onto the fused kernel with the bounce, `prepare` refuses with a
+ * `GILimitError` for `maxStorageBuffersPerShaderStage` that says 9 were
+ * needed. The furnace's settings keep the history far under the default
+ * 128 MiB binding size. The furnace then runs both ways.
+ */
+async function defaultLimitsChecks() {
+    // An adapter makes one device: a second device needs an adapter of its own.
+    const adapter = await navigator.gpu.requestAdapter();
+    assert(adapter, 'a second adapter should be available for the device with default limits');
+    const device = await adapter.requestDevice({ requiredFeatures: optionalFeatures(adapter) });
+    const errorsOnThisDevice = watchDevice(device);
+    try {
+        const allowed = device.limits.maxStorageBuffersPerShaderStage;
+        assert(allowed === 8, `a device with default limits should allow 8 storage buffers a stage, this one allows ${allowed}`);
+
+        let refusal: GILimitError | null = null;
+        const platform = new GIPlatformImpl(device, { label: 'rc-split-technique default limits, fused forced' });
+        try {
+            const technique = platform.addTechnique(new SplitRcTechnique({ ...SETTINGS, secondBounce: true, fusedTrace: true }));
+            platform.setOutput(technique);
+            await platform.prepare();
+        } catch (error) {
+            if (!(error instanceof GILimitError)) throw error;
+            refusal = error;
+        } finally {
+            platform.dispose();
+        }
+        assert(refusal, 'forcing the fused kernel with the bounce on a device of 8 storage buffers a stage should throw a GILimitError');
+        assert(
+            refusal.limit === 'maxStorageBuffersPerShaderStage' && refusal.needed === FUSED_STORAGE_BUFFERS.withBounce && refusal.available === 8,
+            `the refusal names ${refusal.limit}, ${refusal.needed} needed and ${refusal.available} allowed: ${refusal.message}`,
+        );
+
+        // startRun asserts the path each takes (expectedTracePath): separate with the bounce, fused without.
+        const withBounce = await furnaceChecks(device, FIRST_STORAGE, { secondBounce: true });
+        const withoutBounce = await furnaceChecks(device, FIRST_STORAGE, { secondBounce: false });
+        await drainDevice(device);
+        assert(errorsOnThisDevice.length === 0, `GPU errors on the device with default limits: ${errorsOnThisDevice.join(' | ')}`);
+        return { storageBuffersAllowed: allowed, refusal: refusal.message, furnaceWithBounce: withBounce, furnaceWithoutBounce: withoutBounce };
+    } finally {
+        device.destroy();
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+const startTime = performance.now();
+let deviceErrors: string[] = [];
+try {
+    const adapter = await navigator.gpu?.requestAdapter();
+    if (!adapter) throw new Error('WebGPU is not available, or requestAdapter() returned null');
+    // As a host would ask (requestGIDevice): the adapter's storage limits, and subgroups and timestamps when it has them.
+    const device = await adapter.requestDevice({ requiredLimits: requiredLimits(adapter), requiredFeatures: optionalFeatures(adapter) });
+    // On this device every check but those that force a path runs the fused kernel where it fits: the Mac's 10 allow it with the bounce.
+    const storageBuffersAllowed = device.limits.maxStorageBuffersPerShaderStage;
+    window.addEventListener('pagehide', () => device.destroy(), { once: true });
+    deviceErrors = watchDevice(device);
+    const results: Record<string, unknown> = {};
+    for (const storage of STORAGES) {
+        results[storage.name] = { furnace: await furnaceChecks(device, storage), sky: await skyChecks(device, storage), perspective: await perspectiveChecks(device, storage) };
+        await drainDevice(device);
+        assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
+    }
+    // The shading module's WGSL on a texture filled by hand: its code needs no prepared technique.
+    const shadingByHand = await shadingModuleByHand(device, new SplitRcTechnique().shading);
+    // Light on the platform, against answers worked out in light-checks.ts.
+    const light = {
+        transport: await transportChecks(device, FIRST_STORAGE),
+        boxWithBounce: await bounceChecks(device, FIRST_STORAGE, true),
+        boxWithoutBounce: await bounceChecks(device, FIRST_STORAGE, false),
+        directLight: await directLightChecks(device, FIRST_STORAGE),
+        otherStorage: { name: OTHER_STORAGE.name, boxWithBounce: await bounceChecks(device, OTHER_STORAGE, true), directLight: await directLightChecks(device, OTHER_STORAGE) },
+    };
+    await drainDevice(device);
+    assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
+    const life = await lifeChecks(device, LIFE_STORAGE);
+    await drainDevice(device);
+    assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
+    // The separate passes on known answers, so the fallback cannot rot.
+    const separatePasses = {
+        furnace: await furnaceChecks(device, FIRST_STORAGE, { fusedTrace: false }),
+        boxWithBounce: await bounceChecks(device, FIRST_STORAGE, true, { fusedTrace: false }),
+        directLight: await directLightChecks(device, FIRST_STORAGE, { fusedTrace: false }),
+    };
+    // The two paths against each other, ray by ray.
+    const paths = await pathChecks(device, FIRST_STORAGE);
+    await drainDevice(device);
+    assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
+    const defaultLimits = await defaultLimitsChecks();
+    const timing = await timeTraces(device);
+    await drainDevice(device);
+    const frameTiming = await timeFrames(device);
+    await drainDevice(device);
+    assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
+    reportGpuTest({
+        status: 'pass',
+        data: {
+            storageBuffersAllowed,
+            results,
+            shadingByHand,
+            light,
+            life,
+            separatePasses,
+            paths,
+            defaultLimits,
+            timing,
+            frameTiming,
+            side: SIDE,
+            tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE, positionMetres: 'per pixel, from f32 rounding (screen-checks.ts, positionTolerance)' },
+        },
+        adapter: summarizeAdapterInfo(device.adapterInfo, device.features),
+        deviceErrors,
+        startTime,
+    });
+} catch (error) {
+    reportGpuTest({ status: 'fail', message: error instanceof Error ? (error.stack ?? error.message) : String(error), deviceErrors, startTime });
+}

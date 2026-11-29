@@ -1,0 +1,5 @@
+{
+    "description": "What the temporal upscaler buys the rebuilt Split RC solver: the gallery's moving rail at one 960 x 540 display, native and upscaled at display / render ratios 1.5, 2 and 3, bounce on and off. Reports render size, rays, probes alive and each pass's GPU time. Asserts only that every frame was timed, each arm ran at the size its ratio implies, and the probes at ratio 3 stay within 25% of native.",
+    "manual": true,
+    "timeoutMs": 1500000
+}

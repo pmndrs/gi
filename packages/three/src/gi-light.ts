@@ -31,7 +31,12 @@
  * `texture()` each render and re-wrapped when the GPU texture changes) and
  * `renderGroup` `vec4` uniforms copied from `value()`; samplers are fed from
  * their texture's node, with that texture's filter and wrap set from the
- * module's sampler description (NOTES, `wgslFn` resources).
+ * module's sampler description (NOTES, `wgslFn` resources). A texture the
+ * technique replaces reaches a plain material's objects only through a new
+ * light: three r187 keeps their bind groups until something it watches
+ * changes, and a light node's texture isn't one of those. `ThreeGI` replaces
+ * its light for that (three-gi.ts); a host that makes a `GILight` itself must
+ * do the same.
  *
  * Toggle it with `intensity` (0 = off). Adding or removing a light recompiles
  * every lit material (NOTES: `LightsNode.customCacheKey`); intensity is a
@@ -382,7 +387,10 @@ export class ShadingModuleNodes {
             if (parameter.kind === 'vec4f') {
                 this.uniforms.get(parameter.name)!.value.fromArray(parameter.value());
             } else if (parameter.kind === 'texture') {
-                // Reallocated by the technique (a new prepare): wrap the new texture; three rebinds when the node's value changes.
+                // Replaced by the technique (a first screen, a resize): wrap the new texture. three binds a
+                // node's new value only for render objects it refreshes in full: the composite's quad
+                // (a material of nodes) every render, but a plain material's objects only when something
+                // three watches changes. For those, ThreeGI replaces the GI light (three-gi.ts, NOTES).
                 const gpuTexture = parameter.texture();
                 if (gpuTexture === this.gpuTextures.get(parameter.name)) continue;
                 this.textureNodes.get(parameter.name)!.value = wrapTexture(gpuTexture, parameter, this.samplers.get(parameter.name));
