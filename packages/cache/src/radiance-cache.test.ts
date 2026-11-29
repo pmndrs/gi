@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cameraRelativeInverseViewProjection, invertMat4, multiplyMat4 } from './camera.ts';
-import { DEFAULT_RADIANCE_CACHE_SETTINGS, PROBE_CELLS, PROBE_SIZE, PROBE_SPAWN_TILE_SIZE, screenProbeLayout } from './settings.ts';
+import { DEFAULT_RADIANCE_CACHE_SETTINGS, PROBE_CELLS, PROBE_SIZE, PROBE_SPAWN_TILE_SIZE, resolveWorldCache, screenProbeLayout } from './settings.ts';
 import { RadianceCacheTechnique } from './radiance-cache-technique.ts';
 import { COUNTER_NAMES, COUNTERS_BYTES } from './wgsl/screen-probes.ts';
 
@@ -50,6 +50,29 @@ describe('settings (gi1.h)', () => {
 
     it('has room for every counter ClearCounters resets', () => {
         expect(COUNTER_NAMES.length * 4).toBeLessThanOrEqual(COUNTERS_BYTES);
+    });
+});
+
+describe("the world cache a setting means (P6.7, pmndrs/gi#103)", () => {
+    it("'auto' is the GI-1.2 grid over a world-space field and SHaRC with nothing stacked", () => {
+        expect(resolveWorldCache('auto', true)).toBe('gi1-hash-grid');
+        expect(resolveWorldCache('auto', false)).toBe('sharc');
+    });
+
+    it('a named backend is that backend, stacked or not', () => {
+        for (const stacked of [true, false]) {
+            expect(resolveWorldCache('gi1-hash-grid', stacked)).toBe('gi1-hash-grid');
+            expect(resolveWorldCache('sharc', stacked)).toBe('sharc');
+        }
+    });
+
+    it('refuses a value it does not know', () => {
+        expect(() => resolveWorldCache('grid' as never, false)).toThrow(/worldCache is 'gi1-hash-grid', 'sharc' or 'auto'/);
+    });
+
+    it("stays the GI-1.2 grid by default (the default is Dennis's pick)", () => {
+        expect(DEFAULT_RADIANCE_CACHE_SETTINGS.worldCache).toBe('gi1-hash-grid');
+        expect(new RadianceCacheTechnique().worldCacheInUse).toBeNull();
     });
 });
 

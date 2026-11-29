@@ -147,6 +147,8 @@ export const HELP = {
         "Switches the whole world cache to one of the variants being compared (P6.5): the GI-1.2 grid alone or over DDGI (what ships), the SHaRC cache alone or over DDGI, budgeted cells, the neural tail, or the GI-1.2 grid with RC3.6's cache or temporal feedback. It sets the toggles below; 'Mixed' means they make no single variant. Changing it starts the radiance cache over.",
     rcCompareReadout:
         "How much the radiance cache's GI changes from one frame to the next, as the mean change per pixel (each pixel against its own brightness), sampled on a sparse grid. With the camera and scene still, this is the flicker; after a toggle it shows how long the picture takes to settle. Frames since the last change of a toggle count up beside it.",
+    rcCompareWorldCacheInUse:
+        'Which world cache is running, and whether a DDGI volume is stacked under the radiance cache. With the "World cache" toggle on "By the stack", the cache picks the GI-1.2 hash grid while a volume is stacked (the volume gives it its later bounces) and the SHaRC-style cache when it runs alone.',
     // Moving things: the M3 scenarios (T3.8).
     scenarioSelect:
         'Pick a scenario to watch GI follow something that moves: a cabinet sliding along a wall, a door shutting between two rooms, a cabinet door opening (and cabinets you add), a tree in the wind, or a flight down a street. It opens the scene at the right camera view and starts the movement; the text below says what to watch for. The stats box (top left) shows the recompile counter, which should stay 0.',

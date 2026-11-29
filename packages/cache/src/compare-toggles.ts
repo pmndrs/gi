@@ -300,9 +300,10 @@ export const RADIANCE_CACHE_COMPARE_TOGGLES: readonly CompareToggle[] = [
         choices: [
             { value: 'gi1-hash-grid', label: "GI-1.2 hash grid (Capsaicin's)" },
             { value: 'sharc', label: 'SHaRC-style cache (experiment)' },
+            { value: 'auto', label: 'By the stack: grid over DDGI, SHaRC alone' },
         ],
         capsaicin: 'gi1-hash-grid',
-        help: "Which cache lights the probe rays' hits. Capsaicin's GI-1.2 hash grid (the default), or a SHaRC-style hash cache from pmndrs/pathtracer (smaller, more bounces). Changing it starts the radiance cache over.",
+        help: "Which cache lights the probe rays' hits. Capsaicin's GI-1.2 hash grid (the default), or a SHaRC-style hash cache from pmndrs/pathtracer (smaller, more bounces). \"By the stack\" picks for you: the grid while a DDGI volume is stacked under the cache, SHaRC when the cache runs alone. Changing it starts the radiance cache over.",
     }),
     toggle<CompareBooleanToggle>({
         kind: 'boolean',

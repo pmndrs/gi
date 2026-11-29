@@ -101,6 +101,9 @@ export interface RadianceCacheChangeReadout {
     /** Mean |ΔE| over mean E from the previous frame, in percent (null until measured). */
     meanChangePercent: number | null;
     framesSinceChange: number;
+    /** The world cache that runs (`RadianceCacheTechnique.worldCacheInUse`: what `worldCache: 'auto'` picked, P6.7), and whether a DDGI volume is stacked under the cache. */
+    worldCache: 'gi1-hash-grid' | 'sharc' | null;
+    ddgiStacked: boolean;
 }
 
 /** Starting: the platform prepares; then, with DDGI stacked, DDGI's warm-up runs; then ready. */
@@ -288,7 +291,12 @@ export class RadianceCacheViewerTechnique implements GiTechnique {
     /** The GI's change per frame and the frames since a toggle changed; null before the technique is ready. */
     get changeReadout(): RadianceCacheChangeReadout | null {
         if (this.phase !== 'ready' || !this.changeMeter) return null;
-        return { meanChangePercent: this.changeMeter.meanChangePercent, framesSinceChange: this.framesSinceCompareChange };
+        return {
+            meanChangePercent: this.changeMeter.meanChangePercent,
+            framesSinceChange: this.framesSinceCompareChange,
+            worldCache: this.technique?.worldCacheInUse ?? null,
+            ddgiStacked: this.ddgiUnder !== null,
+        };
     }
 
     get currentSettings(): Readonly<RadianceCacheViewerSettings> {

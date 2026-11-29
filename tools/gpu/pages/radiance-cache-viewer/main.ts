@@ -48,6 +48,11 @@
  * - RC4.6: the radiance cache starts with a DDGI volume stacked under it (what
  *   ships); "Run the cache alone" makes it again without, and back.
  *
+ * - P6.7 (pmndrs/gi#103): with the world cache on "By the stack"
+ *   (`worldCache: 'auto'`), the GI-1.2 grid runs over the stacked volume and
+ *   SHaRC with "Run the cache alone", and the section's "World cache in use"
+ *   line says which.
+ *
  * The page ends on the last scene's radiance cache, GI on, for the runner's
  * screenshot, with the compare section beside it: at ours, or with
  * `VITE_RC_VIEWER_END=capsaicin` at every Capsaicin value (a before/after
@@ -268,8 +273,8 @@ function imageChange(a: Float32Array, b: Float32Array): { change: number; ratio:
 }
 
 /** RC4.5: every compare toggle clicked in the panel section, its picture against ours (the page comment). */
-async function checkCompareToggles(core: ViewerCore, controls: RcCompareControls, sceneId: string): Promise<Record<string, unknown>> {
-    const section = controls.section;
+async function checkCompareToggles(core: ViewerCore, compareControls: RcCompareControls, sceneId: string): Promise<Record<string, unknown>> {
+    const section = compareControls.section;
     // The radiance cache on screen: a toggle read at prepare (the world-cache backend) makes a new one.
     const rc = (): RadianceCacheViewerTechnique => core.getTechnique('rc') as RadianceCacheViewerTechnique;
     const valueOf = (entry: CompareToggle): unknown => {
@@ -324,6 +329,43 @@ async function checkCompareToggles(core: ViewerCore, controls: RcCompareControls
         clickToggle(section, entry, entry.defaultValue);
         await settle();
         if (valueOf(entry) !== entry.defaultValue) failures.push(`${sceneId}: clicking ${entry.setting} back left the technique at ${String(valueOf(entry))}`);
+        await drawFrames(core, COMPARE_FRAMES);
+    }
+    // P6.7 (pmndrs/gi#103): "By the stack" (`worldCache: 'auto'`) runs the GI-1.2 grid with the DDGI volume
+    // stacked under the cache (what the viewer starts with) and SHaRC with "Run the cache alone", and the
+    // section's "World cache in use" line says so both times.
+    {
+        const worldCacheToggle = RADIANCE_CACHE_COMPARE_TOGGLES.find((toggle) => toggle.setting === 'worldCache');
+        const aloneToggle = RADIANCE_CACHE_COMPARE_TOGGLES.find((toggle) => toggle.setting === 'host.cacheAlone');
+        if (!worldCacheToggle || !aloneToggle) throw new Error('no compare toggle for worldCache or host.cacheAlone');
+        const inUseLine = section.querySelector<HTMLElement>('[data-compare="world-cache-in-use"]');
+        if (!inUseLine) throw new Error('the compare section has no "World cache in use" line');
+        const auto: Record<string, unknown> = {};
+        clickToggle(section, worldCacheToggle, 'auto');
+        for (const alone of [false, true]) {
+            clickToggle(section, aloneToggle, alone);
+            await settle();
+            await drawFrames(core, COMPARE_FRAMES);
+            const name = `worldCache = auto, ${alone ? 'the cache alone' : 'over DDGI'}`;
+            const wanted = alone ? 'sharc' : 'gi1-hash-grid';
+            const inUse = rc().radianceCache?.worldCacheInUse ?? null;
+            const stacked = rc().stackedDdgi !== null;
+            if (stacked === alone) failures.push(`${sceneId}, ${name}: a DDGI volume is ${stacked ? 'stacked' : 'not stacked'}`);
+            if (inUse !== wanted) failures.push(`${sceneId}, ${name}: the world cache in use is ${String(inUse)}, not ${wanted}`);
+            if (rc().radianceCache?.settings.worldCache !== 'auto') failures.push(`${sceneId}, ${name}: the setting is ${String(rc().radianceCache?.settings.worldCache)}`);
+            // The grid over DDGI takes its second bounce from the volume (E10, `secondBounce: 'auto'`).
+            if (!alone && rc().radianceCache?.worldCache?.secondBounceInUse !== 'fallback') failures.push(`${sceneId}, ${name}: the grid's second bounce is ${String(rc().radianceCache?.worldCache?.secondBounceInUse)}, not the volume's`);
+            compareControls.setReadout(rc().changeReadout);
+            const line = inUseLine.textContent ?? '';
+            const wantedLine = alone ? 'SHaRC-style cache, no DDGI volume' : 'GI-1.2 hash grid, over a DDGI volume';
+            if (line !== wantedLine) failures.push(`${sceneId}, ${name}: the section says "${line}", not "${wantedLine}"`);
+            await scan(name);
+            auto[alone ? 'alone' : 'overDdgi'] = { ...imageChange(ours, await irradianceImage(core, rc())), worldCacheInUse: inUse, ddgiStacked: stacked, line };
+        }
+        results.worldCacheAuto = auto;
+        clickToggle(section, aloneToggle, aloneToggle.defaultValue);
+        clickToggle(section, worldCacheToggle, worldCacheToggle.defaultValue);
+        await settle();
         await drawFrames(core, COMPARE_FRAMES);
     }
     // Choices the loop above doesn't click (it takes Capsaicin's value): the shared-cell second bounce (#54).

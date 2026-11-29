@@ -58,7 +58,7 @@ import { cameraRelativeInverseViewProjection, cameraRelativeViewProjection } fro
 import { RadianceCacheDenoiser } from './gi-denoiser.ts';
 import { ScreenIrradiance, screenProbeCellSize } from './screen-irradiance.ts';
 import { armedAtChangeEdge, historyChangesFromEvents, historyChangesWords, ScreenProbeHistory, type HistoryChanges, type HistoryResources } from './screen-probe-history.ts';
-import { DEFAULT_RADIANCE_CACHE_SETTINGS, PROBE_SPAWN_TILE_SIZE, SCREEN_HISTORY_SETTINGS, screenProbeLayout, type RadianceCacheSettings, type ScreenProbeLayout } from './settings.ts';
+import { DEFAULT_RADIANCE_CACHE_SETTINGS, PROBE_SPAWN_TILE_SIZE, SCREEN_HISTORY_SETTINGS, resolveWorldCache, screenProbeLayout, type RadianceCacheSettings, type ScreenProbeLayout, type WorldCacheKind } from './settings.ts';
 import { RadianceCacheShadingModule } from './shading.ts';
 import { HashGridCache } from './world-cache/hash-grid-cache.ts';
 import { SharcCache } from './world-cache/sharc/sharc-cache.ts';
@@ -267,6 +267,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     private cache: WorldCache | null = null;
     /** `resetHistory` empties the cache at the next `encodeScreen` (it has no encoder of its own). */
     private worldCacheResetPending = false;
+    /** `worldCache: 'auto'` now means another backend than the one `prepare` made, and that was said once (P6.7). */
+    private worldCacheStaleWarned = false;
     /** P6.4's neural tail (register E11), with `neuralCache: 'tail'`; null otherwise. */
     private tail: NeuralTail | null = null;
     private screenResources: ScreenResources | null = null;
@@ -692,6 +694,24 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         return this.cache;
     }
 
+    /**
+     * The backend `prepare` made, by its setting's name: what `worldCache: 'auto'`
+     * picked (P6.7), or the one named. Null before `prepare`.
+     */
+    get worldCacheInUse(): WorldCacheKind | null {
+        if (!this.cache) return null;
+        return this.cache instanceof SharcCache ? 'sharc' : 'gi1-hash-grid';
+    }
+
+    /**
+     * The backend the settings mean now: `worldCache`, with `'auto'` picked by
+     * whether a technique with a world-space field is stacked under this one
+     * (`resolveWorldCache`, settings.ts).
+     */
+    private wantedWorldCache(context: TechniqueContext): WorldCacheKind {
+        return resolveWorldCache(this.settings.worldCache, context.fallback?.shading?.provides.worldSpaceIrradiance === true);
+    }
+
     get counters(): Readonly<Record<string, number>> {
         const layout = this.screenResources?.layout;
         // What the CPU knows without a readback: the spawned count stays on the GPU. The world
@@ -748,17 +768,19 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      * grid's options under the same names) and prepares it: Capsaicin's
      * default capacity, about 1 GiB, or `GILimitError` naming the limit on a
      * device that can't hold it (register D14). With `worldCache: 'sharc'`,
-     * the SHaRC cache at its settings (`settings.sharc`, P6.1) instead.
+     * the SHaRC cache at its settings (`settings.sharc`, P6.1) instead; with
+     * `'auto'` (P6.7), whichever the stack under this technique means.
      */
     private async prepareWorldCache(context: TechniqueContext): Promise<WorldCache> {
         // The backend the settings name (P6.1); a change of backend disposes the other one.
-        const wanted = this.settings.worldCache === 'sharc' ? 'sharc' : 'hash-grid';
-        if (this.cache && this.cache.id !== wanted) {
+        const wanted = this.wantedWorldCache(context);
+        if (this.cache && this.worldCacheInUse !== wanted) {
             this.cache.dispose();
             this.cache = null;
         }
         const cache = this.cache ?? (wanted === 'sharc' ? new SharcCache(this.settings) : new HashGridCache(this.settings));
         await cache.prepare(context);
+        this.worldCacheStaleWarned = false;
         // P6.4 (register E11): the neural tail runs inside the grid's frame, so it is made after the grid.
         this.tail?.dispose();
         this.tail = null;
@@ -796,6 +818,18 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     private encodeWorldCache(encoder: GPUCommandEncoder, frame: TechniqueScreenFrame, resources: ScreenResources, changes: WorldCacheChanges): void {
         const cache: WorldCache | null = this.cache;
         if (!cache) throw new Error('@pmndrs/gi: prepare the radiance cache before encodeScreen');
+        // P6.7: the backend is made at prepare. A setting changed or, under 'auto', a technique stacked
+        // or unstacked since then means another one; the one made keeps running, and that is said once.
+        const context = this.context;
+        if (context && !this.worldCacheStaleWarned) {
+            const wanted = this.wantedWorldCache(context);
+            const inUse = this.worldCacheInUse;
+            if (inUse !== null && wanted !== inUse) {
+                this.worldCacheStaleWarned = true;
+                const why = this.settings.worldCache === 'auto' ? `'auto' now means '${wanted}' (a technique was stacked or unstacked under the radiance cache after prepare)` : `is now '${wanted}'`;
+                context.warn(`@pmndrs/gi: the radiance cache's worldCache ${why}, and it was prepared with '${inUse}', which keeps running until the next prepare (GIPlatform.prepare())`);
+            }
+        }
         if (this.worldCacheResetPending) {
             cache.reset(encoder);
             this.tail?.reset();
