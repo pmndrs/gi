@@ -32,17 +32,19 @@
  * asynchronous `readStats()` is kept for tools.
  *
  * Device limits: at the default settings (32,768 probes) the solver's history
- * is 157 MiB in one buffer, above the 128 MiB a WebGPU device binds by
- * default. Create the device with the platform's `requiredLimits`, which ask
- * for the adapter's maximum, or lower `maxProbes`; otherwise `prepare` throws
- * a `GILimitError` that says what was needed (DECISIONS 2026-11-28). The
- * technique declares that size in its `requirements`, so a host can read it
- * from `gi.limitNeeds` before making the device. The
+ * is 157 MiB in one buffer, above the 128 MiB a WebGPU device binds at once
+ * by default but under the 256 MiB it allows a buffer. On a device made with
+ * the platform's `requiredLimits`, which ask for the adapter's maximum, the
+ * buffer is one binding. On one that binds less it is two ranges of the same
+ * buffer (DECISIONS 2026-11-30), so the default settings run on default
+ * limits. The technique declares what its settings need in its
+ * `requirements` (the largest binding and the largest buffer), so a host can
+ * read them from `gi.limitNeeds` before making the device. The
  * fused path needs `maxStorageBuffersPerShaderStage` of 9 with the second
- * bounce, one over WebGPU's default of 8 (DECISIONS 2026-11-29): a device
- * made with `requiredLimits` gets the adapter's maximum (10 on Apple
- * silicon); on one that allows 8 the technique takes the separate passes
- * with the bounce on, and the fused path with it off.
+ * bounce, one over WebGPU's default of 8 (DECISIONS 2026-11-29), and one
+ * more where the history is two ranges: a device made with `requiredLimits`
+ * gets the adapter's maximum (10 on Apple silicon); on one with default
+ * limits and the default settings the technique takes the separate passes.
  */
 
 import type { FrameScreen } from '@pmndrs/gi-core/platform/contract/frame';
@@ -52,7 +54,7 @@ import { SplitRcPlatformFusedTrace } from './platform-fused-trace.ts';
 import { SplitRcPlatformTransport } from './platform-transport.ts';
 import { SplitRcPositions } from './positions.ts';
 import type { SplitRcProbeStats } from './probes.ts';
-import { SplitRadianceCascades, splitRcLargestBufferBytes, type SplitRcOptions } from './solver.ts';
+import { SplitRadianceCascades, splitRcHistoryCutBin, splitRcLargestBindingBytes, splitRcLargestBufferBytes, type SplitRcOptions } from './solver.ts';
 import { SplitRcShadingModule } from './technique-shading.ts';
 import { SHADED_FORMAT } from './wgsl/shading.ts';
 import { GPU_TEXTURE_USAGE } from './gpu-constants.ts';
@@ -103,8 +105,9 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
      * `prepare`.
      */
     get requirements(): TechniqueRequirements {
-        const largestBuffer = splitRcLargestBufferBytes(this.settings);
-        return { queries: ['rays'], screen: true, limits: { maxStorageBufferBindingSize: largestBuffer, maxBufferSize: largestBuffer } };
+        // The history is one buffer but may be bound as two ranges, so a binding needs less than the buffer (pmndrs/gi#62).
+        const limits = { maxStorageBufferBindingSize: splitRcLargestBindingBytes(this.settings), maxBufferSize: splitRcLargestBufferBytes(this.settings) };
+        return { queries: ['rays'], screen: true, limits };
     }
     readonly settings: SplitRcTechniqueSettings;
     /** Reads the irradiance texture by screen position. */
@@ -155,10 +158,8 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
      * anew, and the history starts over.
      *
      * @throws GILimitError when the settings need more than the device
-     * allows. At the default settings the history is 157 MiB, above the
-     * 128 MiB a WebGPU device binds by default: the device must be created
-     * with a higher `maxStorageBufferBindingSize`, which the platform's
-     * `requiredLimits` asks for (DECISIONS 2026-11-28). With `fusedTrace`
+     * allows (the default settings fit a device with default limits, the
+     * history bound as two ranges there). With `fusedTrace`
      * forced on, also when the device allows fewer storage buffers a stage
      * than the fused kernel binds.
      */
@@ -169,7 +170,9 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         const device = context.device;
 
         const secondBounce = this.settings.secondBounce ?? false;
-        const fusedTrace = this.settings.fusedTrace ?? SplitRcPlatformFusedTrace.fits(context, secondBounce);
+        // Where the device binds less than the history's size at once, the fused kernel binds one buffer more.
+        const historyCutBin = splitRcHistoryCutBin(this.settings, device.limits.maxStorageBufferBindingSize);
+        const fusedTrace = this.settings.fusedTrace ?? SplitRcPlatformFusedTrace.fits(context, secondBounce, historyCutBin);
         const solver = await SplitRadianceCascades.create(device, { ...this.settings, fusedTrace });
         let fused: SplitRcPlatformFusedTrace | null = null;
         try {
