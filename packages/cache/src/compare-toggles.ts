@@ -242,7 +242,7 @@ export const RADIANCE_CACHE_COMPARE_TOGGLES: readonly CompareToggle[] = [
         urlName: 'rcresetall',
         register: 'D46',
         capsaicin: false,
-        help: "With the reset above: also drop the old light the reset doesn't reach, in cells no ray reached this frame and in the off-screen probe cache the history is gathered from. Off, a light switched off lingers for hundreds of frames (the default until compared). Capsaicin has no reset (off).",
+        help: "With the reset above: also drop the old light the reset doesn't reach, in cells no ray reached this frame and in the off-screen probe cache the history is gathered from. On by default (2026-11-29); off, a light switched off lingers for hundreds of frames. Capsaicin has no reset (off).",
     }),
     toggle<CompareBooleanToggle>({
         kind: 'boolean',
@@ -499,7 +499,7 @@ export const RADIANCE_CACHE_COMPARE_TOGGLES: readonly CompareToggle[] = [
             { value: 'replace', label: "Replaced by the next frame's samples" },
         ],
         capsaicin: 'one-sample',
-        help: "When a cell forgets after a change, its second-bounce light: cut to one sample of the old average and blended on, so a light switched off fades out of it over about 46 frames (E9, the default); or replaced by the next frame's samples, the change frame's own (made before the change) dropped. Capsaicin has no reset; with the reset off this does nothing.",
+        help: "When a cell forgets after a change, its second-bounce light: cut to one sample of the old average and blended on, so a light switched off fades out of it over about 46 frames (E9); or replaced by the next frame's samples, the change frame's own (made before the change) dropped (the default since 2026-11-29). Capsaicin has no reset; with the reset off this does nothing.",
     }),
     toggle<CompareChoiceToggle>({
         kind: 'choice',

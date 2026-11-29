@@ -138,7 +138,7 @@ describe('the compare toggles (RC4.5)', () => {
             expect(compareSettingValue(technique.settings, entry.setting)).toBe(entry.defaultValue);
         }
         const settings: RadianceCacheSettings = { ...DEFAULT_RADIANCE_CACHE_SETTINGS };
-        expect(temporalRuleUniforms(settings)).toEqual({ historySampleCap: 8, rayGuidingUniformShare: 0.125, capsaicinHysteresis: 0, capsaicinEmptyCells: 0, fillHitDistance: -1, probeChangeReset: 1, rayGuidingCorrection: 1, probeChangeResetAll: 0 });
+        expect(temporalRuleUniforms(settings)).toEqual({ historySampleCap: 8, rayGuidingUniformShare: 0.125, capsaicinHysteresis: 0, capsaicinEmptyCells: 0, fillHitDistance: -1, probeChangeReset: 1, rayGuidingCorrection: 1, probeChangeResetAll: 1 });
         applyCompareValues(settings, capsaicinCompareValues());
         expect(temporalRuleUniforms(settings)).toEqual({ historySampleCap: 1, rayGuidingUniformShare: 0, capsaicinHysteresis: 1, capsaicinEmptyCells: 1, fillHitDistance: 65504, probeChangeReset: 0, rayGuidingCorrection: 1, probeChangeResetAll: 0 });
         // Each RcFrame field has an offset, and the kernels read them (no compile-time constants left).
