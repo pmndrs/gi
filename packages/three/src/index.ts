@@ -11,6 +11,8 @@ export { wrapGpuTexture, type GpuTextureWrapOptions } from './external-texture.t
 export {
     ddgi,
     giAlbedo,
+    giCompositeContext,
+    prepareGIAlbedoOutput,
     DEFAULT_GI_OCCLUSION_RADIUS,
     GI_ALBEDO_OUTPUT,
     GI_NORMAL_OUTPUT,
@@ -18,6 +20,7 @@ export {
     type DDGICompositeNode,
     type DDGICompositeOptions,
     type GIAlbedoNode,
+    type GICompositeTextures,
     type GIOcclusionSettings,
     type GIOcclusionSource,
 } from './composite.ts';

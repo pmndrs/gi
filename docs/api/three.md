@@ -179,6 +179,11 @@ The composite node for three's pipeline (see "Dense scenes" above). Built like t
 
 - The pass's MRT must write `giAlbedo` and `normal: packNormalToRGB(normalView)` (three's SSGI and GTAO convention). The node says so if it doesn't.
 - It marks its pass through `scenePass.contextNode`, keeping any context you already set (GTAO's `builtinAOContext`, say). Set your own context before calling `ddgi()`.
+- **A host that draws the scene itself** (a G-buffer of its own instead of three's `pass()`, issue #95) gives `ddgi()` the same images as textures: `ddgi({ output, giAlbedo, normal, depth, camera }, volume)`, each a three `Texture` or a texture node, with the camera they were drawn with. That host does by hand the two things `ddgi(scenePass)` does to a pass:
+  - `prepareGIAlbedoOutput(outputs)` on its MRT node (`mrt({ output, giAlbedo, normal: packNormalToRGB(normalView) })`), which sets `giAlbedo`'s blending and clear;
+  - `giCompositeContext(existing?)` as the context of that render, and of that render only (`renderer.contextNode = giCompositeContext(renderer.contextNode)` around it): the mark that tells the GI light to leave opaque surfaces to the composite. A render with the mark and no composite after it has no GI on those surfaces.
+  - `occlusion` is then `false` or `{ source }`: the composite's own GTAO sizes itself from a pass.
+  - It renders the same as the pass form (the `three-composite` page compares them).
 - **Which surfaces it lights:** opaque surfaces with Standard, Physical, Lambert or Phong materials. Physical materials with clearcoat, sheen, iridescence, transmission, dispersion or rough diffuse keep GI per fragment, and so do transparent surfaces and unlit ones.
 - **Transparent surfaces in front of composited ones.** The composited GI behind a transparent surface is evaluated at the transparent surface, because the pass's normal and depth are its own. Behind a 50%-opaque sphere in Cornell that reads about 19% too dark. Where that matters, draw transparent objects after the composite.
 - **Short-range occlusion on GI, opt-in.** `ddgi()` can run three's own GTAO (`ao()`) on the pass's depth and normal, with a 1 m radius, and multiply the GI term by it, and only the GI term. Probes 1 m apart can't follow light that changes inside small folds: Sponza's curtains read +23% against Cycles without it.
@@ -632,8 +637,11 @@ Every name `@pmndrs/gi/three` exports, in one place. A unit test (`tools/docs/do
 
 | Name | What it is |
 | --- | --- |
-| `ddgi(scenePass, source, options?)` | The composite node for three's post-processing pipeline ("`ddgi(scenePass, volume, options?)`" above). |
-| `DDGICompositeNode` | The node `ddgi()` returns; `occlusionNode` is its own GTAO node. |
+| `ddgi(scenePass, source, options?)` | The composite node for three's post-processing pipeline ("`ddgi(scenePass, volume, options?)`" above). Its first argument is three's `pass()`, or a host's own textures (`GICompositeTextures`). |
+| `DDGICompositeNode` | The node `ddgi()` returns; `occlusionNode` is its own GTAO node. `scenePass` is the pass it reads, or null in the texture form (then `textures`). |
+| `GICompositeTextures` | The texture form's first argument: `{ output, giAlbedo, normal, depth, camera }`, a host's own render of the scene. |
+| `prepareGIAlbedoOutput(outputs)` | Sets `giAlbedo`'s blending and clear on a host's own MRT node, as `ddgi(scenePass)` does for a pass's. Returns the node. |
+| `giCompositeContext(existing?)` | The composite's mark as a context node for a render the host draws itself, keeping `existing`'s keys. |
 | `DDGICompositeOptions` | Its one option, `occlusion`: GTAO settings, `false`, or `{ source }`. None by default. |
 | `CompositeGISource` | What `ddgi()` reads GI from: anything with the GI light as `light`, so a started `DDGIVolume` or a `ThreeGI`. |
 | `GIOcclusionSettings` | GTAO on the GI term: `radius`, `resolutionScale`, `samples`. |
