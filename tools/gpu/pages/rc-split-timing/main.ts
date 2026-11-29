@@ -73,7 +73,7 @@ const TREE_BUILDER: Record<Trees, string> = { default: 'tinybvh', hploc: 'gpu-hp
 /**
  * How far an arm's last picture may be from the default trees' at the same tick, as a mean over
  * the pixels' channels out of 255. The trees hold the same triangles, so the light is the same,
- * but two runs of one arm are not the same picture: they are 0.05 to 0.07 apart with the bounce
+ * but two runs of one arm are not the same picture: they are 0.04 to 0.10 apart with the bounce
  * off and 0.10 to 0.19 with it on (`pictureRepeat`, 2026-11-29), and the other trees' pictures
  * measured the same distance from the default's. The limit is well above that and at what two
  * different solvers are apart on this rail (`rc-backends`: 0.3 to 0.45).
