@@ -21,6 +21,13 @@ Rules:
 
 ---
 
+## 2026-11-29 · #8: unit tests timing out under CPU load · upkeep (Fable 5.2)
+Did (branch `test-timeouts-8`): `vitest.config.ts` `testTimeout: 30_000` (a hang guard; DECISIONS 2026-11-29). `tools/reference/bench-lock.test.ts`: "samples every 200 ms by default" runs on vitest's pretend timers and checks nothing 1 ms before each beat, one sample on it, 6 after 1 s; "samples while running" waits for the third read instead of 60 ms. No production code, assertion tolerance or per-test limit changed. NOTES line.
+Verified (Windows laptop, 16 logical cores, Node 24.13.1): reproduced first, with 16 busy-loop Node processes beside `pnpm test`: 8 of 2,019 failed (6 timeouts at 5 s in `fetch.test.ts`, `pages.test.ts`, `sky.test.ts` ×2, hello's `scene.test.ts`, `trace-bench/bench.test.ts`; the 2 clock tests on their sample counts). After the change, the same load twice: 0 failed, 2,005 passed, 14 skipped both times. The new clock test fails when the sampler's first beat is made 400 ms (checked, then reverted). lint and typecheck pass.
+Not verified: a real Cycles render as the load; the Mac; CI (the PR runs it).
+Numbers: slowest single test under that load 143 s and 133 s (`packages/gi/test/storage-buffers.test.ts`, which sets its own limit); 54 s with the CPU free.
+Next: Dennis: say if 30 s should be another number.
+
 ## 2026-11-29 · P6.5b: both settings on by default · lead (Opus 5.5)
 Did (branch `cache-reset-defaults`): Dennis picked both on after #91 merged them off. `probeChangeResetAll: true` and `cellChangeResetIndirect: 'replace'` in `DEFAULT_RADIANCE_CACHE_SETTINGS` (`packages/cache/src/settings.ts`), and `'replace'` in `DEFAULT_HASH_GRID_CACHE_OPTIONS` and the hash grid's fallback (`world-cache/capacity.ts`, `hash-grid-cache.ts`). Toggle help (`compare-toggles.ts`), its test, `radiance-cache-switch-off`'s baseline run renamed `both off` (it already pinned both off). DECISIONS 2026-11-29, radiance-cache.md, variants doc, TASKS P6.5b done.
 Verified (RTX 3060 Laptop, headless Chrome, bench lock `--no-cool-wait`, timing INVALID): lint, typecheck, `pnpm test` (140 files, 2,017 pass); GPU `--filter radiance-cache` 24/24 PASS at the new defaults (change-noise 1,023 s alone on the GPU); `examples-site` PASS after `examples:build` with `PAGES_BASE=/gi/`.
