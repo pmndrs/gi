@@ -344,7 +344,11 @@ export class ThreeGI {
         this.sync.update(this.scene, camera.layers);
         // Coverage is worth its cost only for the environment-diffuse workaround or to share the probe slot.
         // Without it coverage reads 1 everywhere, and the workaround would remove environment diffuse outside the volume too.
-        const environmentLit = this.scene.environment !== null || this.sync.materialsWithEnvMap > 0;
+        // three lights from a material's own `envMap` or `envNode`, else `scene.environmentNode`, else
+        // `scene.environment` (r187 `NodeMaterial.setupEnvironment`, `NodeManager.getEnvironmentNode`). A
+        // host that lights through a node leaves `scene.environment` null (`@pmndrs/reflections`'
+        // `reflectionProbes()`, issue #94).
+        const environmentLit = this.scene.environment !== null || sceneEnvironmentNode(this.scene) !== null || this.sync.materialsWithEnvironment > 0;
         this.light.computeCoverage = (this.light.replaceEnvironmentDiffuse && environmentLit) || this.sync.otherProbeLights > 0;
         const afterSync = performance.now();
 
@@ -491,6 +495,12 @@ function texturesReplaced(shading: ShadingModule, textures: readonly GPUTexture[
 
 /** One scratch colour for the conversion, so a weight change allocates nothing. */
 const weightColor = new Color();
+
+/** `scene.environmentNode` when it is a node, as three checks it (r187 `NodeManager.getEnvironmentNode`); null otherwise. */
+function sceneEnvironmentNode(scene: Scene): object | null {
+    const node = (scene as Scene & { environmentNode?: { isNode?: boolean } | null }).environmentNode;
+    return node && node.isNode === true ? node : null;
+}
 
 /** A three colour times an intensity, as the platform's linear RGB (three keeps `Color` in its linear working space). */
 function linearWeight(color: Color | ColorRepresentation, intensity: number): [number, number, number] {

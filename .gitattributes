@@ -2,3 +2,9 @@
 *.glb binary
 *.png binary
 *.exr binary
+
+# Logs that every PR adds an entry to. When two branches both add lines at the same place, git keeps
+# both sides (ours first) and reports no conflict. Check the order after a merge that touched both.
+PROGRESS.md merge=union
+docs/DECISIONS.md merge=union
+docs/NOTES.md merge=union

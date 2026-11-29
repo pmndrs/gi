@@ -28,6 +28,8 @@ import {
     Uint16BufferAttribute,
     Vector3,
 } from 'three';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { vec3 } from 'three/tsl';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type {
     Aabb,
@@ -464,13 +466,33 @@ describe('the walk', () => {
         const material = new MeshStandardMaterial();
         scene.add(new Mesh(new BoxGeometry(), material));
         frame(scene);
-        expect(sync.materialsWithEnvMap).toBe(0);
+        expect(sync.materialsWithEnvironment).toBe(0);
         material.envMap = new Texture();
         frame(scene);
-        expect(sync.materialsWithEnvMap).toBe(1);
+        expect(sync.materialsWithEnvironment).toBe(1);
         scene.clear();
         frame(scene);
-        expect(sync.materialsWithEnvMap).toBe(0);
+        expect(sync.materialsWithEnvironment).toBe(0);
+    });
+
+    it('counts node materials with their own envNode the same way (issue #94), once for a material with both', () => {
+        const scene = new Scene();
+        const material = new MeshStandardNodeMaterial();
+        scene.add(new Mesh(new BoxGeometry(), material));
+        frame(scene);
+        expect(sync.materialsWithEnvironment).toBe(0);
+        material.envNode = vec3(0.5);
+        frame(scene);
+        expect(sync.materialsWithEnvironment).toBe(1);
+        material.envMap = new Texture();
+        frame(scene);
+        expect(sync.materialsWithEnvironment).toBe(1);
+        material.envNode = null;
+        frame(scene);
+        expect(sync.materialsWithEnvironment).toBe(1);
+        material.envMap = null;
+        frame(scene);
+        expect(sync.materialsWithEnvironment).toBe(0);
     });
 
     it('sends a texture\'s pixels as they are (no average folded in), and again when its version changes', () => {
