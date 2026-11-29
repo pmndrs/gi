@@ -92,7 +92,8 @@ export const ENTRY_IMPORTS: Record<string, RegExp[]> = {
     'radiance-cascades': BVH_SPECIFIERS,
     // Its denoiser, an npm dependency. `@pathtracer/mlp` (the optional neural tail) is loaded
     // through an `import()` no scanner sees (packages/gi/vite.config.ts), so it isn't listed.
-    'radiance-cache': [...BVH_SPECIFIERS, /^denoiser\/ffx$/],
+    // And its cut detection, `@pmndrs/motion-vectors/webgpu` (engine-free: that entry needs no three).
+    'radiance-cache': [...BVH_SPECIFIERS, /^denoiser\/ffx$/, /^@pmndrs\/motion-vectors\/webgpu$/],
 };
 
 /** npm dependencies every entry imports, which the manifest must pin at an exact version (`0.1.1`, not `^0.1.1`). */

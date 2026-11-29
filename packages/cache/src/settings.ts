@@ -142,6 +142,15 @@ export interface RadianceCacheSettings {
      */
     denoiserChangeReset: boolean;
     /**
+     * Camera-cut detection (`@pmndrs/motion-vectors`, cut-detection.ts; sibling migration step F,
+     * pmndrs/gi#100): each frame's depth is compared with the last one's, and a frame whose
+     * surfaces mostly match nothing there (a new shot, a teleport) starts the screen history
+     * over (the screen probes, the denoiser, SSGI), one or two frames later. The world cache
+     * keeps its cells. Default false: without it only the host's `resetHistory()` does that.
+     * Read at `prepare` (it compiles two pipelines).
+     */
+    cutDetection: boolean;
+    /**
      * `FilterScreenProbes` (gi1.comp:1356-1442; RC4.2): each probe's cells
      * averaged with up to three neighbour probes on each side, across then
      * down, before the SH projection. Capsaicin always runs it (default true);
@@ -360,7 +369,7 @@ export interface RadianceCacheSettings {
 export const SCREEN_HISTORY_SETTINGS: readonly (keyof RadianceCacheSettings)[] = ['probeBlend', 'emptyCellFill', 'backupFillsAsHistory'];
 
 /** Settings read at `prepare` only: changing one makes the technique again (the viewer restarts it; compare-toggles.ts). */
-export const PREPARE_SETTINGS: readonly (keyof RadianceCacheSettings)[] = ['worldCache', 'ssgi', 'neuralCache', 'useTemporalFeedback'];
+export const PREPARE_SETTINGS: readonly (keyof RadianceCacheSettings)[] = ['worldCache', 'ssgi', 'neuralCache', 'useTemporalFeedback', 'cutDetection'];
 
 /** Capsaicin's defaults (gi1.h:48-71, and SSGI's, ssgi.h:47-50). */
 export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = Object.freeze({
@@ -384,6 +393,7 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     denoiserHistoryClamp: 'neighbourhood',
     denoiserHistoryClip: 2,
     denoiserChangeReset: true,
+    cutDetection: false,
     probeFilter: true,
     probeFilterHistory: false,
     ssgi: false,
