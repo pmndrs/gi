@@ -1,0 +1,12 @@
+# Sponza (Intel New Sponza, with the curtains add-on): licence
+
+`sponza-main.glb` and `sponza-curtains.glb` are a compressed web copy of two packages from Intel's Sample Library, made for example X3 (`examples/together/x3-courtyard-balls`). They are not this repository's MIT code.
+
+- **`sponza-main.glb`:** Sponza 2022 Scene commissioned by Frank Meinl, sponsored by Anton Kaplanyan. Intel Sample Library, base package.
+- **`sponza-curtains.glb`:** the curtains add-on, by the Sponza Addon Package Crew (Katica Putica, Cristiano Siqueira, Timothy Heath, Justin Prazen, Sebastian Herholz, Bruce Cherniak, Anton Kaplanyan), for Intel's Sample Library. It builds on the Sponza 2022 Scene above.
+
+**Licence:** the licence text in both packages is [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/legalcode) (CC BY 4.0), with Intel's preface: "For personal use and educational use. Limited commercial use for marketing and print purposes."
+
+**Source:** Intel's Sample Library, "Sponza" samples page ([archived copy, 2025-12-06](https://web.archive.org/web/20251206023318/https://www.intel.com/content/www/us/en/developer/topic-technology/graphics-research/samples.html)); packages `main_sponza.zip` and `pkg_a_curtains.zip`.
+
+**Changes made:** the textures were reduced to 1024 × 1024 (`tools/assets/convert/gltf-downsize-textures.py`), then every texture re-encoded as WebP, the meshes lightly simplified (meshoptimizer, error 0.0001 of each mesh's size), and the geometry quantized and compressed with meshopt (`EXT_meshopt_compression`). `tools/assets/sponza-web.ts` rebuilds both files from the downloaded packages. The record of the decision to publish this copy is `docs/DECISIONS.md`, 2026-11-29.
