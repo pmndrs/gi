@@ -396,6 +396,8 @@ async function outsideVolumeCheck(context: ThreePageContext): Promise<{ match: M
     scene.threeGI.dispose();
     scene.platform.dispose();
     return { match: stats, report };
+}
+
 /** Case 6 (file comment): the composite on textures a host drew itself, against the composite on three's pass. */
 async function textureFormCheck(context: ThreePageContext): Promise<MatchStatistics> {
     const { renderer } = context;
