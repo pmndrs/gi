@@ -297,6 +297,18 @@ export async function bounceChecks(device: GPUDevice, storage: ScreenStorage, se
         assert(compared > (SIDE * SIDE) / 4, `${what}: only ${compared} pixels lie in the middle of a face`);
         const mean = sum / (compared * 3);
         assert(Math.abs(least / settled - 1) < tolerance && Math.abs(most / settled - 1) < tolerance, `${what}: pixels are ${least.toFixed(4)} to ${most.toFixed(4)} times the glow, expected ${settled.toFixed(4)}`);
+
+        // The technique's memory as the sum of what it holds: the solver's buffers (checked part by
+        // part in rc-split-solver), the world positions (16 bytes a pixel) with their 80-byte camera
+        // constants, the irradiance (8 bytes a pixel) and, on the fused path with the bounce, the
+        // lane kind's uniform: the hits' 16-byte value one uniform alignment after the pixels'
+        // (platform-fused-trace.ts). The other checks of memory run without the bounce, where the
+        // fused kernel has no uniform.
+        const solver = run.technique.solver;
+        assert(solver, `${what}: the technique should have a solver`);
+        const laneKindBytes = run.technique.tracePath === 'fused' && secondBounce ? device.limits.minUniformBufferOffsetAlignment + 16 : 0;
+        const expectedMemory = solver.memory.total + SIDE * SIDE * (16 + 8) + 80 + laneKindBytes;
+        assert(run.technique.memoryBytes === expectedMemory, `${what}: the technique reports ${run.technique.memoryBytes} bytes, its parts hold ${expectedMemory}`);
         return { tracePath: run.technique.tracePath, settledAt: settled, least, most, mean, comparedPixels: compared, leastNearTheEdges, frames: BOUNCE_FRAMES };
     } finally {
         run.dispose();

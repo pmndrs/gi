@@ -17,7 +17,7 @@
  *
  * Scene: rc-split-bounce's glowing, reflecting box with a lamp inside, so the
  * results carry emission, the lamp's light through its shadow rays, and (on
- * the second frame with the bounce) the bounce light.
+ * the third frame with the bounce) the bounce light.
  *
  * 1. **Bounce off, one frame after a reset:** every direction's `rays` and
  *    `passed` sums and every probe's count of the frame's rays exactly equal,
@@ -25,12 +25,18 @@
  *    sums within `historyBound`; each lane's result within the per-ray
  *    limits; and the fused solver's rays and sources still the separate
  *    one's.
- * 2. **Bounce on, two frames after a reset:** each lane's result within
+ * 2. **Bounce on, three frames after a reset:** each lane's result within
  *    `BOUNCE_RESULT_TOLERANCE`, and the histories as in 1, the radiance sums
- *    with that tolerance a ray. The second frame's rays from last frame's
- *    hits are each path's own, made from its own lanes and deposited by its
- *    own code for such rays; the first frame's results being the same on
- *    both paths, so are those rays, and so are the counts they leave.
+ *    with that tolerance a ray. The rays from last frame's hits are each
+ *    path's own, made from its own lanes and deposited by its own code for
+ *    such rays; last frame's results being the same on both paths, so are
+ *    those rays, and so are the counts they leave. Three frames, because
+ *    the third is the first whose rays bring bounce light: a ray reads the
+ *    second-bounce probe at its hit, and on the first two frames every such
+ *    probe is new (made that frame from last frame's hits, or with no last
+ *    frame at all), so it gives no light (`secondaryLight` in
+ *    `wgsl/bounce.ts`). Checked: the third frame's rays carry at least
+ *    `MIN_BOUNCE_GAIN` more light on average than the first's.
  */
 
 import type { SceneApi } from '../../../../packages/ddgi-core/src/platform/contract/scene.ts';
@@ -81,7 +87,7 @@ const RAY_RESULT_TOLERANCE = 1e-5;
 const NORMAL_TOLERANCE = 1e-6;
 
 /**
- * How far a lane's result may be from the other path's on the second frame
+ * How far a lane's result may be from the other path's on the third frame
  * with the bounce, relative to its radiance. On top of the per-ray limit,
  * the bounce light reads last frame's merged light, which comes from sums
  * whose rays were added in another order on each path (each sum within
@@ -91,6 +97,17 @@ const NORMAL_TOLERANCE = 1e-6;
  * is reported.
  */
 const BOUNCE_RESULT_TOLERANCE = 1e-4;
+/**
+ * The least share by which the bounce must raise the rays' mean radiance on
+ * the third frame with it over the first, which has none (see the file's
+ * comment): proof that the results compared carry bounce light. The box
+ * reflects half the light that reaches it, and the light its probes hold is
+ * about what its rays bring, so the bounce should add about half (measured:
+ * 0.360 on the first frame, 0.359 on the second, 0.527 on the third, +46%).
+ * Between frames without bounce light the mean moves by well under 1%, the
+ * rays taking other directions.
+ */
+const MIN_BOUNCE_GAIN = 0.2;
 /** A floor under the relative limits, for radiances near 0: well below any light in the scene. */
 const ABSOLUTE_FLOOR = 1e-7;
 
@@ -315,6 +332,19 @@ function compareHistories(what: string, solvers: { separate: SplitRadianceCascad
     return { probes, probesOnOnePathOnly, probesWithRays, directionsWithRays, countDifferences, largestRadianceRelative, largestRadianceShareOfBound: largestRadianceExcess };
 }
 
+/** The mean radiance of the lanes' results, over the lanes with a ray and the three channels. */
+function meanRadiance(lanes: LaneData): number {
+    const words = RESULT_BYTES / 4;
+    let sum = 0;
+    let count = 0;
+    lanes.sources.forEach((source, lane) => {
+        if (source === NO_RAY) return;
+        for (let channel = 0; channel < 3; channel++) sum += lanes.results[lane * words + RESULT_FLOAT.radiance + channel];
+        count += 3;
+    });
+    return count > 0 ? sum / count : 0;
+}
+
 /** A solver's lanes, and for the separate path its rays, read back. */
 async function readTraced(device: GPUDevice, technique: SplitRcTechnique) {
     const solver = technique.solver;
@@ -349,17 +379,23 @@ async function compareFrames(device: GPUDevice, storage: ScreenStorage, secondBo
         run.fused.resetHistory();
         const camera = view.frameCamera(storage.reversedDepth);
         let separateTraced: Awaited<ReturnType<typeof readTraced>> | null = null;
+        const meanRayRadiance: number[] = [];
         for (let frame = 0; frame < frames; frame++) {
             let encoder = device.createCommandEncoder({ label: 'rc-split-technique separate path' });
             separate.encode(encoder, camera);
             device.queue.submit([encoder.finish()]);
             separateTraced = await readTraced(device, run.separate);
+            meanRayRadiance.push(meanRadiance(separateTraced.lanes));
             sameRays.load(separateTraced.lanes, separateTraced.rays);
             encoder = device.createCommandEncoder({ label: 'rc-split-technique fused path' });
             fused.encode(encoder, camera, { fusedTrace: sameRays });
             device.queue.submit([encoder.finish()]);
         }
         assert(separateTraced, `${what}: no frame ran`);
+        if (secondBounce) {
+            const gain = meanRayRadiance[meanRayRadiance.length - 1] / meanRayRadiance[0] - 1;
+            assert(gain >= MIN_BOUNCE_GAIN, `${what}: the last frame's rays carry ${(gain * 100).toFixed(1)}% more light on average than the first's, so little bounce light that the comparison would not show it (means ${meanRayRadiance})`);
+        }
         const fusedTraced = await readTraced(device, run.fused);
 
         // The kernel writes only the results: the rays and sources are still the separate path's.
@@ -382,18 +418,18 @@ async function compareFrames(device: GPUDevice, storage: ScreenStorage, secondBo
             { separate: new Float32Array(sumsA), fused: new Float32Array(sumsB) },
             rayTolerance,
         );
-        return { results, histories, lanes: separateTraced.lanes.sources.length };
+        return { results, histories, lanes: separateTraced.lanes.sources.length, meanRayRadiance };
     } finally {
         sameRays.dispose();
         run.dispose();
     }
 }
 
-/** The two paths against each other: one frame without the bounce, and two with it. */
+/** The two paths against each other: one frame without the bounce, and three with it. */
 export async function pathChecks(device: GPUDevice, storage: ScreenStorage) {
     return {
         bounceOffOneFrame: await compareFrames(device, storage, false, 1),
-        bounceOnTwoFrames: await compareFrames(device, storage, true, 2),
+        bounceOnThreeFrames: await compareFrames(device, storage, true, 3),
         tolerances: { rayResultRelative: RAY_RESULT_TOLERANCE, normal: NORMAL_TOLERANCE, bounceResultRelative: BOUNCE_RESULT_TOLERANCE, history: '2 (rays - 1) 2^-24 + the case\'s per-ray limit, of the sum' },
     };
 }
