@@ -388,11 +388,12 @@ export class SceneSync {
      */
     otherProbeLights = 0;
     /**
-     * Mirrored materials with their own `envMap`. three lights those with it
-     * (diffuse included) even without `scene.environment`, so the GI light's
+     * Mirrored materials with an environment of their own: an `envMap`, or a
+     * node material's `envNode`. three lights those with it (diffuse
+     * included) even without `scene.environment`, so the GI light's
      * environment-diffuse workaround needs coverage then too.
      */
-    materialsWithEnvMap = 0;
+    materialsWithEnvironment = 0;
 
     private readonly api: SceneApi;
     private readonly warnOnce: Warn;
@@ -1269,7 +1270,7 @@ export class SceneSync {
             textureHandles,
             listIndex: this.materialList.length,
         };
-        if (snapshot.envMap) this.materialsWithEnvMap++;
+        if (snapshot.ownEnvironment) this.materialsWithEnvironment++;
         this.materials.set(material, record);
         this.materialList.push(record);
         return record;
@@ -1279,7 +1280,7 @@ export class SceneSync {
     private checkMaterial(record: MaterialRecord): void {
         record.scratch.read(record.material);
         if (record.scratch.equals(record.snapshot)) return;
-        this.materialsWithEnvMap += (record.scratch.envMap ? 1 : 0) - (record.snapshot.envMap ? 1 : 0);
+        this.materialsWithEnvironment += (record.scratch.ownEnvironment ? 1 : 0) - (record.snapshot.ownEnvironment ? 1 : 0);
         [record.snapshot, record.scratch] = [record.scratch, record.snapshot];
         const textureHandles: TextureHandle[] = [];
         const descriptor = materialDescriptor(record.material, (texture) => this.textureHandleFor(texture, textureHandles), { warn: this.warnOnce });
@@ -1296,7 +1297,7 @@ export class SceneSync {
         record.users--;
         if (record.users > 0) return;
         this.api.destroyMaterial(record.handle);
-        if (record.snapshot.envMap) this.materialsWithEnvMap--;
+        if (record.snapshot.ownEnvironment) this.materialsWithEnvironment--;
         this.releaseTextureHandles(record.textureHandles);
         this.materials.delete(record.material);
         removeFromList(this.materialList, record);
