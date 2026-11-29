@@ -790,7 +790,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 
 **Housekeeping and release**
 - [#27](https://github.com/pmndrs/gi/issues/27) Upgrade vitest and typescript-eslint.
-- [#28](https://github.com/pmndrs/gi/issues/28) The hello example draws cutouts solid and glass opaque.
+- [#28](https://github.com/pmndrs/gi/issues/28) The hello example draws cutouts solid and glass opaque. Fixed on branch `hello-alpha-28` (2026-11-29), in review: cutouts alpha-tested, glass blended.
 - [#32](https://github.com/pmndrs/gi/issues/32) Rename the workspace from `ddgi` to `gi`, after the radiance-cache branch merges.
 - [#33](https://github.com/pmndrs/gi/issues/33) Release 0.1.0.
 - [#63](https://github.com/pmndrs/gi/issues/63) gi on the published `@pmndrs/bvh`: steps A (the scan into `platform/compute`) and B (pinned 0.1.1, `packages/bvh` and the alias gone, bvh's workers) done on branch `bvh-published`, 2026-11-28; steps C (bvh's walk), D (`SceneTrees`, `refine: false`) and E (measured levers) open ([docs/plans/sibling-migration.md](docs/plans/sibling-migration.md)). The Mac's BVH and DDGI pages for A and B are owed.

@@ -103,16 +103,47 @@ function toPlatformEnvironment(manifest: SceneManifest): EnvironmentDescriptor {
 }
 
 /**
- * What the hello renderer draws for a material: one flat colour. It doesn't
- * sample textures (that would be another bind group and a uv buffer), so a
- * textured material is drawn with its texture's mean colour. GI's rays read
- * the textures themselves, texel by texel, through the platform.
+ * Which of the hello renderer's passes draws a material:
+ *
+ * - `opaque`: depth prepass, then the forward pass.
+ * - `cutout` (glTF MASK, three's `alphaTest`): the same, but the depth prepass
+ *   and the shadow map leave out pixels whose alpha is below the cutoff, so
+ *   the holes show what's behind them and let the light through.
+ * - `blended` (glass, glTF BLEND): drawn after everything opaque, mixed over
+ *   it by alpha, with no depth written. Not in the depth prepass, or the
+ *   surfaces behind it would never be shaded.
+ */
+export type RendererPass = 'opaque' | 'cutout' | 'blended';
+
+/**
+ * What the hello renderer draws for a material: one flat colour, plus the
+ * alpha that cutouts and glass need. It doesn't sample colour textures, so a
+ * textured material is drawn with its texture's mean colour; it does read a
+ * texture's alpha for cutouts, since a hole drawn solid would hide what GI
+ * lights behind it. GI's rays read the textures themselves, texel by texel,
+ * through the platform.
  */
 export interface RendererMaterial {
     /** Linear albedo × the albedo texture's mean × (1 − metalness), as GI's albedo averages out. */
     readonly albedo: ColorRGB;
     /** Linear emitted radiance. */
     readonly emission: ColorRGB;
+    readonly pass: RendererPass;
+    /**
+     * Alpha is `opacity` × the alpha texture's alpha, as GI reads it. A cutout
+     * has a hole where alpha is below `alphaCutoff`; a blended material is
+     * mixed over what's behind it by alpha. Opaque materials ignore both.
+     */
+    readonly opacity: number;
+    readonly alphaCutoff: number;
+    /**
+     * For cutout and blended materials with an albedo texture: that texture
+     * (an index into the scene's textures), whose alpha is read where GI reads
+     * it. Without one, alpha is just `opacity`.
+     */
+    readonly alphaTexture?: { readonly texture: number; readonly uv: UvMapping };
+    /** False for glass: GI's rays pass it (`blocksLight: false`), so the renderer's light does too. */
+    readonly castsShadow: boolean;
 }
 
 export interface DescribedScene {
@@ -163,12 +194,46 @@ function toPlatformMaterial(material: SceneMaterialData, textures: readonly Text
         ...(material.opacity !== undefined ? { opacity: material.opacity } : {}),
         ...(material.alphaMode !== undefined ? { alphaMode: material.alphaMode } : {}),
         ...(material.alphaCutoff !== undefined ? { alphaCutoff: material.alphaCutoff } : {}),
-        // The contract has no transmission: glass is a surface that lets light through, as the three adapter maps it.
-        blocksLight: material.blocksLight ?? !((material.transmission ?? 0) > 0),
+        blocksLight: blocksLight(material),
     };
 }
 
-/** The renderer's flat colour for a material (see `RendererMaterial`). */
+/** The contract has no transmission: glass is a surface that lets light through, as the three adapter maps it. */
+function blocksLight(material: SceneMaterialData): boolean {
+    return material.blocksLight ?? !((material.transmission ?? 0) > 0);
+}
+
+/** The cutoff a cutout material gets when it names none: glTF's default, and the platform's. */
+const DEFAULT_ALPHA_CUTOFF = 0.5;
+
+/**
+ * The alpha the renderer draws clear glass (transmission 1) with. A clear
+ * pane (index of refraction 1.5) reflects about 4% of the light at each of
+ * its two faces, so about 8% in all. The hello renderer has no reflections,
+ * so it draws that share as the pane's own lit colour: the pane shows, and
+ * what's behind it shows through.
+ */
+const CLEAR_GLASS_ALPHA = 0.08;
+
+/** The renderer's pass and alpha for a material (see `RendererPass`), from the same fields GI reads. */
+function rendererAlpha(material: SceneMaterialData): Pick<RendererMaterial, 'pass' | 'opacity' | 'alphaCutoff' | 'alphaTexture' | 'castsShadow'> {
+    // The contract's default mode: a cutout when there is a cutoff, else opaque.
+    const alphaMode = material.alphaMode ?? ((material.alphaCutoff ?? 0) > 0 ? 'cutout' : 'opaque');
+    const transmission = material.transmission ?? 0;
+    const pass: RendererPass = transmission > 0 || alphaMode === 'stochastic' ? 'blended' : alphaMode === 'cutout' ? 'cutout' : 'opaque';
+    // Glass: from opaque at transmission 0 to the clear pane's alpha at 1.
+    const glassAlpha = 1 + (CLEAR_GLASS_ALPHA - 1) * transmission;
+    return {
+        pass,
+        opacity: (material.opacity ?? 1) * glassAlpha,
+        alphaCutoff: pass === 'cutout' ? (material.alphaCutoff ?? DEFAULT_ALPHA_CUTOFF) : 0,
+        // The albedo texture's alpha, through the same uv mapping GI gets.
+        ...(pass !== 'opaque' && material.albedoMap ? { alphaTexture: { texture: material.albedoMap.texture, uv: toPlatformUv(material.albedoMap) } } : {}),
+        castsShadow: blocksLight(material),
+    };
+}
+
+/** The renderer's flat colour and alpha for a material (see `RendererMaterial`). */
 function rendererMaterial(material: SceneMaterialData, data: ProceduralScene): RendererMaterial {
     const textureMean = (reference: SceneTextureReference | undefined): readonly number[] =>
         reference ? textureMeanLinear(data.textures![reference.texture]) : [1, 1, 1, 1];
@@ -179,6 +244,7 @@ function rendererMaterial(material: SceneMaterialData, data: ProceduralScene): R
     return {
         albedo: [material.albedo[0] * albedoMean[0] * diffuseShare, material.albedo[1] * albedoMean[1] * diffuseShare, material.albedo[2] * albedoMean[2] * diffuseShare],
         emission: material.emissive,
+        ...rendererAlpha(material),
     };
 }
 
