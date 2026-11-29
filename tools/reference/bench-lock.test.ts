@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     CLOCK_FILE_ENV,
     clockNoteRows,
@@ -407,16 +407,31 @@ describe('GPU clock sampling', () => {
     it('samples every 200 ms by default', async () => {
         expect(CLOCK_SAMPLE_MS).toBe(200);
         const file = join(folder, 'rate.json');
-        const readAt: number[] = [];
-        const sampler = await startClockSampler({ file, read: async () => (readAt.push(Date.now()), '1500, 6001, 90, 60, 0x0') });
-        await new Promise((done) => setTimeout(done, 1_050));
-        const summary = (await sampler!.stop())!;
-        // The first sample at once, then one per 200 ms: 6 in 1.05 s (timers may run a little late).
-        expect(summary.samples).toBeGreaterThanOrEqual(5);
-        expect(summary.samples).toBeLessThanOrEqual(7);
-        expect(summary.sampleIntervalMs).toBe(200);
-        const gaps = readAt.slice(2).map((at, index) => at - readAt[index + 1]);
-        for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(150);
+        // The sampler's timer and clock are pretend ones the test moves by hand, so this counts
+        // samples per beat instead of per second of wall time. Counting against wall time failed
+        // whenever something else held the CPU and the timers ran late (pmndrs/gi#8).
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        try {
+            let reads = 0;
+            const sampler = await startClockSampler({ file, read: async () => ((reads += 1), '1500, 6001, 90, 60, 0x0') });
+            // The first sample at once.
+            expect(reads).toBe(1);
+            for (let beat = 1; beat <= 5; beat += 1) {
+                // Nothing 1 ms before the beat, exactly one sample on it.
+                await vi.advanceTimersByTimeAsync(199);
+                expect(reads).toBe(beat);
+                await vi.advanceTimersByTimeAsync(1);
+                expect(reads).toBe(beat + 1);
+                // The sampler writes its file (real disk work) before it sets the timer for the
+                // next beat: let the event loop turn until that timer exists.
+                while (vi.getTimerCount() === 0) await new Promise((done) => setImmediate(done));
+            }
+            const summary = (await sampler!.stop())!;
+            expect(summary.samples).toBe(6);
+            expect(summary.sampleIntervalMs).toBe(200);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('a reader slower than the interval skips beats instead of queueing calls', async () => {
@@ -442,9 +457,19 @@ describe('GPU clock sampling', () => {
     it('samples while running, keeps a readable file, and does nothing without nvidia-smi', async () => {
         const file = join(folder, 'clock.json');
         let calls = 0;
-        const sampler = await startClockSampler({ file, intervalMs: 5, read: async () => `${1000 + 100 * calls++}, 6001, 90` });
+        let thirdReadStarted!: () => void;
+        const thirdRead = new Promise<void>((done) => (thirdReadStarted = done));
+        const read = async () => {
+            calls += 1;
+            if (calls === 3) thirdReadStarted();
+            return `${1000 + 100 * (calls - 1)}, 6001, 90`;
+        };
+        const sampler = await startClockSampler({ file, intervalMs: 5, read });
         expect(sampler).not.toBeNull();
-        await new Promise((done) => setTimeout(done, 60));
+        // Wait for a sample count, not a stretch of time: a fixed 60 ms wait saw only the first
+        // sample when the CPU was busy (pmndrs/gi#8). The file is rewritten after each sample and
+        // before the next is read, so by the third read two samples are on disk.
+        await thirdRead;
         // Readable while still running.
         expect(readClockSummary(file)?.samples).toBeGreaterThanOrEqual(2);
         const summary = (await sampler!.stop())!;
