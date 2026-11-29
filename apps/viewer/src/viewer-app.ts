@@ -26,7 +26,7 @@ import { nextFrame, type LoadedScene, type LoadProgress } from './scene/load-sce
 import { PROBE_STATE_LABELS } from './ddgi/library';
 import { halfwaySamples, historyColor, HISTORY_COLORS } from './ddgi/history-colors';
 import { PROBE_STATE_COLORS } from './ddgi/probe-spheres';
-import { DdgiStatsText, StatsOverlay } from './stats';
+import { DdgiStatsText, splitRcStatsLines, StatsOverlay, type SplitRcFrameStats } from './stats';
 import { WHITE_WEIGHT, type DdgiViewerSettings, type GroupWeight, type LightGroupCount } from './techniques/ddgi-technique';
 import { DEFAULT_LPG_SETTINGS } from './techniques/light-probe-grid-technique';
 import { DEFAULT_VXGI_SETTINGS } from './techniques/vxgi-technique';
@@ -164,6 +164,8 @@ export class ViewerApp {
     private lastLightingUiAt = 0;
     private stats!: StatsOverlay;
     private readonly ddgiStats = new DdgiStatsText();
+    /** Split RC's latest numbers for the stats box, while it is on screen with GI; null otherwise. */
+    private splitRcStats: SplitRcFrameStats | null = null;
 
     private url: ViewerUrlState = { ...DEFAULT_URL_STATE };
     private manifest: SceneManifest | null = null;
@@ -231,7 +233,7 @@ export class ViewerApp {
             this.rig.onPoseChanged(() => this.onCameraMoved());
             // Each GPU sample is one whole frame (see updateTimestamps); the overlay smooths them.
             this.stats = new StatsOverlay(document.body, 'GPU per frame, averaged over recent frames:');
-            this.stats.setExtraLines(() => this.ddgiStats.lines());
+            this.stats.setExtraLines(() => [...this.ddgiStats.lines(), ...splitRcStatsLines(this.splitRcStats)]);
             this.lightingControls = new LightingControls(this.lightingHandlers());
             this.scenarioControls = new ScenarioControls(this.scenarioHandlers());
             this.rcCompare = new RcCompareControls({
@@ -359,6 +361,7 @@ export class ViewerApp {
         this.core.configureVxgi({ ...DEFAULT_VXGI_SETTINGS, ...this.vxgiSettings });
         this.core.configureDdgi(this.ddgiSettings());
         this.core.configureRadianceCache({ screenView: this.url.rcDebug, compare: this.url.rcCompare });
+        this.core.configureSplitRc(this.url.splitRc);
         this.core.setToneMapping(this.url.tone as ToneMappingName);
         this.core.setExposureEv(this.exposureEv());
         this.core.setUpscale(this.url.upscale ? { quality: this.url.upscale } : null);
@@ -494,6 +497,7 @@ export class ViewerApp {
                 giTextures: this.url.giTextures,
             },
             radianceCacheDebug: this.url.rcDebug,
+            splitRc: this.url.splitRc,
             probeBounces: this.probeSettings.bounces,
             maxProbes: this.probeSettings.maxProbes,
             vxgiBounces: this.vxgiSettings.bounces,
@@ -580,6 +584,7 @@ export class ViewerApp {
             onDdgiSaveBake: () => void this.saveBake(),
             onDdgiLoadBake: (file: File) => void this.loadBake(file),
             onRadianceCacheDebug: (view: ViewerUrlState['rcDebug']) => change({ rcDebug: view }),
+            onSplitRcSettings: (settings: ViewerUrlState['splitRc']) => change({ splitRc: settings }),
             onCompareWithReference: () => {
                 // Go to the reference's own shot: camera, aspect, exposure and tone mapping.
                 this.pendingShot = { display: true };
@@ -859,6 +864,7 @@ export class ViewerApp {
                 this.lastViewStartedAt = viewStartedAt;
                 this.updateTimestamps(preparing);
                 this.updateDdgiStats();
+                this.updateSplitRcStats();
             }
             this.pumpPreparation(preparing, now);
             this.updateStatus(now);
@@ -931,6 +937,13 @@ export class ViewerApp {
         // The overlay reads the lines itself when it redraws (a few times a second), not every frame.
         if (snapshot) this.ddgiStats.add(snapshot);
         else this.ddgiStats.reset();
+    }
+
+    /** Split RC's lines in the stats box, while it is on screen with GI. */
+    private updateSplitRcStats(): void {
+        const splitRc = this.core.splitRc;
+        const shown = splitRc !== null && this.core.activeTechniques().includes(splitRc) && this.url.gi !== 'off';
+        this.splitRcStats = shown && this.statsVisible ? splitRc.statsSnapshot() : null;
     }
 
     /**

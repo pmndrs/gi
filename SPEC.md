@@ -151,7 +151,7 @@ Checked against the r187 source. Runtime confirmation is an M0 spike.
 
 Engines are optional peer dependencies.
 
-**Inside the repo,** each layer is its own private workspace package, flat under `packages/` and technique-chained (DECISIONS 2026-11-27): `core` (`@pmndrs/gi-core`, the platform), `three` (`@pmndrs/gi-three`, the three.js layer every technique shares), a package per technique (`ddgi`, `cache`; Split RC moves out of `core` to `radiance-cascades`), a technique's own three.js part only where no other technique uses it (`ddgi-three`), and `gi`, the published package, whose subpaths re-export them. The boundaries are lint-enforced (techniques reach the platform only through `platform/contract`). The `@gi/*` names below are the original design's modules.
+**Inside the repo,** each layer is its own private workspace package, flat under `packages/` and technique-chained (DECISIONS 2026-11-27): `core` (`@pmndrs/gi-core`, the platform), `three` (`@pmndrs/gi-three`, the three.js layer every technique shares), a package per technique (`ddgi`, `cache`, `radiance-cascades`), a technique's own three.js part only where no other technique uses it (`ddgi-three`), and `gi`, the published package, whose subpaths re-export them. The boundaries are lint-enforced (techniques reach the platform only through `platform/contract`). The `@gi/*` names below are the original design's modules.
 
 **Platform: shared by every GI method**
 

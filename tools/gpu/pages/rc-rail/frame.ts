@@ -18,14 +18,19 @@ export interface RailCapture {
     pixels: Uint8ClampedArray;
     frame: number;
     renderedFrames: number;
-    backend: 'three' | 'interval';
+    backend: 'three' | 'split';
     computeMs: number | null;
     reconstruction: ReconstructionState;
-    occupancy?: { peakProbes: number[]; capacities: number[]; probeBytes: number };
+    /** `treesBuiltBy`: how many of the rebuilt solver's ray tracing trees each builder made; absent for the port. */
+    occupancy?: { peakProbes: number[]; capacities: number[]; probeBytes: number; treesBuiltBy?: Record<string, number> };
     measurement?: {
         frameIntervalsMs: number[];
         gpuComputeMs: number[];
         gpuFrameMs: number[];
+        /** With `passes=1` on the rebuilt solver: each measured frame's GPU milliseconds by pass name. */
+        passMs: Record<string, number>[];
+        /** Measured frames whose passes went untimed. */
+        untimedFrames: number;
         timestampSupported: boolean;
         renderWidth: number;
         renderHeight: number;
@@ -46,6 +51,8 @@ export interface RailControl {
         measure?: boolean;
         occupancy?: boolean;
         captureSize?: 'display';
+        /** Draws each frame as soon as the GPU finished the one before, so the GPU stays loaded and keeps its clock up. */
+        backToBack?: boolean;
     }): Promise<RailCapture>;
 }
 

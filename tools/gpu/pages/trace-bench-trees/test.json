@@ -1,0 +1,5 @@
+{
+    "description": "Tree builders compared by trace speed: the platform's walk over tinybvh's default trees, our GPU H-PLOC's, tinybvh's own H-PLOC's and three-mesh-bvh's (leaves of 4), same meshes and rays, with each builder's SAH cost. Runs the Split RC gallery by default; VITE_DDGI_TRACE_QUERY=\"scene=sponza\" (or bistro-interior, bistro-exterior) runs a model scene. Slow; run on its own.",
+    "timeoutMs": 1800000,
+    "manual": true
+}

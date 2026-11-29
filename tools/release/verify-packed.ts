@@ -189,7 +189,7 @@ new three.GILight(radianceCache.shading);
         // The platform and DDGI on a bare device, as in docs/api/platform.md; the radiance cache the same way.
         source: `import { createGI, requiredLimits } from '@pmndrs/gi/core';
 import { DDGITechnique, ddgiPreset, recommendPreset } from '@pmndrs/gi/ddgi';
-import { NativeRadianceCascades, createRcTransport, type NativeRcTransport, type RcTransportScene } from '@pmndrs/gi/radiance-cascades';
+import { SplitRadianceCascades, createRcTransport, type SplitRcTransport, type RcTransportScene } from '@pmndrs/gi/radiance-cascades';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, RadianceCacheTechnique } from '@pmndrs/gi/radiance-cache';
 
 export async function startRadianceCache(device: GPUDevice) {
@@ -199,10 +199,10 @@ export async function startRadianceCache(device: GPUDevice) {
     return gi;
 }
 
-export async function makeTransport(device: GPUDevice, scene: RcTransportScene): Promise<NativeRcTransport> {
+export async function makeTransport(device: GPUDevice, scene: RcTransportScene): Promise<SplitRcTransport> {
     return createRcTransport(device, scene);
 }
-export const createCascades = NativeRadianceCascades.create;
+export const createCascades = SplitRadianceCascades.create;
 
 export async function start(adapter: GPUAdapter) {
     const device = await adapter.requestDevice({ requiredLimits: requiredLimits(adapter) });
@@ -247,11 +247,11 @@ export const VITE_APP = {
     source: `import { createGI, requiredLimits } from '@pmndrs/gi/core';
 import { DDGITechnique, ddgiPreset } from '@pmndrs/gi/ddgi';
 import { RadianceCacheTechnique } from '@pmndrs/gi/radiance-cache';
-import { NativeRadianceCascades, createRcTransport } from '@pmndrs/gi/radiance-cascades';
+import { SplitRadianceCascades, SplitRcTechnique, createRcTransport } from '@pmndrs/gi/radiance-cascades';
 import { createGIRenderer, DDGIVolume } from '@pmndrs/gi/three';
 
 // Published on globalThis so the bundler keeps every subpath's code.
-Object.assign(globalThis, { createGI, requiredLimits, DDGITechnique, ddgiPreset, RadianceCacheTechnique, NativeRadianceCascades, createRcTransport, createGIRenderer, DDGIVolume });
+Object.assign(globalThis, { createGI, requiredLimits, DDGITechnique, ddgiPreset, RadianceCacheTechnique, SplitRadianceCascades, SplitRcTechnique, createRcTransport, createGIRenderer, DDGIVolume });
 `,
 };
 

@@ -1,0 +1,4 @@
+{
+    "description": "SRC.4 step 1.8: Split RC's second bounce. Pass by pass against the CPU version with a stand-in transport: last frame's hits get probes two levels coarser, each lane's ray is replaced by a ray from its hit, a ray that hits a surface gains the albedo times its probe's light of the frame before (nothing from a probe new that frame), and the rays from hits are added to their probes and keep them ten frames; the screen's probes get their slots before the hits'. Then the real ray tracer: inside a closed box whose every face glows and reflects, every face settles at the glow over one minus the albedo, and stays at the glow with the bounce off; a ceiling that glows over a reflecting floor gets back the light the method's 32 directions give, and none with the bounce off.",
+    "timeoutMs": 180000
+}
