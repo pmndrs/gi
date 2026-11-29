@@ -1,5 +1,5 @@
 import {
-    assembleTraceScene, buildTopLevel, createTinyBvhBuilder, uploadTraceScene,
+    assembleTraceScene, buildTopLevel, createMeshLayoutBuilder, createTinyBvhBuilder, uploadTraceScene,
     type Mat4, type MeshGeometry, type TraceSceneInstance, type TraceInstance,
 } from '@pmndrs/rc-bvh';
 import { buildCaps, dispatchGrid, RtIntervalTracer, sceneFormatOf } from '@pmndrs/raytracer';
@@ -29,6 +29,14 @@ export interface RcTransportScene {
     sky?: RcRGB;
     /** World-space normal offset for visibility rays. */
     shadowBias?: number;
+    /**
+     * Which builder makes the meshes' trees. `'tinybvh'` (the default): tinybvh's default builder, on
+     * the CPU. `'gpu-hploc'`: the tree package's H-PLOC on the GPU, with tinybvh for a device without
+     * subgroups and for a mesh the GPU refuses. The trees hold the same triangles and give the same
+     * hits; they differ in how fast they trace, by the mesh: one mesh holding a whole scene of large
+     * and small triangles traces about a quarter faster on H-PLOC's (NOTES, 2026-11-29).
+     */
+    meshTrees?: 'tinybvh' | 'gpu-hploc';
 }
 export interface RcRayJob {
     /** 32 B per ray, packed: origin.xyz, tMin, unit direction.xyz, tMax. The interval tracer reads them as they are. */
@@ -50,8 +58,10 @@ export async function createRcTransport(device: GPUDevice, input: RcTransportSce
         throw new Error('RC transport requires geometry, instances and materials.');
     }
     // Keep BLAS immutable. A rigid transform only changes the small top-level tree.
-    const builder = await createTinyBvhBuilder();
-    const meshes = input.meshes.map(mesh => builder.buildLayout(mesh, { triangleLeaves: 'records' }).layout);
+    const built = input.meshTrees === 'gpu-hploc'
+        ? await (await createMeshLayoutBuilder(device, { prefer: 'gpu-hploc', label: 'RC mesh trees' })).buildLayouts(input.meshes, { triangleLeaves: 'records' })
+        : await createTinyBvhBuilder().then(builder => input.meshes.map(mesh => ({ layout: builder.buildLayout(mesh, { triangleLeaves: 'records' }).layout, builtBy: 'tinybvh' as const })));
+    const meshes = built.map(mesh => mesh.layout);
     // Use material zero when neither a triangle nor its instance specifies one.
     const placed = input.instances.map(instance => ({ ...instance, material: instance.material ?? 0 }));
     const packed = assembleTraceScene(meshes, placed);
@@ -157,6 +167,8 @@ export async function createRcTransport(device: GPUDevice, input: RcTransportSce
     setMaterials(input.materials);
     setLights(input.lights);
     return {
+        /** Which builder made each mesh's tree: with `meshTrees: 'gpu-hploc'`, `'tinybvh'` marks a mesh the GPU could not build. */
+        meshTreesBuiltBy: built.map(mesh => mesh.builtBy),
         setMaterials, setLights,
         /** Index into the supplied instances array. Apply before beginFrame. */
         setTransform(index: number, matrix: Mat4) {

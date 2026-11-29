@@ -8,10 +8,12 @@ function triangle(x: number, z: number, width: number) {
     return { positions: Float32Array.of(x - width, -width, z, x, width, z, x + width, -width, z) };
 }
 
-await runGpuTest(async ({ device }) => {
+/** The whole check, on trees from one builder: the answers do not depend on which builder made the trees. */
+async function checkTransport(device: GPUDevice, meshTrees: 'tinybvh' | 'gpu-hploc') {
     // The light-to-receiver segment crosses the blue shutter exactly halfway.
     // The first ray sees the receiver, the second sees the shutter, and the third sees sky.
     const transport = await createRcTransport(device, {
+        meshTrees,
         meshes: [triangle(0, 2, 0.8), triangle(-1, 1, 0.45)],
         instances: [
             { meshIndex: 0, instanceIndex: 0, objectToWorld: identity },
@@ -50,7 +52,7 @@ await runGpuTest(async ({ device }) => {
     function expectWords(name: string, actual: number[], expected: number[]) {
         assert(actual.length === expected.length, name + ': ' + actual.length + ' numbers, expected ' + expected.length);
         expected.forEach((value, i) => {
-            assert(Math.abs(actual[i] - value) < 1e-4, name + ' number ' + i + ': expected ' + value + ', got ' + actual[i]);
+            assert(Math.abs(actual[i] - value) < 1e-4, meshTrees + ' trees, ' + name + ' number ' + i + ': expected ' + value + ', got ' + actual[i]);
         });
     }
     // Both triangles face the rays, which travel along +z: the normal on the side a ray came from is -z.
@@ -68,11 +70,22 @@ await runGpuTest(async ({ device }) => {
         // Unit-albedo Lambertian receiver, red point light of intensity 32, distance²=8, cosine=1/√2.
         const diffuse = 32 / (8 * Math.sqrt(2) * Math.PI);
         expectWords('open', open, [diffuse, 0.25, 0, 2, ...receiver, ...miss, ...miss]);
-        return { closed, open, expectedDiffuse: diffuse };
+        if (meshTrees === 'tinybvh' || !device.features.has('subgroups' as GPUFeatureName)) {
+            assert(transport.meshTreesBuiltBy.every(builder => builder === 'tinybvh'), 'tinybvh should have built every tree, got ' + transport.meshTreesBuiltBy.join(', '));
+        } else {
+            assert(transport.meshTreesBuiltBy.every(builder => builder === 'gpu-hploc'), 'the GPU should have built every tree, got ' + transport.meshTreesBuiltBy.join(', '));
+        }
+        return { closed, open, expectedDiffuse: diffuse, treesBuiltBy: transport.meshTreesBuiltBy };
     } finally {
         transport.dispose();
         rays.destroy();
         results.destroy();
         readback.destroy();
     }
-});
+}
+
+await runGpuTest(async ({ device }) => ({
+    tinybvh: await checkTransport(device, 'tinybvh'),
+    // Without subgroups the tree package builds these with tinybvh too (its fallback); `treesBuiltBy` says which ran.
+    gpuHploc: await checkTransport(device, 'gpu-hploc'),
+}), { optionalFeatures: ['subgroups' as GPUFeatureName] });

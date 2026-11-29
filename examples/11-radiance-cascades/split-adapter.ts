@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { diffuseColor, mrt, normalWorld, output, screenUV, select, texture, uniform, vec4, velocity } from 'three/tsl';
 import { SHADED_FORMAT, SplitRadianceCascades, SplitRcPositions, type SplitRcOptions, type SplitRcProbeStats } from '@pmndrs/gi/radiance-cascades';
 import { GpuTimer } from '../../packages/ddgi-core/src/platform/timing/gpu-timer.ts';
-import { createIntervalScene } from './interval-scene.ts';
+import { createIntervalScene, type IntervalSceneOptions } from './interval-scene.ts';
 
 /** What the adapter needs of three's WebGPU backend: the device, and the GPU texture behind a three texture. */
 export interface RawBackend {
@@ -17,14 +17,18 @@ export interface RawBackend {
  *
  * @param timePasses Whether every compute pass of the frame is timed on the
  * GPU, for `takePassTimings`. Needs the device's `timestamp-query` feature.
+ * @param trees How the scene's ray tracing trees are built (`IntervalSceneOptions`).
  */
-export async function createSplitAdapter(renderer: THREE.WebGPURenderer, scene: THREE.Scene, movingMeshes: THREE.Mesh[], options: SplitRcOptions, timePasses = false) {
+export async function createSplitAdapter(
+    renderer: THREE.WebGPURenderer, scene: THREE.Scene, movingMeshes: THREE.Mesh[], options: SplitRcOptions, timePasses = false,
+    trees: Pick<IntervalSceneOptions, 'meshTrees' | 'separateObjects'> = {},
+) {
     const backend = renderer.backend as unknown as RawBackend;
     const { device } = backend;
     const solver = await SplitRadianceCascades.create(device, options);
     const passTimer = timePasses && device.features.has('timestamp-query') ? new GpuTimer(device) : null;
     await passTimer?.ready;
-    const geometry = await createIntervalScene(device, scene, { movingMeshes });
+    const geometry = await createIntervalScene(device, scene, { movingMeshes, ...trees });
     // World positions rebuilt from the raster depth buffer: the solver's own pass, which the GI
     // platform's technique uses too (32-bit floats; see positions.ts).
     const positions = await SplitRcPositions.create(device);
@@ -63,6 +67,8 @@ export async function createSplitAdapter(renderer: THREE.WebGPURenderer, scene: 
         renderSize: null as { x: number; y: number } | null,
         mode,
         intensity,
+        /** How many ray tracing trees each builder made (`createIntervalScene`). */
+        treesBuiltBy: geometry.treesBuiltBy,
         get memory() {
             return solver.memory.total;
         },

@@ -3,7 +3,10 @@
  *
  * Runs the gallery's moving rail on the rebuilt solver with every compute
  * pass timed on the GPU, with the second bounce on and off, and on the
- * Three.js port, whose solver three times as one group. Each arm runs in a
+ * Three.js port, whose solver three times as one group. The rebuilt solver
+ * also runs on two other forms of the scene's ray tracing trees (`trees`
+ * below): the gallery's default tree is where its walk loses to the port's
+ * (NOTES, 2026-11-29). Each arm runs in a
  * fresh copy of the gallery, several rounds over, in an order that changes
  * every round so no arm always runs first or last.
  *
@@ -15,7 +18,9 @@
  * load").
  *
  * This page measures. It fails only if a frame went untimed or an arm ran
- * something other than what was asked.
+ * something other than what was asked: another backend or size, trees from
+ * another builder, or a picture unlike the default trees' (the trees hold the
+ * same triangles, so the light must be the same).
  */
 
 import { assert, reportGpuTest, summarizeAdapter } from '../../client.ts';
@@ -34,18 +39,46 @@ const WARM_FRAMES = 240;
 const MEASURED_FRAMES = 120;
 const ROUNDS = 3;
 
+/**
+ * How the rebuilt solver's scene is held for ray tracing (the gallery's `trees` parameter):
+ * - `default`: the fixed meshes as one tree from tinybvh's default builder, as the gallery ships;
+ * - `hploc`: the same one tree from the tree package's GPU H-PLOC builder;
+ * - `objects`: every mesh its own tree (tinybvh's builder) under the top level.
+ */
+type Trees = 'default' | 'hploc' | 'objects';
+
 interface Arm {
     name: string;
     backend: 'split' | 'three';
     bounce: boolean;
+    /** The rebuilt solver only; the port builds its own tree. */
+    trees?: Trees;
 }
 
+// The first four names are the ones earlier runs recorded.
 const ARMS: Arm[] = [
-    { name: 'rebuilt, bounce on', backend: 'split', bounce: true },
-    { name: 'rebuilt, bounce off', backend: 'split', bounce: false },
+    { name: 'rebuilt, bounce on', backend: 'split', bounce: true, trees: 'default' },
+    { name: 'rebuilt, bounce off', backend: 'split', bounce: false, trees: 'default' },
     { name: 'port, bounce on', backend: 'three', bounce: true },
     { name: 'port, bounce off', backend: 'three', bounce: false },
+    { name: 'rebuilt, H-PLOC tree, bounce on', backend: 'split', bounce: true, trees: 'hploc' },
+    { name: 'rebuilt, H-PLOC tree, bounce off', backend: 'split', bounce: false, trees: 'hploc' },
+    { name: 'rebuilt, a tree per mesh, bounce on', backend: 'split', bounce: true, trees: 'objects' },
+    { name: 'rebuilt, a tree per mesh, bounce off', backend: 'split', bounce: false, trees: 'objects' },
 ];
+
+/** The builder every tree of an arm must come from. */
+const TREE_BUILDER: Record<Trees, string> = { default: 'tinybvh', hploc: 'gpu-hploc', objects: 'tinybvh' };
+
+/**
+ * How far an arm's last picture may be from the default trees' at the same tick, as a mean over
+ * the pixels' channels out of 255. The trees hold the same triangles, so the light is the same,
+ * but two runs of one arm are not the same picture: they are 0.05 to 0.07 apart with the bounce
+ * off and 0.10 to 0.19 with it on (`pictureRepeat`, 2026-11-29), and the other trees' pictures
+ * measured the same distance from the default's. The limit is well above that and at what two
+ * different solvers are apart on this rail (`rc-backends`: 0.3 to 0.45).
+ */
+const MAX_PICTURE_DIFFERENCE = 0.5;
 
 interface Spread {
     samples: number;
@@ -80,7 +113,12 @@ interface ArmRun {
     /** Probes alive in each cascade after the measured frames, and what each cascade can hold. */
     probes: number[];
     capacities: number[];
+    /** The rebuilt solver's ray tracing trees by builder. */
+    treesBuiltBy?: Record<string, number>;
 }
+
+/** Each run's picture after its measured frames, kept out of the report: only compared between arms. */
+const pictures = new Map<ArmRun, Uint8ClampedArray>();
 
 async function runArm(arm: Arm, round: number): Promise<ArmRun> {
     const frame = document.createElement('iframe');
@@ -88,6 +126,7 @@ async function runArm(arm: Arm, round: number): Promise<ArmRun> {
     const query = new URLSearchParams({
         verify: '1', scene: 'gallery', backend: arm.backend, resolve: 'native', stride: String(STRIDE),
         bounce: arm.bounce ? 'on' : 'off', passes: '1',
+        ...(arm.trees && arm.trees !== 'default' ? { trees: arm.trees } : {}),
     });
     frame.src = new URL(`${EXAMPLES_SITE_BASE}11-radiance-cascades/?${query}`, location.origin).href;
     document.body.append(frame);
@@ -117,7 +156,20 @@ async function runArm(arm: Arm, round: number): Promise<ArmRun> {
         const atDisplayRate = await timed(false);
         // Reading the probe counts back waits on the GPU, so it comes after the timed frames.
         const after = await control.render({ ...pose, frames: 1, advance: false, occupancy: true });
-        return { arm: arm.name, round, backToBack, atDisplayRate, probes: after.occupancy?.peakProbes ?? [], capacities: after.occupancy?.capacities ?? [] };
+        const treesBuiltBy = after.occupancy?.treesBuiltBy;
+        if (arm.trees) {
+            const builders = Object.keys(treesBuiltBy ?? {});
+            assert(builders.length === 1 && builders[0] === TREE_BUILDER[arm.trees],
+                `${arm.name}: its trees should all come from ${TREE_BUILDER[arm.trees]}, the gallery built ${JSON.stringify(treesBuiltBy)}`);
+            const trees = Object.values(treesBuiltBy!)[0];
+            assert(arm.trees === 'objects' ? trees > 1 : trees === 1, `${arm.name}: the gallery built ${trees} trees`);
+        }
+        const run: ArmRun = {
+            arm: arm.name, round, backToBack, atDisplayRate, probes: after.occupancy?.peakProbes ?? [], capacities: after.occupancy?.capacities ?? [],
+            treesBuiltBy,
+        };
+        pictures.set(run, after.pixels);
+        return run;
     } finally {
         const unloaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }));
         frame.src = 'about:blank';
@@ -140,6 +192,33 @@ try {
     for (let round = 0; round < ROUNDS; round++) {
         for (let turn = 0; turn < ARMS.length; turn++) runs.push(await runArm(ARMS[(turn + round) % ARMS.length], round));
     }
+    // Every arm drew the same number of frames from the same tick, so its last picture is of the same
+    // moment: on other trees it must be the default trees' picture.
+    const apart = (a: ArmRun, b: ArmRun): number => {
+        const picture = pictures.get(a)!;
+        const other = pictures.get(b)!;
+        assert(picture.length === other.length, `${a.arm} and ${b.arm} drew pictures of different sizes`);
+        let sum = 0;
+        for (let index = 0; index < picture.length; index++) sum += Math.abs(picture[index] - other[index]);
+        return sum / picture.length;
+    };
+    const pictureDifference: Record<string, number> = {};
+    // The same arm again in a later round, against its first: how far two runs of one thing are apart.
+    const pictureRepeat: Record<string, number> = {};
+    for (const run of runs) {
+        const arm = ARMS.find((candidate) => candidate.name === run.arm)!;
+        if (arm.backend !== 'split') continue;
+        if (run.round > 0) pictureRepeat[`${run.arm}, round ${run.round}`] = apart(run, runs.find((other) => other.arm === run.arm && other.round === 0)!);
+        if (arm.trees === 'default') continue;
+        const reference = runs.find((other) => other.round === run.round && ARMS.some((candidate) =>
+            candidate.name === other.arm && candidate.trees === 'default' && candidate.bounce === arm.bounce))!;
+        const difference = apart(run, reference);
+        pictureDifference[`${run.arm}, round ${run.round}`] = difference;
+        assert(difference <= MAX_PICTURE_DIFFERENCE,
+            `${run.arm}, round ${run.round}: its picture is ${difference.toFixed(3)} of 255 from the default trees', more than ${MAX_PICTURE_DIFFERENCE}`);
+    }
+    data.pictureDifference = pictureDifference;
+    data.pictureRepeat = pictureRepeat;
     reportGpuTest({ status: 'pass', data, adapter, startTime });
 } catch (error) {
     reportGpuTest({ status: 'fail', message: error instanceof Error ? error.message : String(error), data, adapter, startTime });

@@ -21,7 +21,8 @@ export interface RailCapture {
     backend: 'three' | 'split';
     computeMs: number | null;
     reconstruction: ReconstructionState;
-    occupancy?: { peakProbes: number[]; capacities: number[]; probeBytes: number };
+    /** `treesBuiltBy`: how many of the rebuilt solver's ray tracing trees each builder made; absent for the port. */
+    occupancy?: { peakProbes: number[]; capacities: number[]; probeBytes: number; treesBuiltBy?: Record<string, number> };
     measurement?: {
         frameIntervalsMs: number[];
         gpuComputeMs: number[];

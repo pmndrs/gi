@@ -160,7 +160,11 @@ async function start() {
         blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride, secondBounce: options.secondary },
         // Every pass of the rebuilt solver is timed for the panel's readout, and for a measured
         // verification request that asks with `passes=1`.
-        !verify || params.get('passes') === '1');
+        !verify || params.get('passes') === '1',
+        // Measuring only (`trees=hploc` or `trees=objects` with a verification request): the scene's
+        // trees from the GPU's H-PLOC builder, or every mesh as its own tree, against the default
+        // (tinybvh's builder, the fixed meshes in one tree).
+        { meshTrees: verify && params.get('trees') === 'hploc' ? 'gpu-hploc' : 'tinybvh', separateObjects: verify && params.get('trees') === 'objects' });
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;
@@ -436,7 +440,8 @@ async function start() {
                         renderWidth:reconstruction.renderWidth,renderHeight:reconstruction.renderHeight,updates:reconstruction.updates,
                         historyResets:reconstruction.historyResets,jitterX:reconstruction.jitterX,jitterY:reconstruction.jitterY },
                     pixels: ctx.getImageData(0, 0, capture.width, capture.height).data, width:capture.width, height:capture.height, frame, renderedFrames, computeMs,
-                    occupancy: request.occupancy ? { peakProbes, capacities, probeBytes: rc.memory } : undefined,
+                    // `treesBuiltBy`: the rebuilt solver's ray tracing trees by builder; the port builds its own.
+                    occupancy: request.occupancy ? { peakProbes, capacities, probeBytes: rc.memory, treesBuiltBy: native?.treesBuiltBy } : undefined,
                     measurement: measured ? {
                         // Query-pool objects exist only after Three has instrumented a pass.
                         threeTimestampPools: Object.values((renderer.backend as unknown as { timestampQueryPool: Record<string, unknown> }).timestampQueryPool).filter(Boolean).length,
