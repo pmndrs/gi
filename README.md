@@ -81,9 +81,9 @@ The examples run from this repository: `pnpm install`, then `pnpm examples`. The
 
 ## Split Radiance Cascades experiment
 
-**▶ [Try it live](https://pmndrs.github.io/gi/cascades/11-radiance-cascades/)**: a lamp-lit gallery you can walk through. You can also watch [a shutter close over a lamp](https://pmndrs.github.io/gi/cascades/11-radiance-cascades/?scene=door&camera=receiver&view=indirect), follow [reflections on a polished floor](https://pmndrs.github.io/gi/cascades/11-radiance-cascades/?scene=polished), or compare [five floor finishes](https://pmndrs.github.io/gi/cascades/11-radiance-cascades/?scene=roughness).
+**▶ [Try it live](https://pmndrs.github.io/gi/cascades/11-radiance-cascades/)**: a lamp-lit gallery you can walk through. You can also watch [a shutter close over a lamp](https://pmndrs.github.io/gi/cascades/11-radiance-cascades/?scene=door&camera=receiver&view=indirect).
 
-Import `NativeRadianceCascades` from `@pmndrs/gi/radiance-cascades` for the engine-independent WebGPU solver. Its WGSL passes own the probe cache and produce linear diffuse irradiance. The example compares it with the Three.js reference on the same rail and offers temporal upscaling; locally it is at `/cascades/11-radiance-cascades/` under `pnpm examples`. [Project spec](docs/radiance-cascades/SPEC.md) · [Implementation plan](docs/radiance-cascades/PLAN.md) · [Research](research/radiance-cascades/README.md)
+Import `SplitRadianceCascades` from `@pmndrs/gi/radiance-cascades` for the engine-independent WebGPU solver. It follows the paper's structure: sparse probes in four cascades, with levels of detail around the camera. Its WGSL passes own the probes and write each pixel's diffuse irradiance. The example compares it with the Three.js port on the same rail and offers temporal upscaling; locally it is at `/cascades/11-radiance-cascades/` under `pnpm examples`. It has no reflections yet. [Project spec](docs/radiance-cascades/SPEC.md) · [Implementation plan](docs/radiance-cascades/PLAN.md) · [Research](research/radiance-cascades/README.md)
 
 ## Browser support
 
@@ -137,7 +137,7 @@ pnpm test:release    # runs the publish workflow's steps against throwaway repos
 pnpm test:gpu        # the GPU checks, in headless Chrome on a real GPU
 ```
 
-The published package, `@pmndrs/gi`, is `packages/gi`; each of its subpaths re-exports private workspace packages, all bundled in: `core` (the engine-free platform, `/core`; Split RC, `/radiance-cascades`, lives there until it gets its own package), `ddgi` (DDGI, `/ddgi`), `cache` (the radiance cache, `/radiance-cache`), `three` (the three.js layer every technique shares) and `ddgi-three` (DDGI's volume and LightProbeGrid export; with `three`, `.` and `/three`), plus `bvh`. Each folder under `packages/` is one package, named `@pmndrs/gi-<folder>` ([docs/DECISIONS.md](docs/DECISIONS.md), 2026-11-27 and 2026-11-28). [docs/releasing.md](docs/releasing.md) says how a release is cut, and what CI checks and doesn't.
+The published package, `@pmndrs/gi`, is `packages/gi`; each of its subpaths re-exports private workspace packages, all bundled in: `core` (the engine-free platform, `/core`), `ddgi` (DDGI, `/ddgi`), `cache` (the radiance cache, `/radiance-cache`), `radiance-cascades` (Split RC, `/radiance-cascades`), `three` (the three.js layer every technique shares) and `ddgi-three` (DDGI's volume and LightProbeGrid export; with `three`, `.` and `/three`), plus `bvh`. Each folder under `packages/` is one package, named `@pmndrs/gi-<folder>` ([docs/DECISIONS.md](docs/DECISIONS.md), 2026-11-27 and 2026-11-28). [docs/releasing.md](docs/releasing.md) says how a release is cut, and what CI checks and doesn't.
 
 How the work is run:
 

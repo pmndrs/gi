@@ -135,6 +135,14 @@ export interface TmbuildBuildResult extends OursBuildResult {
     convertMsTotal: number;
     /** three-mesh-bvh's `targetLeafSize`. */
     targetLeafSize: number;
+    /** As {@link GpuBuildResult.sahCostVsTinybvh}. Missing in results from before the tree comparison (2026-11-29). */
+    sahCostVsTinybvh?: number;
+}
+
+/** tinybvh's scalar `BuildHPLOC` trees in our layout (`ours-tinybvh-hploc`): the usual numbers plus the tree quality. */
+export interface TinybvhHplocBuildResult extends OursBuildResult {
+    /** As {@link GpuBuildResult.sahCostVsTinybvh}: against tinybvh's default builder's trees of the same meshes. */
+    sahCostVsTinybvh: number;
 }
 
 /** A GPU builder's trees (`ours-lbvh`, B1; `ours-hploc`, B2): the usual numbers plus the GPU build time and the tree quality. */
@@ -253,6 +261,8 @@ export interface SceneResult {
     oursLbvh?: GpuBuildResult | null;
     /** The GPU H-PLOC's trees (B2). Missing before B2. */
     oursHploc?: GpuBuildResult | null;
+    /** tinybvh's own `BuildHPLOC` trees. Missing before the tree comparison (2026-11-29). */
+    oursTinybvhHploc?: TinybvhHplocBuildResult | null;
     /** The same scene through the platform API. Missing before T1.3. */
     platform?: PlatformBuildResult | null;
     tmbvh: TmbvhBuildResult | null;

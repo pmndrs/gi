@@ -42,6 +42,7 @@ import { GpuLbvhBuilder } from '@pmndrs/bvh';
 import {
     buildGpuScene,
     buildOursScene,
+    buildTinybvhHplocScene,
     buildTmbuildScene,
     estimateNsPerRay,
     runOursTracer,
@@ -153,6 +154,7 @@ async function runScene(context: BenchContext, sceneId: string): Promise<SceneRe
         oursTmbuild: null,
         oursLbvh: null,
         oursHploc: null,
+        oursTinybvhHploc: null,
         oursTinybvh: null,
         tmbvh: null,
         modes: [],
@@ -289,22 +291,53 @@ async function runScene(context: BenchContext, sceneId: string): Promise<SceneRe
             await yieldToBrowser();
         }
 
+        // tinybvh's own H-PLOC trees, traced by our watertight walk. Built on the page, after the others are done with the GPU.
+        if (config.tracers.includes('ours-tinybvh-hploc') && oursAvailable) {
+            try {
+                progress(`${sceneId}: building with tinybvh's BuildHPLOC (scalar, on the page)`);
+                const built = await buildTinybvhHplocScene(scene.meshes, scene.instances, ours.bvhs);
+                result.oursTinybvhHploc = built.result;
+                progress(
+                    `${sceneId}: ours-tinybvh-hploc built in ${Math.round(built.result.buildMsTotal)} ms, ` +
+                        `SAH cost ${built.result.sahCostVsTinybvh.toFixed(3)}x tinybvh's default, depth ${built.result.maxMeshDepth}, ` +
+                        `${(built.result.bytesTotal / 1e6).toFixed(1)} MB`,
+                );
+                finish('ours-tinybvh-hploc', await runOursTracer(device, context.timer, 'ours-tinybvh-hploc', built.data, oursRays, plan));
+            } catch (error) {
+                result.skipped.push(`ours-tinybvh-hploc: ${error instanceof Error ? error.message : String(error)}`);
+                progress(`${sceneId}: ours-tinybvh-hploc skipped (${error instanceof Error ? error.message : String(error)})`);
+            }
+            await yieldToBrowser();
+        }
+
         // three-mesh-bvh's trees in our layout, traced by our watertight walk. Built after the others are
         // done with the GPU; the trees are dropped once traced.
         if (config.tracers.includes('ours-tmbuild') && oursAvailable) {
             try {
                 progress(`${sceneId}: building with three-mesh-bvh (SAH, target leaf ${config.tmbuildLeafSize}) and converting to our layout`);
-                const tmbuild = await buildTmbuildScene(scene.meshes, scene.instances, config.tmbuildLeafSize);
+                const tmbuild = await buildTmbuildScene(scene.meshes, scene.instances, config.tmbuildLeafSize, ours.bvhs);
                 result.oursTmbuild = tmbuild.result;
                 progress(
                     `${sceneId}: ours-tmbuild built in ${Math.round(tmbuild.result.buildMsTotal)} ms ` +
                         `(three-mesh-bvh ${Math.round(tmbuild.result.tmbvhBuildMsTotal)} ms + converting ${Math.round(tmbuild.result.convertMsTotal)} ms), ` +
+                        `SAH cost ${tmbuild.result.sahCostVsTinybvh?.toFixed(3)}x tinybvh's, depth ${tmbuild.result.maxMeshDepth}, ` +
                         `${(tmbuild.result.bytesTotal / 1e6).toFixed(1)} MB`,
                 );
                 finish('ours-tmbuild', await runOursTracer(device, context.timer, 'ours-tmbuild', tmbuild.data, oursRays, plan));
             } catch (error) {
                 result.skipped.push(`ours-tmbuild: ${error instanceof Error ? error.message : String(error)}`);
                 progress(`${sceneId}: ours-tmbuild skipped (${error instanceof Error ? error.message : String(error)})`);
+            }
+            await yieldToBrowser();
+        }
+
+        // tinybvh's trees again, after the other trees: the gap to the first reading is the run's drift (config.ts).
+        if (config.tracers.includes('ours-tinybvh-recheck') && oursAvailable) {
+            try {
+                finish('ours-tinybvh-recheck', await runOursTracer(device, context.timer, 'ours-tinybvh-recheck', ours.data, oursRays, plan));
+            } catch (error) {
+                result.skipped.push(`ours-tinybvh-recheck: ${error instanceof Error ? error.message : String(error)}`);
+                progress(`${sceneId}: ours-tinybvh-recheck skipped (${error instanceof Error ? error.message : String(error)})`);
             }
             await yieldToBrowser();
         }
@@ -365,6 +398,7 @@ async function runScene(context: BenchContext, sceneId: string): Promise<SceneRe
         ['ours-tinybvh', 'platform'],
         ['ours-tinybvh', 'ours-lbvh'],
         ['ours-tinybvh', 'ours-hploc'],
+        ['ours-tinybvh', 'ours-tinybvh-hploc'],
     ];
     for (const [a, b] of pairs) {
         const runA = runs.get(a);

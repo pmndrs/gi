@@ -387,8 +387,8 @@ export class RadianceCacheViewerTechnique implements GiTechnique {
     }
 }
 
-/** The manifest's environment as the platform takes it (the same sky DDGI's rays see; ddgi-technique.ts). */
-function environmentFor(manifest: TechniqueContext['loaded']['manifest']): EnvironmentDescriptor {
+/** The manifest's environment as the platform takes it (the same sky DDGI's rays see; ddgi-technique.ts). Split RC's entry uses it too. */
+export function environmentFor(manifest: TechniqueContext['loaded']['manifest']): EnvironmentDescriptor {
     const environment = manifest.environment;
     switch (environment.type) {
         case 'none':

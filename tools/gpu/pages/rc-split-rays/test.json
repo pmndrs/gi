@@ -1,0 +1,4 @@
+{
+    "description": "SRC.4 step 1.3: ray generation (Algorithm 3). Every ray is counted in its probe; counts add up through the cascades; the probes inside a probe split its run of the R2 sequence without gaps; each ray's direction is its place of the run, jittered and flipped to its surface; strides 1 and 3; probes whose parent is missing; pixels without a probe; a wall exactly on a level's edge; four screen sizes; and the share of last-cascade directions one frame fills, which random directions don't reach.",
+    "timeoutMs": 120000
+}

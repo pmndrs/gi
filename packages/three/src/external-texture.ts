@@ -14,7 +14,10 @@
  *   parameter gets from the texture's node.
  *
  * On reallocation wrap the new texture and assign it to the node's `value`;
- * `needsUpdate` on an `ExternalTexture` throws.
+ * `needsUpdate` on an `ExternalTexture` throws. three binds the new value
+ * only for render objects it refreshes in full (a material made of nodes,
+ * every render); a plain material's objects keep their old bind group until
+ * their cache key changes (NOTES, "A light's replaced texture").
  */
 
 import { ClampToEdgeWrapping, ExternalTexture, FloatType, LinearFilter, NearestFilter, RepeatWrapping, UnsignedIntType } from 'three/webgpu';
