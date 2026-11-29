@@ -80,6 +80,7 @@
         "@pmndrs/gi-core": "workspace:*",
         "@pmndrs/gi-ddgi": "workspace:*",
         "@pmndrs/gi-ddgi-three": "workspace:*",
+        "@pmndrs/gi-radiance-cascades": "workspace:*",
         "@pmndrs/gi-three": "workspace:*",
         "@types/three": "0.187.0",
         "rollup": "^4.62.2",

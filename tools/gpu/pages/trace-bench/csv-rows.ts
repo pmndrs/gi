@@ -246,6 +246,21 @@ function sceneRows(result: SceneResult): MetricRow[] {
             { scene, metric: 'ours-tmbuild/memory_bytes_triangles', value: tmbuild.bytesTriangles },
             { scene, metric: 'ours-tmbuild/memory_bytes', value: tmbuild.bytesTotal },
         );
+        if (tmbuild.sahCostVsTinybvh !== undefined) rows.push({ scene, metric: 'ours-tmbuild/sah_cost_vs_tinybvh', value: tmbuild.sahCostVsTinybvh });
+    }
+    const tinybvhHploc = result.oursTinybvhHploc;
+    if (tinybvhHploc) {
+        rows.push(
+            { scene, metric: 'ours-tinybvh-hploc/build_ms_total', value: tinybvhHploc.buildMsTotal },
+            { scene, metric: 'ours-tinybvh-hploc/build_ms_max_mesh', value: tinybvhHploc.buildMsMaxMesh },
+            { scene, metric: 'ours-tinybvh-hploc/sah_cost_vs_tinybvh', value: tinybvhHploc.sahCostVsTinybvh },
+            { scene, metric: 'ours-tinybvh-hploc/nodes', value: tinybvhHploc.nodeCount },
+            { scene, metric: 'ours-tinybvh-hploc/max_mesh_depth', value: tinybvhHploc.maxMeshDepth },
+            { scene, metric: 'ours-tinybvh-hploc/stack_entries_needed', value: tinybvhHploc.requiredStackSize },
+            { scene, metric: 'ours-tinybvh-hploc/memory_bytes_nodes', value: tinybvhHploc.bytesNodes },
+            { scene, metric: 'ours-tinybvh-hploc/memory_bytes_triangles', value: tinybvhHploc.bytesTriangles },
+            { scene, metric: 'ours-tinybvh-hploc/memory_bytes', value: tinybvhHploc.bytesTotal },
+        );
     }
     for (const [tracer, built] of [
         ['ours-lbvh', result.oursLbvh],

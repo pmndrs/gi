@@ -2,7 +2,7 @@ import { assert, reportGpuTest, summarizeAdapter } from '../../client.ts';
 import { EXAMPLES_SITE_BASE, type AdapterSummary } from '../../contract.ts';
 import { imageMean, waitForRailControl, type RailCapture } from '../rc-rail/frame.ts';
 
-type Backend = 'three' | 'interval';
+type Backend = 'three' | 'split';
 type Views = Record<'lit' | 'direct' | 'indirect', RailCapture>;
 // The full gallery preview increases GPU load on a vsync-paced host.
 const preview = import.meta.env.VITE_RC_AB_SIZE === '960x540';
@@ -84,10 +84,10 @@ try {
     const gpuAdapter = await navigator.gpu?.requestAdapter();
     if (gpuAdapter) adapter = summarizeAdapter(gpuAdapter);
     const reference = await captureBackend('three');
-    const interval = await captureBackend('interval');
+    const rebuilt = await captureBackend('split');
     const pairs = reference.map((r, i) => ({
-        tick: r.lit.frame, direct: difference(r.direct, interval[i].direct),
-        lit: difference(r.lit, interval[i].lit), indirect: difference(r.indirect, interval[i].indirect),
+        tick: r.lit.frame, direct: difference(r.direct, rebuilt[i].direct),
+        lit: difference(r.lit, rebuilt[i].lit), indirect: difference(r.indirect, rebuilt[i].indirect),
     }));
     data.presentedRgbDifferences = pairs;
     for (const pair of pairs) {

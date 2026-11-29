@@ -5,9 +5,10 @@
  *
  * - `scene`      manifest id
  * - `camera`     bookmark number (1-based) or name; `cam=px,py,pz,tx,ty,tz,fov` is a free camera that overrides it
- * - `technique`  `ddgi` (default), `rc` (the radiance cache), `lpg` or `vxgi` (the GI technique shown when there is no wipe)
+ * - `technique`  `ddgi` (default), `rc` (the radiance cache), `split-rc` (Split radiance cascades), `lpg` or `vxgi`
+ *                (the GI technique shown when there is no wipe)
  * - `gi`         `off` (direct light only), `on` (default), or `only` (the indirect light alone)
- * - `wipe`       two techniques, `left,right`, each `none`, `ddgi`, `rc`, `lpg`, `vxgi` or `cycles` (the
+ * - `wipe`       two techniques, `left,right`, each `none`, `ddgi`, `rc`, `split-rc`, `lpg`, `vxgi` or `cycles` (the
  *                reference image); turns the split screen on
  * - `split`      where the wipe line starts, 0 to 1
  * - `ev`, `tone` exposure in stops and the tone mapper; without `ev` the scene's own default (manifest `exposureEv`)
@@ -26,6 +27,10 @@
  * - `rcblend`, `rcfill`, `rccap`, ... the radiance cache's compare toggles (RC4.5), each under its
  *                registry entry's `urlName` (packages/cache/src/compare-toggles.ts),
  *                written only when it differs from ours: `rcblend=capsaicin-hysteresis&rcfill=capsaicin`
+ * - `splitspacing`, `splitprobes`, `splitreach`, `splitlevels`, `splitstride`, `splitbounce`: Split RC's
+ *                probe spacing (m), probe budget, the finest level's reach (m), levels, pixels per ray along a
+ *                side, and `1` for the second bounce (techniques/split-rc-settings.ts), written only when they
+ *                differ from the defaults. Changing one starts Split RC over
  * - `probecolor` `history` colours DDGI's probe spheres by how settled they are, `irradiance` by each
  *                probe's own light (RTXGI's probe view) (default: by state)
  * - `atlas`      `irradiance` or `distance`: that probe atlas drawn over the picture
@@ -58,6 +63,7 @@ import type { GiTechniqueId, TechniqueId, UpscaleQuality } from '../techniques/t
 import { TEXTURE_COMPRESSIONS, type TextureCompression } from '../scene/texture-compression-mode';
 import { ddgiPreset, isDDGIPresetName, type DDGIPresetName } from '../../../../packages/ddgi/src/presets';
 import { COMPARE_URL_NAMES, readCompareValues, writeCompareValues, type CompareValues } from '../../../../packages/cache/src/compare-toggles';
+import { DEFAULT_SPLIT_RC_VIEWER_SETTINGS, readSplitRcSettings, SPLIT_RC_URL_NAMES, writeSplitRcSettings, type SplitRcViewerSettings } from '../techniques/split-rc-settings';
 
 /**
  * The wind slider's start, a share of the strongest wind (`MAX_WIND_REACH_M`,
@@ -127,6 +133,8 @@ export interface ViewerUrlState {
     rcDebug: RadianceCacheScreenViewName | null;
     /** The radiance cache's compare toggles that differ from ours (RC4.5), by setting name. */
     rcCompare: CompareValues;
+    /** Split RC's settings (read when it starts; a change starts it over). */
+    splitRc: SplitRcViewerSettings;
     atlas: AtlasName | null;
     atlasFill: boolean;
     atlasEv: number;
@@ -174,6 +182,7 @@ export const DEFAULT_URL_STATE: ViewerUrlState = {
     debug: null,
     rcDebug: null,
     rcCompare: {},
+    splitRc: DEFAULT_SPLIT_RC_VIEWER_SETTINGS,
     atlas: null,
     atlasFill: false,
     atlasEv: 0,
@@ -224,10 +233,11 @@ const URL_KEYS = new Set([
     'reach',
     'textures',
     ...COMPARE_URL_NAMES,
+    ...SPLIT_RC_URL_NAMES,
 ]);
 
-const TECHNIQUES: readonly TechniqueId[] = ['none', 'ddgi', 'rc', 'lpg', 'vxgi', 'cycles'];
-const GI_TECHNIQUES: readonly GiTechniqueId[] = ['ddgi', 'rc', 'lpg', 'vxgi'];
+const TECHNIQUES: readonly TechniqueId[] = ['none', 'ddgi', 'rc', 'split-rc', 'lpg', 'vxgi', 'cycles'];
+const GI_TECHNIQUES: readonly GiTechniqueId[] = ['ddgi', 'rc', 'split-rc', 'lpg', 'vxgi'];
 const UPSCALE_QUALITIES: readonly UpscaleQuality[] = ['native-aa', 'quality', 'balanced', 'performance', 'ultra-performance'];
 
 function asTechnique(value: string | undefined): TechniqueId | null {
@@ -291,6 +301,7 @@ export function parseUrlState(search: string): ViewerUrlState {
     state.debug = DDGI_SCREEN_VIEW_NAMES.find((name) => name === params.get('debug')) ?? null;
     state.rcDebug = RADIANCE_CACHE_SCREEN_VIEW_NAMES.find((name) => name === params.get('rcdebug')) ?? null;
     state.rcCompare = readCompareValues(params);
+    state.splitRc = readSplitRcSettings(params);
     const probeColor = params.get('probecolor');
     if (probeColor === 'history' || probeColor === 'irradiance') state.probeColor = probeColor;
     state.atlas = ATLAS_NAMES.find((name) => name === params.get('atlas')) ?? null;
@@ -343,6 +354,7 @@ export function serializeUrlState(state: ViewerUrlState): string {
     if (state.debug) params.set('debug', state.debug);
     if (state.rcDebug) params.set('rcdebug', state.rcDebug);
     writeCompareValues(state.rcCompare, params);
+    writeSplitRcSettings(state.splitRc, params);
     if (state.probeColor !== DEFAULT_URL_STATE.probeColor) params.set('probecolor', state.probeColor);
     if (state.atlas) params.set('atlas', state.atlas);
     if (state.atlasFill) params.set('atlasfill', '1');

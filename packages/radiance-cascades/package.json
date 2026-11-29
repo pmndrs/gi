@@ -1,0 +1,18 @@
+{
+    "name": "@pmndrs/gi-radiance-cascades",
+    "version": "0.0.0",
+    "private": true,
+    "description": "Split Radiance Cascades (Freeman and Sannikov) for @pmndrs/gi, engine-free: the solver, its technique on the GI platform, and a stand-alone transport on @pmndrs/raytracer for use without the platform. Bundled into the published package as `@pmndrs/gi/radiance-cascades`; never published on its own.",
+    "license": "MIT",
+    "type": "module",
+    "sideEffects": false,
+    "exports": {
+        ".": "./src/index.ts",
+        "./*": "./src/*.ts"
+    },
+    "dependencies": {
+        "@pmndrs/bvh": "0.1.1",
+        "@pmndrs/gi-core": "workspace:*",
+        "@pmndrs/raytracer": "0.1.0"
+    }
+}
