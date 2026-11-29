@@ -13,8 +13,9 @@ import {
 import { buildReferenceScene, traceClosestReference } from '../../../../packages/ddgi-core/src/platform/trace/reference-tracer.ts';
 import { addToTally, compareClosest, newTally } from '../../../../packages/ddgi-core/src/platform/trace/oracle-compare.ts';
 import { createRandom, randomRays, randomTriangleSoup } from '../../../../packages/ddgi-core/src/platform/trace/oracle-fixtures.ts';
-import { BenchConfigError, parseBenchConfig, type BenchProfileName } from './config.ts';
+import { BenchConfigError, GENERATED_SCENE_IDS, parseBenchConfig, type BenchProfileName } from './config.ts';
 import { browserFromUserAgent, deviceNameFromAdapter, formatValue, repeatedRunRows, traceBenchRows } from './csv-rows.ts';
+import { GALLERY_PROBE_BOX, galleryGeometry } from './gallery-scene.ts';
 import { extractGltfGeometry, modelTransformMatrix, parseGlb, type GltfJson } from './gltf-geometry.ts';
 import { makeProbeGrid, makeProbeRays, makeShadowRays, makeSphereDirections, probePosition, worldBounds } from './rays.ts';
 import type { TraceBenchData } from './results.ts';
@@ -246,6 +247,41 @@ describe('glTF reader', () => {
     });
 });
 
+describe('the gallery as a bench scene', () => {
+    const forms = Object.fromEntries(GENERATED_SCENE_IDS.map((id) => [id, galleryGeometry(id)]));
+    const triangles = (form: (typeof forms)[string]) => form.instances.reduce((total, instance) => total + form.meshes[instance.meshIndex].indices.length / 3, 0);
+
+    it('holds the same triangles in the same place in both forms', () => {
+        const merged = forms['rc-gallery'];
+        const objects = forms['rc-gallery-objects'];
+        expect(triangles(merged)).toBe(triangles(objects));
+        expect(triangles(merged)).toBeGreaterThan(10_000);
+        const mergedBox = worldBounds(merged.meshes, merged.instances);
+        const objectsBox = worldBounds(objects.meshes, objects.instances);
+        for (let axis = 0; axis < 3; axis++) {
+            // A wrong matrix convention in the objects' instances would move or squash this box.
+            expect(objectsBox.min[axis]).toBeCloseTo(mergedBox.min[axis], 4);
+            expect(objectsBox.max[axis]).toBeCloseTo(mergedBox.max[axis], 4);
+        }
+    });
+
+    it('is one mesh when merged, and shared meshes under many instances as objects', () => {
+        expect(forms['rc-gallery'].meshes).toHaveLength(1);
+        expect(forms['rc-gallery'].instances).toHaveLength(1);
+        const objects = forms['rc-gallery-objects'];
+        expect(objects.meshes.length).toBeGreaterThan(1);
+        expect(objects.instances.length).toBeGreaterThan(objects.meshes.length);
+    });
+
+    it('keeps its probe box inside the geometry', () => {
+        const box = worldBounds(forms['rc-gallery'].meshes, forms['rc-gallery'].instances);
+        for (let axis = 0; axis < 3; axis++) {
+            expect(GALLERY_PROBE_BOX.min[axis]).toBeGreaterThanOrEqual(box.min[axis]);
+            expect(GALLERY_PROBE_BOX.max[axis]).toBeLessThanOrEqual(box.max[axis]);
+        }
+    });
+});
+
 describe('synthetic mesh', () => {
     it('is a closed sphere of a few hundred triangles', () => {
         const sphere = makeSphereMesh();
@@ -284,6 +320,27 @@ describe('CSV rows', () => {
         expect(metrics).toContain('sponza ours-wt/closest/gpu_ms_median');
         expect(metrics).toContain('sponza agreement/ours-wt_vs_tmbvh/closest_rate');
         expect(metrics).toContain('device limit/max_storage_buffer_binding_size_bytes');
+    });
+
+    it('gives each builder\'s trees their cost against tinybvh\'s default', () => {
+        const trees = { nodeCount: 7, maxMeshDepth: 3, requiredStackSize: 4, bytesNodes: 1, bytesTriangles: 2, bytesTotal: 3, buildMsTotal: 1, buildMsMaxMesh: 1 };
+        const withTrees = {
+            ...data,
+            scenes: [
+                {
+                    ...data.scenes[0],
+                    oursTinybvhHploc: { ...trees, sahCostVsTinybvh: 0.87 },
+                    oursTmbuild: { ...trees, tmbvhBuildMsTotal: 1, convertMsTotal: 1, targetLeafSize: 4, sahCostVsTinybvh: 1.06 },
+                },
+            ],
+        } as unknown as TraceBenchData;
+        const rows = traceBenchRows(withTrees);
+        const value = (metric: string) => rows.find((row) => row.metric === metric)?.value;
+        expect(value('ours-tinybvh-hploc/sah_cost_vs_tinybvh')).toBe(0.87);
+        expect(value('ours-tinybvh-hploc/max_mesh_depth')).toBe(3);
+        expect(value('ours-tmbuild/sah_cost_vs_tinybvh')).toBe(1.06);
+        // Results from before the comparison have no cost for three-mesh-bvh's trees, and get no row for it.
+        expect(traceBenchRows(data).some((row) => row.metric === 'ours-tmbuild/sah_cost_vs_tinybvh')).toBe(false);
     });
 
     it('says how many probes were traced and whether the grid was thinned', () => {

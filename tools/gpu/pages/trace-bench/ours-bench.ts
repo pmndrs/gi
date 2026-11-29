@@ -23,7 +23,7 @@ import { createTinyBvhBuilder, type TinyBvhBuilder } from '../../../../packages/
 import { GPU_BUILD_LOADED_MS, GPU_BUILD_LOADED_RUNS, GPU_BUILD_TIMED_RUNS, RC_LOADED_DISPATCHES, TOP_LEVEL_REBUILD_RUNS, type TracerId } from './config.ts';
 import { measureDispatches, type DispatchTimer } from './dispatch-timer.ts';
 import type { BenchInstance, BenchMeshGeometry } from './gltf-geometry.ts';
-import type { GpuBuildResult, LoadedTiming, ModeResult, OursBuildResult, TmbuildBuildResult, TraceMode } from './results.ts';
+import type { GpuBuildResult, LoadedTiming, ModeResult, OursBuildResult, TinybvhHplocBuildResult, TmbuildBuildResult, TraceMode } from './results.ts';
 import { buildMeshBvhWithTmbvh } from './tmbvh-convert.ts';
 import { maximum, median, megaRaysPerSecond, sum } from './statistics.ts';
 
@@ -65,12 +65,14 @@ export interface TmbuildScene extends OursBuild {
 /**
  * The `ours-tmbuild` trees: three-mesh-bvh builds each mesh (SAH, on this
  * thread, where that library builds), and tmbvh-convert.ts turns the tree into
- * our layout. Yields between meshes.
+ * our layout. Yields between meshes. Their SAH cost is compared with tinybvh's
+ * trees of the same meshes (`reference`).
  */
 export async function buildTmbuildScene(
     meshes: readonly BenchMeshGeometry[],
     instances: readonly BenchInstance[],
     targetLeafSize: number,
+    reference: readonly MeshBvh[],
 ): Promise<TmbuildScene> {
     const perMeshMs: number[] = [];
     const bvhs: MeshBvh[] = [];
@@ -85,7 +87,35 @@ export async function buildTmbuildScene(
         await yieldToBrowser();
     }
     const scene = await assembleOursScene(bvhs, perMeshMs, instances, false);
-    return { ...scene, result: { ...scene.result, tmbvhBuildMsTotal, convertMsTotal, targetLeafSize } };
+    return { ...scene, result: { ...scene.result, tmbvhBuildMsTotal, convertMsTotal, targetLeafSize, sahCostVsTinybvh: sahCostRatio(bvhs, reference) } };
+}
+
+export interface TinybvhHplocScene extends OursBuild {
+    result: TinybvhHplocBuildResult;
+}
+
+/**
+ * The `ours-tinybvh-hploc` trees: tinybvh's scalar `BuildHPLOC` of each mesh,
+ * here on the page (it is slow: Sponza takes tens of seconds), with a yield
+ * between meshes. Assembling throws when a tree is too deep for the tracer's
+ * stack, which tinybvh's rule for equal areas can cause (config.ts).
+ */
+export async function buildTinybvhHplocScene(
+    meshes: readonly BenchMeshGeometry[],
+    instances: readonly BenchInstance[],
+    reference: readonly MeshBvh[],
+): Promise<TinybvhHplocScene> {
+    const tinyBvh = await createTinyBvhBuilder();
+    const perMeshMs: number[] = [];
+    const bvhs: MeshBvh[] = [];
+    for (const mesh of meshes) {
+        const start = performance.now();
+        bvhs.push(tinyBvh.buildLayout({ positions: mesh.positions, indices: mesh.indices }, { builder: 'hploc' }).layout);
+        perMeshMs.push(performance.now() - start);
+        await yieldToBrowser();
+    }
+    const scene = await assembleOursScene(bvhs, perMeshMs, instances, false);
+    return { ...scene, result: { ...scene.result, sahCostVsTinybvh: sahCostRatio(bvhs, reference) } };
 }
 
 export interface GpuBuiltScene extends OursBuild {
@@ -103,6 +133,11 @@ function createGpuBuilder(device: GPUDevice, kind: GpuBuilderKind): GpuLbvhBuild
 function absoluteSahCost(bvh: MeshBvh): number {
     const size = [bvh.bounds[3] - bvh.bounds[0], bvh.bounds[4] - bvh.bounds[1], bvh.bounds[5] - bvh.bounds[2]];
     return treeSahCost(bvh) * (size[0] * size[1] + size[1] * size[2] + size[2] * size[0]);
+}
+
+/** A scene's summed SAH cost on `bvhs` over its cost on `reference` (trees of the same meshes, in the same order). */
+function sahCostRatio(bvhs: readonly MeshBvh[], reference: readonly MeshBvh[]): number {
+    return sum(bvhs.map(absoluteSahCost)) / sum(reference.map(absoluteSahCost));
 }
 
 /**
@@ -167,7 +202,7 @@ export async function buildGpuScene(
     }
 
     const scene = await assembleOursScene(bvhs, bvhs.map(() => 0), instances, false);
-    const sahCostVsTinybvh = sum(bvhs.map(absoluteSahCost)) / sum(reference.map(absoluteSahCost));
+    const sahCostVsTinybvh = sahCostRatio(bvhs, reference);
     const match = builder instanceof GpuHplocBuilder ? await compareWithTinybvhHploc(builder, geometries) : null;
     return {
         ...scene,
@@ -410,6 +445,9 @@ export function extractHitDistances(hitRecords: ArrayBuffer): Float32Array {
     return distances;
 }
 
+/** The tracers that are our walk over one builder's trees (config.ts, `TRACER_IDS`). */
+export type OursTreeTracer = 'ours-tinybvh' | 'ours-tmbuild' | 'ours-lbvh' | 'ours-hploc' | 'ours-tinybvh-hploc' | 'ours-tinybvh-recheck';
+
 /**
  * Uploads `data`, times the closest-hit and any-hit kernels on the shared
  * rays, reads the answers back, and frees everything it made on the GPU.
@@ -417,7 +455,7 @@ export function extractHitDistances(hitRecords: ArrayBuffer): Float32Array {
 export async function runOursTracer(
     device: GPUDevice,
     timer: DispatchTimer,
-    tracer: 'ours-tinybvh' | 'ours-tmbuild' | 'ours-lbvh' | 'ours-hploc',
+    tracer: OursTreeTracer,
     data: TraceSceneData,
     rays: OursRayBuffers,
     plan: TimingPlan,
@@ -432,7 +470,7 @@ export async function runOursTracer(
 export async function runOursTracerOnSets(
     device: GPUDevice,
     timer: DispatchTimer,
-    tracer: 'ours-tinybvh' | 'ours-tmbuild' | 'ours-lbvh' | 'ours-hploc',
+    tracer: OursTreeTracer,
     data: TraceSceneData,
     sets: readonly RaySetBuffer[],
     plan: TimingPlan,

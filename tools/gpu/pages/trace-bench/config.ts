@@ -23,6 +23,21 @@ export const BENCH_SCENE_SUBSETS: Readonly<Record<string, { readonly manifest: s
     'sponza-base': { manifest: 'sponza', assets: ['sponza-intel'] },
 };
 
+/**
+ * Scenes made on the page, with no model file: the Split RC gallery
+ * (`examples/11-radiance-cascades/scene.ts`), whose trees the comparison with
+ * the Three.js port turned on. Two forms of the same triangles:
+ *
+ * - `rc-gallery`: every triangle in world space in one mesh, as the gallery's
+ *   own transport and the port hold it (one tree for the whole scene);
+ * - `rc-gallery-objects`: one mesh per geometry and one instance per object,
+ *   as the platform gets a three.js scene (many small trees under the top level).
+ *
+ * See gallery-scene.ts.
+ */
+export const GENERATED_SCENE_IDS = ['rc-gallery', 'rc-gallery-objects'] as const;
+export type GeneratedSceneId = (typeof GENERATED_SCENE_IDS)[number];
+
 /** Pseudo-scene for the top-level rebuild timing: many instances of one small mesh. */
 export const SYNTHETIC_SCENE_ID = 'synthetic-10k';
 export const SYNTHETIC_INSTANCE_COUNT = 10_000;
@@ -37,11 +52,32 @@ export const SYNTHETIC_INSTANCE_COUNT = 10_000;
  *   with GPU timestamps; the trees are read back and traced by our watertight walk. Needs subgroups.
  * - `ours-hploc`: the same with the GPU H-PLOC (B2). Also builds the scene once more with tinybvh's
  *   codes, tie rule and one-triangle leaves, and compares its SAH cost with tinybvh's `BuildHPLOC`.
+ * - `ours-tinybvh-hploc`: tinybvh's own scalar `BuildHPLOC` (leaves of one triangle) builds each mesh's
+ *   tree on the page, traced by our watertight walk. For comparing tree builders (the
+ *   `trace-bench-trees` page); a mesh whose tree comes out as a chain (tinybvh's rule for equal
+ *   areas) can need more stack than the tracer has, and then this tracer is skipped.
+ * - `ours-tinybvh-recheck`: `ours-tinybvh` timed once more after every other tracer of our walk, on
+ *   the same trees and rays. The tracers run one after another, so the gap between the two
+ *   readings is how far the machine drifted during the scene: differences between tracers smaller
+ *   than that gap say nothing.
  */
-export const TRACER_IDS = ['ours-tinybvh', 'ours-tmbuild', 'platform', 'tmbvh', 'ours-lbvh', 'ours-hploc'] as const;
+export const TRACER_IDS = [
+    'ours-tinybvh',
+    'ours-tmbuild',
+    'platform',
+    'tmbvh',
+    'ours-lbvh',
+    'ours-hploc',
+    'ours-tinybvh-hploc',
+    'ours-tinybvh-recheck',
+] as const;
 export type TracerId = (typeof TRACER_IDS)[number];
 
-/** What runs when the URL names no tracer. `ours-lbvh` and `ours-hploc` are asked for by their own pages (trace-bench-lbvh*, trace-bench-hploc*). */
+/**
+ * What runs when the URL names no tracer. `ours-lbvh`, `ours-hploc`, `ours-tinybvh-hploc` and
+ * `ours-tinybvh-recheck` are asked for by their own pages (trace-bench-lbvh*, trace-bench-hploc*,
+ * trace-bench-trees).
+ */
 export const DEFAULT_TRACER_IDS: readonly TracerId[] = ['ours-tinybvh', 'ours-tmbuild', 'platform', 'tmbvh'];
 
 /** GPU builds (LBVH, H-PLOC) timed per scene after one warm-up (median, fastest and slowest are reported). */
