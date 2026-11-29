@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import type { Vec3 } from '@pmndrs/gi-core/platform/contract/math';
-import { cellResetFrameWords, checkHashGridCacheLimits, DEFAULT_HASH_GRID_CACHE_OPTIONS, hashGridCacheBufferLayout, hashGridCacheCapacity } from './capacity.ts';
+import { cellResetFrameWords, checkHashGridCacheLimits, COMPACT_HASH_GRID_CACHE_SIZE, DEFAULT_HASH_GRID_CACHE_OPTIONS, hashGridCacheBufferLayout, hashGridCacheCapacity } from './capacity.ts';
 import { HashGridCache } from './hash-grid-cache.ts';
 import {
     hashGridCacheCellIndex,
@@ -192,6 +192,51 @@ describe('the tile layout (gi1.cpp:442-461) and cell indices (hash_grid_cache.hl
 
     it('refuses a tile cell ratio that would need a fifth level', () => {
         expect(() => hashGridCacheCapacity({ ...DEFAULT_HASH_GRID_CACHE_OPTIONS, hashGridCacheTileCellRatio: 16 })).toThrow(RangeError);
+    });
+});
+
+describe("the hash grid's size setting (P6.8, pmndrs/gi#104)", () => {
+    const capsaicin = hashGridCacheCapacity(DEFAULT_HASH_GRID_CACHE_OPTIONS);
+    const compact = hashGridCacheCapacity({ ...DEFAULT_HASH_GRID_CACHE_OPTIONS, hashGridCacheSize: 'compact' });
+
+    it("keeps Capsaicin's capacity as the default, and as what leaving the setting out means", () => {
+        expect(DEFAULT_HASH_GRID_CACHE_OPTIONS.hashGridCacheSize).toBe('capsaicin');
+        const { hashGridCacheSize: _left, ...without } = DEFAULT_HASH_GRID_CACHE_OPTIONS;
+        expect(hashGridCacheCapacity(without)).toEqual(capsaicin);
+        expect(capsaicin.numTiles).toBe(262144);
+    });
+
+    it('makes half the tiles in deeper buckets when compact: 2^11 buckets of 64, the same tile', () => {
+        expect(COMPACT_HASH_GRID_CACHE_SIZE).toEqual({ hashGridCacheNumBuckets: 11, hashGridCacheNumTilesPerBucket: 6 });
+        expect(compact.numBuckets).toBe(2048);
+        expect(compact.numTilesPerBucket).toBe(64);
+        expect(compact.numTiles).toBe(131072);
+        expect(compact.numCells).toBe(capsaicin.numCells / 2);
+        expect(compact.numCellsPerTile).toBe(85);
+        expect(compact.sizeTileMip).toEqual(capsaicin.sizeTileMip);
+    });
+
+    it('halves the memory: 513 MiB against 1,025 with multibounce, 258 against 515 without', () => {
+        const mib = (bytes: number): number => Math.round(bytes / 2 ** 20);
+        expect(mib(hashGridCacheBufferLayout(capsaicin, true).totalBytes)).toBe(1025);
+        expect(mib(hashGridCacheBufferLayout(compact, true).totalBytes)).toBe(513);
+        expect(mib(hashGridCacheBufferLayout(capsaicin, false).totalBytes)).toBe(515);
+        expect(mib(hashGridCacheBufferLayout(compact, false).totalBytes)).toBe(258);
+    });
+
+    it('is compact whatever the two log2 options say, and they count again with it back', () => {
+        const custom = { ...DEFAULT_HASH_GRID_CACHE_OPTIONS, hashGridCacheNumBuckets: 10, hashGridCacheNumTilesPerBucket: 3 };
+        expect(hashGridCacheCapacity({ ...custom, hashGridCacheSize: 'compact' })).toEqual(compact);
+        expect(hashGridCacheCapacity(custom).numTiles).toBe(8192);
+    });
+
+    it('still needs more than a default-limits device binds (register D14)', () => {
+        const defaults = { maxStorageBufferBindingSize: 134217728, maxBufferSize: 268435456 };
+        expect(() => checkHashGridCacheLimits(hashGridCacheBufferLayout(compact, true), defaults)).toThrow(GILimitError);
+    });
+
+    it('refuses any other name', () => {
+        expect(() => hashGridCacheCapacity({ ...DEFAULT_HASH_GRID_CACHE_OPTIONS, hashGridCacheSize: 'tiny' as never })).toThrow(RangeError);
     });
 });
 

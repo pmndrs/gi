@@ -304,6 +304,20 @@ export const RADIANCE_CACHE_COMPARE_TOGGLES: readonly CompareToggle[] = [
         capsaicin: 'gi1-hash-grid',
         help: "Which cache lights the probe rays' hits. Capsaicin's GI-1.2 hash grid (the default), or a SHaRC-style hash cache from pmndrs/pathtracer (smaller, more bounces). Changing it starts the radiance cache over.",
     }),
+    toggle<CompareChoiceToggle>({
+        kind: 'choice',
+        setting: 'hashGridCacheSize',
+        group: 'world-cache',
+        label: 'Hash grid size',
+        urlName: 'rcgridsize',
+        register: 'E1',
+        choices: [
+            { value: 'capsaicin', label: "Capsaicin's: 262,144 tiles, about 1 GiB" },
+            { value: 'compact', label: 'Compact: 131,072 tiles, about 0.5 GiB' },
+        ],
+        capsaicin: 'capsaicin',
+        help: "How many tiles the GI-1.2 hash grid holds. Capsaicin's size (the default), or half of it in deeper buckets, which holds a 1280 × 720 view (a few hits in ten thousand find their bucket full while the camera moves, and read black for a frame) but not a 1920 × 1080 one. No effect on the SHaRC-style cache. Changing it starts the radiance cache over.",
+    }),
     toggle<CompareBooleanToggle>({
         kind: 'boolean',
         setting: 'host.cacheAlone',

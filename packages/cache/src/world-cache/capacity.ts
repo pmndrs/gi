@@ -50,6 +50,14 @@ export interface HashGridCacheOptions {
     hashGridCacheNumBuckets: number;
     /** `gi1_hash_grid_cache_num_tiles_per_bucket` (gi1.h:62, default 4): log2 of the tile slots per bucket (16). */
     hashGridCacheNumTilesPerBucket: number;
+    /**
+     * P6.8 (pmndrs/gi#104): which capacity `prepare` makes. `'capsaicin'` (the
+     * default, and what leaving it out means): what the two options above
+     * give, Capsaicin's 262,144 tile slots (about 1 GiB) unless they were
+     * changed. `'compact'`: {@link COMPACT_HASH_GRID_CACHE_SIZE}, half of
+     * that, whatever the two options say.
+     */
+    hashGridCacheSize?: HashGridCacheSize;
     /** `gi1_hash_grid_cache_max_sample_count` (gi1.h:63, default 16): a cell's temporal sample cap; below it the resolve reads a coarser level. */
     hashGridCacheMaxSampleCount: number;
     /**
@@ -167,6 +175,31 @@ export interface HashGridCacheOptions {
     useTemporalFeedback: boolean;
 }
 
+/** `HashGridCacheOptions.hashGridCacheSize`: the capacity the two log2 options give, or the compact one (P6.8). */
+export type HashGridCacheSize = 'capsaicin' | 'compact';
+
+/**
+ * The compact capacity (P6.8, pmndrs/gi#104): 2^11 buckets × 2^6 tile slots =
+ * 131,072 tiles, half of Capsaicin's 2^14 × 2^4, so half the memory (513 MiB
+ * against 1,025 with multibounce).
+ *
+ * Why this shape: the tiles a view needs follow the screen, not the scene (a
+ * cell's size is in projected pixels). At 1280 × 720, turning on the spot and
+ * flying between bookmarks, Sponza keeps up to 94 thousand tiles alive and
+ * Bistro exterior 120 thousand, so half of Capsaicin's slots hold them, but
+ * only with deeper buckets: an insert is refused when its one bucket is full,
+ * and 64 slots fill far later than 16 at the same load (refused inserts over
+ * 300 moving frames on Bistro: 104,789 with 2^13 × 2^4, 24,131 with
+ * 2^11 × 2^6; the measurements are in docs/DECISIONS.md and the
+ * `radiance-cache-overflow` page). A quarter (65,536 slots) fills up at 720p
+ * and refuses 0.5 to 3% of the hits while the camera moves. At 1920 × 1080
+ * the view needs more tiles than this holds: use `'capsaicin'` there.
+ */
+export const COMPACT_HASH_GRID_CACHE_SIZE: Readonly<Pick<HashGridCacheOptions, 'hashGridCacheNumBuckets' | 'hashGridCacheNumTilesPerBucket'>> = Object.freeze({
+    hashGridCacheNumBuckets: 11,
+    hashGridCacheNumTilesPerBucket: 6,
+});
+
 /** Experiment E10's setting for the second-bounce estimator (`HashGridCacheOptions.secondBounce`). */
 export type SecondBounceSource = 'auto' | SecondBounceInUse;
 
@@ -180,6 +213,7 @@ export const DEFAULT_HASH_GRID_CACHE_OPTIONS: Readonly<HashGridCacheOptions> = O
     hashGridCacheTileCellRatio: 8,
     hashGridCacheNumBuckets: 14,
     hashGridCacheNumTilesPerBucket: 4,
+    hashGridCacheSize: 'capsaicin',
     hashGridCacheMaxSampleCount: 16,
     cellShading: 'per-hit',
     cellShadingBudget: 20000,
@@ -229,15 +263,20 @@ function checkWhole(name: string, value: number, min: number, max: number): void
     }
 }
 
-/** The capacity for `options` (`gi1.cpp:442-461`). */
-export function hashGridCacheCapacity(options: Pick<HashGridCacheOptions, 'hashGridCacheNumBuckets' | 'hashGridCacheNumTilesPerBucket' | 'hashGridCacheTileCellRatio'>): HashGridCacheCapacity {
-    checkWhole('hashGridCacheNumBuckets (log2)', options.hashGridCacheNumBuckets, 0, 24);
-    checkWhole('hashGridCacheNumTilesPerBucket (log2)', options.hashGridCacheNumTilesPerBucket, 0, 8);
+/** The capacity for `options` (`gi1.cpp:442-461`); with `hashGridCacheSize: 'compact'`, for the compact bucket counts (P6.8). */
+export function hashGridCacheCapacity(
+    options: Pick<HashGridCacheOptions, 'hashGridCacheNumBuckets' | 'hashGridCacheNumTilesPerBucket' | 'hashGridCacheTileCellRatio' | 'hashGridCacheSize'>,
+): HashGridCacheCapacity {
+    const size = options.hashGridCacheSize ?? 'capsaicin';
+    if (size !== 'capsaicin' && size !== 'compact') throw new RangeError(`@pmndrs/gi: the world cache's hashGridCacheSize is 'capsaicin' or 'compact', got ${String(size)}`);
+    const log2 = size === 'compact' ? COMPACT_HASH_GRID_CACHE_SIZE : options;
+    checkWhole('hashGridCacheNumBuckets (log2)', log2.hashGridCacheNumBuckets, 0, 24);
+    checkWhole('hashGridCacheNumTilesPerBucket (log2)', log2.hashGridCacheNumTilesPerBucket, 0, 8);
     // Capsaicin asserts the mip chain stops after four levels: (size_tile_mip3 >> 1) == 0 (gi1.cpp:448),
     // so the ratio is below 16; and a level with no cells would break the cell index.
     checkWhole('hashGridCacheTileCellRatio', options.hashGridCacheTileCellRatio, 1, 15);
-    const numBuckets = 1 << options.hashGridCacheNumBuckets;
-    const numTilesPerBucket = 1 << options.hashGridCacheNumTilesPerBucket;
+    const numBuckets = 1 << log2.hashGridCacheNumBuckets;
+    const numTilesPerBucket = 1 << log2.hashGridCacheNumTilesPerBucket;
     const size0 = options.hashGridCacheTileCellRatio;
     const sizeTileMip = [size0, size0 >> 1, size0 >> 2, size0 >> 3] as const;
     const numCellsPerTileMip = [sizeTileMip[0] ** 2, sizeTileMip[1] ** 2, sizeTileMip[2] ** 2, sizeTileMip[3] ** 2] as const;

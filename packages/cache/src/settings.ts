@@ -16,7 +16,7 @@
  */
 
 import { DEFAULT_SCREEN_SPACE_GI_SETTINGS } from '@pmndrs/gi-core/platform/contract/compute';
-import type { SecondBounceSource } from './world-cache/capacity.ts';
+import type { HashGridCacheSize, SecondBounceSource } from './world-cache/capacity.ts';
 import type { SharcSettings } from './world-cache/sharc/sharc-settings.ts';
 
 /**
@@ -100,6 +100,14 @@ export interface RadianceCacheSettings {
     hashGridCacheNumBuckets: number;
     /** `gi1_hash_grid_cache_num_tiles_per_bucket` (gi1.h:62, default 4): log2 of the tiles per bucket (16). Phase 3. */
     hashGridCacheNumTilesPerBucket: number;
+    /**
+     * P6.8 (pmndrs/gi#104): the GI-1.2 hash grid's capacity. `'capsaicin'` (the default): what the two
+     * settings above give, Capsaicin's 262,144 tile slots, about 1 GiB. `'compact'`: 131,072 slots in
+     * deeper buckets (`COMPACT_HASH_GRID_CACHE_SIZE`, 2^11 × 2^6), about 0.5 GiB, whatever the two
+     * settings say; measured to hold a 1280 × 720 view, not a 1920 × 1080 one (docs/DECISIONS.md).
+     * Read at `prepare`.
+     */
+    hashGridCacheSize: HashGridCacheSize;
     /** `gi1_hash_grid_cache_max_sample_count` (gi1.h:63, default 16): a cell's temporal sample cap. Phase 3. */
     hashGridCacheMaxSampleCount: number;
     /** `gi1_hash_grid_cache_discard_multibounce_ray_probability` (gi1.h:64, default 0.7). Phase 3. */
@@ -360,7 +368,7 @@ export interface RadianceCacheSettings {
 export const SCREEN_HISTORY_SETTINGS: readonly (keyof RadianceCacheSettings)[] = ['probeBlend', 'emptyCellFill', 'backupFillsAsHistory'];
 
 /** Settings read at `prepare` only: changing one makes the technique again (the viewer restarts it; compare-toggles.ts). */
-export const PREPARE_SETTINGS: readonly (keyof RadianceCacheSettings)[] = ['worldCache', 'ssgi', 'neuralCache', 'useTemporalFeedback'];
+export const PREPARE_SETTINGS: readonly (keyof RadianceCacheSettings)[] = ['worldCache', 'hashGridCacheSize', 'ssgi', 'neuralCache', 'useTemporalFeedback'];
 
 /** Capsaicin's defaults (gi1.h:48-71, and SSGI's, ssgi.h:47-50). */
 export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = Object.freeze({
@@ -375,6 +383,7 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     hashGridCacheTileCellRatio: 8,
     hashGridCacheNumBuckets: 14,
     hashGridCacheNumTilesPerBucket: 4,
+    hashGridCacheSize: 'capsaicin',
     hashGridCacheMaxSampleCount: 16,
     hashGridCacheDiscardMultibounceRayProbability: 0.7,
     hashGridCacheMaxMultibounceSampleCount: 16,
