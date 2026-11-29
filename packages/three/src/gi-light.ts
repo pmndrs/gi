@@ -268,19 +268,22 @@ const RECIPROCAL_PI = 1 / Math.PI;
  * uses the plain F0s.
  *
  * Also returns the dielectric lobe's single- and multi-scatter terms, which
- * the composite's diffuse weight needs (composite.ts).
+ * the composite's diffuse weight needs (composite.ts). `variablePrefix`
+ * names the shader variables: the composite keeps `threeGi…`, and the
+ * per-fragment path uses its own, so an unmarked pass's WGSL holds none of
+ * the composite's names (the three-unmarked-wgsl page).
  */
-export function physicalMultiScatterWeight(): { readonly multiScatter: Node<'vec3'>; readonly singleScatterDielectric: Node<'vec3'>; readonly multiScatterDielectric: Node<'vec3'> } {
+export function physicalMultiScatterWeight(variablePrefix = 'threeGi'): { readonly multiScatter: Node<'vec3'>; readonly singleScatterDielectric: Node<'vec3'>; readonly multiScatterDielectric: Node<'vec3'> } {
     const dotNV = normalView.dot(positionViewDirection).clamp();
     // computeMultiscattering reads only `this.dfg`, which the model's `start` sets the same way.
     const scattering = { dfg: DFGLUT({ roughness, dotNV }) };
     // The typings (0.187) list an older signature; r187's takes (singleScatter, multiScatter, specularF90, f0, iridescenceF0).
     const computeMultiscattering = PhysicalLightingModel.prototype.computeMultiscattering as unknown as (this: object, singleScatter: unknown, multiScatter: unknown, specularF90: unknown, f0: unknown) => void;
-    const singleScatterDielectric = vec3().toVar('threeGiSingleScattering');
-    const multiScatterDielectric = vec3().toVar('threeGiMultiScattering');
+    const singleScatterDielectric = vec3().toVar(`${variablePrefix}SingleScattering`);
+    const multiScatterDielectric = vec3().toVar(`${variablePrefix}MultiScattering`);
     computeMultiscattering.call(scattering, singleScatterDielectric, multiScatterDielectric, specularF90, specularColor);
-    const singleScatterMetallic = vec3().toVar('threeGiSingleScatteringMetallic');
-    const multiScatterMetallic = vec3().toVar('threeGiMultiScatteringMetallic');
+    const singleScatterMetallic = vec3().toVar(`${variablePrefix}SingleScatteringMetallic`);
+    const multiScatterMetallic = vec3().toVar(`${variablePrefix}MultiScatteringMetallic`);
     computeMultiscattering.call(scattering, singleScatterMetallic, multiScatterMetallic, specularF90, diffuseColor.rgb);
     return {
         multiScatter: mix(multiScatterDielectric, multiScatterMetallic, metalness) as unknown as Node<'vec3'>,
@@ -666,7 +669,7 @@ function addGIMultiScatter(context: LightingContext): void {
     if (!(model instanceof PhysicalLightingModel) || model.sheen === true) return;
     const stillGi = (slot.equal(giIrradiance) as unknown as { all(): Node<'bool'> }).all();
     const irradiance = select(stillGi, giIrradiance, vec3(0));
-    reflectedLight.indirectSpecular.addAssign(physicalMultiScatterWeight().multiScatter.mul(irradiance).mul(RECIPROCAL_PI));
+    reflectedLight.indirectSpecular.addAssign(physicalMultiScatterWeight('threeGiLight').multiScatter.mul(irradiance).mul(RECIPROCAL_PI));
 }
 
 // `registerNode` stores the node class on the prototype; LightsNode makes one node per light from it.
