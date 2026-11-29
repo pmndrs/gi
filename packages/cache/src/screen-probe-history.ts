@@ -45,6 +45,8 @@ import {
 import {
     COUNT_GROUP,
     COUNT_WGSL,
+    FORGET_CACHED_GROUP,
+    FORGET_CACHED_WGSL,
     INIT_CACHED_TILE_LRU_GROUP,
     INIT_CACHED_TILE_LRU_WGSL,
     PATCH_GROUP,
@@ -72,6 +74,7 @@ interface HistoryKernels {
     readonly scatter: ComputeKernel;
     readonly patch: ComputeKernel;
     readonly reorder: ComputeKernel;
+    readonly forgetCached: ComputeKernel;
 }
 
 /** One array in the history words: `size` bytes from byte `offset` of `buffer` (register D6). */
@@ -155,6 +158,13 @@ export interface HistoryFrameInputs {
     readonly probeSH: GPUTexture;
     /** The compacted probe list (`RcProbeSpawn`), which the patch rewrites. */
     readonly probeSpawn: GPUBuffer;
+    /** `RcHistoryChanges`: this frame's armed scene changes, which `ForgetCachedProbes` tests the cache against. */
+    readonly historyChanges: GPUBuffer;
+    /**
+     * Run `ForgetCachedProbes` this frame (`probeChangeResetAll` with changes armed): the cached
+     * tiles' cells whose last ray crosses a changed box are dropped from the gathers.
+     */
+    readonly forgetCached: boolean;
 }
 
 export class ScreenProbeHistory {
@@ -180,7 +190,7 @@ export class ScreenProbeHistory {
         const kernel = (label: string, code: string, entryPoint: string, group: GPUBindGroupLayoutDescriptor, withIndirect = false) =>
             context.kernels.computeKernel({ label: `${TECHNIQUE_ID}/${label}`, modules: withIndirect ? [context.compute.indirectModule] : [], code, entryPoint, ownGroups: [group] });
         const entry = TEMPORAL_ENTRY_POINT;
-        const [initCachedTileLRU, clearProbeMask, reproject, count, scatter, patch, reorder] = await Promise.all([
+        const [initCachedTileLRU, clearProbeMask, reproject, count, scatter, patch, reorder, forgetCached] = await Promise.all([
             kernel(entry.initCachedTileLRU, INIT_CACHED_TILE_LRU_WGSL, entry.initCachedTileLRU, INIT_CACHED_TILE_LRU_GROUP),
             kernel('ClearProbeMask (previous)', CLEAR_PROBE_MASK_WGSL, ENTRY_POINT.clearProbeMask, CLEAR_PROBE_MASK_GROUP),
             kernel(entry.reproject, REPROJECT_WGSL, entry.reproject, REPROJECT_GROUP),
@@ -188,6 +198,7 @@ export class ScreenProbeHistory {
             kernel(entry.scatter, SCATTER_WGSL, entry.scatter, SCATTER_GROUP, true),
             kernel(entry.patch, PATCH_WGSL, entry.patch, PATCH_GROUP, true),
             kernel(entry.reorder, REORDER_WGSL, entry.reorder, REORDER_GROUP),
+            kernel(entry.forgetCached, FORGET_CACHED_WGSL, entry.forgetCached, FORGET_CACHED_GROUP),
         ]);
         const device = context.device;
         // The scans are made on placeholders (their kernels compile now, asynchronously); each screen
@@ -202,7 +213,7 @@ export class ScreenProbeHistory {
             context.compute.createIndirectArgs({ label: `${TECHNIQUE_ID} PatchScreenProbes args`, count: counterWord('emptyTileCount'), itemsPerWorkgroup: TEMPORAL_WORKGROUP.list }),
             context.compute.createScreenHistory({ label: TECHNIQUE_ID }),
         ]);
-        const kernels: HistoryKernels = { initCachedTileLRU, clearProbeMask, reproject, count, scatter, patch, reorder };
+        const kernels: HistoryKernels = { initCachedTileLRU, clearProbeMask, reproject, count, scatter, patch, reorder, forgetCached };
         return new ScreenProbeHistory(context, kernels, placeholders, listScan, lruScan, scatterArgs, patchArgs, screenHistory);
     }
 
@@ -348,6 +359,13 @@ export class ScreenProbeHistory {
         this.kernels.scatter.bind(lookup);
         lookup.setBindGroup(1, groups.scatter);
         lookup.dispatchWorkgroupsIndirect(this.scatterArgs.buffer, 0);
+        // probeChangeResetAll (P6.5b): the cache's cells across this frame's changes are forgotten
+        // before SampleScreenProbes gathers them. A cache with no history has nothing to forget.
+        if (inputs.forgetCached && hasHistory) {
+            this.kernels.forgetCached.bind(lookup);
+            lookup.setBindGroup(1, groups.forgetCached);
+            dispatchSplit(lookup, Math.ceil((tiles * 64) / TEMPORAL_WORKGROUP.list), maxPerDimension);
+        }
         lookup.end();
     }
 
@@ -398,7 +416,7 @@ export class ScreenProbeHistory {
         const screen = inputs.screen;
         const velocity = screen.velocity;
         if (!velocity) throw new Error('@pmndrs/gi: the radiance cache reprojects its probes by FrameScreen.velocity, which this screen lacks');
-        const key = [resources, inputs.frameUniforms, inputs.counters, screen.depth, screen.normal, velocity, inputs.probeAtlas, inputs.probeMask, inputs.probeSH, inputs.probeSpawn, screenTextures.depth, screenTextures.normal];
+        const key = [resources, inputs.frameUniforms, inputs.counters, screen.depth, screen.normal, velocity, inputs.probeAtlas, inputs.probeMask, inputs.probeSH, inputs.probeSpawn, inputs.historyChanges, screenTextures.depth, screenTextures.normal];
         const current = this.groups;
         if (current && current.key.length === key.length && current.key.every((value, index) => value === key[index])) return current.value;
         const device = this.context.device;
@@ -429,6 +447,7 @@ export class ScreenProbeHistory {
                 counters,
                 { buffer: resources.previousCellCounts },
                 { buffer: resources.words },
+                { buffer: inputs.historyChanges },
             ]),
             count: group(TEMPORAL_ENTRY_POINT.count, kernels.count, [
                 uniforms,
@@ -454,6 +473,17 @@ export class ScreenProbeHistory {
                 { buffer: resources.overrideTiles },
                 { buffer: inputs.probeSpawn },
             ]),
+            forgetCached: device.createBindGroup({
+                label: `${TECHNIQUE_ID}/${TEMPORAL_ENTRY_POINT.forgetCached}`,
+                layout: kernels.forgetCached.ownLayouts[0],
+                entries: [
+                    { binding: 0, resource: uniforms },
+                    { binding: 1, resource: { buffer: resources.words } },
+                    { binding: 2, resource: { buffer: resources.cachedTileIndex } },
+                    { binding: 3, resource: resources.cachedTileAtlas.createView() },
+                    { binding: 17, resource: { buffer: inputs.historyChanges } },
+                ],
+            }),
             // Binding 4 is unused: the MRU order is in the history words (binding 1).
             reorder: device.createBindGroup({
                 label: `${TECHNIQUE_ID}/${TEMPORAL_ENTRY_POINT.reorder}`,
@@ -501,6 +531,7 @@ interface FrameGroups {
     readonly scatter: GPUBindGroup;
     readonly patch: GPUBindGroup;
     readonly reorder: GPUBindGroup;
+    readonly forgetCached: GPUBindGroup;
 }
 
 /**
@@ -525,6 +556,17 @@ export interface HistoryChanges {
 }
 
 export const NO_HISTORY_CHANGES: HistoryChanges = Object.freeze({ everything: false, boxes: [] });
+
+/**
+ * Whether an event armed this frame starts or stops here (`probeChangeResetAll`, P6.5b): its
+ * epoch is its first frame, or the frame after its last. A change that goes on re-arms every
+ * `rearmFrames` in between; resetting every probe there kept a turning sun's probes at a few
+ * frames of samples (radiance-cache-change-noise: noise doubled, the end error worse), so the
+ * re-arms keep D46's reset only.
+ */
+export function armedAtChangeEdge(armed: readonly Pick<ChangeEvent, 'start' | 'last' | 'epoch'>[]): boolean {
+    return armed.some((event) => event.epoch === event.start || event.epoch > event.last);
+}
 
 /**
  * The changes the blend's running means forget at this frame (D46): the

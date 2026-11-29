@@ -74,6 +74,14 @@ export interface HashGridCacheOptions {
     /** With `cellChangeReset`: samples of a marked cell's history kept (default 0, dropped; at most 15). Read every frame. */
     cellChangeResetHistory: number;
     /**
+     * With `cellChangeReset`: what a marked cell's indirect (second-bounce) value does.
+     * `'one-sample'` (E9's, the default): cut to one sample of its mean, then that frame's samples
+     * (made the frame before, before the change) and later ones averaged in, so with the count
+     * back at the cap the old light fades by 1/16 a frame. `'replace'`: that frame's samples are
+     * dropped and the next frame's replace the value (the mean is kept until then). Read every frame.
+     */
+    cellChangeResetIndirect?: 'one-sample' | 'replace';
+    /**
      * `gi1_use_multibounce` (gi1.h:55, default true): GI-1.2's second bounce.
      * With it, `PopulateMultibounceCells`, `GenerateMultibounceReservoirs` and
      * `UpdateMultibounceCells` run and the indirect values are read; without
@@ -177,6 +185,7 @@ export const DEFAULT_HASH_GRID_CACHE_OPTIONS: Readonly<HashGridCacheOptions> = O
     cellShadingBudget: 20000,
     cellChangeReset: true,
     cellChangeResetHistory: 0,
+    cellChangeResetIndirect: 'one-sample',
     useMultibounce: true,
     hashGridCacheDiscardMultibounceRayProbability: 0.7,
     hashGridCacheMaxMultibounceSampleCount: 16,

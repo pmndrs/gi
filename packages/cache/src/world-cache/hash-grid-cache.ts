@@ -837,7 +837,10 @@ export class HashGridCache implements WorldCache {
         if (!Number.isInteger(history) || history < 0 || history > 15) throw new RangeError(`@pmndrs/gi: cellChangeResetHistory is a whole number of samples from 0 to 15, got ${history}`);
         const budget = budgeted ? options.cellShadingBudget : 0;
         if (!Number.isInteger(budget) || budget < 0 || budget > 0xffffffff) throw new RangeError(`@pmndrs/gi: cellShadingBudget is a whole number of cells, 0 or more, got ${budget}`);
-        const flags = (budgeted ? CELL_SHADING_FLAG.budgeted : 0) | (changeReset ? CELL_SHADING_FLAG.changeReset | (history << CELL_SHADING_FLAG.historyShift) : 0);
+        const indirect = options.cellChangeResetIndirect ?? 'one-sample';
+        if (indirect !== 'one-sample' && indirect !== 'replace') throw new RangeError(`@pmndrs/gi: cellChangeResetIndirect is 'one-sample' or 'replace', got ${String(indirect)}`);
+        const indirectFlag = indirect === 'replace' ? CELL_SHADING_FLAG.indirectReplace : 0;
+        const flags = (budgeted ? CELL_SHADING_FLAG.budgeted : 0) | (changeReset ? CELL_SHADING_FLAG.changeReset | indirectFlag | (history << CELL_SHADING_FLAG.historyShift) : 0);
         device.queue.writeBuffer(prepared.rayListsUniform, RAY_LISTS_CELL_SHADING_WORD * WORD_BYTES, new Uint32Array([flags]));
         if (!budgeted && !changeReset) return false;
 
