@@ -5,7 +5,7 @@ import {
 
 export interface IntervalSceneOptions {
     movingMeshes?: readonly THREE.Mesh[];
-    /** Which builder makes the trees (`RcTransportScene.meshTrees`). */
+    /** Which builder makes the trees (`RcTransportScene.meshTrees`; the transport's default when left out). */
     meshTrees?: 'tinybvh' | 'gpu-hploc';
     /**
      * Give every mesh its own object-space tree, as a moving mesh has, in place of one tree of all

@@ -30,11 +30,12 @@ export interface RcTransportScene {
     /** World-space normal offset for visibility rays. */
     shadowBias?: number;
     /**
-     * Which builder makes the meshes' trees. `'tinybvh'` (the default): tinybvh's default builder, on
-     * the CPU. `'gpu-hploc'`: the tree package's H-PLOC on the GPU, with tinybvh for a device without
-     * subgroups and for a mesh the GPU refuses. The trees hold the same triangles and give the same
-     * hits; they differ in how fast they trace, by the mesh: one mesh holding a whole scene of large
-     * and small triangles traces about a quarter faster on H-PLOC's (NOTES, 2026-11-29).
+     * Which builder makes the meshes' trees. `'gpu-hploc'` (the default, DECISIONS 2026-11-29): the
+     * tree package's H-PLOC on the GPU, with tinybvh for a device without subgroups and for a mesh the
+     * GPU refuses. `'tinybvh'`: tinybvh's default builder on the CPU, for comparisons. The trees hold
+     * the same triangles and give the same hits; they differ in how fast they trace, by the mesh: one
+     * mesh holding a whole scene of large and small triangles traces about a quarter faster on
+     * H-PLOC's, and no scene measured is more than 5% slower on them (NOTES, 2026-11-29).
      */
     meshTrees?: 'tinybvh' | 'gpu-hploc';
 }
@@ -58,9 +59,9 @@ export async function createRcTransport(device: GPUDevice, input: RcTransportSce
         throw new Error('RC transport requires geometry, instances and materials.');
     }
     // Keep BLAS immutable. A rigid transform only changes the small top-level tree.
-    const built = input.meshTrees === 'gpu-hploc'
-        ? await (await createMeshLayoutBuilder(device, { prefer: 'gpu-hploc', label: 'RC mesh trees' })).buildLayouts(input.meshes, { triangleLeaves: 'records' })
-        : await createTinyBvhBuilder().then(builder => input.meshes.map(mesh => ({ layout: builder.buildLayout(mesh, { triangleLeaves: 'records' }).layout, builtBy: 'tinybvh' as const })));
+    const built = input.meshTrees === 'tinybvh'
+        ? await createTinyBvhBuilder().then(builder => input.meshes.map(mesh => ({ layout: builder.buildLayout(mesh, { triangleLeaves: 'records' }).layout, builtBy: 'tinybvh' as const })))
+        : await (await createMeshLayoutBuilder(device, { prefer: 'gpu-hploc', label: 'RC mesh trees' })).buildLayouts(input.meshes, { triangleLeaves: 'records' });
     const meshes = built.map(mesh => mesh.layout);
     // Use material zero when neither a triangle nor its instance specifies one.
     const placed = input.instances.map(instance => ({ ...instance, material: instance.material ?? 0 }));
@@ -167,7 +168,7 @@ export async function createRcTransport(device: GPUDevice, input: RcTransportSce
     setMaterials(input.materials);
     setLights(input.lights);
     return {
-        /** Which builder made each mesh's tree: with `meshTrees: 'gpu-hploc'`, `'tinybvh'` marks a mesh the GPU could not build. */
+        /** Which builder made each mesh's tree. Unless `meshTrees: 'tinybvh'` was asked for, `'tinybvh'` marks a mesh the GPU could not build. */
         meshTreesBuiltBy: built.map(mesh => mesh.builtBy),
         setMaterials, setLights,
         /** Index into the supplied instances array. Apply before beginFrame. */

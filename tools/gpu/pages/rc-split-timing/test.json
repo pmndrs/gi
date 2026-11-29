@@ -1,5 +1,5 @@
 {
-    "description": "GPU time of every pass of the rebuilt Split RC solver on the gallery's moving rail, with the second bounce on and off, next to the Three.js port's whole solver; and the rebuilt solver again with its scene's one tree from the GPU's H-PLOC builder and with a tree per mesh. Measures; asserts that every frame was timed, that each arm's trees came from the builder asked for, and that the other trees give the default trees' picture.",
+    "description": "GPU time of every pass of the rebuilt Split RC solver on the gallery's moving rail, with the second bounce on and off, next to the Three.js port's whole solver; and the rebuilt solver again with its scene's one tree from tinybvh's builder (the default before 2026-11-29) and with a tree per mesh. Measures; asserts that every frame was timed, that each arm's trees came from the builder asked for, and that the other trees give the default trees' picture.",
     "manual": true,
     "timeoutMs": 900000
 }

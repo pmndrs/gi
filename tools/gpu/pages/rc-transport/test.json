@@ -1,4 +1,4 @@
 {
-    "description": "Engine-free interval tracer on two triangles. Checks primary hit distance, emission, the hit's normal and albedo, misses, visibility and analytic diffuse lighting before and after moving a rigid blocker.",
+    "description": "Engine-free interval tracer on two triangles. Checks primary hit distance, emission, the hit's normal and albedo, misses, visibility and analytic diffuse lighting before and after moving a rigid blocker: on its default trees (the GPU's builder), on tinybvh's, and on a device without subgroups, where the default falls back to tinybvh.",
     "timeoutMs": 120000
 }

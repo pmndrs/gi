@@ -5,8 +5,8 @@
  * pass timed on the GPU, with the second bounce on and off, and on the
  * Three.js port, whose solver three times as one group. The rebuilt solver
  * also runs on two other forms of the scene's ray tracing trees (`trees`
- * below): the gallery's default tree is where its walk loses to the port's
- * (NOTES, 2026-11-29). Each arm runs in a
+ * below): on tinybvh's tree, the default until 2026-11-29, its walk loses to
+ * the port's (NOTES). Each arm runs in a
  * fresh copy of the gallery, several rounds over, in an order that changes
  * every round so no arm always runs first or last.
  *
@@ -41,11 +41,12 @@ const ROUNDS = 3;
 
 /**
  * How the rebuilt solver's scene is held for ray tracing (the gallery's `trees` parameter):
- * - `default`: the fixed meshes as one tree from tinybvh's default builder, as the gallery ships;
- * - `hploc`: the same one tree from the tree package's GPU H-PLOC builder;
- * - `objects`: every mesh its own tree (tinybvh's builder) under the top level.
+ * - `default`: the fixed meshes as one tree from the tree package's GPU H-PLOC builder, as the
+ *   gallery ships (DECISIONS 2026-11-29; before that day its tree was tinybvh's);
+ * - `tinybvh`: the same one tree from tinybvh's default builder, on the CPU;
+ * - `objects`: every mesh its own tree (the GPU's builder) under the top level.
  */
-type Trees = 'default' | 'hploc' | 'objects';
+type Trees = 'default' | 'tinybvh' | 'objects';
 
 interface Arm {
     name: string;
@@ -55,20 +56,21 @@ interface Arm {
     trees?: Trees;
 }
 
-// The first four names are the ones earlier runs recorded.
+// The first four names are the ones earlier runs recorded. Rows named "rebuilt, bounce on / off" from
+// before 2026-11-29 ran on tinybvh's tree: compare those with the "tinybvh tree" arms.
 const ARMS: Arm[] = [
     { name: 'rebuilt, bounce on', backend: 'split', bounce: true, trees: 'default' },
     { name: 'rebuilt, bounce off', backend: 'split', bounce: false, trees: 'default' },
     { name: 'port, bounce on', backend: 'three', bounce: true },
     { name: 'port, bounce off', backend: 'three', bounce: false },
-    { name: 'rebuilt, H-PLOC tree, bounce on', backend: 'split', bounce: true, trees: 'hploc' },
-    { name: 'rebuilt, H-PLOC tree, bounce off', backend: 'split', bounce: false, trees: 'hploc' },
+    { name: 'rebuilt, tinybvh tree, bounce on', backend: 'split', bounce: true, trees: 'tinybvh' },
+    { name: 'rebuilt, tinybvh tree, bounce off', backend: 'split', bounce: false, trees: 'tinybvh' },
     { name: 'rebuilt, a tree per mesh, bounce on', backend: 'split', bounce: true, trees: 'objects' },
     { name: 'rebuilt, a tree per mesh, bounce off', backend: 'split', bounce: false, trees: 'objects' },
 ];
 
 /** The builder every tree of an arm must come from. */
-const TREE_BUILDER: Record<Trees, string> = { default: 'tinybvh', hploc: 'gpu-hploc', objects: 'tinybvh' };
+const TREE_BUILDER: Record<Trees, string> = { default: 'gpu-hploc', tinybvh: 'tinybvh', objects: 'gpu-hploc' };
 
 /**
  * How far an arm's last picture may be from the default trees' at the same tick, as a mean over

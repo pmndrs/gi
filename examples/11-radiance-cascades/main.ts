@@ -161,10 +161,10 @@ async function start() {
         // Every pass of the rebuilt solver is timed for the panel's readout, and for a measured
         // verification request that asks with `passes=1`.
         !verify || params.get('passes') === '1',
-        // Measuring only (`trees=hploc` or `trees=objects` with a verification request): the scene's
-        // trees from the GPU's H-PLOC builder, or every mesh as its own tree, against the default
-        // (tinybvh's builder, the fixed meshes in one tree).
-        { meshTrees: verify && params.get('trees') === 'hploc' ? 'gpu-hploc' : 'tinybvh', separateObjects: verify && params.get('trees') === 'objects' });
+        // Measuring only (`trees=tinybvh` or `trees=objects` with a verification request): the scene's
+        // trees from tinybvh's builder on the CPU, or every mesh as its own tree, against the default
+        // (the GPU's H-PLOC builder, the fixed meshes in one tree).
+        { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined, separateObjects: verify && params.get('trees') === 'objects' });
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;
