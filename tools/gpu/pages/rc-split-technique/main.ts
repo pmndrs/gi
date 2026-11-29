@@ -401,11 +401,15 @@ function timesByPass(samples: readonly { passes: readonly { name: string; gpuMs:
  * their `hits/`) do; the passes neither path changed (probe tables, history,
  * rays, merge, shading) are the control. It measures and never fails on a
  * time.
+ *
+ * @param settings The technique's settings; the paper's probe count times
+ * the history at its default size, one binding or two ranges as the device
+ * binds it (pmndrs/gi#62).
  */
-async function timeFrames(device: GPUDevice) {
+async function timeFrames(device: GPUDevice, settings: SplitRcOptions = { ...SETTINGS, maxProbes: 4096, secondBounce: true }) {
     if (!device.features.has('timestamp-query')) return { skipped: 'the device has no timestamp-query' };
     const view = downPageView({ centre: [0.03, 0, 0.02], height: 0.4, pitch: 3 / TIMING_SIDE, side: TIMING_SIDE });
-    const run = await startPairRun(device, FIRST_STORAGE, { ...SETTINGS, maxProbes: 4096, secondBounce: true }, TIMING_SIDE, describeTimingScene);
+    const run = await startPairRun(device, FIRST_STORAGE, settings, TIMING_SIDE, describeTimingScene);
     const timer = new GpuTimer(device);
     try {
         await timer.ready;
@@ -563,7 +567,11 @@ async function cutHistoryFusedChecks() {
         const withBounce = await furnaceChecks(device, FIRST_STORAGE, { ...PAPER_PROBES, secondBounce: true });
         await drainDevice(device);
         assert(errorsOnThisDevice.length === 0, `GPU errors on the device with the default binding size: ${errorsOnThisDevice.join(' | ')}`);
-        return { storageBuffersAllowed: storageBuffers, furnaceWithoutBounce: withoutBounce, furnaceWithBounce: withBounce };
+        // Both paths' passes over the cut history, to set beside the same on the whole binding (frameTimingPaperProbes). Needs 10 storage buffers for the fused kernel with the bounce.
+        const frameTiming = storageBuffers >= FUSED_STORAGE_BUFFERS.withBounce + 1 ? await timeFrames(device, { ...PAPER_PROBES, secondBounce: true }) : { skipped: `the fused kernel with the bounce and the cut needs ${FUSED_STORAGE_BUFFERS.withBounce + 1} storage buffers a stage` };
+        await drainDevice(device);
+        assert(errorsOnThisDevice.length === 0, `GPU errors on the device with the default binding size, timing: ${errorsOnThisDevice.join(' | ')}`);
+        return { storageBuffersAllowed: storageBuffers, furnaceWithoutBounce: withoutBounce, furnaceWithBounce: withBounce, frameTiming };
     } finally {
         device.destroy();
     }
@@ -619,6 +627,9 @@ try {
     await drainDevice(device);
     const frameTiming = await timeFrames(device);
     await drainDevice(device);
+    // The same at the paper's probe count: the history at 157 MiB, in one binding on this device.
+    const frameTimingPaperProbes = await timeFrames(device, { ...PAPER_PROBES, secondBounce: true });
+    await drainDevice(device);
     assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
     reportGpuTest({
         status: 'pass',
@@ -634,6 +645,7 @@ try {
             cutHistoryFused,
             timing,
             frameTiming,
+            frameTimingPaperProbes,
             side: SIDE,
             tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE, positionMetres: 'per pixel, from f32 rounding (screen-checks.ts, positionTolerance)' },
         },
