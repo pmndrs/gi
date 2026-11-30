@@ -232,7 +232,7 @@ async function scanScene(device: GPUDevice, id: string, loader: 'manifest' | 'vi
     const bookmark = manifest.cameras[0];
     const camera: PageCamera = { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 1000 };
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-scenes ${id}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(settings));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
     platform.setOutput(technique);
     await platform.prepare();
     let beforeFrame = (): void => {};

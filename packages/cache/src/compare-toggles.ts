@@ -298,11 +298,12 @@ export const RADIANCE_CACHE_COMPARE_TOGGLES: readonly CompareToggle[] = [
         urlName: 'rcworld',
         register: 'E1',
         choices: [
+            { value: 'auto', label: 'By the stack: grid over DDGI, SHaRC alone' },
             { value: 'gi1-hash-grid', label: "GI-1.2 hash grid (Capsaicin's)" },
-            { value: 'sharc', label: 'SHaRC-style cache (experiment)' },
+            { value: 'sharc', label: 'SHaRC-style cache' },
         ],
         capsaicin: 'gi1-hash-grid',
-        help: "Which cache lights the probe rays' hits. Capsaicin's GI-1.2 hash grid (the default), or a SHaRC-style hash cache from pmndrs/pathtracer (smaller, more bounces). Changing it starts the radiance cache over.",
+        help: "Which cache lights the probe rays' hits. \"By the stack\" (the default) picks for you: Capsaicin's GI-1.2 hash grid while a DDGI volume is stacked under the cache, a SHaRC-style hash cache from pmndrs/pathtracer (smaller, more bounces) when the cache runs alone. Or name either one. Changing it starts the radiance cache over.",
     }),
     toggle<CompareBooleanToggle>({
         kind: 'boolean',
@@ -649,7 +650,7 @@ export const RADIANCE_CACHE_VARIANT_PRESETS: readonly RadianceCacheVariantPreset
         label: "GI-1.2 grid, its own second-bounce rays (Capsaicin's)",
         help: "The hash grid alone, its second bounce from GI-1.2's own rays, as Capsaicin runs it. Needs nothing from the host; two bounces, so closed rooms read dark.",
         register: ['E10'],
-        values: { 'host.cacheAlone': true, secondBounce: 'gi1-rays' },
+        values: { worldCache: 'gi1-hash-grid', 'host.cacheAlone': true, secondBounce: 'gi1-rays' },
         needs: { ddgiVolume: false, shaderF16: false, sibling: null },
     },
     {
@@ -689,7 +690,7 @@ export const RADIANCE_CACHE_VARIANT_PRESETS: readonly RadianceCacheVariantPreset
         label: 'GI-1.2 grid with the neural tail',
         help: "The hash grid alone with GI-1.2's rays, and a small network that learns the cells' indirect light and answers the bounces past the second. Needs shader-f16 and the optional @pathtracer/mlp package; without either it runs as the GI-1.2 grid alone.",
         register: ['E11'],
-        values: { 'host.cacheAlone': true, secondBounce: 'gi1-rays', neuralCache: 'tail' },
+        values: { worldCache: 'gi1-hash-grid', 'host.cacheAlone': true, secondBounce: 'gi1-rays', neuralCache: 'tail' },
         needs: { ddgiVolume: false, shaderF16: true, sibling: '@pathtracer/mlp' },
     },
     // RC3.6: more than two bounces in the GI-1.2 grid (cache feedback E12, temporal feedback D68).
@@ -698,7 +699,7 @@ export const RADIANCE_CACHE_VARIANT_PRESETS: readonly RadianceCacheVariantPreset
         label: 'GI-1.2 grid alone, cache feedback',
         help: 'The hash grid alone on its own rays, each second bounce also bringing the light its cell holds from the bounces before: every bounce, one more each frame. Needs nothing from the host.',
         register: ['E12'],
-        values: { 'host.cacheAlone': true, secondBounce: 'gi1-rays', cacheFeedback: true },
+        values: { worldCache: 'gi1-hash-grid', 'host.cacheAlone': true, secondBounce: 'gi1-rays', cacheFeedback: true },
         needs: { ddgiVolume: false, shaderF16: false, sibling: null },
     },
     {
@@ -706,7 +707,7 @@ export const RADIANCE_CACHE_VARIANT_PRESETS: readonly RadianceCacheVariantPreset
         label: "GI-1.2 grid alone, last frame's image at hits",
         help: "The hash grid alone on its own rays; a probe ray whose hit was on screen last frame reads last frame's lit picture there (temporal feedback). Needs the host's lit image and albedo, which the three adapter gives.",
         register: ['D68'],
-        values: { 'host.cacheAlone': true, secondBounce: 'gi1-rays', useTemporalFeedback: true },
+        values: { worldCache: 'gi1-hash-grid', 'host.cacheAlone': true, secondBounce: 'gi1-rays', useTemporalFeedback: true },
         needs: { ddgiVolume: false, shaderF16: false, sibling: null },
     },
     {
@@ -714,7 +715,7 @@ export const RADIANCE_CACHE_VARIANT_PRESETS: readonly RadianceCacheVariantPreset
         label: 'GI-1.2 grid alone, cache and temporal feedback',
         help: "The hash grid alone on its own rays with both of RC3.6's feedbacks: the cells carry every bounce, and probe rays landing on last frame's screen read its lit picture.",
         register: ['E12', 'D68'],
-        values: { 'host.cacheAlone': true, secondBounce: 'gi1-rays', cacheFeedback: true, useTemporalFeedback: true },
+        values: { worldCache: 'gi1-hash-grid', 'host.cacheAlone': true, secondBounce: 'gi1-rays', cacheFeedback: true, useTemporalFeedback: true },
         needs: { ddgiVolume: false, shaderF16: false, sibling: null },
     },
     {

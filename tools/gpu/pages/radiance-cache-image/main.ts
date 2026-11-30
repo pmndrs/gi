@@ -143,7 +143,7 @@ const STEP_AND_WALL = quadsMesh([
 async function runFloor(device: GPUDevice, name: string, environment: Parameters<GIPlatformImpl['scene']['setEnvironment']>[0], withStep = false): Promise<ImageRun> {
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-image ${name}` });
     // The step and wall run with SSGI (opt-in, D61), so section 3 checks its HAS_OCCLUSION branch too.
-    const technique = platform.addTechnique(new RadianceCacheTechnique({ ssgi: withStep }));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ssgi: withStep }));
     platform.setOutput(technique);
     await platform.prepare();
     const half = 200;

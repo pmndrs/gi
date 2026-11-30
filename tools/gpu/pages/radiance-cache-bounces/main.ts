@@ -182,7 +182,7 @@ function stripFloor(platform: GIPlatformImpl): void {
 
 async function startScenario(device: GPUDevice, name: string, settings: Partial<RadianceCacheSettings>, camera: PageCamera, strips: boolean, slab: boolean): Promise<Scenario> {
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-bounces ${name}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(settings));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
     // VITE_RC_COMPARE (RC4.5) under the section's own settings.
     setCompareValues(technique.settings, PAGE_COMPARE_VALUES);
     Object.assign(technique.settings, settings);

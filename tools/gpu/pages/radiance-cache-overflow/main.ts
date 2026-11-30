@@ -83,7 +83,7 @@ async function countScene(device: GPUDevice, manifest: SceneManifest): Promise<S
     const bookmark = manifest.cameras[0];
     const camera: PageCamera = { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 2000 };
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-overflow ${manifest.id}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique());
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid' }));
     platform.setOutput(technique);
     await platform.prepare();
 

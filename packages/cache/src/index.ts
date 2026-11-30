@@ -10,10 +10,12 @@ export {
     PROBE_SPAWN_TILE_SIZE,
     SAMPLING_MODE,
     SCREEN_HISTORY_SETTINGS,
+    resolveWorldCache,
     screenProbeLayout,
     type RadianceCacheSettings,
     type ScreenProbeLayout,
     type WorldCacheKind,
+    type WorldCacheSetting,
 } from './settings.ts';
 export { RadianceCacheShadingModule } from './shading.ts';
 export { RADIANCE_CACHE_DEBUG_VIEW, type RadianceCacheDebugViewId } from './wgsl/debug.ts';

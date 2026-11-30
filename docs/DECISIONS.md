@@ -4,6 +4,28 @@ Settled choices, newest first. Each entry is short: the decision, why, and what 
 
 ## 2026-11-30
 
+- **`worldCache: 'auto'` picks the world cache by the stack, and is the default** (Dennis, 2026-11-30, asked whether to make it the default: "Yes, make it default"; TASKS P6.7, pmndrs/gi#103). `'auto'` is resolved at `prepare`: the GI-1.2 hash grid when a technique with a world-space irradiance field (DDGI) is stacked under the cache, SHaRC when nothing is. `cache.worldCacheInUse` says which runs, and the viewer's compare section shows it ("World cache in use"; choice "By the stack" under `rcworld`). Stacking or unstacking a volume after `prepare` keeps the cache that was made and warns once, until the next `prepare`.
+  - *Accuracy against Cycles* (`radiance-cache-accuracy`, RTX 3060, 1920 × 1080, GI term averaged over 60 frames; bias / mean 8 × 8 error, relative):
+
+    | View | Grid alone (today's default with no volume) | `'auto'` alone (SHaRC) | `'auto'` over DDGI (the grid, 256 probes a frame) |
+    | --- | --- | --- | --- |
+    | Cornell point, front | −25% / 26% | −4% / 8% | −1% / 6% |
+    | Cornell point, from the red wall | −24% / 25% | 0% / 7% | +3% / 7% |
+    | Cornell point, diagonal | −23% / 24% | −4% / 5% | −1% / 4% |
+    | Cornell emissive, front | −49% / 50% | −5% / 11% | −2% / 10% |
+    | Two-room, lit room | −44% / 44% | −7% / 7% | −1% / 2% |
+    | Two-room, through the doorway | −44% / 44% | −7% / 7% | −1% / 2% |
+    | Two-room, dark room | −59% / 59% | −12% / 12% | 0% / 4% |
+    | Sponza, colonnade | −7% / 13% | −6% / 13% | −3% / 12% |
+    | Bistro interior, dining room | −5% / 15% | −4% / 14% | −1% / 15% |
+    | Bistro interior, bar | −7% / 16% | −6% / 15% | −4% / 16% |
+    | Bistro exterior, street | −7% / 15% | −6% / 14% | −4% / 14% |
+    | Bistro exterior, across the street | +98% / 122% | +100% / 121% | +103% / 121% |
+
+    The last view is twice too bright in all three, so it isn't the world cache's doing; not looked into here.
+  - *Why:* over a volume it is the earlier default exactly (the grid with DDGI's bounce). With no volume it swaps a cache that reads 23-59% dark in closed rooms for one that reads 0-12% dark, at 56 MiB instead of about 1 GiB, and changes nothing in the open scenes. It carries out the 2026-11-28 entry ("With no volume, SHaRC becomes the default world cache").
+  - *What changes for a host:* a cache made with no volume gets SHaRC's settings (`sharc`), not the `hashGridCache*` ones; `cellShading`, `secondBounce`, `cacheFeedback` and the neural tail apply to the grid only and do nothing there (the tail warns). Hosts that set `worldCache` by name are unaffected. *In the repo:* the grid-alone variant presets and the GPU pages that test the grid with no volume now name `'gi1-hash-grid'`, so each checks what it checked before; example C1 runs on the defaults, and C4 names the grid because it shows the grid's change resets. C5 (an emissive scene, the cache alone) now runs SHaRC and was not looked at by eye.
+  - *Revisit if:* SHaRC's history under a moving camera or light looks worse than the grid's by eye (P6.5 measured it, nobody has judged it in the viewer with this setting), or the Mac disagrees.
 - **Split RC's response to scene changes is built and off by default** (the lead, 2026-11-30, SRC.5g; the default is Dennis's to pick). The setting `changeKeptRays` (null: off) makes the ageing pass shorten the history of the directions whose span crosses a changed box, from the platform's change events. Off by default because a change to the history stays behind a setting until Dennis picks (the rule recorded with #62), not because of a measured harm: a still scene's light and flicker are the same with it on. *Measured* (two-room's lamp step, bounce on; PROGRESS has the table): old light left after 100 frames 36% with it off, 12% keeping 1 ray, 8% keeping 0. *Not chosen:* a new buffer or pass for the events (they ride in the frame constants; extra buffers are a hard limit); resetting the whole history on a change (a black frame, and no faster after it). *Revisit when:* Dennis has looked at it in the viewer ("React to scene changes"), and a moving object and the big scenes are measured.
 
 - **The viewer runs Split RC at one ray per 4 × 4 pixels by default; the solver and the technique keep the paper's one ray a pixel** (the lead, 2026-11-30, SRC.5d; Dennis's to reverse). The viewer's `rayStride` default goes from 1 to 4, and its choices gain 6 and 8.

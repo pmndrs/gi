@@ -22,6 +22,18 @@ Rules:
 
 ---
 
+## 2026-11-30 · P6.7 (#103): `'auto'` is the default · radiance-cache agent (Fable 5.2)
+Did: Dennis picked it ("Yes, make it default"), so `DEFAULT_RADIANCE_CACHE_SETTINGS.worldCache` is `'auto'`: the GI-1.2 grid over a stacked DDGI volume, SHaRC with none. So that each keeps checking what it checked, the grid-alone variant presets (compare-toggles.ts) and every GPU page that makes the cache without naming a world cache now name `'gi1-hash-grid'` (18 pages, and `pageRadianceCache` in radiance-cache-probes/compare-env.ts). Example C1 runs on the defaults; C4 names the grid (it shows the grid's change resets). docs/api/radiance-cache.md, DECISIONS 2026-11-30 and TASKS say the new default.
+Verified (RTX 3060, Chrome, bench lock, main merged in): lint, typecheck, test (2,119 pass), verify:packed, examples:build; all 23 `radiance-cache-*` pages pass in one run.
+Not verified: example C5 (emissive scene, the cache alone) now runs SHaRC and nobody looked at it; no page gates SHaRC as "the default alone" beyond `radiance-cache-viewer`'s "By the stack" check and the accuracy runs made before the switch; the Mac and the Intel UHD.
+Next: a new GPU page that makes the cache with no volume must name `'gi1-hash-grid'` if it means the grid.
+
+## 2026-11-30 · P6.7 (#103) · radiance-cache agent (Fable 5.2)
+Did: `worldCache: 'auto'` (packages/cache/src/settings.ts `resolveWorldCache`, radiance-cache-technique.ts `worldCacheInUse`): the GI-1.2 grid over a stacked DDGI volume, SHaRC with none, resolved at `prepare`. Not the default. Compare choice "By the stack" (`rcworld=auto`) and a "World cache in use" line in the viewer's compare section (apps/viewer/src/ui/rc-compare-controls.ts). `radiance-cache-viewer` clicks it with and without "Run the cache alone"; `radiance-cache-accuracy` takes `VITE_RC_ACCURACY_WORLD_CACHE=auto` (one run per stacking: `VITE_RC_ACCURACY_CONFIGS=default`, then `="fallback 256"`).
+Verified (RTX 3060, Chrome, bench lock): every `radiance-cache-*` page passes on the branch before main was merged in. In the full run `radiance-cache-change-noise` timed out at 1,200 s under thermal throttling and passed alone in 770 s; `radiance-cache-viewer` failed on my new check clicking two toggles back to back (a prepare rejected on a disposed technique), fixed in the page, passes. Accuracy against Cycles for both cases in DECISIONS 2026-11-30. After merging main: lint, typecheck, test, verify:packed, examples:build, and the viewer page (see the PR).
+Not verified: nobody looked at SHaRC alone in the viewer by eye with this setting; the Mac; the Intel UHD.
+Numbers: GI bias against Cycles in closed rooms, grid alone / 'auto' alone / 'auto' over DDGI: Cornell point −25% / −4% / −1%, Cornell emissive −49% / −5% / −2%, two-room lit −44% / −7% / −1%, two-room dark −59% / −12% / 0%. Open scenes within 3 points of each other.
+Next: Dennis says whether `'auto'` becomes the default (recommended; one line in DEFAULT_RADIANCE_CACHE_SETTINGS plus the docs). Clicking two technique-restarting toggles without waiting leaves an unhandled "this radiance cache was disposed" rejection in the viewer; harmless, but worth catching in ViewerCore.
 
 
 
