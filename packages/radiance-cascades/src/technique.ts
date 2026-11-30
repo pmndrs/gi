@@ -30,6 +30,12 @@
  * built (`waitingForTrees`): a frame traced before then misses the scene and
  * would leave sky in the history for dozens of frames.
  *
+ * With the setting `changeKeptRays` (off by default), the scene's changes
+ * shorten the history where they are: `encode`, where the platform hands
+ * them over, feeds them to a `ChangeEventTracker`, and `encodeScreen` hands
+ * the solver the events that arm this frame (once at a change's start,
+ * every 8 frames while it goes on, once when it stops).
+ *
  * The technique owns two textures beside the solver's buffers: the world
  * positions and the irradiance (`shaded`). The contract forbids reading back
  * within a frame, so `counters` holds only what the CPU knows; the solver's
@@ -51,7 +57,9 @@
  * limits and the default settings the technique takes the separate passes.
  */
 
+import { ChangeEventTracker } from '@pmndrs/gi-core/platform/contract/change-events';
 import type { FrameScreen } from '@pmndrs/gi-core/platform/contract/frame';
+import type { Aabb } from '@pmndrs/gi-core/platform/contract/math';
 import type { DebugView } from '@pmndrs/gi-core/platform/contract/stats';
 import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueRequirements, TechniqueScreenFrame } from '@pmndrs/gi-core/platform/contract/technique';
 import { SplitRcPlatformFusedTrace } from './platform-fused-trace.ts';
@@ -60,6 +68,8 @@ import { SplitRcPositions } from './positions.ts';
 import type { SplitRcProbeStats } from './probes.ts';
 import { SplitRadianceCascades, splitRcHistoryCutBin, splitRcLargestBindingBytes, splitRcLargestBufferBytes, type SplitRcOptions } from './solver.ts';
 import { SplitRcShadingModule } from './technique-shading.ts';
+import type { SplitRcChanges } from './history.ts';
+import { SPLIT_RC_MAX_CHANGE_BOXES } from './wgsl/probes.ts';
 import { SHADED_FORMAT } from './wgsl/shading.ts';
 import { GPU_TEXTURE_USAGE } from './gpu-constants.ts';
 
@@ -145,6 +155,15 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
      * that finds them built (see `encodeScreen`).
      */
     private treesPending = true;
+    /**
+     * The scene's changes as events (platform contract), for the history's
+     * response to them (`changeKeptRays`). Fed in `encode`, where the
+     * platform hands over the frame's changes (the screen stage gets none),
+     * read in `encodeScreen`. At most `SPLIT_RC_MAX_CHANGE_BOXES` events with
+     * a box, the most the solver's frame constants hold: past that the
+     * tracker merges the two whose union grows least.
+     */
+    private readonly changeEvents = new ChangeEventTracker({ maxEvents: SPLIT_RC_MAX_CHANGE_BOXES });
 
     constructor(settings: Partial<SplitRcTechniqueSettings> = {}) {
         // The second bounce is on unless the host turns it off (DECISIONS 2026-11-28). The solver's
@@ -203,8 +222,10 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
             this.release();
             this.prepared = { solver, tracer, positions };
             this.shaded = createShaded(device, 1, 1);
-            // A new solver starts its history empty, so it waits for the trees again (`encodeScreen`).
+            // A new solver starts its history empty, so it waits for the trees again (`encodeScreen`),
+            // and the changes heard so far concern a history that is gone.
             this.treesPending = true;
+            this.changeEvents.clear();
         } catch (error) {
             fused?.dispose();
             solver.dispose();
@@ -215,10 +236,12 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     /**
      * No world-space work: the probes follow the screen, so the whole frame
      * runs in `encodeScreen`, where this frame's depth is. No units used.
+     * With the response to scene changes on, the frame's changes go into the
+     * change events for `encodeScreen`, whose frame carries none.
      */
     encode(encoder: GPUCommandEncoder, frame: TechniqueFrame): number {
         void encoder;
-        void frame;
+        if (this.reactsToChanges) this.changeEvents.update(frame.frame, frame.changes);
         return 0;
     }
 
@@ -244,9 +267,13 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         // of frames. Until the trees are there the solver does not run, and the irradiance texture,
         // already the screen's size, says no light is known (alpha 0). DDGI waits the same way. Only
         // the first trees after `prepare`: once built, a mesh added later never stops the light.
+        //
+        // Changes heard while it waits concern a history that is still empty: they are dropped when
+        // the wait ends, so the first traced frame does not shorten directions it has just begun.
         if (this.treesPending) {
             if (context.queries.rays.building) return;
             this.treesPending = false;
+            this.changeEvents.clear();
         }
         const worldPosition = prepared.positions.encode(encoder, {
             depth: screen.depth,
@@ -263,7 +290,23 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
             ...(tracer.path === 'fused' ? { fusedTrace: tracer.fused } : { transport: tracer.transport }),
             shaded: shaded.view,
             timer: context.timer,
+            changes: this.reactsToChanges ? this.armedChanges(frame.frame) : undefined,
         });
+    }
+
+    /** Whether the prepared solver responds to scene changes (`changeKeptRays`): read from the solver, since settings take effect at `prepare`. */
+    private get reactsToChanges(): boolean {
+        return (this.prepared?.solver.history.changeKeptRays ?? null) !== null;
+    }
+
+    /**
+     * The change events that arm at `frame`, as the solver takes them: their
+     * boxes, and `everywhere` for an event with no box (the sun, the sky).
+     */
+    private armedChanges(frame: number): SplitRcChanges {
+        const armed = this.changeEvents.armedEvents(frame);
+        const boxes = armed.map((event) => event.box).filter((box): box is Aabb => box !== null);
+        return { boxes, everywhere: boxes.length < armed.length };
     }
 
     /**
@@ -354,6 +397,7 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
      */
     resetHistory(): void {
         this.prepared?.solver.reset();
+        this.changeEvents.clear();
     }
 
     dispose(): void {

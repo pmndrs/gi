@@ -1,12 +1,14 @@
 /**
- * SRC.5, "moving and added geometry", the measurement half: how long old
- * light stays in Split RC after something in the scene jumps, in the
- * viewer's own code (`ViewerCore` and its `split-rc` technique). Split RC
- * does not hear about scene changes: the light it saw before the step fades
- * from its history by the solver's decay a frame (0.97 by default;
- * directions holding two rays or fewer do not fade at all, `heldRays`), and
- * its second bounce reads last frame's light. This page measures what that
- * does after a step, before anything about it is changed.
+ * SRC.5, "moving and added geometry": how long old light stays in Split RC
+ * after something in the scene jumps, in the viewer's own code (`ViewerCore`
+ * and its `split-rc` technique). By default Split RC does not hear about
+ * scene changes: the light it saw before the step fades from its history by
+ * the solver's decay a frame (0.97 by default; directions holding two rays
+ * or fewer do not fade at all, `heldRays`), and its second bounce reads last
+ * frame's light. With the link's `splitchanges=1` (SRC.5g) it shortens the
+ * history of the directions that look towards a changed box to
+ * `changeKeptRays` rays (`splitkept`, 1 by default); each case records the
+ * value its solver was made with (`changeKeptRays`, null for none).
  *
  * Each case (`VITE_SPLIT_RC_RESPONSE_CASES`, a comma list of
  * `scene:motion:jump`; jump n is the motion's keyframe n to keyframe n + 1,
@@ -560,6 +562,7 @@ try {
             view: { bookmark: view.bookmark.name, chosenBy: view.chosenBy },
             solverFrameAtJump,
             decay,
+            changeKeptRays: splitRc.solver?.history.changeKeptRays ?? null,
             decayPrediction,
             whole: {
                 ...whole,

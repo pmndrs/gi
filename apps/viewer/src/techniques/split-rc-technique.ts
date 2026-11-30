@@ -244,6 +244,8 @@ export class SplitRcViewerTechnique implements GiTechnique {
             levels: this.settings.levels,
             ray_stride_px: this.settings.rayStride,
             second_bounce: this.settings.secondBounce ? 1 : 0,
+            react_to_changes: this.settings.reactToChanges ? 1 : 0,
+            change_kept_rays: this.settings.changeKeptRays,
         };
     }
 
@@ -274,5 +276,7 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
         levels: settings.levels,
         rayStride: settings.rayStride,
         secondBounce: settings.secondBounce,
+        // Null is the solver's "no response to changes".
+        changeKeptRays: settings.reactToChanges ? settings.changeKeptRays : null,
     };
 }

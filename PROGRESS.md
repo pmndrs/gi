@@ -26,6 +26,27 @@ Rules:
 
 
 
+
+## 2026-11-30 · SRC.5g · Split RC shortens its history where the scene changed, behind a setting that is off · an implementer agent to the lead's design, reviewed and re-timed by the lead
+Did: built the plan's "Reacting to scene changes". The technique feeds the platform's changes to a `ChangeEventTracker` in `encode` and hands the frame's armed events to the solver; the solver writes up to 8 boxes and an "everywhere" flag into its frame constants (the uniform every pass already binds, now 304 bytes: no buffer and no binding added, `storage-buffers.test.ts` unchanged); the ageing pass, in a frame with events only, scales the sums of every direction whose span crosses a box down to at most `changeKeptRays` rays. The test is by the box's bounding sphere, widened by how far a probe's rays can start from its centre (half the cell's diagonal plus a quarter of the first spacing). The rule is on the CPU in `history.ts` (`spanCrossesBox`, `shortenBin`, `probeOriginSpread`) with unit tests. Setting: `changeKeptRays`, null by default, which is off: the shader is then what it was. The viewer has "React to scene changes" (off) and the rays kept (0, 1, 2), link names `splitchanges` and `splitkept`. `rc-split-deposit` has a new scene 8: every sum against the CPU rule after a frame with boxes and a frame with "everywhere", and nothing changed with the setting off.
+Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): typecheck, lint, `pnpm test` (148 files, 2,151 tests); `rc-split-deposit`, `rc-split-merge`, `rc-split-technique`, `rc-split-solver`, `rc-split-bounce`, `viewer-split-rc` pass (agent). Three deliberate breakages fail `rc-split-deposit`: held directions not shortened (420 wrong sums), the box's centre only (496), no widening for the rays' starts (12,518). A still scene with the setting on (lead, `viewer-split-rc-budget`, two-room): the same settling curve within 1%, the same flicker (0.132% against 0.133%).
+Not verified: Windows. Sponza and Bistro with the setting on. A moving object (only steps were measured). The time of a frame that has events: the page's median is over 300 frames, of which two have events. Timings today were taken with other agents loading the GPU: the history pass read 1.08 ms on two-room before and after the change in the same rounds (the tree before the change, alternating, three rounds; one round of it read 0.29 on a quieter machine), so the change shows no cost in a still frame, but the absolute numbers are not worth keeping.
+Numbers (`viewer-split-rc-response`, viewer defaults, bounce on; share of the step still to go, whole picture; kept 1 is with the widened test):
+| Frames after the step | 1 | 8 | 32 | 100 | 200 | 300 |
+|---|---|---|---|---|---|---|
+| Lamp leaves the room, off | 0.99 | 0.92 | 0.72 | 0.36 | 0.13 | 0.05 |
+| kept 2 | 0.94 | 0.66 | 0.35 | 0.14 | 0.05 | 0.02 |
+| kept 1 | 0.91 | 0.57 | 0.30 | 0.12 | 0.04 | 0.02 |
+| kept 0 | 0.64 | 0.34 | 0.19 | 0.08 | 0.03 | 0.01 |
+| Door shuts, off | 0.69 | 0.64 | 0.50 | 0.24 | 0.09 | 0.03 |
+| kept 1 | 0.64 | 0.49 | 0.33 | 0.15 | - | 0.02 |
+| kept 0 | 0.52 | 0.45 | 0.34 | 0.16 | 0.06 | 0.02 |
+| Door opens, off | 0.86 | 0.74 | 0.57 | 0.29 | 0.11 | 0.05 |
+| kept 1 | 0.84 | 0.67 | 0.47 | 0.23 | 0.09 | 0.04 |
+| kept 0 | 0.77 | 0.60 | 0.43 | 0.21 | 0.08 | 0.03 |
+**It helps, and less than hoped.** With 1 ray kept the lamp's old light is down to 12% after 100 frames where it was 36%, and to 5% by about frame 200 where it took 300. It is not "at once", and the reason is the bounce again: with everything forgotten outright (kept 0) the first frame still has 0.64 of the step to go, which is the share of two-room's light that arrives by bounces, read from last frame's merged light. From there the curve is the one a solver started empty follows (0.19 to go at frame 32 in both). So the response is now as fast as a full reset, without the reset's black frame, and what is left is how slowly the second bounce settles from any start. That is a phase 3 subject (another source for the bounce, SRC.6c to 6e; history that reacts, SRC.6f).
+Next, for Dennis: whether the setting should be on by default, and at 1 or 0 rays kept. For the lead: a moving object and the big scenes with it on; the remaining plan steps (skip duplicate probe requests, the three earlier choices, the accuracy page, the upscaler in the viewer).
+
 ## 2026-11-30 · SRC.5g · how long stale light lasts after a step, and the design to react · lead (main session, Fable 5.2), page by an implementer agent
 Did: measured Split RC's response to a step in the viewer: new manual page `tools/gpu/pages/viewer-split-rc-response` (an implementer agent) settles a scene for 600 frames, plays one jump of a step motion (a lamp, a door, a cabinet), reads the irradiance for 300 frames and settles again; it reports the share of the step still to go, over the whole picture and over the tenth of the pixels that changed most. The lead then ran the lamp step at other ray strides and with the bounce off to find the cause, and wrote the design to react to changes into the plan ("Reacting to scene changes", task SRC.5g). No solver change yet.
 Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): the page passes on two-room (both lamp jumps), closed-door (both door jumps) and furnished-room (the cabinet): no device or logged error. Typecheck and lint are clean for it.
