@@ -76,6 +76,7 @@ All are optional. The defaults are the paper's (section 7), and Chandra's where 
 | `heldRays` | 2 | Directions with this many rays or fewer keep them without shrinking |
 | `rayStride` | 1 | Pixels along each side of the block that traces one ray. The viewer's default is 4 (DECISIONS 2026-11-30) |
 | `secondBounce` | false | Whether light that bounced more than once is added. The platform technique (`SplitRcTechnique`) turns it on by default |
+| `changeKeptRays` | null | After a scene change, the rays' worth of old light a direction that looks towards the change keeps; null is no response. The platform technique's default is 1 (DECISIONS 2026-11-30) |
 
 ## What the host provides
 

@@ -22,12 +22,20 @@ Rules:
 
 ---
 
+
+## 2026-11-30 · SRC.5g (#144) · the change response is on by default · lead (main session, Fable 5.2)
+Did: on Dennis's word (he watched two-room's lamp step in the viewer with it on and off), `SplitRcTechnique` defaults to `changeKeptRays: 1` and the viewer's "React to scene changes" to on (`packages/radiance-cascades/src/technique.ts`, `apps/viewer/src/techniques/split-rc-settings.ts`, the help text, the link's tests, SPEC's settings table, DECISIONS). The solver's own default stays without a response. A link turns it off with `splitchanges=0`.
+Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): typecheck, lint, `pnpm test` (2,167); `rc-split-technique`, `rc-split-deposit`, `viewer-split-rc` and `viewer-split-rc-upscale` pass with the new default.
+Not verified: Windows. The other Split RC pages with the new default (`rc-split-solver` and `rc-split-bounce` make the solver directly, so their default did not change).
+Next: #144 stays open for a moving object and the time of a frame that has events.
+
 ## 2026-11-30 · P6.8 (#104) · radiance-cache agent (Fable 5.2)
 Did: `hashGridCacheSize: 'capsaicin' | 'compact'` (packages/cache/src/world-cache/capacity.ts, settings.ts; compare toggle `rcgridsize`). Compact is 131,072 tiles in 2^11 buckets of 64 (`COMPACT_HASH_GRID_CACHE_SIZE`), half of Capsaicin's; Capsaicin's stays the default (Dennis picks). `radiance-cache-overflow` now counts capacities (`VITE_RC_OVERFLOW_CAPACITIES=14x4,11x6`), screen heights (`_SIZES=720,1080`) and scenes (`_SCENES`) over 300 still and 300 moving frames; unset, it is RC3.2's run. `radiance-cache-hash-grid` runs whole at the compact size with `VITE_RC_HASH_GRID_SIZE=compact`; `radiance-cache-cell-cost` with `VITE_RC_CELL_COST_GRID_SIZE=compact`. Docs: DECISIONS 2026-11-30, docs/api/radiance-cache.md (Memory, settings, Limits), NOTES.
 Verified (RTX 3060, Chrome, bench lock, 1k textures): lint, typecheck, test (2,023 pass), verify:packed, examples:build; `radiance-cache-hash-grid` at both sizes, `-overflow`, `-world-cache`, `-viewer` pass.
 Not verified: no picture or accuracy comparison of compact against Capsaicin's size, only counts; GPU time of 64-slot buckets (cell-cost runs queued, numbers go in the PR); the other radiance-cache pages weren't rerun (the default capacity is unchanged); nothing on the Mac or the Intel UHD.
 Numbers: memory 1,025 MiB -> 513 MiB (multibounce), 515 -> 258 without. Refused inserts as a share of hits over 300 moving frames, Capsaicin / compact: Sponza 720p 0.0000% / 0.0006%, Bistro exterior 720p 0.0014% / 0.050%, Sponza 1080p 0.08% / 1.0%, Bistro 1080p 0.40% / 2.7%. Still, 720p: 0 / 0 on both. Full table in DECISIONS.
 Next: Dennis picks the default. A capacity that follows the screen (about 0.1 tile per pixel, 64-slot buckets) is the better fix for 1080p, where Capsaicin's own size refuses inserts; it needs the capacity moved out of `prepare`.
+
 ## 2026-11-30 · P6.7 (#103): `'auto'` is the default · radiance-cache agent (Fable 5.2)
 Did: Dennis picked it ("Yes, make it default"), so `DEFAULT_RADIANCE_CACHE_SETTINGS.worldCache` is `'auto'`: the GI-1.2 grid over a stacked DDGI volume, SHaRC with none. So that each keeps checking what it checked, the grid-alone variant presets (compare-toggles.ts) and every GPU page that makes the cache without naming a world cache now name `'gi1-hash-grid'` (18 pages, and `pageRadianceCache` in radiance-cache-probes/compare-env.ts). Example C1 runs on the defaults; C4 names the grid (it shows the grid's change resets). docs/api/radiance-cache.md, DECISIONS 2026-11-30 and TASKS say the new default.
 Verified (RTX 3060, Chrome, bench lock, main merged in): lint, typecheck, test (2,119 pass), verify:packed, examples:build; all 23 `radiance-cache-*` pages pass in one run.
