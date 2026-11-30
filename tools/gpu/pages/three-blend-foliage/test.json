@@ -1,0 +1,5 @@
+{
+    "description": "Issues #38 and #39, a measurement: on sponza-full's cypress view, the composite's normal target and term behind glTF BLEND cards against the surface behind, and everything GI adds on the blended leaves through the upscaler, a plain half-resolution pass, without mipmaps, with depthWrite on and as cutouts, each against full resolution. Needs the downloads.",
+    "timeoutMs": 1800000,
+    "manual": true
+}

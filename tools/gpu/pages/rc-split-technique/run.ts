@@ -11,7 +11,7 @@ import type { SceneApi } from '../../../../packages/core/src/platform/contract/s
 import type { GpuTimerScope } from '../../../../packages/core/src/platform/contract/timing.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import type { SplitRcScreen } from '../../../../packages/radiance-cascades/src/probes.ts';
-import type { SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
+import { splitRcHistoryCutBin, type SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { SplitRcTechnique, type SplitRcTracePath } from '../../../../packages/radiance-cascades/src/technique.ts';
 import type { SplitRcFusedTrace } from '../../../../packages/radiance-cascades/src/transport.ts';
 import type { RcRGB } from '../../../../packages/radiance-cascades/src/standalone/transport.ts';
@@ -89,10 +89,16 @@ export function halfCoveredAnswer(point: Vector): number[] {
  */
 export const FUSED_STORAGE_BUFFERS = { withBounce: 9, withoutBounce: 8 } as const;
 
-/** The path a technique with these settings must take on this device: forced by `fusedTrace`, else fused where the device binds enough storage buffers. */
+/**
+ * The path a technique with these settings must take on this device: forced
+ * by `fusedTrace`, else fused where the device binds enough storage buffers.
+ * Where the device binds less than the history's size at once, the history
+ * is two ranges and the fused kernel binds one more (pmndrs/gi#62).
+ */
 export function expectedTracePath(device: GPUDevice, settings: SplitRcOptions): SplitRcTracePath {
     if (settings.fusedTrace !== undefined) return settings.fusedTrace ? 'fused' : 'separate';
-    const needed = settings.secondBounce ? FUSED_STORAGE_BUFFERS.withBounce : FUSED_STORAGE_BUFFERS.withoutBounce;
+    const historyIsCut = splitRcHistoryCutBin(settings, device.limits.maxStorageBufferBindingSize) !== null;
+    const needed = (settings.secondBounce ? FUSED_STORAGE_BUFFERS.withBounce : FUSED_STORAGE_BUFFERS.withoutBounce) + (historyIsCut ? 1 : 0);
     return device.limits.maxStorageBuffersPerShaderStage >= needed ? 'fused' : 'separate';
 }
 

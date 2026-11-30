@@ -130,7 +130,7 @@ gi.encodeScreen(encoder, { width, height, depth, normal, normalEncoding: 'snorm-
 
 - **`gi.screenNeeds`** says which screen channels to draw. The cache always reads `depth`, `normal` and `velocity` (motion in NDC, current minus previous). With `ssgi: true` it also reads `albedo` (base colour × (1 − metalness)) and `lighting` (your lit colour before GI). The textures must be the screen's size and single-sampled.
 - **`camera`** is the unjittered camera. If your depth is drawn with a jittered projection, pass the jitter as `camera.jitter` in NDC; the cache rebuilds positions from depth with it.
-- **Reading the result.** `gi.shading` is the cache's shading module, the same shape every technique publishes (adapter guide, step 9). Its `giIrradiance` reads the denoised irradiance (the raw one with `denoiser: false`) at `screenUV` and ignores position and normal, so it answers only for the pixel being shaded on this screen. Its coverage is 1 everywhere. You can also read `cache.probes.denoisedIrradiance` (an `rgba16float` texture, E in rgb) in a full-screen pass of your own: that is what three's composite does.
+- **Reading the result.** `gi.shading` is the cache's shading module, the same shape every technique publishes (adapter guide, step 9). Its irradiance entry point (`shading.entryPoints.irradiance`, `rcShadingIrradiance`) reads the denoised irradiance (the raw one with `denoiser: false`) at `screenUV` and ignores position and normal, so it answers only for the pixel being shaded on this screen. Its coverage is 1 everywhere. You can also read `cache.probes.denoisedIrradiance` (an `rgba16float` texture, E in rgb) in a full-screen pass of your own: that is what three's composite does.
 
 ## What it needs from the device
 
@@ -275,7 +275,7 @@ P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-ca
 
 | Member | What it is |
 | --- | --- |
-| `cache.debugViews` | The technique's three screen debug views: the probe atlas, the probe mask and the probes' SH. A host draws them through the shading module's `giDebugColor` by id (`RADIANCE_CACHE_DEBUG_VIEW`). |
+| `cache.debugViews` | The technique's three screen debug views: the probe atlas, the probe mask and the probes' SH. A host draws them through the shading module's debug colour (`shading.entryPoints.debugColor`) by id (`RADIANCE_CACHE_DEBUG_VIEW`). |
 | `cache.encodeDebugView(encoder, view, target, exposure?)` | Draws a debug view into your own `rgba8unorm` storage texture, engine-free. |
 | `cache.probes` | The latest screen's GPU resources (`RadianceCacheProbes`): the layout, the probe atlas and mask, the SH, the irradiance and `denoisedIrradiance`, and more. Null before the first screen stage. For tests, debug views and your own composites. |
 | `cache.counters` | What the CPU knows without a readback: the spawn tiles, the most probe rays, the world cache's capacity and memory. |

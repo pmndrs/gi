@@ -34,9 +34,19 @@
  * surface writes weight 0 with its own alpha, and the composite gives the
  * `giAlbedo` target the material's blending, so what's behind keeps the
  * share of its weight that its colour keeps (`1 − α` for normal blending).
- * The normal and depth targets hold the transparent surface's own, though
- * (they don't blend), so that share of GI is evaluated at the transparent
- * surface rather than behind it. Measured in the three-composite page.
+ * Where that share is lit depends on whether the transparent surface writes
+ * depth, and the normal target follows the depth target:
+ * - *It writes depth* (three's default for a transparent material): the
+ *   depth and normal targets hold the transparent surface's own, so that
+ *   share of GI is evaluated at the transparent surface rather than behind
+ *   it. Measured in the three-composite page.
+ * - *It writes none* (`depthWrite: false`, which GLTFLoader gives every glTF
+ *   BLEND material: foliage cards, decals): the depth target keeps the
+ *   surface behind, so the normal target must too, or the surface behind is
+ *   lit at its own position with the card's normal (issue #38). The composite
+ *   wraps the pass's `normal` output for this (`GINormalOutputNode`): such a
+ *   material writes it with alpha 0 and the target blends by that alpha, so
+ *   the normal behind stays. Every other material writes alpha 1.
  *
  * Fog: the composite adds GI after the material's fog, so a fogged scene
  * gets un-fogged GI. Neither test scene has fog.
@@ -78,7 +88,7 @@
  * leave `occlusion` off with it, or turn its SSGI off. The node warns.
  */
 
-import { BlendMode, MaterialBlending, Node, NodeUpdateType, PhysicalLightingModel, type Camera, type NodeBuilder, type PassNode, type TextureNode } from 'three/webgpu';
+import { BlendMode, MaterialBlending, Node, NodeUpdateType, NormalBlending, PhysicalLightingModel, type Camera, type NodeBuilder, type PassNode, type TextureNode } from 'three/webgpu';
 import GTAONode from 'three/addons/tsl/display/GTAONode.js';
 import {
     DFGLUT,
@@ -201,14 +211,54 @@ export interface CompositeGISource {
 }
 
 /**
- * The `giAlbedo` target's blending and clear: a transparent surface dims the
- * weight behind it as its blending dims the colour (file comment), and
- * pixels with no surface keep weight 0 whatever the background colour (three
- * clears every MRT target to the scene background otherwise).
+ * The pass's `normal` output with an alpha that says whether this material
+ * may write it (file comment, issue #38): 0 for a transparent material that
+ * writes no depth, so the target keeps the normal of the surface whose depth
+ * it keeps; 1 for every other material. The composite puts it around the
+ * host's own node (`packNormalToRGB(normalView)`) and gives the target
+ * alpha blending ({@link configureWeightOutput}).
+ */
+export class GINormalOutputNode extends Node {
+    static get type(): string {
+        return 'GINormalOutputNode';
+    }
+
+    readonly isGINormalOutputNode = true;
+
+    constructor(
+        /** The host's normal output: the packed view-space normal in rgb. */
+        readonly normalNode: Node,
+    ) {
+        super('vec4');
+    }
+
+    setup(builder: NodeBuilder): Node {
+        const material = builder.material;
+        const keepsWhatIsBehind = material !== null && material.transparent === true && material.depthWrite === false;
+        return vec4(vec3(this.normalNode as unknown as TslNode), keepsWhatIsBehind ? 0 : 1) as unknown as Node;
+    }
+}
+
+/**
+ * Prepares a composite pass's MRT:
+ * - **`giAlbedo`'s blending and clear:** a transparent surface dims the
+ *   weight behind it as its blending dims the colour (file comment), and
+ *   pixels with no surface keep weight 0 whatever the background colour
+ *   (three clears every MRT target to the scene background otherwise).
+ * - **`normal` follows depth** ({@link GINormalOutputNode}): the output is
+ *   wrapped once, and its target blends by the output's own alpha
+ *   (`src × α + dst × (1 − α)`, whatever the material's blending is), so a
+ *   material that writes no depth leaves the normal behind it in place.
  */
 function configureWeightOutput(outputs: NonNullable<ReturnType<PassNode['getMRT']>>): void {
     outputs.setBlendMode(GI_ALBEDO_OUTPUT, new BlendMode(MaterialBlending));
     outputs.setClearColor(GI_ALBEDO_OUTPUT, 0x000000, 0);
+    if (!outputs.has(GI_NORMAL_OUTPUT)) return;
+    const normalOutput = outputs.get(GI_NORMAL_OUTPUT) as unknown as Node & { isGINormalOutputNode?: boolean };
+    if (normalOutput.isGINormalOutputNode !== true) {
+        (outputs as unknown as { outputNodes: Record<string, Node> }).outputNodes[GI_NORMAL_OUTPUT] = new GINormalOutputNode(normalOutput);
+    }
+    outputs.setBlendMode(GI_NORMAL_OUTPUT, new BlendMode(NormalBlending));
 }
 
 /** The GTAO radius on the GI term, metres (view space): DECISIONS 2026-11-05, curtained Sponza option A. */
@@ -392,15 +442,16 @@ export class DDGICompositeNode extends Node {
 
         const composite = Fn(() => {
             const screen = uv();
-            const sceneColor = colorTexture.sample(screen).toVar('threeGiSceneColor');
-            const result = vec4(sceneColor).toVar('threeGiComposited');
-            const weight = weightTexture.sample(screen).rgb.toVar('threeGiWeight');
+            // Unnamed variables: three numbers them, so two composites in one node graph don't meet (issue #108).
+            const sceneColor = colorTexture.sample(screen).toVar();
+            const result = vec4(sceneColor).toVar();
+            const weight = weightTexture.sample(screen).rgb.toVar();
             const depth = depthTexture.sample(screen).r;
             // Background pixels and surfaces that shade GI themselves (weight 0) skip the probe lookup.
             const lit = isBackgroundDepth(depth).not().and(weight.r.add(weight.g).add(weight.b).greaterThan(0));
             If(lit, () => {
                 const viewPosition = getViewPosition(screen, depth, projectionMatrixInverse);
-                const worldPosition = cameraWorldMatrix.mul(vec4(viewPosition, 1)).xyz.toVar('threeGiPosition');
+                const worldPosition = cameraWorldMatrix.mul(vec4(viewPosition, 1)).xyz.toVar();
                 // The pass stores the view-space shading normal; the camera's world matrix turns it into world space.
                 const viewNormal = unpackRGBToNormal(normalTexture.sample(screen).rgb);
                 const worldNormal = cameraWorldMatrix.mul(vec4(viewNormal, 0)).xyz.normalize();
@@ -416,7 +467,7 @@ export class DDGICompositeNode extends Node {
                         computeCoverage: this.computeCoverage,
                         ...moduleNodes.resources(),
                     }) as unknown as ReturnType<typeof vec4>
-                ).toVar('threeGiLighting');
+                ).toVar();
                 // The per-fragment path adds GI only where its coverage claims the probe slot.
                 If(lighting.w.greaterThan(0), () => {
                     let irradiance = lighting.xyz.mul(this.intensity);

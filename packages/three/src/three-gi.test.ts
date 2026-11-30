@@ -1,4 +1,6 @@
 import { BoxGeometry, Color, Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera, PerspectiveCamera, PointLight, Scene, Texture, Vector3, type Camera } from 'three';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { vec3 } from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import type { FrameInput, GIPlatform, SceneApi, ShadingModule } from '@pmndrs/gi-core';
 import { jitterPixelsToNdc, ThreeGI, upscalerJitter } from './three-gi.ts';
@@ -7,7 +9,8 @@ import { jitterPixelsToNdc, ThreeGI, upscalerJitter } from './three-gi.ts';
 function fakeShading(): ShadingModule & { version: number } {
     return {
         techniqueId: 'fake',
-        code: 'fn giIrradiance() -> vec3f { return vec3f(0.0); }',
+        code: 'fn fakeIrradiance() -> vec3f { return vec3f(0.0); }',
+        entryPoints: { irradiance: 'fakeIrradiance', coverage: 'fakeCoverage', debugColor: 'fakeDebugColor' },
         parameters: [],
         provides: { radiance: false },
         globalsCode: () => '',
@@ -219,6 +222,34 @@ describe('ThreeGI', () => {
         const platform = fakePlatform(fakeShading());
         const scene = new Scene();
         scene.add(new Mesh(new BoxGeometry(), new MeshStandardMaterial({ envMap: new Texture() })));
+        const threeGI = new ThreeGI(platform.gi, scene);
+        threeGI.update(new PerspectiveCamera());
+        expect(threeGI.light.computeCoverage).toBe(true);
+    });
+
+    it('computes coverage for scene.environmentNode, with scene.environment null (issue #94)', () => {
+        const platform = fakePlatform(fakeShading());
+        const scene = new Scene();
+        const threeGI = new ThreeGI(platform.gi, scene);
+        const camera = new PerspectiveCamera();
+        threeGI.update(camera);
+        expect(threeGI.light.computeCoverage).toBe(false);
+        // A host that lights through a node: @pmndrs/reflections' reflectionProbes(), or three's pmremTexture().
+        scene.environmentNode = vec3(0.5);
+        threeGI.update(camera);
+        expect(scene.environment).toBeNull();
+        expect(threeGI.light.computeCoverage).toBe(true);
+        scene.environmentNode = null;
+        threeGI.update(camera);
+        expect(threeGI.light.computeCoverage).toBe(false);
+    });
+
+    it('computes coverage for a node material with its own envNode, without scene.environment (issue #94)', () => {
+        const platform = fakePlatform(fakeShading());
+        const scene = new Scene();
+        const material = new MeshStandardNodeMaterial();
+        material.envNode = vec3(0.5);
+        scene.add(new Mesh(new BoxGeometry(), material));
         const threeGI = new ThreeGI(platform.gi, scene);
         threeGI.update(new PerspectiveCamera());
         expect(threeGI.light.computeCoverage).toBe(true);

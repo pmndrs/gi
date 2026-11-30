@@ -14,20 +14,17 @@
  *   GI to the same pass colour, and `wipe.node` picks a side per pixel (or
  *   shows their difference). three's tone mapping applies to both alike.
  *
- * Two platforms on one scene pass need two things kept apart, because each
- * platform's shading functions have the same names:
- * - each composite is drawn into its own texture (`rtt`), so no shader holds
- *   both;
- * - the cache's GI light is on a layer the camera doesn't see, so the scene
- *   pass's materials hold only DDGI's. The composites light every surface
- *   here (all opaque Standard materials), so the light isn't needed.
+ * Two platforms share the scene pass as they are: both GI lights are in the
+ * scene, and both composites are in the pipeline's one output node. The
+ * composites light every surface here (all opaque Standard materials), so
+ * neither light adds GI of its own in the pass.
  *
  * The pass is single-sampled (`antialias: false`): the screen inputs need it.
  */
 
 import * as THREE from 'three/webgpu';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
-import { mrt, normalView, output, packNormalToRGB, pass, rtt } from 'three/tsl';
+import { mrt, normalView, output, packNormalToRGB, pass } from 'three/tsl';
 import { createGI } from '@pmndrs/gi/core';
 import { RadianceCacheTechnique } from '@pmndrs/gi/radiance-cache';
 import { DDGIVolume, ddgi, giAlbedo, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT, screenInputs, ThreeGI } from '@pmndrs/gi/three';
@@ -35,11 +32,6 @@ import { createRendererAndDevice } from '../../shared/renderer.ts';
 import { loadScene } from '../../shared/scene.ts';
 import { createWipe } from '../../shared/wipe.ts';
 import { showCacheStats } from '../../shared/cache-stats.ts';
-
-/** A layer the camera doesn't see. */
-const HIDDEN_LAYER = 1;
-/** The composites' textures: half float, as they are HDR. */
-const PICTURE = { type: THREE.HalfFloatType };
 
 const { renderer, device } = await createRendererAndDevice({ antialias: false });
 const { scene, camera, controls, probes } = loadScene('cabinet-row-objects', renderer);
@@ -50,7 +42,6 @@ const cache = gi.addTechnique(new RadianceCacheTechnique({ worldCache: 'sharc' }
 gi.setOutput(cache);
 const preparing = gi.prepare();
 const cacheGI = new ThreeGI(gi, scene, { preparing });
-cacheGI.light.layers.set(HIDDEN_LAYER);
 await preparing;
 
 // Right: DDGI, a probe grid over the room, `spacing` metres apart.
@@ -68,10 +59,10 @@ const pipeline = new THREE.RenderPipeline(renderer);
 const scenePass = pass(scene, camera);
 const screen = screenInputs(scenePass, cacheGI);
 scenePass.setMRT(mrt({ output, [GI_ALBEDO_OUTPUT]: giAlbedo, [GI_NORMAL_OUTPUT]: packNormalToRGB(normalView), ...screen.outputs }));
-const cachePicture = rtt(screen.encodeBefore(ddgi(scenePass, cacheGI)), null, null, PICTURE);
+const cachePicture = screen.encodeBefore(ddgi(scenePass, cacheGI));
 const wipe = createWipe(renderer.domElement, { labels: ['radiance cache', 'DDGI'], controls });
 function showPictures(): void {
-    pipeline.outputNode = wipe.node(cachePicture, rtt(ddgi(scenePass, volume), null, null, PICTURE));
+    pipeline.outputNode = wipe.node(cachePicture, ddgi(scenePass, volume));
     pipeline.needsUpdate = true;
 }
 showPictures();
@@ -82,9 +73,8 @@ gui.add(wipe, 'difference').name('difference |cache − DDGI|');
 const spacing = gui.add(settings, 'spacing', { '0.25 m': 0.25, '0.5 m': 0.5 }).name('DDGI probe spacing');
 spacing.onChange(async (metres: number) => {
     spacing.disable(); // one new volume at a time
-    // The old field keeps showing, frozen, while the new one warms up: its light leaves the pass.
+    // The old field keeps showing while the new one warms up.
     const old = volume;
-    old.light.layers.set(HIDDEN_LAYER);
     volume = await startDDGI(metres);
     showPictures();
     scene.remove(old);
