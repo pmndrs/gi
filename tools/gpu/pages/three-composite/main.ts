@@ -70,6 +70,13 @@
  *    wall's share of the pixel (0.6 of its weight) and must light it with the
  *    wall's normal, not the card's. On the card's pixels the composite's
  *    image must match the per-fragment image at the same bar.
+ * 8. **`ddgi()` on a host's own textures** (issue #95), on
+ *    `cornell-box-point`: the scene drawn by `renderer.render` into a render
+ *    target of the host's own (colour, `giAlbedo`, normal and depth; the MRT
+ *    prepared by `prepareGICompositeOutputs`, the render marked through
+ *    `renderer.contextNode = giCompositeContext(...)`), and `ddgi()` given
+ *    those textures and the camera. Its image must match the pass form's,
+ *    `ddgi(scenePass)`, at the same bar.
  */
 
 import {
@@ -77,14 +84,17 @@ import {
     Color,
     DataTexture,
     DoubleSide,
+    DepthTexture,
     EquirectangularReflectionMapping,
     FloatType,
+    HalfFloatType,
     Light,
     Mesh,
     MeshStandardMaterial,
     NodeUpdateType,
     PlaneGeometry,
     RGBAFormat,
+    RenderTarget,
     Scene,
     SphereGeometry,
     type Node,
@@ -96,9 +106,8 @@ import { assert } from '../../client.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import { DDGITechnique } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import { ThreeGI } from '../../../../packages/three/src/three-gi.ts';
-import { ddgi, giAlbedo, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT } from '../../../../packages/three/src/composite.ts';
-import { runSteps } from '../three-shared/harness.ts';
-import { runThreePage, type ThreePageContext } from '../three-shared/harness.ts';
+import { ddgi, giAlbedo, giCompositeContext, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT, prepareGICompositeOutputs } from '../../../../packages/three/src/composite.ts';
+import { runSteps, runThreePage, type ThreePageContext } from '../three-shared/harness.ts';
 import {
     CompositeRoutes,
     HdrReader,
@@ -439,6 +448,59 @@ async function noDepthCardCheck(context: ThreePageContext): Promise<MatchStatist
     return stats;
 }
 
+/** Case 8 (file comment): the composite on textures a host drew itself, against the composite on three's pass. */
+async function textureFormCheck(context: ThreePageContext): Promise<MatchStatistics> {
+    const { renderer } = context;
+    const scene = await loadCompositeScene(context.device, 'cornell-box-point', { ...SHOT_SIZE, giFrames: GI_FRAMES, probesPerFrame: PROBES_PER_FRAME, log: context.log });
+    const routes = new CompositeRoutes(scene);
+    await routes.compositePass.compileAsync(renderer);
+    const reader = new HdrReader(renderer, SHOT_SIZE.width, SHOT_SIZE.height);
+    await reader.warm(routes.composite as unknown as Node);
+    const passForm = await reader.read(routes.composite as unknown as Node);
+    const coverage = await reader.read(routes.coverage, false);
+
+    // The host's own render: three colour targets named as the MRT's outputs (half float, as a pass's), and a depth texture.
+    const outputs = prepareGICompositeOutputs(mrt({ output, [GI_ALBEDO_OUTPUT]: giAlbedo, [GI_NORMAL_OUTPUT]: packNormalToRGB(normalView) }));
+    const target = new RenderTarget(SHOT_SIZE.width, SHOT_SIZE.height, { type: HalfFloatType, count: 3, depthTexture: new DepthTexture(SHOT_SIZE.width, SHOT_SIZE.height) });
+    target.textures[0].name = 'output';
+    target.textures[1].name = GI_ALBEDO_OUTPUT;
+    target.textures[2].name = GI_NORMAL_OUTPUT;
+    const draw = (): void => {
+        const previousTarget = renderer.getRenderTarget();
+        const previousOutputs = renderer.getMRT();
+        const previousContext = renderer.contextNode;
+        renderer.setMRT(outputs);
+        // The mark, on this render only.
+        renderer.contextNode = giCompositeContext(previousContext);
+        renderer.setRenderTarget(target);
+        renderer.render(scene.scene, scene.camera);
+        renderer.setRenderTarget(previousTarget);
+        renderer.contextNode = previousContext;
+        renderer.setMRT(previousOutputs);
+    };
+    const composite = ddgi({ output: target.textures[0], giAlbedo: target.textures[1], normal: target.textures[2], depth: target.depthTexture!, camera: scene.camera }, scene.threeGI) as unknown as Node;
+    let textureForm: Float32Array = new Float32Array(0);
+    for (let frame = 0; frame < 3; frame++) {
+        draw();
+        textureForm = await reader.read(composite);
+    }
+    const mask = new Uint8Array(coverage.length / 4);
+    for (let pixel = 0; pixel < mask.length; pixel++) mask[pixel] = coverage[pixel * 4] > 0.5 ? 1 : 0;
+    // The pass form with the GI light at intensity 0, for GI's share of the light compared.
+    const light = scene.threeGI.light;
+    const intensity = light.intensity;
+    light.intensity = 0;
+    const giOff = await reader.read(routes.composite as unknown as Node);
+    light.intensity = intensity;
+    const stats = matchStatistics(passForm, textureForm, giOff, mask);
+    context.log(formatMatch("ddgi() on a host's own textures against ddgi(scenePass)", stats));
+    target.dispose();
+    reader.dispose();
+    scene.threeGI.dispose();
+    scene.platform.dispose();
+    return stats;
+}
+
 interface RenderTimeReport {
     readonly renderTimeAgainstExplicit: MatchStatistics;
     readonly renderTimeAgainstExplicitOneFrameBehind: MatchStatistics;
@@ -649,6 +711,8 @@ await runThreePage(
         data.outsideVolume = outsideVolume.report;
         const noDepthCard = await noDepthCardCheck(context);
         data.noDepthCard = noDepthCard;
+        matches['texture form'] = await textureFormCheck(context);
+        data.match = matches;
         data.renderTimeUpdate = await renderTimeCheck(context);
         const twoPlatforms = await twoPlatformsCheck(context);
         data.twoPlatforms = twoPlatforms;

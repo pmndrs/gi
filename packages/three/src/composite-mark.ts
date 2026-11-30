@@ -59,10 +59,22 @@ export function hasCompositeMark(contextData: object | null | undefined): boolea
 export function markCompositePass(scenePass: MarkablePass): void {
     const existing = scenePass.contextNode;
     if (existing && hasCompositeMark(flowContextData(existing))) return;
-    const mark = { [GI_COMPOSITE_MARK]: true };
-    scenePass.contextNode = existing ? context(existing as unknown as Node, mark) : context(mark);
+    scenePass.contextNode = compositeMarkContext(existing);
     // PassNode caches the merged context by its own version (`_getContextNode`).
     scenePass.needsUpdate = true;
+}
+
+/**
+ * A context node that carries the mark and keeps `existing`'s keys (the
+ * existing node becomes its child, as in {@link markCompositePass}). An
+ * `existing` that already carries the mark is returned as it is. For a host
+ * that draws the scene itself and sets the context of that render
+ * (composite.ts, the texture form of `ddgi()`).
+ */
+export function compositeMarkContext(existing: ContextNode | null = null): ContextNode {
+    if (existing && hasCompositeMark(flowContextData(existing))) return existing;
+    const mark = { [GI_COMPOSITE_MARK]: true };
+    return existing ? context(existing as unknown as Node, mark) : context(mark);
 }
 
 /** Every context value in a context-node chain, merged (three's `ContextNode.getFlowContextData`, missing from the typings). */
