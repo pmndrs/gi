@@ -22,6 +22,13 @@ Rules:
 
 ---
 
+
+## 2026-11-30 · SRC.5g (#144) · the change response is on by default · lead (main session, Fable 5.2)
+Did: on Dennis's word (he watched two-room's lamp step in the viewer with it on and off), `SplitRcTechnique` defaults to `changeKeptRays: 1` and the viewer's "React to scene changes" to on (`packages/radiance-cascades/src/technique.ts`, `apps/viewer/src/techniques/split-rc-settings.ts`, the help text, the link's tests, SPEC's settings table, DECISIONS). The solver's own default stays without a response. A link turns it off with `splitchanges=0`.
+Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): typecheck, lint, `pnpm test` (2,167); `rc-split-technique`, `rc-split-deposit`, `viewer-split-rc` and `viewer-split-rc-upscale` pass with the new default.
+Not verified: Windows. The other Split RC pages with the new default (`rc-split-solver` and `rc-split-bounce` make the solver directly, so their default did not change).
+Next: #144 stays open for a moving object and the time of a frame that has events.
+
 ## 2026-11-30 · P6.7 (#103): `'auto'` is the default · radiance-cache agent (Fable 5.2)
 Did: Dennis picked it ("Yes, make it default"), so `DEFAULT_RADIANCE_CACHE_SETTINGS.worldCache` is `'auto'`: the GI-1.2 grid over a stacked DDGI volume, SHaRC with none. So that each keeps checking what it checked, the grid-alone variant presets (compare-toggles.ts) and every GPU page that makes the cache without naming a world cache now name `'gi1-hash-grid'` (18 pages, and `pageRadianceCache` in radiance-cache-probes/compare-env.ts). Example C1 runs on the defaults; C4 names the grid (it shows the grid's change resets). docs/api/radiance-cache.md, DECISIONS 2026-11-30 and TASKS say the new default.
 Verified (RTX 3060, Chrome, bench lock, main merged in): lint, typecheck, test (2,119 pass), verify:packed, examples:build; all 23 `radiance-cache-*` pages pass in one run.

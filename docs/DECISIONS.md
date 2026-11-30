@@ -4,6 +4,8 @@ Settled choices, newest first. Each entry is short: the decision, why, and what 
 
 ## 2026-11-30
 
+- **Split RC's response to scene changes is on by default in the technique and the viewer, keeping one ray** (Dennis, 2026-11-30, after watching two-room's lamp step with it on and off in the viewer: "yeah on by default feels right"; #144). `SplitRcTechnique`'s `changeKeptRays` defaults to 1 and the viewer's "React to scene changes" to on. The solver's own default (`SplitRadianceCascades`) stays null, no response, as the paper has no such step: the same split as the second bounce (2026-11-28). This settles the default left open in the entry below. One ray, not none, is the lead's recommendation from the measurements (12% of a lamp step's old light left after 100 frames against 8% keeping none, and calmer in the first frames); Dennis did not pick between them. *Revisit when:* a moving object and a frame with events have been measured (#144).
+
 - **`worldCache: 'auto'` picks the world cache by the stack, and is the default** (Dennis, 2026-11-30, asked whether to make it the default: "Yes, make it default"; TASKS P6.7, pmndrs/gi#103). `'auto'` is resolved at `prepare`: the GI-1.2 hash grid when a technique with a world-space irradiance field (DDGI) is stacked under the cache, SHaRC when nothing is. `cache.worldCacheInUse` says which runs, and the viewer's compare section shows it ("World cache in use"; choice "By the stack" under `rcworld`). Stacking or unstacking a volume after `prepare` keeps the cache that was made and warns once, until the next `prepare`.
   - *Accuracy against Cycles* (`radiance-cache-accuracy`, RTX 3060, 1920 × 1080, GI term averaged over 60 frames; bias / mean 8 × 8 error, relative):
 

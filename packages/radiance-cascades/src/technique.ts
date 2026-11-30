@@ -30,8 +30,9 @@
  * built (`waitingForTrees`): a frame traced before then misses the scene and
  * would leave sky in the history for dozens of frames.
  *
- * With the setting `changeKeptRays` (off by default), the scene's changes
- * shorten the history where they are: `encode`, where the platform hands
+ * The scene's changes shorten the history where they are (the setting
+ * `changeKeptRays`, 1 here, null for no response; the solver's own default
+ * is null): `encode`, where the platform hands
  * them over, feeds them to a `ChangeEventTracker`, and `encodeScreen` hands
  * the solver the events that arm this frame (once at a change's start,
  * every 8 frames while it goes on, once when it stops).
@@ -82,7 +83,8 @@ const SHADED_TEXEL_BYTES = 8;
 /**
  * The technique's settings: the solver's (`SplitRcOptions`). All take effect
  * at the next `prepare`, since each one shapes the solver's buffers or
- * pipelines. One default differs from the solver's: `secondBounce` is on.
+ * pipelines. Two defaults differ from the solver's: `secondBounce` is on, and
+ * `changeKeptRays` is 1 (the history is shortened where the scene changed).
  * `fusedTrace` means something a little different here: left out, the
  * technique picks the path the device allows (see the file's comment); true
  * or false forces the fused kernel or the separate passes.
@@ -170,7 +172,12 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         // own default stays off, as the paper's and Chandra's is. A technique lights whole scenes:
         // without the bounce a hit sends back only its own emission and the lamps' light it
         // reflects, so what an emitter lights second-hand (a ceiling above a lit floor) stays black.
-        this.settings = { secondBounce: true, ...settings };
+        //
+        // The response to scene changes is on too, keeping one ray's worth of old light (Dennis,
+        // DECISIONS 2026-11-30): after a lamp or door step two-room has 12% of the old light left
+        // after 100 frames where it had 36%, and a still scene is unchanged. The solver's default
+        // stays without it, as the paper has no such step; `changeKeptRays: null` turns it off here.
+        this.settings = { secondBounce: true, changeKeptRays: 1, ...settings };
         this.shading = new SplitRcShadingModule(SPLIT_RC_TECHNIQUE_ID, () => {
             if (!this.shaded) throw new Error('@pmndrs/gi: Split RC has no irradiance texture before prepare');
             return this.shaded.texture;

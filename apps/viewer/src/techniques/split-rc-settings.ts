@@ -42,7 +42,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     // On, as the technique's default is: scenes lit by emitters need it (DECISIONS 2026-11-28).
     secondBounce: true,
     // Off until Dennis picks (DECISIONS 2026-11-30: a change to the history stays behind a setting that is off).
-    reactToChanges: false,
+    // On, as the technique's default is (DECISIONS 2026-11-30).
+    reactToChanges: true,
     // The design's start (docs/radiance-cascades/PLAN.md, "Reacting to scene changes").
     changeKeptRays: 1,
 };

@@ -29,10 +29,10 @@ describe('url state', () => {
         // The defaults write nothing; values outside the panel's choices fall back to them.
         expect(serializeUrlState({ ...DEFAULT_URL_STATE })).toBe('');
         expect(parseUrlState('?splitspacing=0.07&splitprobes=-1&splitstride=5&splitbounce=yes&splitchanges=on&splitkept=7').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
-        // Reacting to scene changes is off by default, and the link turns it on alone.
-        expect(DEFAULT_URL_STATE.splitRc.reactToChanges).toBe(false);
-        expect(parseUrlState('?splitchanges=1').splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, reactToChanges: true });
-        expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, reactToChanges: true } })).toBe('splitchanges=1');
+        // Reacting to scene changes is on by default, and the link turns it off alone.
+        expect(DEFAULT_URL_STATE.splitRc.reactToChanges).toBe(true);
+        expect(parseUrlState('?splitchanges=0').splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, reactToChanges: false });
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, reactToChanges: false } })).toBe('splitchanges=0');
     });
 
     it('reads the documented parameters', () => {
