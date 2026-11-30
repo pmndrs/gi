@@ -41,7 +41,7 @@ await gi.prepare();
 // Renderers read the irradiance through gi.shading (giIrradiance by screenUV).
 ```
 
-At the default settings the device must allow a storage buffer binding of 157 MiB, above WebGPU's default of 128: create it with the platform's `requiredLimits`, or lower `maxProbes` (see Memory below). It needs depth and normals only (`screen: true`). Its whole frame runs in `encodeScreen`: world positions are rebuilt from the depth (`positions.ts`, the pass the gallery uses too), and one kernel traces and shades each ray with the platform's tracer, sky, lights and textured hit shading (`platform-transport.ts`) in place of the stand-alone transport.
+At the default settings the history is 157 MiB in one buffer. A device that binds that much at once (one made with the platform's `requiredLimits`) gets it as one binding; a device with WebGPU's default limits (128 MiB a binding, 256 MiB a buffer) gets the same buffer as two ranges, and runs too (see Memory below). It needs depth and normals only (`screen: true`). Its whole frame runs in `encodeScreen`: world positions are rebuilt from the depth (`positions.ts`, the pass the gallery uses too), and one kernel traces and shades each ray with the platform's tracer, sky, lights and textured hit shading (`platform-transport.ts`) in place of the stand-alone transport.
 
 World positions need 32-bit floats. At 16 bits they step by 7.8 mm between 8 and 16 m from the origin, which moves surfaces across the probes' cells.
 
@@ -85,7 +85,7 @@ All are optional. The defaults are the paper's (section 7), and Chandra's where 
 
 ## Memory
 
-The history is the largest part: five floats for every direction of every probe. At the default settings it is 157 MiB, above the 128 MiB a WebGPU device binds unless it was created with a higher `maxStorageBufferBindingSize`; the merged light is 43 MiB and the irradiance maps 18 MiB. At the gallery's settings (4,096 probes) the solver holds 32 MiB in all. Reducing this is a phase 2 item.
+The history is the largest part: five floats for every direction of every probe. At the default settings it is 157 MiB, in one buffer: under the 256 MiB WebGPU lets a buffer be by default, over the 128 MiB a device binds at once unless it was created with a higher `maxStorageBufferBindingSize`. On such a device the passes bind the buffer as two ranges of 79 MiB (`binSumsRanges()`; DECISIONS 2026-11-30). That costs each pass that uses the history one binding, so the fused trace-and-deposit kernel needs 9 storage buffers a stage there (10 with the second bounce), and on a device with the default 8 the technique takes the separate passes. The values are the same either way. The merged light is 43 MiB and the irradiance maps 18 MiB. At the gallery's settings (4,096 probes) the solver holds 32 MiB in all. Reducing this is a phase 2 item.
 
 ## The gallery
 

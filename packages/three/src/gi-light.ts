@@ -12,7 +12,8 @@
  * Per fragment the node calls the active technique's shading module
  * (`gi.shading`) through one `wgslFn`:
  *
- * - **Irradiance** E from `giIrradiance` goes into three's light-probe slot
+ * - **Irradiance** E from the module's irradiance entry point goes into
+ *   three's light-probe slot
  *   (`context.lightProbeIrradiance`, with `lightProbePriority`), which
  *   `LightsNode` adds to `irradiance` once after all lights. three then
  *   applies albedo / π (NOTES: `irradiance` is E). Where several probe-like
@@ -20,8 +21,8 @@
  *   wins instead of both adding up. The default priority, 1, is distinct from
  *   `LightProbeGrid`'s default 0, because ties are broken by an unreliable
  *   id order (NOTES).
- * - **Coverage** from `giCoverage` decides where the light claims that slot
- *   (coverage above 0), and drives the environment-diffuse workaround below.
+ * - **Coverage** from the module's coverage entry point decides where the
+ *   light claims that slot (coverage above 0), and drives the environment-diffuse workaround below.
  *   It costs as much as the irradiance (another pass over the probes), so it
  *   is computed only when `computeCoverage` is on; `ThreeGI` turns it off
  *   when nothing needs it (no `scene.environment` or `scene.environmentNode`,
@@ -250,6 +251,11 @@ interface LightingContext {
     threeGiCoverage?: Node<'float'>;
     /** Ours, composited builds: 1 once GI claimed the slot (another light may take it later). */
     threeGiCompositeClaimed?: Node<'float'>;
+    /**
+     * Ours, composited builds: the priority of the GI light whose claim is the latest. With two
+     * GI lights in one pass (two platforms, issue #108) that is not always the first light's.
+     */
+    threeGiCompositePriority?: Node<'float'>;
     iblIrradiance?: Node<'vec3'>;
     /**
      * Ours, per-fragment builds: the irradiance a GI light that replaces the environment's
@@ -301,8 +307,19 @@ export function physicalMultiScatterWeight(variablePrefix = 'threeGi'): { readon
 /** Lighting models whose `indirect` step is already wrapped (each material build makes its own model). */
 const patchedLightingModels = new WeakSet<object>();
 
-/** Name of the generated WGSL entry the node calls. */
-const ENTRY_NAME = 'giThreeLighting';
+/**
+ * A technique id as part of a WGSL name (`radiance-cache` becomes
+ * `radiance_cache`). The generated entries below carry it, so two
+ * techniques' entries fit in one shader (issue #108).
+ */
+function techniqueSuffix(shading: ShadingModule): string {
+    return shading.techniqueId.replace(/[^A-Za-z0-9]/g, '_');
+}
+
+/** Name of the generated WGSL entry the node calls for this module: `giThreeLighting_<technique>`. */
+export function entryName(shading: ShadingModule): string {
+    return `giThreeLighting_${techniqueSuffix(shading)}`;
+}
 
 /** WGSL type of a module parameter, as `wgslFn` parses it. */
 export function wgslParameterType(parameter: ShadingParameter): string {
@@ -322,7 +339,7 @@ export function wgslParameterType(parameter: ShadingParameter): string {
 export function entryWgsl(shading: ShadingModule): string {
     const declarations = shading.parameters.map((parameter) => `    ${parameter.name}: ${wgslParameterType(parameter)},`).join('\n');
     const resources = shading.parameters.map((parameter) => parameter.name).join(', ');
-    return /* wgsl */ `fn ${ENTRY_NAME}(
+    return /* wgsl */ `fn ${entryName(shading)}(
     position: vec3f,
     normal: vec3f,
     viewDirection: vec3f,
@@ -330,11 +347,11 @@ export function entryWgsl(shading: ShadingModule): string {
     computeCoverage: f32,
 ${declarations}
 ) -> vec4f {
-    let irradiance = giIrradiance(position, normal, viewDirection, screenUV, ${resources});
+    let irradiance = ${shading.entryPoints.irradiance}(position, normal, viewDirection, screenUV, ${resources});
     // Coverage costs another pass over the field, so it's skipped (read as 1) when nothing needs it.
     var coverage = 1.0;
     if (computeCoverage > 0.5) {
-        coverage = giCoverage(position, normal, ${resources});
+        coverage = ${shading.entryPoints.coverage}(position, normal, ${resources});
     }
     return vec4f(irradiance, coverage);
 }`;
@@ -345,8 +362,10 @@ function wrapTexture(gpuTexture: GPUTexture, parameter: TextureParameter, sample
     return wrapGpuTexture(gpuTexture, { dimension: parameter.dimension, sampleType: parameter.sampleType, filtering: sampler?.filtering, addressMode: sampler?.addressMode });
 }
 
-/** Name of the generated WGSL coverage-only entry, for composited surfaces. */
-const COVERAGE_ENTRY_NAME = 'giThreeCoverage';
+/** Name of the generated WGSL coverage-only entry, for composited surfaces: `giThreeCoverage_<technique>`. */
+function coverageEntryName(shading: ShadingModule): string {
+    return `giThreeCoverage_${techniqueSuffix(shading)}`;
+}
 
 /**
  * Coverage alone, for a composited surface (file comment): the composite
@@ -357,7 +376,7 @@ const COVERAGE_ENTRY_NAME = 'giThreeCoverage';
 export function coverageEntryWgsl(shading: ShadingModule): string {
     const declarations = shading.parameters.map((parameter) => `    ${parameter.name}: ${wgslParameterType(parameter)},`).join('\n');
     const resources = shading.parameters.map((parameter) => parameter.name).join(', ');
-    return /* wgsl */ `fn ${COVERAGE_ENTRY_NAME}(
+    return /* wgsl */ `fn ${coverageEntryName(shading)}(
     position: vec3f,
     normal: vec3f,
     computeCoverage: f32,
@@ -365,7 +384,7 @@ ${declarations}
 ) -> f32 {
     var coverage = 1.0;
     if (computeCoverage > 0.5) {
-        coverage = giCoverage(position, normal, ${resources});
+        coverage = ${shading.entryPoints.coverage}(position, normal, ${resources});
     }
     return coverage;
 }`;
@@ -374,7 +393,6 @@ ${declarations}
 type EntryFunction = ReturnType<typeof wgslFn>;
 
 interface SharedEntries {
-    readonly version: number;
     /** The module's WGSL, one node, included by every entry so a shader declares it once. */
     readonly code: ReturnType<typeof wgsl>;
     readonly entry: EntryFunction;
@@ -383,28 +401,37 @@ interface SharedEntries {
 }
 
 /**
- * One function node (and one copy of the module's WGSL) per module version,
- * shared by every GI light and the composite. Each code node is emitted once
- * per shader, so two lights with their own copies would declare the module's
- * constants and functions twice in one shader, which WGSL refuses.
+ * One function node (and one copy of the module's WGSL) per distinct module
+ * code, shared by every GI light and composite whose module publishes that
+ * code. Each code node is emitted once per shader, so two with the same WGSL
+ * would declare its constants and functions twice in one shader, which WGSL
+ * refuses.
+ *
+ * Keyed by the code (and the technique, which names the entries), not by the
+ * module object: two platforms of one technique publish the same code (the
+ * contract's rule), so their lights and composites share one declaration and
+ * differ only in the textures they pass (issue #108). Two techniques'
+ * modules get an entry each, under their own names. The map holds one item
+ * per technique and code a page ever used: a handful.
  */
-const entries = new WeakMap<ShadingModule, SharedEntries>();
+const entries = new Map<string, SharedEntries>();
 
 function sharedEntries(shading: ShadingModule): SharedEntries {
-    const cached = entries.get(shading);
-    if (cached && cached.version === shading.version) return cached;
+    const key = `${shading.techniqueId}\n${shading.code}`;
+    const cached = entries.get(key);
+    if (cached) return cached;
     const code = wgsl(shading.code);
-    const shared: SharedEntries = { version: shading.version, code, entry: wgslFn(entryWgsl(shading), [code]), coverageEntry: null };
-    entries.set(shading, shared);
+    const shared: SharedEntries = { code, entry: wgslFn(entryWgsl(shading), [code]), coverageEntry: null };
+    entries.set(key, shared);
     return shared;
 }
 
-/** The irradiance-and-coverage function of {@link entryWgsl} for this module version. */
+/** The irradiance-and-coverage function of {@link entryWgsl} for this module's code. */
 export function sharedEntry(shading: ShadingModule): EntryFunction {
     return sharedEntries(shading).entry;
 }
 
-/** The coverage-only function of {@link coverageEntryWgsl} for this module version. */
+/** The coverage-only function of {@link coverageEntryWgsl} for this module's code. */
 function sharedCoverageEntry(shading: ShadingModule): EntryFunction {
     const shared = sharedEntries(shading);
     shared.coverageEntry ??= wgslFn(coverageEntryWgsl(shading), [shared.code]);
@@ -537,7 +564,9 @@ class GILightNode extends AnalyticLightNode<GILight> {
         context.lightProbeIrradiance ||= vec3().toVar('lightProbeIrradiance');
         context.lightProbePriority ||= INFINITY.negate().toVar('lightProbePriority');
         // TSL variable names share the shader's namespace with the module's WGSL, whose
-        // names start with gi/ddgi (platform rule), so ours start with `threeGi`.
+        // names start with the technique's prefix (platform rule), so ours start with `threeGi`.
+        // The slot's variables are shared by the build; each light's own (its lighting, its
+        // coverage) are unnamed, so three numbers them and two GI lights don't meet.
         context.threeGiCoverage ||= float(0).toVar('threeGiCoverage');
 
         if (compositeTakesGI(builder)) {
@@ -565,7 +594,7 @@ class GILightNode extends AnalyticLightNode<GILight> {
                 computeCoverage: this.computeCoverageUniform,
                 ...built.resources(),
             }) as unknown as Node<'vec4'>
-        ).toVar('threeGiLighting');
+        ).toVar();
         const coverage = lighting.w;
         const claims = this.priorityUniform
             .greaterThanEqual(context.lightProbePriority!)
@@ -599,20 +628,22 @@ class GILightNode extends AnalyticLightNode<GILight> {
                 computeCoverage: this.computeCoverageUniform,
                 ...built.resources(),
             }) as unknown as Node<'float'>
-        ).toVar('threeGiCompositeCoverage');
+        ).toVar();
         const claims = this.priorityUniform
             .greaterThanEqual(context.lightProbePriority!)
             .and(coverage.greaterThan(0))
             .and(this.intensityUniform.greaterThan(0));
 
         context.threeGiCompositeClaimed ||= float(0).toVar('threeGiCompositeClaimed');
+        context.threeGiCompositePriority ||= float(0).toVar('threeGiCompositePriority');
         If(claims, () => {
             context.lightProbeIrradiance!.assign(vec3(0));
             context.lightProbePriority!.assign(this.priorityUniform);
             context.threeGiCompositeClaimed!.assign(1);
+            context.threeGiCompositePriority!.assign(this.priorityUniform);
             if (light.replaceEnvironmentDiffuse) context.threeGiCoverage!.assign(coverage.mul(this.intensityUniform.saturate()));
         });
-        recordCompositeWinner(context, this.priorityUniform);
+        recordCompositeWinner(context);
     }
 }
 
@@ -624,7 +655,7 @@ const winnerRecordingModels = new WeakSet<object>();
  * light has had its turn at the probe slot, to write {@link GI_COMPOSITE_WON}
  * (file comment). Once per lighting model.
  */
-function recordCompositeWinner(context: LightingContext, priority: Node<'float'>): void {
+function recordCompositeWinner(context: LightingContext): void {
     const model = context.lightingModel;
     if (!model || winnerRecordingModels.has(model)) return;
     winnerRecordingModels.add(model);
@@ -632,10 +663,11 @@ function recordCompositeWinner(context: LightingContext, priority: Node<'float'>
     model.indirect = (builder: NodeBuilder) => {
         const current = builder.context as unknown as LightingContext;
         const claimed = current.threeGiCompositeClaimed;
+        const priority = current.threeGiCompositePriority;
         const slot = current.lightProbeIrradiance;
         const slotPriority = current.lightProbePriority;
-        if (claimed && slot && slotPriority) {
-            // Still GI's claim: GI's priority and GI's zero. A light that took the slot after GI changed one of them.
+        if (claimed && priority && slot && slotPriority) {
+            // Still a GI light's claim: the latest GI claimant's priority and GI's zero. A light that took the slot after GI changed one of them.
             const stillGi = claimed.greaterThan(0.5).and(slotPriority.equal(priority)).and(slot.dot(slot).equal(0));
             GI_COMPOSITE_WON.assign(select(stillGi, float(1), float(0)));
         }
