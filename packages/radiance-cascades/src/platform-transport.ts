@@ -43,7 +43,7 @@ import type { ComputeKernel } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { LINEAR_WORKGROUP_SIZE, linearDispatch, SPLIT_RC_LINEAR_DISPATCH_WGSL } from './dispatch.ts';
 import { LANE_BYTES, SPLIT_RC_RESULT_WGSL, type SplitRcRayJob, type SplitRcTransport } from './transport.ts';
 import { wgslFloat } from './wgsl/math.ts';
-import { SPLIT_RC_FRAME_WGSL } from './wgsl/probes.ts';
+import { FRAME_BYTES, SPLIT_RC_FRAME_WGSL } from './wgsl/probes.ts';
 import { RAY_BYTES, SPLIT_RC_RAY_WGSL } from './wgsl/rays.ts';
 import { GPU_SHADER_STAGE } from './gpu-constants.ts';
 
@@ -57,7 +57,7 @@ const TRACE_GROUP: GPUBindGroupLayoutDescriptor = {
     entries: [
         { binding: TRACE_BINDING.rays, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: TRACE_BINDING.lanes, visibility: COMPUTE, buffer: { type: 'storage' } },
-        { binding: TRACE_BINDING.frame, visibility: COMPUTE, buffer: { type: 'uniform' } },
+        { binding: TRACE_BINDING.frame, visibility: COMPUTE, buffer: { type: 'uniform', minBindingSize: FRAME_BYTES } },
     ],
 };
 

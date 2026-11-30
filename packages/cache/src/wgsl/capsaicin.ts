@@ -206,7 +206,10 @@ fn rcMapToHemiOctahedron(samples: vec2f) -> vec3f {
 fn rcMapToHemiOctahedronInverse(direction: vec3f) -> vec2f {
     // Modified version of "Fast Equal-Area Mapping of the (Hemi)Sphere using SIMD" (Clarberg).
     let absDirection = abs(direction);
-    let radius = sqrt(1.0 - absDirection.z);
+    // Clamped (register D45): a unit direction read back from halves can be a little longer than
+    // 1 where the GPU rounds halves to nearest (Apple, about 3e-4), so a ray along the normal
+    // has z > 1 in its own probe frame. Unclamped the root is NaN and the ray lands in cell 0.
+    let radius = sqrt(max(1.0 - absDirection.z, 0.0));
     let a = max(absDirection.x, absDirection.y);
     var b = min(absDirection.x, absDirection.y);
     b = select(b / a, 0.0, a == 0.0);

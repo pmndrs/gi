@@ -31,11 +31,36 @@ export const MAX_TABLE_STEPS = 64;
 /** Threads a workgroup of the rebuild passes. */
 export const PROBE_WORKGROUP_SIZE = 64;
 
-/** Bytes of the frame constants (`SplitRcFrame`). */
-export const FRAME_BYTES = 32;
+/**
+ * The most boxes of scene changes one frame's constants hold
+ * (`SplitRcFrame.changeBoxes`). A frame with more is merged down to this
+ * many on the CPU (`fitChangeBoxes()` in `probes.ts`).
+ */
+export const SPLIT_RC_MAX_CHANGE_BOXES = 8;
 
-/** Byte offsets of `SplitRcFrame`'s fields. `normalEncoding` sits in what was the struct's padding, so the size stays 32. */
-export const FRAME_OFFSET = { camera: 0, frame: 12, jitter: 16, normalEncoding: 24 } as const;
+/**
+ * Bytes of a box of `SplitRcFrame.changeBoxes` (`SplitRcChangeBox`): two
+ * vec3f, each aligned to 16 bytes in WGSL, so 32 bytes, a multiple of 16 as
+ * an array in a uniform needs.
+ */
+export const CHANGE_BOX_BYTES = 32;
+
+/** Byte offsets of a `SplitRcChangeBox`'s corners within the box. */
+export const CHANGE_BOX_OFFSET = { min: 0, max: 16 } as const;
+
+/**
+ * Byte offsets of `SplitRcFrame`'s fields, by WGSL's uniform layout rules.
+ * `normalEncoding` and `changeCount` sit in what was the 32-byte struct's
+ * padding. `changeEverywhere` starts the next 16 bytes, and the boxes, an
+ * array of 16-byte-aligned structs, start at the 16 after it.
+ */
+export const FRAME_OFFSET = { camera: 0, frame: 12, jitter: 16, normalEncoding: 24, changeCount: 28, changeEverywhere: 32, changeBoxes: 48 } as const;
+
+/**
+ * Bytes of the frame constants (`SplitRcFrame`): 304. The buffer's size and
+ * every layout's `minBindingSize` for it follow from this.
+ */
+export const FRAME_BYTES = FRAME_OFFSET.changeBoxes + SPLIT_RC_MAX_CHANGE_BOXES * CHANGE_BOX_BYTES;
 
 /**
  * How the screen's normals are stored, as `SplitRcFrame.normalEncoding`
@@ -46,6 +71,15 @@ export const NORMAL_ENCODING = { snormFloat: 0, unorm: 1 } as const;
 
 /** What changes every frame, as WGSL: the probe storage binds it, and so does the platform's transport (`platform-transport.ts`). */
 export const SPLIT_RC_FRAME_WGSL = /* wgsl */ `
+// The most boxes of scene changes a frame holds (SPLIT_RC_MAX_CHANGE_BOXES in wgsl/probes.ts).
+const SPLIT_RC_MAX_CHANGE_BOXES = ${SPLIT_RC_MAX_CHANGE_BOXES}u;
+
+// A box where the scene changed, in world space.
+struct SplitRcChangeBox {
+    min: vec3f,
+    max: vec3f,
+}
+
 struct SplitRcFrame {
     // World position of the camera: the centre of the levels of detail.
     camera: vec3f,
@@ -56,6 +90,13 @@ struct SplitRcFrame {
     jitter: vec2f,
     // How the screen's normals are stored: SPLIT_RC_NORMALS_SNORM_FLOAT or SPLIT_RC_NORMALS_UNORM.
     normalEncoding: u32,
+    // The frame's scene changes, for the history's response to them (changeKeptRays in history.ts):
+    // how many of changeBoxes hold a box, and 1 for a change with no bounds (the sun, the sky), which
+    // every direction counts as crossing. Both 0 in a frame without changes, and always with the
+    // response off.
+    changeCount: u32,
+    changeEverywhere: u32,
+    changeBoxes: array<SplitRcChangeBox, SPLIT_RC_MAX_CHANGE_BOXES>,
 }
 
 // Normals stored as signed floats, used as they are.
@@ -268,6 +309,12 @@ const SPLIT_RC_MAX_TABLE_STEPS = ${MAX_TABLE_STEPS}u;
 // written with atomicLoad and atomicStore: WGSL's atomics are relaxed, so they promise no ordering a
 // plain load and store did not.
 @group(${group}) @binding(${PROBE_GROUP_BINDING.storage}) var<storage, read_write> splitRcStorage: array<atomic<u32>>;
+
+// Whether the frame brings scene changes (SplitRcFrame.changeCount and changeEverywhere). The same
+// for every thread of a pass.
+fn splitRcFrameHasChanges() -> bool {
+    return splitRcFrame.changeCount > 0u || splitRcFrame.changeEverywhere != 0u;
+}
 
 // The first entry of a cascade's table, this frame's or last frame's.
 fn splitRcTableBase(cascade: u32, lastFrame: bool) -> u32 {

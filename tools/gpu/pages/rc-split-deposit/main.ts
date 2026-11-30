@@ -44,16 +44,39 @@
  * 7. Passes with more threads than one row of workgroups: every thread gets
  *    its own number. The deposit passes only need rows beyond 4 million
  *    threads, so this scene asks for rows of 7 workgroups.
+ * 8. The response to scene changes (`changeKeptRays`, SRC.5g): the room's
+ *    history built over eight frames, then a frame with two boxes (one that
+ *    some directions of some probes cross and others miss, one around a
+ *    first-cascade probe), a frame with a change that has no bounds, and a
+ *    still frame. Every stored sum must be the CPU's rule: aged, then
+ *    shortened to the kept rays where the direction's span crosses a change
+ *    (`spanCrossesChanges()` and `shortenBin()` in `history.ts`). The same
+ *    frames with the response off must leave the history as ageing alone
+ *    does. A direction within a rounding step of a cone's or an interval's
+ *    edge (a float-rounding tie, not where the rays start, which the test
+ *    takes in) could go either way on the GPU, and is left out and counted.
  *
  * Correctness only, nothing timed.
  * `pnpm test:gpu --filter rc-split-deposit`
  */
 
-import { cascadeOfDistance, intervalEnds, keyOf, levelsOf, parentCell, surfaceCell } from '../../../../packages/radiance-cascades/src/cells.ts';
+import { cascadeOfDistance, intervalEnds, keyOf, levelsOf, parentCell, probePosition, surfaceCell } from '../../../../packages/radiance-cascades/src/cells.ts';
 import { binSumsBytes, SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
-import { binOf, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import { binDirection, binOf, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
 import { LINEAR_WORKGROUP_SIZE, linearDispatch, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../../../../packages/radiance-cascades/src/dispatch.ts';
-import { ageBin, ageRaysSeen, type SplitRcHistorySettings } from '../../../../packages/radiance-cascades/src/history.ts';
+import {
+    ageBin,
+    ageRaysSeen,
+    cascadeInterval,
+    coneHalfAngle,
+    NO_SPLIT_RC_CHANGES,
+    probeOriginSpread,
+    shortenBin,
+    spanCrossesChanges,
+    type DirectionSpan,
+    type SplitRcChanges,
+    type SplitRcHistorySettings,
+} from '../../../../packages/radiance-cascades/src/history.ts';
 import { splitRcLayout } from '../../../../packages/radiance-cascades/src/layout.ts';
 import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
 import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
@@ -121,12 +144,12 @@ const resultFloats = RESULT_BYTES / 4;
  * rays, ages the history and deposits the rays, then reads everything back.
  * Directions are read from cascade `fromCascade` on.
  */
-async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], camera: Vec3, rule: FixtureRule, fromCascade = 0): Promise<FrameState> {
+async function runFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[], camera: Vec3, rule: FixtureRule, fromCascade = 0, changes: SplitRcChanges = NO_SPLIT_RC_CHANGES): Promise<FrameState> {
     const { device, store, rays, deposits, fixture } = rig;
     screen.write(pixels);
     fixture.set(rule);
     const encoder = device.createCommandEncoder();
-    store.rebuild(encoder, screen.screen, camera);
+    store.rebuild(encoder, screen.screen, camera, undefined, undefined, changes);
     rays.generate(encoder, screen.screen);
     deposits.startFrame(encoder);
     fixture.beginFrame();
@@ -212,6 +235,34 @@ interface FrameStats {
     binsAtTheHeldLimit: number;
     /** The most rays one direction got this frame. */
     mostRaysInABin: number;
+    /** Directions of probes with history whose span crosses the frame's changes, and those that miss them. */
+    crossedBins: number;
+    missedBins: number;
+    /** Of the crossed, those the response shortened (more rays than kept), and of those, the held ones. */
+    shortenedBins: number;
+    shortenedHeldBins: number;
+    /** Directions left out because the GPU's 32-bit test could go either way (`CHANGE_ANGLE_MARGIN`). */
+    changeEdgeBins: number;
+    /** Probes with history whose every direction crosses a change in a frame without the "everywhere" flag: a box around them. */
+    probesInsideAChange: number;
+}
+
+/**
+ * Within these of a cone's edge (radians) or an interval's end (a share of
+ * it), a direction's crossing could come out either way on the GPU, which
+ * works in 32-bit floats and compares cosines where the CPU compares angles.
+ * Only rounding ties: where the rays start is already in the test itself
+ * (`originSpread`), so no direction is left out for that.
+ */
+const CHANGE_ANGLE_MARGIN = 1e-4;
+const CHANGE_DISTANCE_MARGIN = 1e-4;
+
+/** Whether a direction's span crosses the frame's changes, or 'either' within the margins of an edge. */
+function changeCrossing(span: DirectionSpan, changes: SplitRcChanges): 'crosses' | 'misses' | 'either' {
+    const narrow = { ...span, halfAngle: span.halfAngle - CHANGE_ANGLE_MARGIN, near: span.near * (1 + CHANGE_DISTANCE_MARGIN), far: span.far * (1 - CHANGE_DISTANCE_MARGIN) };
+    const wide = { ...span, halfAngle: span.halfAngle + CHANGE_ANGLE_MARGIN, near: span.near * (1 - CHANGE_DISTANCE_MARGIN), far: span.far * (1 + CHANGE_DISTANCE_MARGIN) };
+    if (spanCrossesChanges(narrow, changes)) return 'crosses';
+    return spanCrossesChanges(wide, changes) ? 'either' : 'misses';
 }
 
 /** Floats of what the frame's rays add to a direction, in the order of `SplitRcBinSums`. */
@@ -221,9 +272,19 @@ const ADDED_RADIANCE = BIN_SUMS_FLOAT.radiance;
 
 /**
  * Checks a frame against the CPU functions (see the top of the file).
- * `previous` is the frame before, or null for a first frame.
+ * `previous` is the frame before, or null for a first frame. `changes` are
+ * the scene changes the frame was given.
  */
-function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly Pixel[], camera: Vec3, state: FrameState, previous: FrameState | null): FrameStats {
+function checkFrame(
+    what: string,
+    rig: Rig,
+    screen: TestScreen,
+    pixels: readonly Pixel[],
+    camera: Vec3,
+    state: FrameState,
+    previous: FrameState | null,
+    changes: SplitRcChanges = NO_SPLIT_RC_CHANGES,
+): FrameStats {
     const { settings, layout } = rig.store;
     const { history } = rig.deposits;
     const frameNumber = state.probes.frame;
@@ -251,7 +312,16 @@ function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly
         shrunkBins: 0,
         binsAtTheHeldLimit: 0,
         mostRaysInABin: 0,
+        crossedBins: 0,
+        missedBins: 0,
+        shortenedBins: 0,
+        shortenedHeldBins: 0,
+        changeEdgeBins: 0,
+        probesInsideAChange: 0,
     };
+    const hasChanges = changes.everywhere || changes.boxes.length > 0;
+    // Null when the solver does not respond to changes: then the changes must change nothing.
+    const keptRays = history.changeKeptRays;
 
     // ---- what the frame's rays should add ----
     const added = new Float64Array(binCount * sumFloats);
@@ -340,6 +410,17 @@ function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly
 
             const firstOfProbe = binOffset + slot * bins - firstBin;
             if (firstOfProbe < 0) continue;
+            // The frame's changes as this probe sees them: only a probe with history has any to shorten.
+            const { theta } = layout.cascades[cascade];
+            const probeSpan = alive && !isNew && hasChanges
+                ? {
+                      probe: probePosition(settings, record.cell, record.level, cascade),
+                      originSpread: probeOriginSpread(settings, record.level, cascade),
+                      halfAngle: coneHalfAngle(bins),
+                      ...cascadeInterval(settings, record.level, cascade),
+                  }
+                : null;
+            let crossedOfProbe = 0;
             for (let bin = firstOfProbe; bin < firstOfProbe + bins; bin++) {
                 const base = bin * sumFloats;
                 stats.mostRaysInABin = Math.max(stats.mostRaysInABin, added[base + ADDED_RAYS]);
@@ -350,8 +431,18 @@ function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly
                     }
                     continue;
                 }
+                const crossing = probeSpan ? changeCrossing({ ...probeSpan, direction: binDirection(bin - firstOfProbe, theta) }, changes) : 'misses';
+                if (crossing === 'crosses') crossedOfProbe += 1;
+                if (probeSpan) {
+                    if (crossing === 'crosses') stats.crossedBins += 1;
+                    else if (crossing === 'misses') stats.missedBins += 1;
+                }
                 if (uncertain[bin]) {
                     stats.uncertainBins += 1;
+                    continue;
+                }
+                if (crossing === 'either') {
+                    stats.changeEdgeBins += 1;
                     continue;
                 }
                 stats.binsCompared += 1;
@@ -366,7 +457,15 @@ function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly
                 if (before && before.rays > history.heldRays) stats.shrunkBins += 1;
                 else if (before && before.rays > 0) stats.heldBins += 1;
                 if (before && before.rays === history.heldRays) stats.binsAtTheHeldLimit += 1;
-                const aged = ageBin(before, history);
+                let aged = ageBin(before, history);
+                // Aged first, then shortened where the direction crosses a change (shortenBin() in history.ts).
+                if (crossing === 'crosses' && keptRays !== null && before) {
+                    if (aged.rays > keptRays) {
+                        stats.shortenedBins += 1;
+                        if (before.rays <= history.heldRays) stats.shortenedHeldBins += 1;
+                    }
+                    aged = shortenBin(aged, keptRays);
+                }
                 const cpu = [
                     aged.radiance[0] + added[base + ADDED_RADIANCE],
                     aged.radiance[1] + added[base + ADDED_RADIANCE + 1],
@@ -378,14 +477,16 @@ function checkFrame(what: string, rig: Rig, screen: TestScreen, pixels: readonly
                 const exact = (float: number) => isNew && (float === BIN_SUMS_FLOAT.passed || float === BIN_SUMS_FLOAT.rays);
                 [BIN_SUMS_FLOAT.radiance, BIN_SUMS_FLOAT.radiance + 1, BIN_SUMS_FLOAT.radiance + 2, BIN_SUMS_FLOAT.passed, BIN_SUMS_FLOAT.rays].forEach((float, index) => {
                     const gpu = state.binSums[base + float];
-                    wrong.expect(exact(float) ? gpu === cpu[index] : isClose(gpu, cpu[index]), () => `cascade ${cascade}, slot ${slot}, direction ${bin - firstOfProbe}, float ${float} of the sums: ${gpu}, CPU ${cpu[index]} (new: ${isNew}, rays before: ${before?.rays})`);
+                    wrong.expect(exact(float) ? gpu === cpu[index] : isClose(gpu, cpu[index]), () => `cascade ${cascade}, slot ${slot}, direction ${bin - firstOfProbe}, float ${float} of the sums: ${gpu}, CPU ${cpu[index]} (new: ${isNew}, rays before: ${before?.rays}, ${crossing} a change)`);
                 });
             }
+            if (probeSpan && !changes.everywhere && crossedOfProbe === bins) stats.probesInsideAChange += 1;
         }
     }
     wrong.assertNone(`${what}: the sums after the frame`);
     // The skipped directions must stay a small share, or the checks above cover little.
     assert(stats.uncertainBins < Math.max(binCount * 0.01, 1), `${what}: ${stats.uncertainBins} of ${binCount} directions left out as too close to a bin's edge`);
+    assert(stats.changeEdgeBins < Math.max(binCount * 0.01, 1), `${what}: ${stats.changeEdgeBins} of ${binCount} directions left out as too close to the edge of a change`);
     return stats;
 }
 
@@ -412,6 +513,12 @@ function addStats(total: FrameStats | null, frame: FrameStats): FrameStats {
         shrunkBins: total.shrunkBins + frame.shrunkBins,
         binsAtTheHeldLimit: total.binsAtTheHeldLimit + frame.binsAtTheHeldLimit,
         mostRaysInABin: Math.max(total.mostRaysInABin, frame.mostRaysInABin),
+        crossedBins: total.crossedBins + frame.crossedBins,
+        missedBins: total.missedBins + frame.missedBins,
+        shortenedBins: total.shortenedBins + frame.shortenedBins,
+        shortenedHeldBins: total.shortenedHeldBins + frame.shortenedHeldBins,
+        changeEdgeBins: total.changeEdgeBins + frame.changeEdgeBins,
+        probesInsideAChange: total.probesInsideAChange + frame.probesInsideAChange,
     };
 }
 
@@ -926,6 +1033,85 @@ async function defaultSizeChecks() {
 }
 
 // ---------------------------------------------------------------------------
+// Scene 8: the response to scene changes
+// ---------------------------------------------------------------------------
+
+/** The rays' worth of history a crossed direction keeps in this scene: the design's start. */
+const CHANGE_KEPT_RAYS = 1;
+
+/** A box of half-size `half` around `centre`. */
+function boxAround(centre: Vec3, half: number): { min: Vec3; max: Vec3 } {
+    return { min: asFloats([centre[0] - half, centre[1] - half, centre[2] - half]), max: asFloats([centre[0] + half, centre[1] + half, centre[2] + half]) };
+}
+
+/**
+ * The room's history over eight still frames, then the frames with changes,
+ * on a solver that responds to them and on one that does not (see the top
+ * of the file).
+ */
+async function changeChecks(device: GPUDevice) {
+    const runs: Record<string, unknown> = {};
+    for (const responds of [true, false]) {
+        const rig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 1024 }, 1, responds ? { changeKeptRays: CHANGE_KEPT_RAYS } : {});
+        const screen = new TestScreen(device, 96, 64);
+        const name = responds ? 'responding' : 'not responding';
+        try {
+            const { settings } = rig.store;
+            const anchor: Vec3 = [400.3, 0, -212.9];
+            const camera = asFloats([anchor[0], 0.9, anchor[2]]);
+            const pixels = seenFrom(settings, roomSurfaces(anchor, screen.width, screen.height), camera);
+            // Half a metre to the camera's side, at its height: seen by some directions of some probes.
+            const sideBox = boxAround(asFloats([anchor[0] + 0.5, 0.9, anchor[2] + 0.2]), 0.25);
+            let previous: FrameState | null = null;
+            const perFrame: Record<string, unknown>[] = [];
+            let changeFrame: FrameStats | null = null;
+            let everywhereFrame: FrameStats | null = null;
+            // Eight still frames first, so that many directions hold more rays than are kept.
+            const frames = [...new Array<'still'>(8).fill('still'), 'boxes', 'everywhere', 'still'] as const;
+            for (const [index, kind] of frames.entries()) {
+                let changes: SplitRcChanges = NO_SPLIT_RC_CHANGES;
+                if (kind === 'boxes') {
+                    // A small box around a first-cascade probe that lived last frame and lives on (the camera stays).
+                    assert(previous, 'the box frame needs a frame before it');
+                    const firstCascade = previous.probes.cascades[0];
+                    let around: Vec3 | null = null;
+                    for (let slot = 0; slot < rig.store.layout.cascades[0].capacity && !around; slot++) {
+                        const record = firstCascade.record(slot);
+                        if (record.alive === previous.probes.frame) around = probePosition(settings, record.cell, record.level, 0);
+                    }
+                    assert(around, 'no first-cascade probe to put a box around');
+                    // Off the probe's centre, but with the centre inside.
+                    const probeBox = boxAround(asFloats([around[0] + 0.01, around[1] - 0.005, around[2]]), 0.03);
+                    changes = { boxes: [sideBox, probeBox], everywhere: false };
+                } else if (kind === 'everywhere') {
+                    changes = { boxes: [], everywhere: true };
+                }
+                const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 300 + index }, 0, changes);
+                const stats = checkFrame(`changes, ${name}, frame ${index + 1} (${kind})`, rig, screen, pixels, camera, state, previous, changes);
+                previous = state;
+                if (kind === 'boxes') changeFrame = stats;
+                if (kind === 'everywhere') everywhereFrame = stats;
+                if (kind !== 'still') perFrame.push({ kind, crossed: stats.crossedBins, missed: stats.missedBins, shortened: stats.shortenedBins, shortenedHeld: stats.shortenedHeldBins, edge: stats.changeEdgeBins, probesInside: stats.probesInsideAChange, compared: stats.binsCompared });
+            }
+            assert(changeFrame && everywhereFrame, 'the change frames did not run');
+            // The scene must reach every case the check is there for, whether or not the solver responds.
+            assert(changeFrame.crossedBins > 0 && changeFrame.missedBins > 0, `${name}: the boxes should cross some directions and miss others: ${changeFrame.crossedBins} crossed, ${changeFrame.missedBins} missed`);
+            assert(changeFrame.probesInsideAChange > 0, `${name}: no probe had every direction crossing the box around it`);
+            assert(everywhereFrame.missedBins === 0 && everywhereFrame.crossedBins > 0, `${name}: a change with no bounds should cross every direction: ${everywhereFrame.crossedBins} crossed, ${everywhereFrame.missedBins} missed`);
+            if (responds) {
+                assert(changeFrame.shortenedBins > 0 && everywhereFrame.shortenedBins > 0, `${name}: nothing was shortened: ${changeFrame.shortenedBins} and ${everywhereFrame.shortenedBins}`);
+                assert(changeFrame.shortenedHeldBins + everywhereFrame.shortenedHeldBins > 0, `${name}: no held direction was shortened`);
+            }
+            runs[name] = { keptRays: rig.deposits.history.changeKeptRays, frames: perFrame };
+        } finally {
+            screen.destroy();
+            disposeRig(rig);
+        }
+    }
+    return runs;
+}
+
+// ---------------------------------------------------------------------------
 // Scene 7: threads numbered across rows of workgroups
 // ---------------------------------------------------------------------------
 
@@ -1019,5 +1205,6 @@ await runGpuTest(async ({ device }) => {
     const resize = await resizeChecks(device);
     const defaultSize = await defaultSizeChecks();
     const dispatch = await dispatchChecks(device);
-    return { room, roomEveryThirdPixel, rule, flood, fullPools, resize, defaultSize, dispatch, floatTolerance: FLOAT_TOLERANCE, binMargin: BIN_MARGIN };
+    const changes = await changeChecks(device);
+    return { room, roomEveryThirdPixel, rule, flood, fullPools, resize, defaultSize, dispatch, changes, floatTolerance: FLOAT_TOLERANCE, binMargin: BIN_MARGIN, changeMargins: { angle: CHANGE_ANGLE_MARGIN, distance: CHANGE_DISTANCE_MARGIN } };
 });

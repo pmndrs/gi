@@ -26,7 +26,7 @@ import { nextFrame, type LoadedScene, type LoadProgress } from './scene/load-sce
 import { PROBE_STATE_LABELS } from './ddgi/library';
 import { halfwaySamples, historyColor, HISTORY_COLORS } from './ddgi/history-colors';
 import { PROBE_STATE_COLORS } from './ddgi/probe-spheres';
-import { DdgiStatsText, splitRcStatsLines, StatsOverlay, type SplitRcFrameStats } from './stats';
+import { DdgiStatsText, SplitRcStatsText, StatsOverlay } from './stats';
 import { WHITE_WEIGHT, type DdgiViewerSettings, type GroupWeight, type LightGroupCount } from './techniques/ddgi-technique';
 import { DEFAULT_LPG_SETTINGS } from './techniques/light-probe-grid-technique';
 import { DEFAULT_VXGI_SETTINGS } from './techniques/vxgi-technique';
@@ -165,7 +165,9 @@ export class ViewerApp {
     private stats!: StatsOverlay;
     private readonly ddgiStats = new DdgiStatsText();
     /** Split RC's latest numbers for the stats box, while it is on screen with GI; null otherwise. */
-    private splitRcStats: SplitRcFrameStats | null = null;
+    private readonly splitRcStats = new SplitRcStatsText();
+    /** The settings object of the technique the averages are of: a new technique has a new one. */
+    private splitRcStatsSettings: object | null = null;
 
     private url: ViewerUrlState = { ...DEFAULT_URL_STATE };
     private manifest: SceneManifest | null = null;
@@ -233,7 +235,7 @@ export class ViewerApp {
             this.rig.onPoseChanged(() => this.onCameraMoved());
             // Each GPU sample is one whole frame (see updateTimestamps); the overlay smooths them.
             this.stats = new StatsOverlay(document.body, 'GPU per frame, averaged over recent frames:');
-            this.stats.setExtraLines(() => [...this.ddgiStats.lines(), ...splitRcStatsLines(this.splitRcStats)]);
+            this.stats.setExtraLines(() => [...this.ddgiStats.lines(), ...this.splitRcStats.lines()]);
             this.lightingControls = new LightingControls(this.lightingHandlers());
             this.scenarioControls = new ScenarioControls(this.scenarioHandlers());
             this.rcCompare = new RcCompareControls({
@@ -943,7 +945,12 @@ export class ViewerApp {
     private updateSplitRcStats(): void {
         const splitRc = this.core.splitRc;
         const shown = splitRc !== null && this.core.activeTechniques().includes(splitRc) && this.url.gi !== 'off';
-        this.splitRcStats = shown && this.statsVisible ? splitRc.statsSnapshot() : null;
+        const snapshot = shown && this.statsVisible ? splitRc.statsSnapshot() : null;
+        // A snapshot from a technique made anew (new settings) starts the averages over.
+        if (snapshot && snapshot.settings !== this.splitRcStatsSettings) this.splitRcStats.reset();
+        this.splitRcStatsSettings = snapshot?.settings ?? null;
+        if (snapshot) this.splitRcStats.add(snapshot);
+        else this.splitRcStats.reset();
     }
 
     /**
