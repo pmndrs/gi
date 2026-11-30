@@ -63,18 +63,27 @@
  *      platform's per-fragment image.
  *    The two platforms' own images must differ by more than the bar, or
  *    neither check says which platform a pixel read.
+ * 7. **A blended card that writes no depth** (issue #38: what GLTFLoader
+ *    makes of a glTF BLEND material), on `cornell-box-point`: a card at
+ *    opacity 0.4 with `depthWrite` off, tilted 45 degrees, in front of the
+ *    back wall. The depth target keeps the wall, so the composite lights the
+ *    wall's share of the pixel (0.6 of its weight) and must light it with the
+ *    wall's normal, not the card's. On the card's pixels the composite's
+ *    image must match the per-fragment image at the same bar.
  */
 
 import {
     AnalyticLightNode,
     Color,
     DataTexture,
+    DoubleSide,
     EquirectangularReflectionMapping,
     FloatType,
     Light,
     Mesh,
     MeshStandardMaterial,
     NodeUpdateType,
+    PlaneGeometry,
     RGBAFormat,
     Scene,
     SphereGeometry,
@@ -407,6 +416,29 @@ async function outsideVolumeCheck(context: ThreePageContext): Promise<{ match: M
     return { match: stats, report };
 }
 
+/** Case 7 (file comment): the composite behind a blended card that writes no depth, against GI per fragment. */
+async function noDepthCardCheck(context: ThreePageContext): Promise<MatchStatistics> {
+    const scene = await loadCompositeScene(context.device, 'cornell-box-point', { ...SHOT_SIZE, giFrames: GI_FRAMES, probesPerFrame: PROBES_PER_FRAME, log: context.log });
+    // As GLTFLoader sets a BLEND material up: transparent, no depth write. Tilted, so its normal is far from the back wall's.
+    const card = new Mesh(new PlaneGeometry(2.6, 2.6), new MeshStandardMaterial({ color: 0xbfbfbf, roughness: 0.7, transparent: true, opacity: 0.4, depthWrite: false, side: DoubleSide }));
+    card.name = 'blended card, no depth write';
+    card.position.set(2.78, 2.6, 2.2);
+    card.rotation.x = -Math.PI / 4;
+    card.userData.giContributes = false;
+    scene.scene.add(card);
+    const routes = new CompositeRoutes(scene);
+    const reader = new HdrReader(context.renderer, SHOT_SIZE.width, SHOT_SIZE.height);
+    await compileRoutes(context, routes);
+    const images = await takeImages(scene, routes, reader);
+    const mask = await coveredBy(card, routes, reader, images.perFragment);
+    const stats = matchStatistics(images.perFragment, images.composite, images.giOff, mask);
+    context.log(formatMatch('the pixels of a blended card that writes no depth (opacity 0.4, tilted 45 degrees)', stats));
+    reader.dispose();
+    scene.threeGI.dispose();
+    scene.platform.dispose();
+    return stats;
+}
+
 interface RenderTimeReport {
     readonly renderTimeAgainstExplicit: MatchStatistics;
     readonly renderTimeAgainstExplicitOneFrameBehind: MatchStatistics;
@@ -615,6 +647,8 @@ await runThreePage(
         matches.environmentNode = outsideVolume.match;
         data.match = matches;
         data.outsideVolume = outsideVolume.report;
+        const noDepthCard = await noDepthCardCheck(context);
+        data.noDepthCard = noDepthCard;
         data.renderTimeUpdate = await renderTimeCheck(context);
         const twoPlatforms = await twoPlatformsCheck(context);
         data.twoPlatforms = twoPlatforms;
@@ -641,6 +675,10 @@ await runThreePage(
             assert(sphere.meanRelative <= MEAN_BAR, `the sphere outside the volume, ${name}: GI changes it by a mean of ${(sphere.meanRelative * 100).toFixed(3)}% > ${MEAN_BAR * 100}% (the environment's diffuse light must stay)`);
             assert(sphere.p95Relative <= P95_BAR, `the sphere outside the volume, ${name}: p95 ${(sphere.p95Relative * 100).toFixed(3)}% > ${P95_BAR * 100}%`);
         }
+        assert(noDepthCard.pixels > 10000, `the blended card covers only ${noDepthCard.pixels} pixels`);
+        assert(Math.abs(noDepthCard.giShare) > 0.05, `the blended card's pixels: GI changes the light by only ${(noDepthCard.giShare * 100).toFixed(2)}%`);
+        assert(noDepthCard.meanRelative <= MEAN_BAR, `behind a blended card that writes no depth: composite against per fragment, mean ${(noDepthCard.meanRelative * 100).toFixed(3)}% > ${MEAN_BAR * 100}%`);
+        assert(noDepthCard.p95Relative <= P95_BAR, `behind a blended card that writes no depth: composite against per fragment, p95 ${(noDepthCard.p95Relative * 100).toFixed(3)}% > ${P95_BAR * 100}%`);
         const transparent = data.transparent as TransparentReport;
         assert(transparent.opaqueSphere.pixels > 1000, 'the opacity-1 sphere covers too few pixels');
         assert(transparent.opaqueSphere.meanRelative <= MEAN_BAR && transparent.opaqueSphere.p95Relative <= P95_BAR, 'the opacity-1 transparent sphere differs from its per-fragment image');
