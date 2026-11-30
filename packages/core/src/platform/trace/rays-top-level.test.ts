@@ -1,38 +1,23 @@
 /**
- * The GPU top level's CPU side (B1a): shape builds, what gets written where,
- * and when a new shape is asked for. The fake device runs no compute, so the
- * refit itself is checked on real GPUs (tools/gpu/pages/tlas-oracle).
+ * The rays backend's top level since the sibling migration's step D: the
+ * scene copy is the instance source of `@pmndrs/bvh`'s `SceneTrees`, whose
+ * GPU top level is refit from the scene copy's own table (ray-queries.ts,
+ * `INSTANCE_SOURCE_WGSL`), with the CPU top level as the fallback without
+ * subgroups. What gets written, when a pass runs and when a new shape is
+ * asked for. The fake device runs no compute, so the gather and refit
+ * themselves are checked on real GPUs (tools/gpu/pages/tlas-oracle). The
+ * top level's own internals are the package's (its top-level-gpu and
+ * scene-trees-instance-source tests).
  */
 
-import { refitOnCpu, PRIMITIVE_BOX_FLOATS } from '@pmndrs/bvh';
+import { BVH_REFIT_STAT, BVH_REFIT_STATS_BYTES, topLevelGatherWgsl } from '@pmndrs/bvh';
 import { describe, expect, it } from 'vitest';
+import { GILimitError } from '../contract/errors.ts';
 import { PlatformKernelBuilder } from '../kernel-builder.ts';
 import { PlatformScene } from '../scene/platform-scene.ts';
 import { createFakeGpu, type FakeBuffer, type FakeGpu } from '../scene/testing/fake-gpu.ts';
-import { createRandom, randomAffine } from './oracle-fixtures.ts';
-import { BVH_NODE_BYTES, BVH_NODE_WORDS, TOP_HEADER_WORD } from './layout.ts';
-import { PlatformRayQueries } from './ray-queries.ts';
-import { transformBounds } from './top-level.ts';
-import { topLevelGatherWgsl } from './top-level-gpu.ts';
-import { buildTopLevelShape, TopLevelShapeKeeper, type TopLevelBuildInput } from './top-level-shape.ts';
-import { GILimitError } from '../contract/errors.ts';
-import { BVH_REFIT_STAT, BVH_REFIT_STATS_BYTES } from '@pmndrs/bvh';
-
-/** A build input over `count` instances whose slot is their index. */
-function randomInput(seed: number, count: number): TopLevelBuildInput {
-    const random = createRandom(seed);
-    const objectToWorld = new Float64Array(count * 16);
-    const meshBounds = new Float32Array(count * 6);
-    for (let index = 0; index < count; index++) {
-        objectToWorld.set(randomAffine(random, { extent: 50, mirror: index % 3 === 0 }), index * 16);
-        meshBounds.set([-1, -0.5, -0.2, 1, 0.5, 0.2], index * 6);
-    }
-    return { slots: Uint32Array.from({ length: count }, (_, index) => index), visible: new Uint8Array(count).fill(1), objectToWorld, meshBounds };
-}
-
-function copyInput(input: TopLevelBuildInput): TopLevelBuildInput {
-    return { slots: input.slots.slice(), visible: input.visible.slice(), objectToWorld: input.objectToWorld.slice(), meshBounds: input.meshBounds.slice() };
-}
+import { TOP_HEADER_WORD } from './layout.ts';
+import { INSTANCE_SOURCE_WGSL, PlatformRayQueries } from './ray-queries.ts';
 
 /** The fake GPU plus what the tracer's top level needs: layouts, features, compute passes and a mappable buffer. */
 function createGpu(features: string[], limits: Partial<GPUSupportedLimits> = {}): FakeGpu & { compute: { passes: number; mapAsyncCalls: number } } {
@@ -73,81 +58,26 @@ function cube(): { positions: Float32Array; indices: Uint32Array } {
     return { positions, indices: new Uint32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]) };
 }
 
-describe('top-level shapes', () => {
-    it('refitting a shape with the boxes it was built from gives back the built boxes, bit for bit', () => {
-        const count = 300;
-        const { objectToWorld, meshBounds, ...rest } = randomInput(7, count);
-        const shape = buildTopLevelShape(copyInput({ objectToWorld, meshBounds, ...rest }));
-        expect(shape.nodeCount).toBe(count - 1);
-        expect(shape.leafSlots.length).toBe(count);
-        expect(shape.relativeCost).toBeGreaterThan(1);
+/** The top level's header as the fake GPU holds it: the trace module's third buffer. */
+function topLevelHeader(rays: PlatformRayQueries): Uint32Array {
+    const buffer = (rays.module.resources()[2] as GPUBufferBinding).buffer as unknown as FakeBuffer;
+    return new Uint32Array(buffer.bytes.buffer, 0, 4);
+}
 
-        // The refit's input: each record's world box, in record order.
-        const primitiveBoxes = new Float32Array(count * PRIMITIVE_BOX_FLOATS);
-        const box = new Float32Array(6);
-        for (let record = 0; record < count; record++) {
-            const input = shape.recordSlots[record];   // slot = input index here
-            transformBounds(meshBounds.subarray(input * 6, input * 6 + 6), objectToWorld.subarray(input * 16, input * 16 + 16), box, 0);
-            primitiveBoxes.set(box.subarray(0, 3), record * PRIMITIVE_BOX_FLOATS);
-            primitiveBoxes.set(box.subarray(3, 6), record * PRIMITIVE_BOX_FLOATS + 4);
-        }
-        const built = new Uint32Array(shape.nodes.slice(0, shape.nodeCount * BVH_NODE_BYTES));
-        const refit = built.slice();
-        const parents = Uint32Array.from(shape.parentSlots, (slot) => (slot === 0xffffffff ? slot : slot >> 1));
-        refitOnCpu(new Float32Array(refit.buffer), refit, 0, shape.nodeCount, parents, primitiveBoxes);
-        expect(refit).toEqual(built);
-        // Every node but the root has a parent slot that points back at it.
-        const words = built;
-        for (let node = 1; node < shape.nodeCount; node++) {
-            const slot = shape.parentSlots[node];
-            const parentBase = (slot >> 1) * BVH_NODE_WORDS;
-            expect(words[parentBase + ((slot & 1) === 0 ? 3 : 7)]).toBe(node);
-        }
-    });
-
-    it('builds an empty shape for no instances', () => {
-        const shape = buildTopLevelShape({ slots: new Uint32Array(0), visible: new Uint8Array(0), objectToWorld: new Float64Array(0), meshBounds: new Float32Array(0) });
-        expect(shape.nodeCount).toBe(0);
-        expect(shape.leafSlots.length).toBe(0);
-    });
-
-    it('keeps a shape whose quality holds, and builds a new one once it has decayed', () => {
-        const keeper = new TopLevelShapeKeeper();
-        const input = randomInput(11, 400);
-        const built = keeper.build(copyInput(input), 1);
-        // Small moves: the refit shape is about as good as built.
-        const nudged = copyInput(input);
-        for (let index = 0; index < 400; index++) nudged.objectToWorld[index * 16 + 12] += 0.05;
-        const kept = keeper.check(nudged, 1.25, 1, 2);
-        expect(kept.shape).toBeNull();
-        expect(kept.builtCost).toBeCloseTo(built.relativeCost, 6);
-        expect(kept.relativeCost).toBeLessThan(1.25 * kept.builtCost);
-        // Every instance somewhere else: the old shape no longer suits them.
-        const scattered = randomInput(12, 400);
-        const rebuilt = keeper.check(scattered, 1.25, 1, 2);
-        expect(rebuilt.relativeCost).toBeGreaterThan(1.25 * rebuilt.builtCost);
-        expect(rebuilt.shape?.recordSlots.length).toBe(400);
-    });
-
-    it('judges the shape in use, named by generation, not the newest it built', () => {
-        const keeper = new TopLevelShapeKeeper();
-        const input = randomInput(21, 300);
-        const first = keeper.build(copyInput(input), 1);
-        // Shape 2 was built for scattered positions, but (say) it couldn't be swapped in.
-        keeper.build(randomInput(22, 300), 2);
-        // Checking against shape 1 at its own positions: nothing to rebuild, and the cost is shape 1's.
-        const check = keeper.check(copyInput(input), 1.25, 1, 3);
-        expect(check.shape).toBeNull();
-        expect(check.builtCost).toBeCloseTo(first.relativeCost, 6);
-        // A generation it doesn't know (never built, or long gone): it builds a fresh shape.
-        expect(keeper.check(copyInput(input), 1.25, 99, 4).shape).not.toBeNull();
-    });
-
-    it('gathers through the scene copy and the bvh package’s instance box', () => {
-        const wgsl = topLevelGatherWgsl();
-        expect(wgsl).toContain('fn bvhInstanceWorldBox(');
-        expect(wgsl).toContain('giInstanceNormalMatrix(slot)');
-        expect(wgsl).toContain('fn giTopLevelGather(');
+describe('the instance source', () => {
+    it("reads the scene copy's records through the scene module, in the gather the package compiles", () => {
+        expect(INSTANCE_SOURCE_WGSL).toContain('fn bvhGatherSourceInstance(slot: u32) -> BvhGatherInstance');
+        expect(INSTANCE_SOURCE_WGSL).toContain('fn bvhGatherSourceTransform(slot: u32) -> BvhGatherTransform');
+        // gi's rule for a traced instance, and the record's mask and mirrored bits.
+        expect(INSTANCE_SOURCE_WGSL).toContain('giInstanceContributesToGI(slot)');
+        expect(INSTANCE_SOURCE_WGSL).toContain('BVH_GATHER_MASK_ALL');
+        expect(INSTANCE_SOURCE_WGSL).toContain('GI_SCENE_INSTANCE_MIRRORED');
+        // The rows of inverse(L) from the scene copy, as gi's own gather took them.
+        expect(INSTANCE_SOURCE_WGSL).toContain('giInstanceNormalMatrix(slot)');
+        // It names only the package's two functions: everything else it uses is the scene module's.
+        const declared = [...INSTANCE_SOURCE_WGSL.matchAll(/\bfn (\w+)/g)].map((match) => match[1]);
+        expect(declared).toEqual(['bvhGatherSourceInstance', 'bvhGatherSourceTransform']);
+        expect(topLevelGatherWgsl(INSTANCE_SOURCE_WGSL)).toContain('fn bvhTopLevelGather(');
     });
 });
 
@@ -169,15 +99,13 @@ describe('the rays backend’s top level', () => {
     it('takes the CPU fallback on a device without subgroups', async () => {
         const { rays } = await setUp([]);
         expect(rays.topLevelPath).toBe('cpu');
-        expect(rays.gpuTopLevel).toBeNull();
+        expect(rays.topLevelCounters).toBeNull();
         rays.dispose();
     });
 
     it('refits on the GPU when instances move, and builds a new shape only when one is created', async () => {
         const { gpu, scene, rays, frame } = await setUp(['subgroups']);
         expect(rays.topLevelPath).toBe('gpu-refit');
-        const top = rays.gpuTopLevel;
-        if (!top) throw new Error('no GPU top level');
         const mesh = scene.createMesh(cube());
         const material = scene.createMaterial({});
         const translation = (x: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
@@ -188,19 +116,21 @@ describe('the rays backend’s top level', () => {
         await rays.whenBuilt();
         frame();
         expect(rays.building).toBe(false);
-        expect(top.counters.shapesBuilt).toBe(1);
         expect(rays.topLevelInstanceCount).toBe(2);
-        const header = new Uint32Array((top.buffer as unknown as FakeBuffer).bytes.buffer, 0, 4);
+        const header = topLevelHeader(rays);
         expect(header[TOP_HEADER_WORD.instanceCount]).toBe(2);
         expect(header[TOP_HEADER_WORD.nodeCount]).toBe(1);
 
-        // Moving: one refit pass, no new shape.
+        // Moving: one refit pass, no new shape (no snapshot for it).
         const passesBefore = gpu.compute.passes;
+        const refitsBefore = rays.topLevelCounters?.['refit passes'] ?? 0;
+        const snapshotsBefore = rays.topLevelCounters?.['snapshots (shape builds and quality checks)'] ?? 0;
         scene.setTransform(first, translation(-2));
         frame();
         expect(gpu.compute.passes).toBe(passesBefore + 1);
+        expect(rays.topLevelCounters?.['refit passes']).toBe(refitsBefore + 1);
         expect(rays.building).toBe(false);
-        expect(top.counters.shapesBuilt).toBe(1);
+        expect(rays.topLevelCounters?.['snapshots (shape builds and quality checks)']).toBeLessThanOrEqual(snapshotsBefore + 1);
 
         // Hiding and showing: refits only, since the shape keeps hidden instances.
         scene.setVisible(first, false);
@@ -215,8 +145,8 @@ describe('the rays backend’s top level', () => {
         expect(rays.building).toBe(true);
         await rays.whenBuilt();
         frame();
-        expect(top.counters.shapesBuilt).toBe(2);
         expect(rays.topLevelInstanceCount).toBe(3);
+        expect(topLevelHeader(rays)[TOP_HEADER_WORD.instanceCount]).toBe(3);
 
         // Nothing changed: no pass at all.
         const idleBefore = gpu.compute.passes;
@@ -243,8 +173,6 @@ describe('the rays backend’s top level', () => {
 
     it('keeps the old shape when a new one cannot be swapped in, reports it once, and goes on refitting', async () => {
         const { gpu, scene, rays, frame } = await setUp(['subgroups']);
-        const top = rays.gpuTopLevel;
-        if (!top) throw new Error('no GPU top level');
         const mesh = scene.createMesh(cube());
         const material = scene.createMaterial({});
         const at = (x: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
@@ -252,7 +180,7 @@ describe('the rays backend’s top level', () => {
         frame();
         await rays.whenBuilt();
         frame();
-        expect(top.instanceCount).toBe(1);
+        expect(rays.topLevelInstanceCount).toBe(1);
 
         // 300 more instances: the scene copy grows its buffers in this frame, under the normal limit...
         for (let index = 1; index <= 300; index++) scene.createInstance({ mesh, materials: [material], transform: at(index * 2) });
@@ -262,9 +190,8 @@ describe('the rays backend’s top level', () => {
         Object.assign(gpu.device.limits as object, { maxStorageBufferBindingSize: 20_000 });
         expect(() => frame()).toThrow(GILimitError);
         expect(rays.building).toBe(false);
-        expect(top.instanceCount).toBe(1);
-        const header = new Uint32Array((top.buffer as unknown as FakeBuffer).bytes.buffer, 0, 4);
-        expect(header[TOP_HEADER_WORD.instanceCount]).toBe(1);
+        expect(rays.topLevelInstanceCount).toBe(1);
+        expect(topLevelHeader(rays)[TOP_HEADER_WORD.instanceCount]).toBe(1);
 
         // Later frames don't throw, and moves are still refit on the old shape.
         const passesBefore = gpu.compute.passes;
@@ -279,11 +206,11 @@ describe('the rays backend’s top level', () => {
         frame();
         await rays.whenBuilt();
         frame();
-        expect(top.instanceCount).toBe(302);
+        expect(rays.topLevelInstanceCount).toBe(302);
         rays.dispose();
     });
 
-    it('warns once about refits that gave up, however often the stats say so, and counts every one', async () => {
+    it('warns once, through the platform, about refits that gave up, however often the stats say so', async () => {
         const gpu = createGpu(['subgroups']);
         // Every stats readback reports 3 reads that gave up and one repair.
         const device = gpu.device as unknown as Record<string, unknown>;
@@ -313,41 +240,8 @@ describe('the rays backend’s top level', () => {
             frame();
             await Promise.resolve();
         }
-        expect(warnings).toHaveLength(1);
-        expect(rays.gpuTopLevel?.counters.refitGaveUp).toBeGreaterThan(3);
-        expect(rays.topLevelCounters?.['refit repairs (diagnostics)']).toBeGreaterThan(1);
-        rays.dispose();
-    });
-
-    it('marks a removed mesh absent in the mesh table even when placing another tree fails that frame', async () => {
-        // Room for small trees, but not for 48-byte triangle records of the big mesh.
-        const { gpu, scene, rays, frame } = await setUp(['subgroups'], { limits: { maxStorageBufferBindingSize: 400_000 } });
-        const material = scene.createMaterial({});
-        const small = scene.createMesh(cube());
-        const instance = scene.createInstance({ mesh: small, materials: [material], transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] });
-        frame();
-        await rays.whenBuilt();
-        frame();
-        const meshTable = gpu.buffers.filter((buffer) => buffer.label.includes('top level mesh table') && !buffer.destroyed).at(-1);
-        const smallSlot = scene.meshSlot(small);
-        const rootWord = (table: FakeBuffer) => new Uint32Array(table.bytes.buffer)[smallSlot * 8 + 3];
-        if (!meshTable) throw new Error('no mesh table');
-        expect(rootWord(meshTable)).not.toBe(0xffffffff);
-
-        // A big mesh whose tree can't be placed, uploaded and built first...
-        const triangles = 9000;
-        const positions = new Float32Array(triangles * 9).map((_, index) => (index % 97) / 10);
-        const big = scene.createMesh({ positions, indices: Uint32Array.from({ length: triangles * 3 }, (_, index) => index) });
-        scene.createInstance({ mesh: big, materials: [material], transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1] });
-        frame();
-        await rays.whenBuilt();
-        // ...then, in the frame where placing it fails, the small mesh goes away.
-        scene.destroyInstance(instance);
-        scene.destroyMesh(small);
-        expect(() => frame()).toThrow(GILimitError);
-        const tableAfter = gpu.buffers.filter((buffer) => buffer.label.includes('top level mesh table') && !buffer.destroyed).at(-1);
-        if (!tableAfter) throw new Error('no mesh table');
-        expect(rootWord(tableAfter)).toBe(0xffffffff);
+        // The count itself is the package's own (SceneTrees doesn't expose its top level's counters).
+        expect(warnings).toEqual([expect.stringMatching(/gave up/)]);
         rays.dispose();
     });
 });

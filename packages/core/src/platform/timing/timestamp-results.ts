@@ -2,6 +2,8 @@
  * Turning raw timestamp values into pass durations. Pure functions, no GPU.
  */
 
+import { DROPPED_PASS } from './timestamp-ring.ts';
+
 /** One timed pass, as read back from the GPU. */
 export interface TimedPass {
     /** `<technique>/<pass>` or whatever the caller passed to the timer. */
@@ -28,6 +30,8 @@ export function timestampsToPasses(
         const start = timestamps[passNumber * 2];
         const end = timestamps[passNumber * 2 + 1];
         if (start === undefined || end === undefined || end < start) continue;
+        // A pass taken back unrecorded (TimestampRing.dropPass) holds queries nothing wrote.
+        if (passNames[passNumber] === DROPPED_PASS) continue;
         passes.push({
             name: passNames[passNumber],
             gpuMs: Number(end - start) / NANOSECONDS_PER_MILLISECOND,

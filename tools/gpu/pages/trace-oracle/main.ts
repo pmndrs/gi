@@ -34,17 +34,16 @@
  * URL option: `?sharedRays=100000` shrinks the shared-edge scenes for a quick look.
  */
 
+import { createMeshBvhBuilder, type MeshBvhBuilder } from '@pmndrs/bvh/worker';
 import {
     assembleTraceScene,
     createCpuTracer,
-    createMeshBvhBuilder,
     HIT_RECORD_BYTES,
     newTraceStats,
     RAY_BYTES,
     TRACE_MODULE_ENTRIES,
     TraceBatchKernel,
     uploadTraceScene,
-    type MeshBvhBuilder,
     type TraceSceneData,
 } from '../../../../packages/core/src/platform/trace/index.ts';
 import { type TracedHit } from '../../../../packages/core/src/platform/trace/oracle-compare.ts';
