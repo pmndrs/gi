@@ -288,6 +288,8 @@ export class Panel {
     private readonly splitRcKept = h('select');
     private readonly splitRcDecay = h('select');
     private readonly splitRcHeld = h('select');
+    /** Split RC's `skipRepeatedRequests`: set by a link alone, with no control, and kept when a control changes. */
+    private splitRcSkipRepeatedRequests = false;
     private readonly vxgiBounces = h('select');
     private readonly status = h('div', { className: 'status' });
     /** The file picker behind "Load probes from a file" (hidden; the button opens it). */
@@ -670,6 +672,7 @@ export class Panel {
                 changeKeptRays: Number(this.splitRcKept.value),
                 decay: Number(this.splitRcDecay.value),
                 heldRays: Number(this.splitRcHeld.value),
+                skipRepeatedRequests: this.splitRcSkipRepeatedRequests,
             });
         };
         for (const control of [this.splitRcSpacing, this.splitRcProbes, this.splitRcReach, this.splitRcLevels, this.splitRcStride, this.splitRcBounce, this.splitRcChanges, this.splitRcKept, this.splitRcDecay, this.splitRcHeld]) {
@@ -800,6 +803,7 @@ export class Panel {
         this.splitRcKept.value = String(state.splitRc.changeKeptRays);
         this.splitRcDecay.value = String(state.splitRc.decay);
         this.splitRcHeld.value = String(state.splitRc.heldRays);
+        this.splitRcSkipRepeatedRequests = state.splitRc.skipRepeatedRequests;
         // The rays kept mean something only while Split RC reacts to changes.
         this.splitRcKept.disabled = !state.splitRc.reactToChanges;
         this.wipeToggle.checked = state.wipe !== null;

@@ -37,6 +37,12 @@ export interface SplitRcViewerSettings {
     decay: number;
     /** A direction holding this many rays or fewer keeps its history unshrunk (the solver's `heldRays`); 0 lets every direction fade. */
     heldRays: number;
+    /**
+     * Whether a pixel leaves out the probe requests of the pixel to its left
+     * (`skipRepeatedRequests` in the solver): the same probes, maybe faster.
+     * Set by a link alone (`splitskip=1`), for timing it against the default.
+     */
+    skipRepeatedRequests: boolean;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -58,6 +64,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     // The solver's own, so a link without `splitdecay` or `splitheld` changes nothing.
     decay: DEFAULT_SPLIT_RC_HISTORY.decay,
     heldRays: DEFAULT_SPLIT_RC_HISTORY.heldRays,
+    // Off, as the solver's default is, until a GPU timing says whether it is faster.
+    skipRepeatedRequests: false,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -88,7 +96,8 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.reactToChanges === b.reactToChanges &&
         a.changeKeptRays === b.changeKeptRays &&
         a.decay === b.decay &&
-        a.heldRays === b.heldRays
+        a.heldRays === b.heldRays &&
+        a.skipRepeatedRequests === b.skipRepeatedRequests
     );
 }
 
@@ -106,7 +115,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -132,6 +141,9 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     settings.changeKeptRays = pick('splitkept', SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES) ?? settings.changeKeptRays;
     settings.decay = pick('splitdecay', SPLIT_RC_DECAY_CHOICES) ?? settings.decay;
     settings.heldRays = pick('splitheld', SPLIT_RC_HELD_RAYS_CHOICES) ?? settings.heldRays;
+    const skip = params.get('splitskip');
+    if (skip === '1') settings.skipRepeatedRequests = true;
+    if (skip === '0') settings.skipRepeatedRequests = false;
     return settings;
 }
 
@@ -148,6 +160,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.changeKeptRays !== defaults.changeKeptRays) params.set('splitkept', String(settings.changeKeptRays));
     if (settings.decay !== defaults.decay) params.set('splitdecay', String(settings.decay));
     if (settings.heldRays !== defaults.heldRays) params.set('splitheld', String(settings.heldRays));
+    if (settings.skipRepeatedRequests !== defaults.skipRepeatedRequests) params.set('splitskip', settings.skipRepeatedRequests ? '1' : '0');
 }
 
 /**

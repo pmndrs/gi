@@ -375,6 +375,7 @@ export class SplitRcViewerTechnique implements GiTechnique {
             change_kept_rays: this.settings.changeKeptRays,
             decay: this.settings.decay,
             held_rays: this.settings.heldRays,
+            skip_repeated_requests: this.settings.skipRepeatedRequests ? 1 : 0,
         };
     }
 
@@ -451,5 +452,6 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
         changeKeptRays: settings.reactToChanges ? settings.changeKeptRays : null,
         decay: settings.decay,
         heldRays: settings.heldRays,
+        skipRepeatedRequests: settings.skipRepeatedRequests,
     };
 }
