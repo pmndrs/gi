@@ -25,7 +25,7 @@ import { advanceThreeFrame } from '../three-composite-shared/composite-check.ts'
 import { runThreePage } from '../three-shared/harness.ts';
 
 /** Names only composited builds and the composite's own shader use. */
-const COMPOSITE_SYMBOLS = ['giThreeCoverage', 'ThreeGiCompositeWon', 'threeGiCompositeClaimed', 'threeGiSingleScattering'];
+const COMPOSITE_SYMBOLS = ['giThreeCoverage', 'ThreeGiCompositeWon', 'threeGiCompositeClaimed', 'threeGiCompositePriority', 'threeGiSingleScattering'];
 
 await runThreePage(async ({ device, renderer, data, log }) => {
     const scene = new Scene();

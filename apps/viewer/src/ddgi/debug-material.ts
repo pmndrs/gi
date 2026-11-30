@@ -22,9 +22,9 @@ const ENTRY_NAME = 'viewerDdgiDebugColor';
 
 /**
  * A wrapper the node can call: the debug view id arrives as a float uniform and becomes the
- * module's `u32`. The adapter's own `entryWgsl` wraps `giIrradiance` and `giCoverage` for the GI
- * light; this is the same construction (parameter types from the adapter's `wgslParameterType`)
- * for `giDebugColor`, which the adapter doesn't wrap.
+ * module's `u32`. The adapter's own `entryWgsl` wraps the module's irradiance and coverage entry
+ * points for the GI light; this is the same construction (parameter types from the adapter's
+ * `wgslParameterType`) for its debug colour (`entryPoints.debugColor`), which the adapter doesn't wrap.
  */
 function entryWgsl(shading: ShadingModule): string {
     const declarations = shading.parameters.map((parameter) => `    ${parameter.name}: ${wgslParameterType(parameter)},`).join('\n');
@@ -37,7 +37,7 @@ function entryWgsl(shading: ShadingModule): string {
 ${declarations}
 ) -> vec3f {
     // Debug view ids are small whole numbers; + 0.5 so the conversion can't round down past one.
-    return giDebugColor(position, normal, u32(view + 0.5), screenUV, ${resources});
+    return ${shading.entryPoints.debugColor}(position, normal, u32(view + 0.5), screenUV, ${resources});
 }`;
 }
 

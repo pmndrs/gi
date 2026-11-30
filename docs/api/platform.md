@@ -407,6 +407,7 @@ Every name `@pmndrs/gi/core` exports, in one place: the platform, with no techni
 | --- | --- |
 | `ShadingModule` | `gi.shading`: the WGSL, its `parameters`, `globalsCode(group)`, `writeUniforms`, `version` ([the adapter guide, step 9](../guides/adapter.md#step-9-sampling-gi-in-your-shaders)). |
 | `ShadingParameter` | One resource the module's functions take: a texture, a sampler or a `vec4f`. |
+| `ShadingEntryPoints` | The WGSL names a module gives the contract's entry points (`ShadingModule.entryPoints`): `irradiance`, `coverage`, `debugColor`, and `radiance` when it has one. |
 | `DebugView` | A debug view a technique offers: a screen view by id, or points (probes) in a texture, optionally with the shading-module function that gives each point's own light (`irradianceFunction`). |
 
 ### Stats and GPU timing
@@ -485,9 +486,10 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 | --- | --- |
 | `DDGIShadingModule` | DDGI's shading module (`ddgi.shading`). |
 | `DDGI_SHADING_PARAMETER_NAMES` | The names of DDGI's shading parameters. |
+| `DDGI_SHADING_ENTRY_POINTS` | The names of the contract's entry points in DDGI's WGSL (`ddgiShadingIrradiance`, `ddgiShadingCoverage`, `ddgiShadingDebugColor`); `ddgi.shading.entryPoints` is this object. |
 | `DDGI_SAMPLE_WGSL` | The one WGSL function that samples DDGI's field, for engine-free test views. |
 | `DDGI_DEBUG_VIEW` | DDGI's debug view ids: `points`, `giOnly`, `coverage`, `probeStates`. |
-| `DDGI_PROBE_IRRADIANCE_FUNCTION` | `'giProbeIrradiance'`, the shading-module function the `points` view names for each probe's own light. |
+| `DDGI_PROBE_IRRADIANCE_FUNCTION` | `'ddgiShadingProbeIrradiance'`, the shading-module function the `points` view names for each probe's own light. |
 | `DDGI_DEBUG_COLORS` | The colours its debug views use, for checks. |
 
 ### Quality presets
@@ -557,12 +559,13 @@ This is the part the three.js and Babylon spikes test. Two engine facts shape it
 
 The functions are:
 
+- **Names.** `giIrradiance`, `giCoverage` and `giDebugColor` below are the contract's names for the entry points. In its WGSL each technique gives them names of its own, listed in `entryPoints` (`{ irradiance, coverage, debugColor }`; DDGI: `ddgiShadingIrradiance`, `ddgiShadingCoverage`, `ddgiShadingDebugColor`; the radiance cache: `rcShading…`), and a host calls `shading.entryPoints.irradiance`, never a fixed name. Two rules make several modules fit in one shader (two GI lights in one scene pass, two composites in one node graph; issue #108): every module-scope name in `code` starts with the technique's own prefix, and two modules of one technique with the same `version` publish the same `code` string, so a host with two platforms of that technique declares it once and calls it with each platform's resources. `globalsCode`'s wrappers keep the contract's names in every technique (`giIrradianceAt`, ...): a shader that binds globals holds one module.
 - `giIrradiance(position, normal, viewDirection, screenUV, ...)` returns irradiance E. The renderer applies albedo/π.
 - `giCoverage(position, normal, ...)` returns 0..1. Renderers fade to their environment light where this is low.
 - `provides.worldSpaceIrradiance` (P6.3) says `giIrradiance` answers at any world point from the position and normal alone, `screenUV` unused (DDGI: true; the radiance cache: false). A technique that reads another as its bounce source in compute (the radiance cache's `secondBounce`) requires it.
 - `giRadiance(position, direction, roughness, ...)` is optional. DDGI doesn't provide it yet (`provides.radiance` is false): a rough-only fallback is only right at roughness 1, and anything smoother needs a blend with the host's environment specular. It isn't built yet: it is on SPEC's after-v1 list, as [issue #31](https://github.com/pmndrs/gi/issues/31).
 - `giDebugColor(position, normal, view, screenUV, ...)` drives the debug views.
-- A technique may add its own functions. DDGI's `giProbeIrradiance(point, direction, ...)` returns the irradiance one probe holds for a surface facing `direction`, from that probe's tile alone (`point` is its index in the `points` debug view). The `points` view names it in `irradianceFunction`, so an adapter can shade each probe's sphere by its own light, RTXGI's standard probe view (TU.5, DV-03).
+- A technique may add its own functions. DDGI's `ddgiShadingProbeIrradiance(point, direction, ...)` (`giProbeIrradianceAt` among the globals) returns the irradiance one probe holds for a surface facing `direction`, from that probe's tile alone (`point` is its index in the `points` debug view). The `points` view names it in `irradianceFunction`, so an adapter can shade each probe's sphere by its own light, RTXGI's standard probe view (TU.5, DV-03).
 
 `screenUV` is there for screen-space techniques (see the surfel walk-through). DDGI ignores it. `giDebugColor` got it in RC2.2 (revision below), so the radiance cache can draw its probe atlas, probe mask and SH views by the pixel's place.
 

@@ -67,13 +67,13 @@ export class ScreenDebugMaterial {
 
     constructor(resources: ShadingResources) {
         const module = resources.module;
-        // giDebugColor takes the view id as a u32; three hands uniforms over as floats. screenUV is the
+        // The module's debug colour (`entryPoints.debugColor`) takes the view id as a u32; three hands uniforms over as floats. screenUV is the
         // pixel's place (0..1, top left 0), for a screen-space technique's views (platform.md, RC2.2).
         const declarations = module.parameters.map((parameter) => `    ${parameter.name}: ${wgslParameterType(parameter)},`).join('\n');
         const names = module.parameters.map((parameter) => parameter.name).join(', ');
         const entry = wgslFn(
             `fn exampleDebugColor(position: vec3f, normal: vec3f, view: f32, screenUV: vec2f,\n${declarations}\n) -> vec3f {\n` +
-                `    return giDebugColor(position, normal, u32(view + 0.5), screenUV, ${names});\n}`,
+                `    return ${module.entryPoints.debugColor}(position, normal, u32(view + 0.5), screenUV, ${names});\n}`,
             [wgsl(module.code)],
         );
         const color = entry({ position: positionWorld, normal: normalWorld, view: this.viewId, screenUV, ...resources.byName }) as unknown as Node<'vec3'>;

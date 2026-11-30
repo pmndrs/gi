@@ -49,7 +49,6 @@
  * `pnpm test:gpu --filter rc-split-deposit`
  */
 
-import { GILimitError } from '../../../../packages/core/src/platform/contract/errors.ts';
 import { cascadeOfDistance, intervalEnds, keyOf, levelsOf, parentCell, surfaceCell } from '../../../../packages/radiance-cascades/src/cells.ts';
 import { binSumsBytes, SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
 import { binOf, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
@@ -851,66 +850,76 @@ function denseFloor(settings: SplitRcSettings, width: number, height: number, ca
     return seenFrom(settings, surfaces, camera);
 }
 
-async function defaultSizeChecks(defaultDevice: GPUDevice) {
+/**
+ * Two frames of a dense floor at the default settings on `device`, the
+ * directions of each of `cascades` compared with the rule in turn (one
+ * cascade a run: the whole history is 157 MiB to read back).
+ */
+async function defaultSizeFrames(device: GPUDevice, what: string, cascades: readonly number[]) {
     const settings = resolveSplitRcSettings();
-    const needed = binSumsBytes(splitRcLayout(settings));
-
-    // On a device with the standard limits the sums don't fit one binding, and creating them must say so.
-    let refusal = 'not tried: the test device already binds buffers this large';
-    if (defaultDevice.limits.maxStorageBufferBindingSize < needed) {
-        const store = await SplitRcProbes.create(defaultDevice);
-        const rays = await SplitRcRays.create(defaultDevice, store);
-        try {
-            const error = await SplitRcDeposits.create(defaultDevice, store, rays).then(
-                () => null,
-                (thrown: unknown) => thrown,
-            );
-            assert(error instanceof GILimitError, `creating the default deposits on a device with standard limits should throw a GILimitError, got ${String(error)}`);
-            assert(error.limit === 'maxStorageBufferBindingSize' && error.needed === needed, `the error asks for ${error.limit} = ${error.needed}, expected maxStorageBufferBindingSize = ${needed}`);
-            refusal = error.message;
-        } finally {
-            rays.dispose();
-            store.dispose();
-        }
-    }
-
-    const adapter = await navigator.gpu.requestAdapter();
-    assert(adapter, 'no adapter for the default-size device');
-    if (adapter.limits.maxStorageBufferBindingSize < needed || adapter.limits.maxBufferSize < needed) {
-        return { refusal, skipped: `this adapter binds at most ${adapter.limits.maxStorageBufferBindingSize} bytes; the default settings need ${needed}` };
-    }
-    const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: needed, maxBufferSize: needed } });
     const errors = watchDevice(device);
+    const rig = await createRig(device, {});
+    const screen = new TestScreen(device, 256, 192);
     try {
-        const rig = await createRig(device, {});
-        const screen = new TestScreen(device, 256, 192);
-        try {
-            const camera = asFloats([12.3, 1.6, -4.1]);
-            const pixels = denseFloor(settings, screen.width, screen.height, camera);
-            // Only the last cascade's directions are read back (59 of the buffer's 157 MiB): they sit at its far end.
-            const lastCascade = settings.cascades - 1;
+        const camera = asFloats([12.3, 1.6, -4.1]);
+        const pixels = denseFloor(settings, screen.width, screen.height, camera);
+        const perCascade = [];
+        for (const cascade of cascades) {
+            rig.store.reset();
             let total: FrameStats | null = null;
             let previous: FrameState | null = null;
             for (const frame of [1, 2]) {
-                const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 70 + frame }, lastCascade);
-                total = addStats(total, checkFrame(`default settings, frame ${frame}`, rig, screen, pixels, camera, state, previous));
+                const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 70 + frame }, cascade);
+                total = addStats(total, checkFrame(`default settings, ${what}, cascade ${cascade}, frame ${frame}`, rig, screen, pixels, camera, state, previous));
                 previous = state;
             }
-            assert(total && total.rays > 40000 && total.radianceDeposits[lastCascade] > 0, 'the default-size frames deposited too little');
-            await drainDevice(device);
-            assert(errors.length === 0, `the default-size device reported: ${errors.join(' | ')}`);
-            return {
-                refusal,
-                binSumsMegabytes: needed / 2 ** 20,
-                megabytes: rig.deposits.bytes / 2 ** 20,
-                rays: total.rays,
-                lastCascadeDirectionsCompared: total.binsCompared,
-                uncertainBins: total.uncertainBins,
-            };
-        } finally {
-            screen.destroy();
-            disposeRig(rig);
+            assert(total && total.rays > 40000 && total.radianceDeposits[cascade] > 0, `the default-size frames (${what}, cascade ${cascade}) deposited too little`);
+            perCascade.push({ cascade, rays: total.rays, directionsCompared: total.binsCompared, uncertainBins: total.uncertainBins });
         }
+        await drainDevice(device);
+        assert(errors.length === 0, `the default-size device (${what}) reported: ${errors.join(' | ')}`);
+        return { historyCutBin: rig.deposits.cutBin, megabytes: rig.deposits.bytes / 2 ** 20, perCascade };
+    } finally {
+        screen.destroy();
+        disposeRig(rig);
+    }
+}
+
+async function defaultSizeChecks() {
+    const settings = resolveSplitRcSettings();
+    const needed = binSumsBytes(splitRcLayout(settings));
+    const adapter = await navigator.gpu.requestAdapter();
+    assert(adapter, 'no adapter for the default-size devices');
+    const firstAndLast = [0, settings.cascades - 1];
+
+    // A device made with default limits binds 128 MiB of a buffer at once, less than the history's 157 MiB:
+    // the one buffer is bound as two ranges (pmndrs/gi#62). The first cascade's directions are in the
+    // first range and the last cascade's in the second, so both ranges are compared with the rule.
+    const defaultDevice = await adapter.requestDevice();
+    let twoRanges;
+    try {
+        assert(defaultDevice.limits.maxStorageBufferBindingSize < needed, `a device with default limits should bind less than the history's ${needed} bytes at once, it binds ${defaultDevice.limits.maxStorageBufferBindingSize}`);
+        twoRanges = await defaultSizeFrames(defaultDevice, 'default limits', firstAndLast);
+        const cutBin = twoRanges.historyCutBin;
+        assert(cutBin !== null, 'on a device with default limits the history should be bound as two ranges');
+        const layout = splitRcLayout(settings);
+        assert(cutBin > layout.cascades[0].binOffset + layout.cascades[0].capacity * layout.cascades[0].bins - 1, 'the first cascade should lie before the cut');
+        assert(cutBin <= layout.cascades[settings.cascades - 1].binOffset, 'the last cascade should lie after the cut');
+    } finally {
+        defaultDevice.destroy();
+    }
+
+    if (adapter.limits.maxStorageBufferBindingSize < needed || adapter.limits.maxBufferSize < needed) {
+        return { binSumsMegabytes: needed / 2 ** 20, twoRanges, oneBinding: { skipped: `this adapter binds at most ${adapter.limits.maxStorageBufferBindingSize} bytes at once` } };
+    }
+    // A device that binds the whole buffer keeps the one binding. An adapter makes one device, so ask again.
+    const secondAdapter = await navigator.gpu.requestAdapter();
+    assert(secondAdapter, 'no adapter for the one-binding device');
+    const device = await secondAdapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: needed, maxBufferSize: needed } });
+    try {
+        const oneBinding = await defaultSizeFrames(device, 'one binding', firstAndLast);
+        assert(oneBinding.historyCutBin === null, 'on a device that binds the whole history it should be one binding');
+        return { binSumsMegabytes: needed / 2 ** 20, twoRanges, oneBinding };
     } finally {
         device.destroy();
     }
@@ -1008,7 +1017,7 @@ await runGpuTest(async ({ device }) => {
     const flood = await floodChecks(device);
     const fullPools = await fullPoolChecks(device);
     const resize = await resizeChecks(device);
-    const defaultSize = await defaultSizeChecks(device);
+    const defaultSize = await defaultSizeChecks();
     const dispatch = await dispatchChecks(device);
     return { room, roomEveryThirdPixel, rule, flood, fullPools, resize, defaultSize, dispatch, floatTolerance: FLOAT_TOLERANCE, binMargin: BIN_MARGIN };
 });

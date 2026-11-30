@@ -14,6 +14,25 @@
  *
  * `ddgi` and `giAlbedo` are the names Dennis confirmed (DECISIONS, 607c1f0).
  *
+ * **A host that draws the scene itself** (issue #95: a G-buffer of its own,
+ * such as `@pmndrs/reflections`' `FrameGBuffer`, instead of three's `pass()`)
+ * gives `ddgi()` the same four images as textures, with the camera they were
+ * drawn with, and does by hand the two things `ddgi(scenePass)` does to a
+ * pass:
+ *
+ * ```ts
+ * const outputs = mrt({ output, giAlbedo, normal: packNormalToRGB(normalView) });
+ * prepareGICompositeOutputs(outputs);                // giAlbedo's blending and clear, and normal following depth
+ * renderer.setMRT(outputs);
+ * renderer.contextNode = giCompositeContext(renderer.contextNode);   // the mark, while this render draws
+ * renderer.setRenderTarget(target);                  // three colour textures named as the outputs, and a depth texture
+ * renderer.render(scene, camera);
+ * const lit = ddgi({ output: target.textures[0], giAlbedo: target.textures[1], normal: target.textures[2], depth: target.depthTexture, camera }, volume);
+ * ```
+ *
+ * The mark must be on that render only (composite-mark.ts): a render with
+ * the mark and no composite after it has no GI on its opaque surfaces.
+ *
  * **Why it equals per-fragment GI.** three's materials take indirect diffuse
  * light as `E × weight / π`, linear in E (r187
  * `PhysicalLightingModel.indirectDiffuse`, then `ambientOcclusion`). The
@@ -34,9 +53,19 @@
  * surface writes weight 0 with its own alpha, and the composite gives the
  * `giAlbedo` target the material's blending, so what's behind keeps the
  * share of its weight that its colour keeps (`1 − α` for normal blending).
- * The normal and depth targets hold the transparent surface's own, though
- * (they don't blend), so that share of GI is evaluated at the transparent
- * surface rather than behind it. Measured in the three-composite page.
+ * Where that share is lit depends on whether the transparent surface writes
+ * depth, and the normal target follows the depth target:
+ * - *It writes depth* (three's default for a transparent material): the
+ *   depth and normal targets hold the transparent surface's own, so that
+ *   share of GI is evaluated at the transparent surface rather than behind
+ *   it. Measured in the three-composite page.
+ * - *It writes none* (`depthWrite: false`, which GLTFLoader gives every glTF
+ *   BLEND material: foliage cards, decals): the depth target keeps the
+ *   surface behind, so the normal target must too, or the surface behind is
+ *   lit at its own position with the card's normal (issue #38). The composite
+ *   wraps the pass's `normal` output for this (`GINormalOutputNode`): such a
+ *   material writes it with alpha 0 and the target blends by that alpha, so
+ *   the normal behind stays. Every other material writes alpha 1.
  *
  * Fog: the composite adds GI after the material's fog, so a fogged scene
  * gets un-fogged GI. Neither test scene has fog.
@@ -78,7 +107,7 @@
  * leave `occlusion` off with it, or turn its SSGI off. The node warns.
  */
 
-import { BlendMode, MaterialBlending, Node, NodeUpdateType, PhysicalLightingModel, type Camera, type NodeBuilder, type PassNode, type TextureNode } from 'three/webgpu';
+import { BlendMode, MaterialBlending, Node, NodeUpdateType, NormalBlending, PhysicalLightingModel, type Camera, type MRTNode, type NodeBuilder, type PassNode, type Texture, type TextureNode } from 'three/webgpu';
 import GTAONode from 'three/addons/tsl/display/GTAONode.js';
 import {
     DFGLUT,
@@ -96,13 +125,14 @@ import {
     sample,
     specularColor,
     specularF90,
+    texture,
     uniform,
     unpackRGBToNormal,
     uv,
     vec3,
     vec4,
 } from 'three/tsl';
-import { compositeTakesGI, compositedModel, flowContextData, hasCompositeMark, markCompositePass, type MarkablePass } from './composite-mark.ts';
+import { compositeMarkContext, compositeTakesGI, compositedModel, flowContextData, hasCompositeMark, markCompositePass, type MarkablePass } from './composite-mark.ts';
 import { GI_COMPOSITE_WON, ShadingModuleNodes, sharedEntry, type GILight } from './gi-light.ts';
 
 /** The MRT output name the composite reads the GI weight from. */
@@ -201,14 +231,109 @@ export interface CompositeGISource {
 }
 
 /**
- * The `giAlbedo` target's blending and clear: a transparent surface dims the
- * weight behind it as its blending dims the colour (file comment), and
- * pixels with no surface keep weight 0 whatever the background colour (three
- * clears every MRT target to the scene background otherwise).
+ * The pass's `normal` output with an alpha that says whether this material
+ * may write it (file comment, issue #38): 0 for a transparent material that
+ * writes no depth, so the target keeps the normal of the surface whose depth
+ * it keeps; 1 for every other material. The composite puts it around the
+ * host's own node (`packNormalToRGB(normalView)`) and gives the target
+ * alpha blending ({@link configureWeightOutput}).
  */
-function configureWeightOutput(outputs: NonNullable<ReturnType<PassNode['getMRT']>>): void {
+export class GINormalOutputNode extends Node {
+    static get type(): string {
+        return 'GINormalOutputNode';
+    }
+
+    readonly isGINormalOutputNode = true;
+
+    constructor(
+        /** The host's normal output: the packed view-space normal in rgb. */
+        readonly normalNode: Node,
+    ) {
+        super('vec4');
+    }
+
+    setup(builder: NodeBuilder): Node {
+        const material = builder.material;
+        const keepsWhatIsBehind = material !== null && material.transparent === true && material.depthWrite === false;
+        return vec4(vec3(this.normalNode as unknown as TslNode), keepsWhatIsBehind ? 0 : 1) as unknown as Node;
+    }
+}
+
+/**
+ * Prepares a composite pass's MRT:
+ * - **`giAlbedo`'s blending and clear:** a transparent surface dims the
+ *   weight behind it as its blending dims the colour (file comment), and
+ *   pixels with no surface keep weight 0 whatever the background colour
+ *   (three clears every MRT target to the scene background otherwise).
+ * - **`normal` follows depth** ({@link GINormalOutputNode}): the output is
+ *   wrapped once, and its target blends by the output's own alpha
+ *   (`src × α + dst × (1 − α)`, whatever the material's blending is), so a
+ *   material that writes no depth leaves the normal behind it in place.
+ */
+function configureWeightOutput(outputs: MRTNode): void {
     outputs.setBlendMode(GI_ALBEDO_OUTPUT, new BlendMode(MaterialBlending));
     outputs.setClearColor(GI_ALBEDO_OUTPUT, 0x000000, 0);
+    if (!outputs.has(GI_NORMAL_OUTPUT)) return;
+    const normalOutput = outputs.get(GI_NORMAL_OUTPUT) as unknown as Node & { isGINormalOutputNode?: boolean };
+    if (normalOutput.isGINormalOutputNode !== true) {
+        (outputs as unknown as { outputNodes: Record<string, Node> }).outputNodes[GI_NORMAL_OUTPUT] = new GINormalOutputNode(normalOutput);
+    }
+    outputs.setBlendMode(GI_NORMAL_OUTPUT, new BlendMode(NormalBlending));
+}
+
+/**
+ * Prepares a host's own MRT node (`mrt({ output, giAlbedo, normal })` given
+ * to `renderer.setMRT`) as `ddgi(scenePass)` prepares a pass's: the
+ * `giAlbedo` output's blending and clear colour, and the `normal` output
+ * following depth behind materials that write none (issue #38,
+ * {@link GINormalOutputNode}). For the texture form of `ddgi()` (file
+ * comment). Returns the node.
+ */
+export function prepareGICompositeOutputs<Outputs extends MRTNode>(outputs: Outputs): Outputs {
+    if (!outputs.has(GI_ALBEDO_OUTPUT)) throw new Error(`@pmndrs/gi/three: prepareGICompositeOutputs needs an MRT with a '${GI_ALBEDO_OUTPUT}' output: mrt({ output, ${GI_ALBEDO_OUTPUT}: giAlbedo, ... }).`);
+    configureWeightOutput(outputs);
+    return outputs;
+}
+
+/**
+ * The composite's mark as a context node, for a render the host draws itself
+ * (the texture form of `ddgi()`, file comment): set it as the context of that
+ * render, `renderer.contextNode = giCompositeContext(renderer.contextNode)`,
+ * or as the context of a pass-like object the host owns. `existing` is kept:
+ * its keys reach the materials too. Materials drawn with the mark leave
+ * their opaque surfaces' GI to the composite, so only the render the
+ * composite reads may carry it.
+ */
+export function giCompositeContext(existing: Parameters<typeof compositeMarkContext>[0] = null): ReturnType<typeof compositeMarkContext> {
+    return compositeMarkContext(existing);
+}
+
+/**
+ * The scene as a host drew it, for the texture form of `ddgi()` (issue #95):
+ * the images `ddgi(scenePass)` reads from a pass, each a three `Texture` or a
+ * texture node, all the same size, and the camera they were drawn with.
+ */
+export interface GICompositeTextures {
+    /** The scene's lit colour, linear HDR (the `output` MRT output), drawn with the composite's mark (`giCompositeContext`). */
+    readonly output: Texture | TextureNode;
+    /** The `giAlbedo` output, with its blending and clear (`prepareGICompositeOutputs`). */
+    readonly giAlbedo: Texture | TextureNode;
+    /** The packed view-space normal, `packNormalToRGB(normalView)`, prepared the same way so it follows depth. */
+    readonly normal: Texture | TextureNode;
+    /** The render's depth texture. */
+    readonly depth: Texture | TextureNode;
+    /** The camera of that render: its world matrix and inverse projection turn depth into positions. */
+    readonly camera: Camera;
+}
+
+/** Whether `ddgi()`'s first argument is three's `PassNode` (the other form is {@link GICompositeTextures}). */
+function isScenePass(scene: PassNode | GICompositeTextures): scene is PassNode {
+    return (scene as { isPassNode?: boolean }).isPassNode === true;
+}
+
+/** A texture input as a node: a texture node as it is, a three `Texture` wrapped. */
+function textureInput(input: Texture | TextureNode): TextureNode {
+    return (input as { isTextureNode?: boolean }).isTextureNode === true ? (input as TextureNode) : (texture(input as Texture) as unknown as TextureNode);
 }
 
 /** The GTAO radius on the GI term, metres (view space): DECISIONS 2026-11-05, curtained Sponza option A. */
@@ -237,7 +362,9 @@ export interface DDGICompositeOptions {
      * Short-range occlusion on the GI term (file comment). None by default
      * (DECISIONS 2026-11-18). Settings for the composite's own GTAO (a 1 m
      * radius unless set), `false` for none, or `{ source }` to use an AO
-     * texture the pipeline already makes.
+     * texture the pipeline already makes. The texture form of `ddgi()` takes
+     * `false` or `{ source }` only: the composite's own GTAO sizes itself
+     * from a pass.
      */
     readonly occlusion?: false | GIOcclusionSettings | { readonly source: GIOcclusionSource };
 }
@@ -271,7 +398,10 @@ export class DDGICompositeNode extends Node {
         return 'DDGICompositeNode';
     }
 
-    readonly scenePass: PassNode;
+    /** The pass the composite reads, or null in the texture form (`textures`). */
+    readonly scenePass: PassNode | null;
+    /** The host's own images, or null in the pass form (`scenePass`). */
+    readonly textures: GICompositeTextures | null;
     readonly source: CompositeGISource;
     /**
      * The composite's own GTAO on the GI term, when it makes one: change its
@@ -295,12 +425,30 @@ export class DDGICompositeNode extends Node {
     private readonly intensity = uniform(1);
     private readonly computeCoverage = uniform(1);
 
-    constructor(scenePass: PassNode, source: CompositeGISource, options: DDGICompositeOptions = {}) {
+    constructor(scene: PassNode | GICompositeTextures, source: CompositeGISource, options: DDGICompositeOptions = {}) {
         super('vec4');
-        this.scenePass = scenePass;
         this.source = source;
+        // Each render of the pipeline's quad: the module's values and the light's settings.
+        this.updateType = NodeUpdateType.RENDER;
         // Leaving `occlusion` out is the same as `false` (the file comment).
         const occlusion = options.occlusion ?? false;
+        if (!isScenePass(scene)) {
+            // The texture form: the host marks its render and prepares its MRT itself (file comment).
+            this.scenePass = null;
+            this.textures = scene;
+            if (occlusion !== false) {
+                if (!('source' in occlusion)) {
+                    throw new Error(
+                        "@pmndrs/gi/three: ddgi() with textures takes occlusion: false or { source } (an AO node made from the same depth and normal). The composite's own GTAO needs a scene pass to size itself from.",
+                    );
+                }
+                this.occlusionSource = occlusion.source;
+            }
+            return;
+        }
+        const scenePass = scene;
+        this.scenePass = scenePass;
+        this.textures = null;
         if (occlusion !== false) {
             if ('source' in occlusion) {
                 this.occlusionSource = occlusion.source;
@@ -309,8 +457,6 @@ export class DDGICompositeNode extends Node {
                 this.occlusionSource = this.ownOcclusion;
             }
         }
-        // Each render of the pipeline's quad: the module's values and the light's settings.
-        this.updateType = NodeUpdateType.RENDER;
         markCompositePass(scenePass as unknown as MarkablePass);
         this.markedContext = scenePass.contextNode;
         if (occlusion !== false && 'source' in occlusion && passAppliesAO(scenePass)) {
@@ -326,6 +472,8 @@ export class DDGICompositeNode extends Node {
     /** Merges the mark back into the pass's context if the context was replaced (the class comment). */
     private keepMark(): void {
         const scenePass = this.scenePass;
+        // The texture form's render is the host's, and so is its mark.
+        if (!scenePass) return;
         if (scenePass.contextNode === this.markedContext) return;
         if (!scenePass.contextNode || !hasCompositeMark(flowContextData(scenePass.contextNode))) {
             markCompositePass(scenePass as unknown as MarkablePass);
@@ -357,14 +505,16 @@ export class DDGICompositeNode extends Node {
         void builder;
         this.keepMark();
         const scenePass = this.scenePass;
-        const outputs = scenePass.getMRT();
-        if (!outputs || !outputs.has(GI_ALBEDO_OUTPUT) || !outputs.has(GI_NORMAL_OUTPUT)) {
-            throw new Error(
-                `@pmndrs/gi/three: the GI composite needs the scene pass to write '${GI_ALBEDO_OUTPUT}' and '${GI_NORMAL_OUTPUT}': ` +
-                    `scenePass.setMRT(mrt({ output, ${GI_ALBEDO_OUTPUT}: giAlbedo, ${GI_NORMAL_OUTPUT}: packNormalToRGB(normalView) })).`,
-            );
+        if (scenePass) {
+            const outputs = scenePass.getMRT();
+            if (!outputs || !outputs.has(GI_ALBEDO_OUTPUT) || !outputs.has(GI_NORMAL_OUTPUT)) {
+                throw new Error(
+                    `@pmndrs/gi/three: the GI composite needs the scene pass to write '${GI_ALBEDO_OUTPUT}' and '${GI_NORMAL_OUTPUT}': ` +
+                        `scenePass.setMRT(mrt({ output, ${GI_ALBEDO_OUTPUT}: giAlbedo, ${GI_NORMAL_OUTPUT}: packNormalToRGB(normalView) })).`,
+                );
+            }
+            configureWeightOutput(outputs);
         }
-        configureWeightOutput(outputs);
 
         const light = this.source.light;
         this.intensity.value = light.intensity;
@@ -380,27 +530,30 @@ export class DDGICompositeNode extends Node {
         this.warnedStale = false;
         const entry = sharedEntry(light.shading);
 
-        const camera = scenePass.camera;
+        // The four images and their camera: from the pass, or the host's own (the texture form).
+        const textures = this.textures;
+        const camera = scenePass ? scenePass.camera : textures!.camera;
         // By reference: three's uniforms read the matrices each render, after the pass has updated them.
         const projectionMatrixInverse = uniform(camera.projectionMatrixInverse);
         const cameraWorldMatrix = uniform(camera.matrixWorld);
-        const colorTexture = scenePass.getTextureNode('output');
-        const weightTexture = scenePass.getTextureNode(GI_ALBEDO_OUTPUT);
-        const normalTexture = scenePass.getTextureNode(GI_NORMAL_OUTPUT);
-        const depthTexture = scenePass.getTextureNode('depth');
+        const colorTexture = scenePass ? scenePass.getTextureNode('output') : textureInput(textures!.output);
+        const weightTexture = scenePass ? scenePass.getTextureNode(GI_ALBEDO_OUTPUT) : textureInput(textures!.giAlbedo);
+        const normalTexture = scenePass ? scenePass.getTextureNode(GI_NORMAL_OUTPUT) : textureInput(textures!.normal);
+        const depthTexture = scenePass ? scenePass.getTextureNode('depth') : textureInput(textures!.depth);
         const occlusionTexture = this.occlusionSource?.getTextureNode() ?? null;
 
         const composite = Fn(() => {
             const screen = uv();
-            const sceneColor = colorTexture.sample(screen).toVar('threeGiSceneColor');
-            const result = vec4(sceneColor).toVar('threeGiComposited');
-            const weight = weightTexture.sample(screen).rgb.toVar('threeGiWeight');
+            // Unnamed variables: three numbers them, so two composites in one node graph don't meet (issue #108).
+            const sceneColor = colorTexture.sample(screen).toVar();
+            const result = vec4(sceneColor).toVar();
+            const weight = weightTexture.sample(screen).rgb.toVar();
             const depth = depthTexture.sample(screen).r;
             // Background pixels and surfaces that shade GI themselves (weight 0) skip the probe lookup.
             const lit = isBackgroundDepth(depth).not().and(weight.r.add(weight.g).add(weight.b).greaterThan(0));
             If(lit, () => {
                 const viewPosition = getViewPosition(screen, depth, projectionMatrixInverse);
-                const worldPosition = cameraWorldMatrix.mul(vec4(viewPosition, 1)).xyz.toVar('threeGiPosition');
+                const worldPosition = cameraWorldMatrix.mul(vec4(viewPosition, 1)).xyz.toVar();
                 // The pass stores the view-space shading normal; the camera's world matrix turns it into world space.
                 const viewNormal = unpackRGBToNormal(normalTexture.sample(screen).rgb);
                 const worldNormal = cameraWorldMatrix.mul(vec4(viewNormal, 0)).xyz.normalize();
@@ -416,7 +569,7 @@ export class DDGICompositeNode extends Node {
                         computeCoverage: this.computeCoverage,
                         ...moduleNodes.resources(),
                     }) as unknown as ReturnType<typeof vec4>
-                ).toVar('threeGiLighting');
+                ).toVar();
                 // The per-fragment path adds GI only where its coverage claims the probe slot.
                 If(lighting.w.greaterThan(0), () => {
                     let irradiance = lighting.xyz.mul(this.intensity);
@@ -481,7 +634,11 @@ function makeOcclusion(scenePass: PassNode, settings: GIOcclusionSettings): GTAO
  * (file comment). `source` is the started `DDGIVolume` (or a `ThreeGI`): the
  * composite reads its GI light. Options: `occlusion` (GTAO on the GI term,
  * off by default, a 1 m radius when on).
+ *
+ * `scene` is three's `pass(scene, camera)`, or, for a host that draws the
+ * scene itself, the same images as textures with their camera
+ * ({@link GICompositeTextures}; the file comment says what that host sets up).
  */
-export function ddgi(scenePass: PassNode, source: CompositeGISource, options: DDGICompositeOptions = {}): DDGICompositeNode {
-    return new DDGICompositeNode(scenePass, source, options);
+export function ddgi(scene: PassNode | GICompositeTextures, source: CompositeGISource, options: DDGICompositeOptions = {}): DDGICompositeNode {
+    return new DDGICompositeNode(scene, source, options);
 }

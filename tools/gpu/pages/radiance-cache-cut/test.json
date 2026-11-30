@@ -1,0 +1,4 @@
+{
+    "description": "pmndrs/gi#100 (sibling migration step F): the radiance cache's camera-cut detection (`cutDetection`, @pmndrs/motion-vectors' MotionFromDepth and CutDetector on the page's depth). Two-room at 640x360: a slow pan must read no cut; a jump from the lit room's view to the dark room's must read exactly one, acted on within 3 frames, and no second one after the reset. Beside it, measured and not gated: the denoised irradiance's error against its converged value in the frames after the jump, with the detection on and off (the ghosting the reset is for).",
+    "timeoutMs": 600000
+}

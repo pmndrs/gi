@@ -1,7 +1,8 @@
 /**
  * WGSL for the hello renderer: a forward pass that shades with GI from the
- * platform's shading module, a shadow-map pass for its one point light, and
- * a display pass that tone-maps to the canvas.
+ * platform's shading module (and its blended variant for glass), a depth
+ * prepass and a shadow-map pass for its one point light (each with a cutout
+ * variant that leaves holes), and a display pass that tone-maps to the canvas.
  *
  * The struct layouts here and the offsets in renderer.ts (`FRAME_FLOAT`,
  * `DRAW_FLOAT`) describe the same bytes; change them together.
@@ -67,11 +68,53 @@ struct DrawUniforms {
     // 1 when the model matrix mirrors, which flips triangle winding on screen.
     mirrored: u32,
     emission: vec3f,
+    // Cutout draws: alpha below this is a hole.
+    alphaCutoff: f32,
+    // Where the alpha texture is read: uv' = uvMatrix * (u, v, 1), the platform's 3x2 matrix.
+    uvMatrix: mat3x2f,
+    // Cutout and blended draws: alpha is opacity x the alpha texture's alpha.
+    opacity: f32,
+}
+`;
+
+/**
+ * The alpha of cutout and blended draws: opacity times the alpha texture's
+ * alpha, read through the same uv mapping GI's rays use. Draws without an
+ * alpha texture bind a white one, so their alpha is the opacity.
+ */
+function alphaWgsl(binding: { readonly texture: number; readonly sampler: number }): string {
+    return /* wgsl */ `
+@group(0) @binding(${binding.texture}) var alphaTexture: texture_2d<f32>;
+@group(0) @binding(${binding.sampler}) var alphaSampler: sampler;
+
+fn helloAlpha(uv: vec2f) -> f32 {
+    return draw.opacity * textureSample(alphaTexture, alphaSampler, draw.uvMatrix * vec3f(uv, 1.0)).a;
+}
+`;
+}
+
+/**
+ * The fragment shader of the depth-only passes (depth prepass, shadow map)
+ * for cutouts: no colour, and no depth where alpha is below the cutoff, so
+ * what's behind a hole is what the depth keeps.
+ */
+const CUTOUT_FRAGMENT_WGSL = /* wgsl */ `
+struct CutoutOutput {
+    // Invariant, so the forward pass's 'equal' depth test matches the prepass exactly.
+    @builtin(position) @invariant clipPosition: vec4f,
+    @location(0) uv: vec2f,
+}
+
+@fragment
+fn helloCutoutFragment(input: CutoutOutput) {
+    if (helloAlpha(input.uv) < draw.alphaCutoff) {
+        discard;
+    }
 }
 `;
 
 /** The forward pass's own bindings, group 0. */
-export const FORWARD_BINDING = { frame: 0, draw: 1, shadowMap: 2, shadowSampler: 3 } as const;
+export const FORWARD_BINDING = { frame: 0, draw: 1, shadowMap: 2, shadowSampler: 3, alphaTexture: 4, alphaSampler: 5 } as const;
 /** The group `globalsCode` is written at. */
 export const GI_GROUP = 1;
 
@@ -110,6 +153,7 @@ ${COMMON_WGSL}
 @group(0) @binding(${FORWARD_BINDING.draw}) var<uniform> draw: DrawUniforms;
 @group(0) @binding(${FORWARD_BINDING.shadowMap}) var shadowMap: texture_depth_2d_array;
 @group(0) @binding(${FORWARD_BINDING.shadowSampler}) var shadowSampler: sampler_comparison;
+${alphaWgsl({ texture: FORWARD_BINDING.alphaTexture, sampler: FORWARD_BINDING.alphaSampler })}
 
 const VIEW_MODE_FULL: u32 = ${VIEW_MODE.full}u;
 const VIEW_MODE_GI: u32 = ${VIEW_MODE.gi}u;
@@ -128,8 +172,13 @@ struct VertexOutput {
     @builtin(position) @invariant clipPosition: vec4f,
     @location(0) worldPosition: vec3f,
     @location(1) worldNormal: vec3f,
+    // Where the alpha texture is read; only blended draws pass a uv set.
+    @location(2) uv: vec2f,
 }
 
+// Opaque and cutout draws. A cutout's colour doesn't depend on its alpha:
+// its holes are already missing from the depth the 'equal' test compares
+// with, so they show what's behind them.
 @vertex
 fn helloVertex(@location(0) position: vec3f, @location(1) normal: vec3f) -> VertexOutput {
     let world = draw.model * vec4f(position, 1.0);
@@ -137,6 +186,19 @@ fn helloVertex(@location(0) position: vec3f, @location(1) normal: vec3f) -> Vert
     output.clipPosition = frame.viewProjection * world;
     output.worldPosition = world.xyz;
     output.worldNormal = draw.normalMatrix * normal;
+    output.uv = vec2f(0.0);
+    return output;
+}
+
+// Blended draws (glass), with the uv set their alpha is read with.
+@vertex
+fn helloBlendedVertex(@location(0) position: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f) -> VertexOutput {
+    let world = draw.model * vec4f(position, 1.0);
+    var output: VertexOutput;
+    output.clipPosition = frame.viewProjection * world;
+    output.worldPosition = world.xyz;
+    output.worldNormal = draw.normalMatrix * normal;
+    output.uv = uv;
     return output;
 }
 
@@ -190,8 +252,8 @@ fn helloDirectIrradiance(position: vec3f, normal: vec3f) -> vec3f {
     return frame.lightIntensity * (helloDistanceAttenuation(lightDistance, frame.lightRange) * cosine * helloShadow(position, normal));
 }
 
-@fragment
-fn helloFragment(input: VertexOutput, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
+// The pixel's colour: emission + albedo / pi x (direct + GI), or one of the GI views.
+fn helloShade(input: VertexOutput, frontFacing: bool) -> vec3f {
     // The side of the surface we see, as the tracer reports it: the authored
     // front unless winding was flipped by a mirroring transform.
     let seesAuthoredFront = frontFacing != (draw.mirrored != 0u);
@@ -203,10 +265,10 @@ fn helloFragment(input: VertexOutput, @builtin(front_facing) frontFacing: bool) 
     let screenUV = input.clipPosition.xy * frame.inverseViewportSize;
 
     if (frame.viewMode == VIEW_MODE_GI) {
-        return vec4f(draw.albedo * HELLO_INV_PI * helloGiIrradiance(position, normal, viewDirection, screenUV), 1.0);
+        return draw.albedo * HELLO_INV_PI * helloGiIrradiance(position, normal, viewDirection, screenUV);
     }
     if (frame.viewMode != VIEW_MODE_FULL) {
-        return vec4f(helloGiDebugColor(position, normal, frame.debugView, screenUV), 1.0);
+        return helloGiDebugColor(position, normal, frame.debugView, screenUV);
     }
 
     var irradiance = helloDirectIrradiance(position, normal) + helloGiIrradiance(position, normal, viewDirection, screenUV);
@@ -214,7 +276,20 @@ fn helloFragment(input: VertexOutput, @builtin(front_facing) frontFacing: bool) 
     if (any(frame.fallbackIrradiance > vec3f(0.0))) {
         irradiance += (1.0 - helloGiCoverage(position, normal)) * frame.fallbackIrradiance;
     }
-    return vec4f(draw.emission + draw.albedo * HELLO_INV_PI * irradiance, 1.0);
+    return draw.emission + draw.albedo * HELLO_INV_PI * irradiance;
+}
+
+@fragment
+fn helloFragment(input: VertexOutput, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
+    return vec4f(helloShade(input, frontFacing), 1.0);
+}
+
+// Blended draws (glass): the same colour, which the pipeline's blend state
+// mixes over what's already drawn by alpha.
+@fragment
+fn helloBlendedFragment(input: VertexOutput, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4f {
+    let alpha = helloAlpha(input.uv);
+    return vec4f(helloShade(input, frontFacing), alpha);
 }
 `;
 }
@@ -222,12 +297,16 @@ fn helloFragment(input: VertexOutput, @builtin(front_facing) frontFacing: bool) 
 /**
  * The depth prepass: depth only, so the forward pass shades each pixel once
  * (depth test 'equal'), whatever order the draws come in. The position is
- * computed exactly as in helloVertex, both @invariant.
+ * computed exactly as in helloVertex, both @invariant. Cutouts use
+ * `helloCutoutDepthVertex` and `helloCutoutFragment`, which leaves their
+ * holes out of the depth.
  */
 export const DEPTH_PREPASS_SHADER = /* wgsl */ `
 ${COMMON_WGSL}
 @group(0) @binding(${FORWARD_BINDING.frame}) var<uniform> frame: FrameUniforms;
 @group(0) @binding(${FORWARD_BINDING.draw}) var<uniform> draw: DrawUniforms;
+${alphaWgsl({ texture: FORWARD_BINDING.alphaTexture, sampler: FORWARD_BINDING.alphaSampler })}
+${CUTOUT_FRAGMENT_WGSL}
 
 struct DepthOutput {
     @builtin(position) @invariant clipPosition: vec4f,
@@ -240,11 +319,21 @@ fn helloDepthVertex(@location(0) position: vec3f) -> DepthOutput {
     output.clipPosition = frame.viewProjection * world;
     return output;
 }
+
+@vertex
+fn helloCutoutDepthVertex(@location(0) position: vec3f, @location(1) uv: vec2f) -> CutoutOutput {
+    let world = draw.model * vec4f(position, 1.0);
+    var output: CutoutOutput;
+    output.clipPosition = frame.viewProjection * world;
+    output.uv = uv;
+    return output;
+}
 `;
 
-/** The shadow pass's bindings, group 0 (both with dynamic offsets). */
-export const SHADOW_BINDING = { face: 0, draw: 1 } as const;
+/** The shadow pass's bindings, group 0 (face and draw with dynamic offsets). */
+export const SHADOW_BINDING = { face: 0, draw: 1, alphaTexture: 2, alphaSampler: 3 } as const;
 
+/** The shadow map: depth from the light. Cutouts use `helloShadowCutoutVertex` and `helloCutoutFragment`, so light passes their holes. */
 export const SHADOW_SHADER = /* wgsl */ `
 ${COMMON_WGSL}
 struct ShadowFaceUniforms {
@@ -252,10 +341,20 @@ struct ShadowFaceUniforms {
 }
 @group(0) @binding(${SHADOW_BINDING.face}) var<uniform> face: ShadowFaceUniforms;
 @group(0) @binding(${SHADOW_BINDING.draw}) var<uniform> draw: DrawUniforms;
+${alphaWgsl({ texture: SHADOW_BINDING.alphaTexture, sampler: SHADOW_BINDING.alphaSampler })}
+${CUTOUT_FRAGMENT_WGSL}
 
 @vertex
 fn helloShadowVertex(@location(0) position: vec3f) -> @builtin(position) vec4f {
     return face.viewProjection * (draw.model * vec4f(position, 1.0));
+}
+
+@vertex
+fn helloShadowCutoutVertex(@location(0) position: vec3f, @location(1) uv: vec2f) -> CutoutOutput {
+    var output: CutoutOutput;
+    output.clipPosition = face.viewProjection * (draw.model * vec4f(position, 1.0));
+    output.uv = uv;
+    return output;
 }
 `;
 
