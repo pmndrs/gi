@@ -2,7 +2,12 @@
  * The radiance cache's shading module, in the shape every technique
  * publishes (`platform/contract/shading-module.ts`).
  *
- * - **`giIrradiance`** reads the irradiance image `InterpolateScreenProbes`
+ * The contract's entry points, under the cache's own names
+ * ({@link RADIANCE_CACHE_SHADING_ENTRY_POINTS}; every name in the code starts
+ * with `rc` or `RC`, so the module fits in one shader with another
+ * technique's, issue #108):
+ *
+ * - **Irradiance (`rcShadingIrradiance`)** reads the irradiance image `InterpolateScreenProbes`
  *   wrote this frame (screen-irradiance.ts) at the pixel `screenUV` names:
  *   irradiance E, which the renderer turns into reflected light with
  *   `albedo / π` (three's composite does; Capsaicin's `ResolveGI1`,
@@ -10,8 +15,8 @@
  *   and view direction are not needed: the screen stage worked them out from
  *   the host's depth and normals. The image is the screen's own size, so a
  *   pixel reads its own texel.
- * - **`giCoverage`** is 1: the cache answers for every pixel on screen.
- * - **`giDebugColor`** draws the debug views by `screenUV`
+ * - **Coverage (`rcShadingCoverage`)** is 1: the cache answers for every pixel on screen.
+ * - **The debug colour (`rcShadingDebugColor`)** draws the debug views by `screenUV`
  *   ({@link RADIANCE_CACHE_DEBUG_VIEW}): the probe atlas, the probe mask, and
  *   the SH (the irradiance from the SH of the probe nearest the pixel,
  *   Capsaicin's `FindClosestProbe`, along the pixel's normal, divided by π:
@@ -25,7 +30,7 @@
  * parameters' shape are fixed.
  */
 
-import type { ShadingModule, ShadingParameter } from '@pmndrs/gi-core/platform/contract/shading-module';
+import type { ShadingEntryPoints, ShadingModule, ShadingParameter } from '@pmndrs/gi-core/platform/contract/shading-module';
 import { CAPSAICIN_WGSL } from './wgsl/capsaicin.ts';
 import { RADIANCE_CACHE_DEBUG_VIEW } from './wgsl/debug.ts';
 import { findClosestProbeWgsl } from './wgsl/screen-irradiance.ts';
@@ -45,6 +50,14 @@ export const RADIANCE_CACHE_SHADING_PARAMETER_NAMES = {
 } as const;
 
 const NAMES = RADIANCE_CACHE_SHADING_PARAMETER_NAMES;
+
+/** The names of the contract's entry points in the cache's WGSL below. */
+export const RADIANCE_CACHE_SHADING_ENTRY_POINTS = {
+    irradiance: 'rcShadingIrradiance',
+    coverage: 'rcShadingCoverage',
+    debugColor: 'rcShadingDebugColor',
+} as const satisfies ShadingEntryPoints;
+const ENTRIES = RADIANCE_CACHE_SHADING_ENTRY_POINTS;
 
 /** Every entry point's resource parameters, in the order of `parameters`. */
 const RESOURCE_PARAMETERS = `${NAMES.irradiance}: texture_2d<f32>, ${NAMES.probeAtlas}: texture_2d<f32>, ${NAMES.probeMask}: texture_2d<u32>, ${NAMES.probeSH}: texture_2d<u32>`;
@@ -67,12 +80,12 @@ fn rcShadingPixel(screenUV: vec2f, size: vec2u) -> vec2u {
     return min(vec2u(max(screenUV, vec2f(0.0)) * vec2f(size)), size - 1u);
 }
 
-fn giIrradiance(position: vec3f, normal: vec3f, viewDirection: vec3f, screenUV: vec2f, ${RESOURCE_PARAMETERS}) -> vec3f {
+fn ${ENTRIES.irradiance}(position: vec3f, normal: vec3f, viewDirection: vec3f, screenUV: vec2f, ${RESOURCE_PARAMETERS}) -> vec3f {
     let size = textureDimensions(${NAMES.irradiance});
     return textureLoad(${NAMES.irradiance}, rcShadingPixel(screenUV, size), 0).rgb;
 }
 
-fn giCoverage(position: vec3f, normal: vec3f, ${RESOURCE_PARAMETERS}) -> f32 {
+fn ${ENTRIES.coverage}(position: vec3f, normal: vec3f, ${RESOURCE_PARAMETERS}) -> f32 {
     return 1.0;
 }
 
@@ -82,7 +95,7 @@ fn rcShadingSeedColour(packedSeed: u32) -> vec3f {
     return vec3f(f32(hash & 0xffu), f32((hash >> 8u) & 0xffu), f32((hash >> 16u) & 0xffu)) / 255.0 * 0.7 + 0.3;
 }
 
-fn giDebugColor(position: vec3f, normal: vec3f, view: u32, screenUV: vec2f, ${RESOURCE_PARAMETERS}) -> vec3f {
+fn ${ENTRIES.debugColor}(position: vec3f, normal: vec3f, view: u32, screenUV: vec2f, ${RESOURCE_PARAMETERS}) -> vec3f {
     let pixel = rcShadingPixel(screenUV, textureDimensions(${NAMES.irradiance}));
     let maskSize = textureDimensions(${NAMES.probeMask}, 0);
     let tile = min(pixel / RC_PROBE_SIZE, maskSize - 1u);
@@ -108,18 +121,22 @@ fn giDebugColor(position: vec3f, normal: vec3f, view: u32, screenUV: vec2f, ${RE
 }
 `;
 
-/** The entry points and the arguments each takes before the resources, for `globalsCode`'s wrappers. */
-const ENTRY_POINTS: readonly { readonly name: string; readonly arguments: string; readonly call: string; readonly returns: string }[] = [
-    { name: 'giIrradiance', arguments: 'position: vec3f, normal: vec3f, viewDirection: vec3f, screenUV: vec2f', call: 'position, normal, viewDirection, screenUV', returns: 'vec3f' },
-    { name: 'giCoverage', arguments: 'position: vec3f, normal: vec3f', call: 'position, normal', returns: 'f32' },
-    { name: 'giDebugColor', arguments: 'position: vec3f, normal: vec3f, view: u32, screenUV: vec2f', call: 'position, normal, view, screenUV', returns: 'vec3f' },
+/**
+ * The entry points and the arguments each takes before the resources, for `globalsCode`'s wrappers.
+ * `wrapper` is the wrapper's name (the contract's name with `At`, the same in every technique).
+ */
+const ENTRY_POINTS: readonly { readonly name: string; readonly wrapper: string; readonly arguments: string; readonly call: string; readonly returns: string }[] = [
+    { name: ENTRIES.irradiance, wrapper: 'giIrradianceAt', arguments: 'position: vec3f, normal: vec3f, viewDirection: vec3f, screenUV: vec2f', call: 'position, normal, viewDirection, screenUV', returns: 'vec3f' },
+    { name: ENTRIES.coverage, wrapper: 'giCoverageAt', arguments: 'position: vec3f, normal: vec3f', call: 'position, normal', returns: 'f32' },
+    { name: ENTRIES.debugColor, wrapper: 'giDebugColorAt', arguments: 'position: vec3f, normal: vec3f, view: u32, screenUV: vec2f', call: 'position, normal, view, screenUV', returns: 'vec3f' },
 ];
 
 export class RadianceCacheShadingModule implements ShadingModule {
     readonly techniqueId = 'radiance-cache';
     readonly code = SHADING_WGSL;
+    readonly entryPoints = RADIANCE_CACHE_SHADING_ENTRY_POINTS;
     readonly parameters: readonly ShadingParameter[];
-    /** Screen space: `giIrradiance` reads the pixel at `screenUV`, so it is no bounce source for another technique. */
+    /** Screen space: the irradiance entry point reads the pixel at `screenUV`, so it is no bounce source for another technique. */
     readonly provides = { radiance: false, worldSpaceIrradiance: false } as const;
     readonly version = 1;
     /** True with SSGI (`RadianceCacheSettings.ssgi`): E is already narrowed by its visibility. */
@@ -157,7 +174,7 @@ export class RadianceCacheShadingModule implements ShadingModule {
             lines.push(`@group(${group}) @binding(${binding}) var ${parameter.name}: texture_2d<${parameter.sampleType === 'uint' ? 'u32' : 'f32'}>;`);
         });
         for (const entry of ENTRY_POINTS) {
-            lines.push(`fn ${entry.name}At(${entry.arguments}) -> ${entry.returns} {`, `    return ${entry.name}(${entry.call}, ${RESOURCE_ARGUMENTS});`, '}');
+            lines.push(`fn ${entry.wrapper}(${entry.arguments}) -> ${entry.returns} {`, `    return ${entry.name}(${entry.call}, ${RESOURCE_ARGUMENTS});`, '}');
         }
         return `${lines.join('\n')}\n`;
     }

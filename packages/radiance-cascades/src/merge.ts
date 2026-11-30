@@ -5,12 +5,12 @@
  */
 
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
-import type { SplitRcDeposits } from './deposits.ts';
+import { binSumsEntries, binSumsLayoutEntries, type SplitRcDeposits } from './deposits.ts';
 import { linearDispatch } from './dispatch.ts';
 import type { SplitRcLayout } from './layout.ts';
 import type { SplitRcProbes } from './probes.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
-import { MERGE_GROUP, MERGE_GROUP_BINDING, MERGE_THREADS_PER_PROBE, MERGED_BYTES, SPLIT_RC_MERGE_PASS_WGSL } from './wgsl/merge.ts';
+import { MERGE_GROUP, MERGE_GROUP_BINDING, MERGE_THREADS_PER_PROBE, MERGED_BYTES, splitRcMergePassWgsl } from './wgsl/merge.ts';
 import { GPU_BUFFER_USAGE, GPU_SHADER_STAGE } from './gpu-constants.ts';
 
 /** Threads of a cascade's merge pass: up to `MERGE_THREADS_PER_PROBE` a probe slot. */
@@ -50,10 +50,12 @@ export class SplitRcMerge {
 
         const merged = device.createBuffer({ label: 'Split RC merged light', size: bytes, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC });
         const compute = GPU_SHADER_STAGE.COMPUTE;
+        // The history is one binding, or two ranges where the device binds less than its size at once.
+        const sumsBindings = { binding: MERGE_GROUP_BINDING.binSums, highBinding: MERGE_GROUP_BINDING.binSumsHigh };
         const groupLayout = device.createBindGroupLayout({
             label: 'Split RC merge',
             entries: [
-                { binding: MERGE_GROUP_BINDING.binSums, visibility: compute, buffer: { type: 'read-only-storage' } },
+                ...binSumsLayoutEntries(deposits.cutBin, sumsBindings, 'read-only-storage'),
                 { binding: MERGE_GROUP_BINDING.merged, visibility: compute, buffer: { type: 'storage' } },
             ],
         });
@@ -61,7 +63,7 @@ export class SplitRcMerge {
             label: 'Split RC merge',
             layout: groupLayout,
             entries: [
-                { binding: MERGE_GROUP_BINDING.binSums, resource: { buffer: deposits.binSums } },
+                ...binSumsEntries(deposits.binSums, deposits.cutBin, sumsBindings),
                 { binding: MERGE_GROUP_BINDING.merged, resource: { buffer: merged } },
             ],
         });
@@ -73,7 +75,7 @@ export class SplitRcMerge {
             label: 'Split RC mergeCascade',
             layout: device.createPipelineLayout({ label: 'Split RC merge', bindGroupLayouts: groupLayouts }),
             compute: {
-                module: device.createShaderModule({ label: 'Split RC merge pass', code: probes.shaderHead + SPLIT_RC_MERGE_PASS_WGSL }),
+                module: device.createShaderModule({ label: 'Split RC merge pass', code: probes.shaderHead + splitRcMergePassWgsl(deposits.cutBin) }),
                 entryPoint: 'mergeCascade',
             },
         });

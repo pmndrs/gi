@@ -32,7 +32,7 @@
 
 import { SplitRcBounce } from './bounce.ts';
 import type { Vec3 } from './directions.ts';
-import { binSumsBytes, SplitRcDeposits } from './deposits.ts';
+import { binSumsBytes, binSumsRanges, binSumsSmallestBindingBytes, SplitRcDeposits } from './deposits.ts';
 import type { SplitRcHistorySettings } from './history.ts';
 import { splitRcLayout } from './layout.ts';
 import { SplitRcMerge } from './merge.ts';
@@ -116,8 +116,9 @@ export interface SplitRcMemory {
  * Bytes of the largest storage buffer the solver makes for these settings,
  * whatever the screen: the probe storage, the history, the merged light or
  * the irradiance maps. At the default settings it is the history, 157 MiB. A
- * device's `maxStorageBufferBindingSize` and `maxBufferSize` must allow it,
- * or `create` throws.
+ * device's `maxBufferSize` must allow it (256 MiB by default), or `create`
+ * throws. What one binding must hold is less:
+ * {@link splitRcLargestBindingBytes}.
  *
  * The rays' buffers are not counted: they follow the screen's size, which is
  * not known before a frame, and are checked when a frame needs them
@@ -130,6 +131,34 @@ export function splitRcLargestBufferBytes(options: SplitRcOptions = {}): number 
     const layout = splitRcLayout(resolveSplitRcSettings(definedOnly(options)));
     // Each stage's own size, as it checks it against the device when it is created.
     return Math.max(probeStorageLayout(layout).words * 4, binSumsBytes(layout), layout.mergedValues * MERGED_BYTES, layout.irradianceTexels * IRRADIANCE_TEXEL_BYTES);
+}
+
+/**
+ * Bytes of the largest storage buffer binding the solver needs for these
+ * settings, whatever the screen: what a device's
+ * `maxStorageBufferBindingSize` must allow, or `create` throws. Every buffer
+ * is bound whole but the history, which is bound as two ranges where it is
+ * larger than the device binds at once (`binSumsRanges()` in `deposits.ts`).
+ * At the default settings that is 79 MiB, under the 128 MiB of a device made
+ * with default limits.
+ *
+ * @throws RangeError for settings the storage can't represent.
+ */
+export function splitRcLargestBindingBytes(options: SplitRcOptions = {}): number {
+    const layout = splitRcLayout(resolveSplitRcSettings(definedOnly(options)));
+    return Math.max(probeStorageLayout(layout).words * 4, binSumsSmallestBindingBytes(layout), layout.mergedValues * MERGED_BYTES, layout.irradianceTexels * IRRADIANCE_TEXEL_BYTES);
+}
+
+/**
+ * Where the history's second range starts on a device that binds
+ * `maxBindingBytes` at once, or null where it is bound whole. For a host or
+ * technique that must know before the solver exists (the fused kernel binds
+ * one storage buffer more with a cut).
+ *
+ * @throws GILimitError when half the history is more than a binding holds.
+ */
+export function splitRcHistoryCutBin(options: SplitRcOptions, maxBindingBytes: number): number | null {
+    return binSumsRanges(splitRcLayout(resolveSplitRcSettings(definedOnly(options))), maxBindingBytes).cutBin;
 }
 
 export class SplitRadianceCascades {
@@ -156,10 +185,12 @@ export class SplitRadianceCascades {
      *
      * @throws RangeError for settings the storage can't represent.
      * @throws GILimitError when the settings need more than the device allows.
-     * At the default settings the history is 157 MiB, above the 128 MiB a
-     * device binds unless it was created with a higher
-     * `maxStorageBufferBindingSize` (`binSumsBytes()` in `deposits.ts` gives
-     * the size for any settings).
+     * At the default settings the history is 157 MiB in one buffer, above
+     * the 128 MiB a device binds at once unless it was created with a
+     * higher `maxStorageBufferBindingSize`. There the buffer is bound as two
+     * ranges, so a device with default limits runs the default settings
+     * ({@link splitRcLargestBindingBytes} gives the binding size any
+     * settings need).
      */
     static async create(device: GPUDevice, options: SplitRcOptions = {}): Promise<SplitRadianceCascades> {
         const { rayStride, decay, heldRays, secondBounce = false, fusedTrace = false, ...settings } = options;

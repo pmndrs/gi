@@ -8,7 +8,7 @@ import { ThreeGILimitError } from './volume-start.ts';
 import { DDGIVolume } from './ddgi-volume.ts';
 
 function fakeShading(): ShadingModule {
-    return { techniqueId: 'fake', code: '', parameters: [], provides: { radiance: false }, globalsCode: () => '', writeUniforms: () => {}, version: 1 };
+    return { techniqueId: 'fake', code: '', entryPoints: { irradiance: 'fakeIrradiance', coverage: 'fakeCoverage', debugColor: 'fakeDebugColor' }, parameters: [], provides: { radiance: false }, globalsCode: () => '', writeUniforms: () => {}, version: 1 };
 }
 
 /** Just enough of a platform for ThreeGI: counts encodes. */

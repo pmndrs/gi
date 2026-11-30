@@ -48,9 +48,10 @@ export const DEPOSIT_GROUP = { probes: 0, pass: 1, light: 2, screen: 3 } as cons
 
 /**
  * Bindings of the group with the deposit passes' own data. The pass that
- * ages the history binds only the sums.
+ * ages the history binds only the sums. `binSumsHigh` is there only when the
+ * sums are bound as two ranges (`BinSumsBinding`).
  */
-export const LIGHT_GROUP_BINDING = { binSums: 0, rays: 1, lanes: 2 } as const;
+export const LIGHT_GROUP_BINDING = { binSums: 0, rays: 1, lanes: 2, binSumsHigh: 3 } as const;
 
 /** Bytes of a direction's sums: five floats. `BIN_SUMS_FLOAT` gives the float offsets of its fields. */
 export const BIN_SUMS_BYTES = 20;
@@ -92,6 +93,128 @@ const SPLIT_RC_HELD_RAYS = ${wgslFloat(history.heldRays)};
 }
 
 /**
+ * How a pass binds the history. It is one buffer, and normally one binding.
+ * A device binds at most `maxStorageBufferBindingSize` bytes of a buffer in
+ * one binding (128 MiB unless more was asked for), and the history is 157
+ * MiB at the default settings, so on such a device the same buffer is bound
+ * as two ranges, cut at `cutBin` (`binSumsRanges()` in `deposits.ts`). That
+ * costs a binding, not a buffer, and the values are the same either way.
+ */
+export interface BinSumsBinding {
+    group: number;
+    /** The whole buffer, or with a cut the directions before it. */
+    binding: number;
+    /** The directions from the cut on. Only read with a cut. */
+    highBinding: number;
+    /** The first direction of the second range, or null for one binding. */
+    cutBin: number | null;
+}
+
+/** What a compare-and-swap found (WGSL's own result type has no name a function could return). */
+const BIN_SUM_EXCHANGE_WGSL = /* wgsl */ `
+struct BinSumExchange {
+    old: u32,
+    exchanged: bool,
+}`;
+
+/**
+ * The history for the passes that write it (ageing, the deposits, the fused
+ * kernel): each float as its bits in an atomic integer, behind three
+ * functions, so a pass reads the same whether the buffer is bound whole or
+ * as two ranges.
+ */
+export function splitRcAtomicBinSumsWgsl({ group, binding, highBinding, cutBin }: BinSumsBinding): string {
+    if (cutBin === null) {
+        return /* wgsl */ `
+// The sums of every direction of every probe slot of every cascade, each float as its bits: five
+// a direction, and SPLIT_RC_BIN_OFFSET and SPLIT_RC_BINS say where a probe's are.
+@group(${group}) @binding(${binding}) var<storage, read_write> binSums: array<atomic<u32>>;
+${BIN_SUM_EXCHANGE_WGSL}
+
+fn binSumLoad(sum: u32) -> u32 {
+    return atomicLoad(&binSums[sum]);
+}
+
+fn binSumStore(sum: u32, bits: u32) {
+    atomicStore(&binSums[sum], bits);
+}
+
+fn binSumExchange(sum: u32, held: u32, next: u32) -> BinSumExchange {
+    let result = atomicCompareExchangeWeak(&binSums[sum], held, next);
+    return BinSumExchange(result.old_value, result.exchanged);
+}
+`;
+    }
+    return /* wgsl */ `
+// The sums of every direction of every probe slot of every cascade, each float as its bits. One
+// buffer, larger than this device binds at once, so bound as two ranges: the sums before
+// BIN_SUMS_CUT, and those from it on (BinSumsBinding in wgsl/deposits.ts).
+@group(${group}) @binding(${binding}) var<storage, read_write> binSumsLow: array<atomic<u32>>;
+@group(${group}) @binding(${highBinding}) var<storage, read_write> binSumsHigh: array<atomic<u32>>;
+// The first sum of the second range.
+const BIN_SUMS_CUT = ${cutBin * (BIN_SUMS_BYTES / 4)}u;
+${BIN_SUM_EXCHANGE_WGSL}
+
+fn binSumLoad(sum: u32) -> u32 {
+    if (sum < BIN_SUMS_CUT) {
+        return atomicLoad(&binSumsLow[sum]);
+    }
+    return atomicLoad(&binSumsHigh[sum - BIN_SUMS_CUT]);
+}
+
+fn binSumStore(sum: u32, bits: u32) {
+    if (sum < BIN_SUMS_CUT) {
+        atomicStore(&binSumsLow[sum], bits);
+    } else {
+        atomicStore(&binSumsHigh[sum - BIN_SUMS_CUT], bits);
+    }
+}
+
+fn binSumExchange(sum: u32, held: u32, next: u32) -> BinSumExchange {
+    if (sum < BIN_SUMS_CUT) {
+        let low = atomicCompareExchangeWeak(&binSumsLow[sum], held, next);
+        return BinSumExchange(low.old_value, low.exchanged);
+    }
+    let high = atomicCompareExchangeWeak(&binSumsHigh[sum - BIN_SUMS_CUT], held, next);
+    return BinSumExchange(high.old_value, high.exchanged);
+}
+`;
+}
+
+/**
+ * The history for a pass that only reads it (the merge): `binSumsOf(bin)`
+ * gives a direction's sums, whether the buffer is bound whole or as two
+ * ranges. Needs `SPLIT_RC_BIN_SUMS_WGSL` before it.
+ */
+export function splitRcReadBinSumsWgsl({ group, binding, highBinding, cutBin }: BinSumsBinding): string {
+    if (cutBin === null) {
+        return /* wgsl */ `
+// Each direction's history, as the deposit passes left it.
+@group(${group}) @binding(${binding}) var<storage, read> binSums: array<SplitRcBinSums>;
+
+fn binSumsOf(bin: u32) -> SplitRcBinSums {
+    return binSums[bin];
+}
+`;
+    }
+    return /* wgsl */ `
+// Each direction's history, as the deposit passes left it. One buffer, larger than this device
+// binds at once, so bound as two ranges: the directions before BIN_SUMS_CUT_BIN, and those from it on.
+@group(${group}) @binding(${binding}) var<storage, read> binSumsLow: array<SplitRcBinSums>;
+@group(${group}) @binding(${highBinding}) var<storage, read> binSumsHigh: array<SplitRcBinSums>;
+// The first direction of the second range.
+const BIN_SUMS_CUT_BIN = ${cutBin}u;
+
+fn binSumsOf(bin: u32) -> SplitRcBinSums {
+    if (bin < BIN_SUMS_CUT_BIN) {
+        return binSumsLow[bin];
+    }
+    return binSumsHigh[bin - BIN_SUMS_CUT_BIN];
+}
+`;
+}
+
+/**
  * A direction's sums as a pass reads them that does not add to them (the
  * merge, the shading). The deposit passes bind the same buffer as bare
  * integers holding these floats' bits, to add to them atomically.
@@ -116,8 +239,8 @@ struct SplitRcBinSums {
  * passes and the fused trace-and-deposit kernel share. Whoever includes it
  * declares, before it: the store's shader head (math, layout, probe
  * storage), the screen (`splitRcScreenWgsl`), `SplitRcResult`
- * (`SPLIT_RC_RESULT_WGSL`), and the sums as
- * `binSums: array<atomic<u32>>`, read_write.
+ * (`SPLIT_RC_RESULT_WGSL`), and the sums' atomic functions
+ * (`splitRcAtomicBinSumsWgsl`).
  */
 export const SPLIT_RC_DEPOSIT_WGSL = /* wgsl */ `
 // Frames a second-bounce probe stays after a ray was last deposited into it (SECONDARY_PROBE_FRAMES in wgsl/deposits.ts).
@@ -135,13 +258,13 @@ const BIN_RAYS = ${BIN_SUMS_FLOAT.rays}u;
 // written only if the sum still holds the bits that were read. A write that loses, or that WGSL's
 // weak exchange refuses for no reason, is tried again with the bits now there.
 fn addToSum(sum: u32, amount: f32) {
-    var held = atomicLoad(&binSums[sum]);
+    var held = binSumLoad(sum);
     loop {
-        let exchange = atomicCompareExchangeWeak(&binSums[sum], held, bitcast<u32>(bitcast<f32>(held) + amount));
+        let exchange = binSumExchange(sum, held, bitcast<u32>(bitcast<f32>(held) + amount));
         if (exchange.exchanged) {
             break;
         }
-        held = exchange.old_value;
+        held = exchange.old;
     }
 }
 
@@ -240,7 +363,7 @@ fn depositHitRay(key: u32, direction: vec3f, result: SplitRcResult) {
  * The deposit passes. Needs the store's shader head (math, layout, probe
  * storage in group 0) before it.
  */
-export function splitRcDepositPassesWgsl(history: SplitRcHistorySettings, placement: SplitRcRayPlacement): string {
+export function splitRcDepositPassesWgsl(history: SplitRcHistorySettings, placement: SplitRcRayPlacement, cutBin: number | null = null): string {
     return /* wgsl */ `
 ${splitRcPassWgsl(DEPOSIT_GROUP.pass)}
 ${splitRcScreenWgsl(DEPOSIT_GROUP.screen)}
@@ -251,9 +374,7 @@ ${splitRcHistoryWgsl(history)}
 
 const AGE_THREADS_PER_PROBE = ${AGE_THREADS_PER_PROBE}u;
 
-// The sums of every direction of every probe slot of every cascade, each float as its bits:
-// BIN_SUMS_FLOATS a direction, and SPLIT_RC_BIN_OFFSET and SPLIT_RC_BINS say where a probe's are.
-@group(${DEPOSIT_GROUP.light}) @binding(${LIGHT_GROUP_BINDING.binSums}) var<storage, read_write> binSums: array<atomic<u32>>;
+${splitRcAtomicBinSumsWgsl({ group: DEPOSIT_GROUP.light, binding: LIGHT_GROUP_BINDING.binSums, highBinding: LIGHT_GROUP_BINDING.binSumsHigh, cutBin })}
 // One ray a lane, as the ray passes left them, and one record a lane: where its ray starts from,
 // and what the transport found for it.
 ${splitRcLaneBindingsWgsl(placement, { group: DEPOSIT_GROUP.light, rays: LIGHT_GROUP_BINDING.rays, lanes: LIGHT_GROUP_BINDING.lanes, access: 'read' })}
@@ -281,7 +402,7 @@ fn ageHistory(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups)
     for (var bin = firstOfThread; bin < bins; bin += threadsPerProbe) {
         let first = (firstBin + bin) * BIN_SUMS_FLOATS;
         // Sums that hold few rays are held: they stay as they are.
-        let shrinks = bitcast<f32>(atomicLoad(&binSums[first + BIN_RAYS])) > SPLIT_RC_HELD_RAYS;
+        let shrinks = bitcast<f32>(binSumLoad(first + BIN_RAYS)) > SPLIT_RC_HELD_RAYS;
         if (!isNew && !shrinks) {
             continue;
         }
@@ -289,9 +410,9 @@ fn ageHistory(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups)
             // The bits of 0.0 for a new probe, whatever the slot held.
             var bits = 0u;
             if (!isNew) {
-                bits = bitcast<u32>(bitcast<f32>(atomicLoad(&binSums[sum])) * SPLIT_RC_DECAY);
+                bits = bitcast<u32>(bitcast<f32>(binSumLoad(sum)) * SPLIT_RC_DECAY);
             }
-            atomicStore(&binSums[sum], bits);
+            binSumStore(sum, bits);
         }
     }
 
