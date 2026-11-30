@@ -8,7 +8,7 @@ The sections run in build order: tinybvh (B0) first, then the GPU refit (B1a), t
 
 ## tinybvh in WebAssembly (stages B0 and B0b)
 
-`src/tinybvh.ts` runs [tinybvh](https://github.com/jbikker/tinybvh) 1.9.1 (MIT, Jacco Bikker), compiled to WebAssembly. The `.wasm` is committed, base64-encoded, in `src/tinybvh-wasm.ts`, so it loads the same way in a worker, on a page, in Node and in any bundler. It is single-threaded; gi-core runs it in a worker (`mesh-bvh-async.ts`).
+`src/tinybvh.ts` runs [tinybvh](https://github.com/jbikker/tinybvh) 1.9.1 (MIT, Jacco Bikker), compiled to WebAssembly. The `.wasm` is committed, base64-encoded, in `src/tinybvh-wasm.ts`, so it loads the same way in a worker, on a page, in Node and in any bundler. It is single-threaded; gi-core runs it in a worker (`mesh-bvh-async.ts` until the sibling migration; `@pmndrs/bvh/worker`'s pool since).
 
 It uses tinybvh's default builder, which with SIMD is Bonsai (Ganestam et al., 2015). From one tree it gives either output:
 
@@ -71,7 +71,7 @@ The generated `src/tinybvh-wasm.ts` starts with both texts in a `/*! */` comment
 
 `src/gpu-instance-box.ts` is the WGSL for an instance's padded world box (Arvo's method). `src/refit-cpu.ts` holds the CPU twins: leaf and parent slots, the cost signal, and a plain refit the tests compare the GPU with (box unions are exact, so a correct GPU refit matches it bit for bit).
 
-The tracer's top level (gi-core `trace/top-level-gpu.ts`) uses all three: a gather kernel writes each instance's world box, the refit runs every frame something moved, and a worker builds a new shape on the CPU now and then (instances added or removed, or the refit tree's cost past a limit).
+The tracer's top level (gi-core `trace/top-level-gpu.ts`; since the sibling migration's step D, `@pmndrs/bvh`'s `GpuTopLevel` inside `SceneTrees`, reading the scene copy as its instance source) uses all three: a gather kernel writes each instance's world box, the refit runs every frame something moved, and a worker builds a new shape on the CPU now and then (instances added or removed, or the refit tree's cost past a limit).
 
 ## GPU LBVH (stage B1)
 

@@ -14,10 +14,11 @@ import { BVH_REFIT_STAT, BVH_REFIT_STATS_BYTES, topLevelGatherWgsl } from '@pmnd
 import { describe, expect, it } from 'vitest';
 import { GILimitError } from '../contract/errors.ts';
 import { PlatformKernelBuilder } from '../kernel-builder.ts';
+import { DROPPED_PASS, TimestampRing } from '../timing/timestamp-ring.ts';
 import { PlatformScene } from '../scene/platform-scene.ts';
 import { createFakeGpu, type FakeBuffer, type FakeGpu } from '../scene/testing/fake-gpu.ts';
 import { TOP_HEADER_WORD } from './layout.ts';
-import { INSTANCE_SOURCE_WGSL, PlatformRayQueries } from './ray-queries.ts';
+import { INSTANCE_SOURCE_WGSL, MESH_REFIT_PASS, PlatformRayQueries, TOP_LEVEL_REFIT_PASS, type RayQueriesTimer } from './ray-queries.ts';
 
 /** The fake GPU plus what the tracer's top level needs: layouts, features, compute passes and a mappable buffer. */
 function createGpu(features: string[], limits: Partial<GPUSupportedLimits> = {}): FakeGpu & { compute: { passes: number; mapAsyncCalls: number } } {
@@ -242,6 +243,156 @@ describe('the rays backend’s top level', () => {
         }
         // The count itself is the package's own (SceneTrees doesn't expose its top level's counters).
         expect(warnings).toEqual([expect.stringMatching(/gave up/)]);
+        rays.dispose();
+    });
+});
+
+/** The trees inside the backend, for tests that watch or break one call (`SceneTrees` from `@pmndrs/bvh`). */
+function treesOf(rays: PlatformRayQueries): Record<'addMesh' | 'setPose', (...args: never[]) => unknown> {
+    const trees = (rays as unknown as { trees: Record<'addMesh' | 'setPose', (...args: never[]) => unknown> | null }).trees;
+    if (!trees) throw new Error('no trees before prepare');
+    return trees;
+}
+
+/** A timer on one TimestampRing slot, handing out and taking back queries as GpuTimer does (gpu-timer.ts `computePass`, `dropPass`). */
+function ringTimer(): { timer: RayQueriesTimer; passNames: () => readonly string[]; nextFrame: () => void } {
+    const ring = new TimestampRing(1, 8);
+    const querySet = {} as GPUQuerySet;
+    let slot = ring.acquire()!;
+    return {
+        timer: {
+            computePass: (name: string) => {
+                const indices = ring.addPass(slot, name);
+                return indices && { querySet, beginningOfPassWriteIndex: indices.beginIndex, endOfPassWriteIndex: indices.endIndex };
+            },
+            dropPass: (writes: GPUComputePassTimestampWrites) => ring.dropPass(slot, (writes.beginningOfPassWriteIndex ?? 0) / 2),
+        },
+        passNames: () => slot.passNames,
+        nextFrame: () => {
+            ring.release(slot);
+            slot = ring.acquire()!;
+        },
+    };
+}
+
+describe('the rays backend’s frame: timed passes, poses, refused meshes', () => {
+    const translation = (x: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
+
+    it('reserves both platform passes in the order they run, and gives back the ones a frame did not record', async () => {
+        const gpu = createGpu(['subgroups']);
+        const scene = new PlatformScene(gpu.device);
+        const rays = new PlatformRayQueries(gpu.device, scene, { buildIn: 'main', meshTrees: { gpuFirst: false } });
+        await rays.prepare(new PlatformKernelBuilder(gpu.device, 'test'), { batches: false });
+        const { timer, passNames, nextFrame } = ringTimer();
+        const frame = () => {
+            nextFrame();
+            const encoder = gpu.createEncoder();
+            rays.update(encoder, scene.encode(encoder), timer);
+            gpu.submit(encoder);
+        };
+        const instance = scene.createInstance({ mesh: scene.createMesh(cube()), materials: [scene.createMaterial({})], transform: translation(0) });
+        frame();
+        await rays.whenBuilt();
+        frame();
+        frame();
+        // Nothing moved: both reservations come off the end, so the slot holds nothing.
+        expect(passNames()).toEqual([]);
+        // A move: the top-level refit is reported; the mesh refit, which no deforming mesh needed, is left out
+        // (reserved first, as the GPU runs it first, its two queries stay unused in this frame).
+        scene.setTransform(instance, translation(2));
+        frame();
+        expect(passNames().filter((name) => name !== DROPPED_PASS)).toEqual([TOP_LEVEL_REFIT_PASS]);
+        expect(passNames()).not.toContain(MESH_REFIT_PASS);
+        frame();
+        expect(passNames()).toEqual([]);
+        rays.dispose();
+    });
+
+    it("hands a deforming mesh's pose again with the scene copy's new vertex buffer, keeping the old one in the frame it grew", async () => {
+        const gpu = createGpu(['subgroups']);
+        // The deforming refit's pipelines are asked for their layouts (gpu-mesh-refit): give the fake's some.
+        const device = gpu.device as unknown as Record<string, (descriptor: GPUComputePipelineDescriptor) => unknown>;
+        for (const name of ['createComputePipeline', 'createComputePipelineAsync'] as const) {
+            const create = device[name];
+            device[name] = (descriptor) => {
+                const made = create(descriptor);
+                const withLayouts = (pipeline: object) => Object.assign(pipeline, { getBindGroupLayout: () => ({}) });
+                return made instanceof Promise ? made.then(withLayouts) : withLayouts(made as object);
+            };
+        }
+        // A small vertex buffer, so one more mesh makes the scene copy replace it.
+        const scene = new PlatformScene(gpu.device, { initialCapacities: { vertexWords: 1024 } });
+        const rays = new PlatformRayQueries(gpu.device, scene, { buildIn: 'main', meshTrees: { gpuFirst: false } });
+        await rays.prepare(new PlatformKernelBuilder(gpu.device, 'test'), { batches: false });
+        const frame = () => {
+            const encoder = gpu.createEncoder();
+            rays.update(encoder, scene.encode(encoder));
+            gpu.submit(encoder);
+        };
+        const material = scene.createMaterial({});
+        const sheet = cube();
+        const mesh = scene.createMesh({ ...sheet, deforming: true, deformBounds: { min: [-1, -1, -1], max: [2, 2, 2] } });
+        scene.createInstance({ mesh, materials: [material], transform: translation(0) });
+        frame();
+        await rays.whenBuilt();
+        frame();
+        const trees = treesOf(rays);
+        const given: GPUBuffer[] = [];
+        const setPose = trees.setPose.bind(trees) as (slot: number, vertices: { positionBuffer: GPUBuffer }) => unknown;
+        trees.setPose = ((slot: number, vertices: { positionBuffer: GPUBuffer }) => {
+            given.push(vertices.positionBuffer);
+            return setPose(slot, vertices);
+        }) as never;
+
+        // A pose, and in the same frame a mesh big enough that the vertex buffer grows.
+        const before = scene.vertexStorage;
+        scene.setDeformedPositions(mesh, sheet.positions.map((value) => value * 1.5));
+        const big = new Float32Array(3 * 3 * 400).map((_, index) => (index % 97) / 10);
+        scene.createInstance({ mesh: scene.createMesh({ positions: big, indices: Uint32Array.from({ length: 3 * 400 }, (_, index) => index) }), materials: [material], transform: translation(9) });
+        frame();
+        expect(scene.vertexStorage).not.toBe(before);
+        // The frame of the growth: the old buffer, which holds this frame's pose and lives until the next encode.
+        expect(given).toEqual([before]);
+        // The next frame hands the same pose again with the buffer that holds it now, and then no more.
+        frame();
+        expect(given).toEqual([before, scene.vertexStorage]);
+        frame();
+        expect(given).toHaveLength(2);
+        rays.dispose();
+    });
+
+    it('hands over every queued upload when the trees refuse one mesh, and reports that mesh after the frame', async () => {
+        const gpu = createGpu([]);
+        const scene = new PlatformScene(gpu.device);
+        const rays = new PlatformRayQueries(gpu.device, scene, { buildIn: 'main' });
+        const frame = () => {
+            const encoder = gpu.createEncoder();
+            rays.update(encoder, scene.encode(encoder));
+            gpu.submit(encoder);
+        };
+        const material = scene.createMaterial({});
+        // Two uploads before prepare: they wait for the trees.
+        const refusedMesh = scene.createMesh(cube());
+        scene.createInstance({ mesh: refusedMesh, materials: [material], transform: translation(0) });
+        frame();
+        scene.createInstance({ mesh: scene.createMesh(cube()), materials: [material], transform: translation(3) });
+        frame();
+        await rays.prepare(new PlatformKernelBuilder(gpu.device, 'test'), { batches: false });
+        const trees = treesOf(rays);
+        const addMesh = trees.addMesh.bind(trees) as (geometry: unknown, options: { handle: number }) => unknown;
+        const refusedSlot = scene.meshSlot(refusedMesh);
+        trees.addMesh = ((geometry: unknown, options: { handle: number }) => {
+            if (options.handle === refusedSlot) throw new RangeError('refused by the test');
+            return addMesh(geometry, options);
+        }) as never;
+
+        expect(() => frame()).toThrow('refused by the test');
+        // The other mesh, from the later upload, was handed over and builds.
+        await rays.whenBuilt();
+        frame();
+        expect(rays.meshTreeCounts).toMatchObject({ onTinybvhTrees: 1, waitingForFirstTree: 0 });
+        expect(rays.building).toBe(false);
+        expect(rays.topLevelInstanceCount).toBe(1);
         rays.dispose();
     });
 });

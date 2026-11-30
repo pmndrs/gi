@@ -45,8 +45,10 @@ export const TRACE_MODULE_ENTRIES: readonly ModuleBindingEntry[] = [
  *   package's default is 32-byte quantized nodes, which would read gi's
  *   buffers wrongly.
  * - `rayMasks: false`: no mask test in the walk, and instance masks are
- *   ignored. gi's top-level gather doesn't write masks (bits 8-15 of the
- *   instance flags stay 0), so a masked walk would hit nothing.
+ *   ignored. Since step D the top level's records carry every ray's mask
+ *   (bits 8-15 all ones: the instance source in ray-queries.ts and the CPU
+ *   top level both write it), so a masked walk would see every instance;
+ *   masks stay off until a technique uses them (step E).
  * - `triangleFilter: null`: the filter is gi's, {@link TRIANGLE_FILTER_WGSL}.
  */
 export const TRACE_WALK_OPTIONS = {

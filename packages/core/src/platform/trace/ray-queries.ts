@@ -394,22 +394,18 @@ export class PlatformRayQueries implements RayQueries {
 
     /**
      * The GPU top level's counters in plain words, for `stats.counters`; null on the CPU path.
-     * `SceneTrees` keeps its top level's own counters to itself, so the keys it alone knows
-     * (shapes built, quality checks and rebuilds, the worker's build time, the diagnostics'
-     * repairs) read 0 since step D; the refit passes and the snapshots are counted here.
+     * `SceneTrees` keeps its top level's own counters to itself for now, so the keys only it
+     * knows (shapes built, quality checks and rebuilds, the worker's build time, the
+     * diagnostics' give-ups and repairs) are left out until the package exposes them, rather
+     * than read 0 (PROGRESS 2026-11-30, "Owed when bvh ships the follow-ups"). The refit
+     * passes and the snapshots are counted here.
      */
     get topLevelCounters(): Readonly<Record<string, number>> | null {
         if (this.topLevelPath !== 'gpu-refit') return null;
         return {
             'refit passes': this.topLevelRefits,
-            'shapes built': 0,
-            'quality checks': 0,
-            'quality rebuilds': 0,
-            'last shape build ms (worker)': 0,
             'last snapshot ms (main thread)': this.lastSnapshotMs,
             'snapshots (shape builds and quality checks)': this.snapshots,
-            'refit reads that gave up (diagnostics)': 0,
-            'refit repairs (diagnostics)': 0,
         };
     }
 
@@ -570,7 +566,8 @@ export class PlatformRayQueries implements RayQueries {
      * refit pass (`platform/top-level refit`) and the deforming meshes' refit
      * pass (`platform/mesh refit`), each only in a frame that records it.
      *
-     * A buffer over a device limit throws a `GILimitError` naming the limit.
+     * A buffer over a device limit throws a `GILimitError` naming the limit. A mesh the
+     * trees refuse (takeMeshes) is thrown after the update has recorded everything else.
      */
     update(encoder: GPUCommandEncoder, upload: SceneUpload, timer?: RayQueriesTimer): void {
         this.checkLive();
@@ -587,16 +584,21 @@ export class PlatformRayQueries implements RayQueries {
         }
         let instancesChanged = upload.instancesChanged;
         let instanceSetChanged = upload.instanceSetChanged;
+        // Every upload is handed over in full, queued ones first: a mesh the trees refuse is reported after
+        // the update (below), and never stops the meshes behind it.
+        const refused: unknown[] = [];
         for (const queued of this.queuedUploads.splice(0)) {
-            this.takeMeshes(trees, queued);
+            this.takeMeshes(trees, queued, refused);
             instancesChanged ||= queued.instancesChanged;
             instanceSetChanged ||= queued.instanceSetChanged;
         }
-        this.takeMeshes(trees, upload);
+        this.takeMeshes(trees, upload, refused);
 
-        // Writes for the two passes; given back below for a pass the update didn't record.
-        const topLevelWrites = timer?.computePass(TOP_LEVEL_REFIT_PASS);
+        // Writes for the two passes, reserved in the order the update records them (stats.passes lists
+        // passes in reservation order, and examples/shared/pass-timing.ts shows them in that order);
+        // given back below for a pass the update didn't record.
         const meshRefitWrites = timer?.computePass(MESH_REFIT_PASS);
+        const topLevelWrites = timer?.computePass(TOP_LEVEL_REFIT_PASS);
         let recorded: SceneTreesUpdateResult = { topLevelPass: false, meshRefitPass: false };
         try {
             recorded = trees.update(encoder, {
@@ -606,16 +608,18 @@ export class PlatformRayQueries implements RayQueries {
                 ...(meshRefitWrites ? { meshRefitTimestampWrites: meshRefitWrites } : {}),
             });
         } catch (error) {
-            throw limitError(error, this.device);
+            // A mesh the trees refused above is the first thing that went wrong this frame.
+            throw limitError(refused[0] ?? error, this.device);
         } finally {
             // The later reservation first, so both come off the end of the frame's passes when neither ran.
-            if (meshRefitWrites && !recorded.meshRefitPass) timer?.dropPass(meshRefitWrites);
             if (topLevelWrites && !recorded.topLevelPass) timer?.dropPass(topLevelWrites);
+            if (meshRefitWrites && !recorded.meshRefitPass) timer?.dropPass(meshRefitWrites);
             this.lastVertexBuffer = this.scene.vertexStorage;
         }
         if (recorded.topLevelPass) this.topLevelRefits++;
         // Flags asked for by material changes alone (no tree placed this update): after every write, before anything traces.
         this.encodeTriangleFlags(encoder, trees.buffers.triangles);
+        if (refused.length > 0) throw limitError(refused[0], this.device);
     }
 
     /**
@@ -684,10 +688,24 @@ export class PlatformRayQueries implements RayQueries {
      * reshaped meshes, then poses. The trees start the builds in this frame's
      * `update`.
      */
-    private takeMeshes(trees: SceneTrees, upload: SceneUpload): void {
+    private takeMeshes(trees: SceneTrees, upload: SceneUpload, refused: unknown[]): void {
+        // The scene copy checks each mesh before it uploads it (at least one triangle, finite bounds, a
+        // valid deform box), so the trees should refuse nothing here; a mesh slot past what the top
+        // level's mesh table can bind could still be. Each call stands alone: one that throws is
+        // collected and leaves that mesh as it was (no tree for a new one, the old tree for a reshaped
+        // one, its last pose), and the rest of the upload goes on.
+        const attempt = (call: () => void): boolean => {
+            try {
+                call();
+                return true;
+            } catch (error) {
+                refused.push(error);
+                return false;
+            }
+        };
         for (const slot of upload.meshesRemoved) {
-            if (!this.meshSlots.delete(slot)) continue;
-            trees.removeMesh(slot);
+            if (!this.meshSlots.has(slot) || !attempt(() => trees.removeMesh(slot))) continue;
+            this.meshSlots.delete(slot);
             this.deformBoxes.delete(slot);
             this.poses.delete(slot);
         }
@@ -696,18 +714,16 @@ export class PlatformRayQueries implements RayQueries {
             // Without the GPU refit the scene copy keeps the rest pose (posesTraced), so the mesh is traced as a plain one.
             const deforming = mesh.layout.deforming && this.refitsPoses;
             const meshOptions = { deforming: deforming ? { bounds: mesh.layout.bounds } : false };
-            if (this.meshSlots.has(mesh.slot)) {
-                // Rays see the old tree until the new geometry's is placed; the old geometry's poses don't apply to it.
-                trees.replaceMesh(mesh.slot, geometry, meshOptions);
-            } else {
-                trees.addMesh(geometry, { ...meshOptions, handle: mesh.slot });
-                this.meshSlots.add(mesh.slot);
-            }
+            const known = this.meshSlots.has(mesh.slot);
+            // Rays see the old tree until the new geometry's is placed; the old geometry's poses don't apply to it.
+            const taken = known ? attempt(() => trees.replaceMesh(mesh.slot, geometry, meshOptions)) : attempt(() => trees.addMesh(geometry, { ...meshOptions, handle: mesh.slot }));
+            if (!taken) continue;
+            this.meshSlots.add(mesh.slot);
             this.poses.delete(mesh.slot);
             if (deforming) this.deformBoxes.set(mesh.slot, Float32Array.from(mesh.layout.bounds));
             else this.deformBoxes.delete(mesh.slot);
         }
-        this.takePoses(trees, upload);
+        this.takePoses(trees, upload, attempt);
     }
 
     /**
@@ -723,25 +739,23 @@ export class PlatformRayQueries implements RayQueries {
      * rebuild that starts in this update reads its positions in a submit of
      * its own, ahead of the host's (DECISIONS 2026-11-30).
      */
-    private takePoses(trees: SceneTrees, upload: SceneUpload): void {
+    private takePoses(trees: SceneTrees, upload: SceneUpload, attempt: (call: () => void) => boolean): void {
         if (!this.refitsPoses) return;
         const buffer = upload.reallocated && this.lastVertexBuffer ? this.lastVertexBuffer : this.scene.vertexStorage;
         for (const posed of upload.meshesPosed) {
             const box = this.deformBoxes.get(posed.slot);
             if (!box || !this.meshSlots.has(posed.slot)) continue;
-            trees.setPose(posed.slot, sceneCopyVertices(buffer, posed.layout, posed.vertexOffset));
+            if (!attempt(() => trees.setPose(posed.slot, sceneCopyVertices(buffer, posed.layout, posed.vertexOffset)))) continue;
             this.poses.set(posed.slot, { layout: posed.layout, vertexOffset: posed.vertexOffset, buffer });
             // A CPU pose that left the mesh's deformBounds grows its box (it only grows): rays find the whole pose.
-            if (!sameBox(box, posed.layout.bounds)) {
-                trees.setDeformBounds(posed.slot, posed.layout.bounds);
+            if (!sameBox(box, posed.layout.bounds) && attempt(() => trees.setDeformBounds(posed.slot, posed.layout.bounds))) {
                 this.deformBoxes.set(posed.slot, Float32Array.from(posed.layout.bounds));
             }
         }
         for (const [slot, pose] of this.poses) {
             if (pose.buffer === buffer) continue;
             // The same positions in the buffer that holds them now (the refit runs again, with nothing moved).
-            trees.setPose(slot, sceneCopyVertices(buffer, pose.layout, pose.vertexOffset));
-            pose.buffer = buffer;
+            if (attempt(() => trees.setPose(slot, sceneCopyVertices(buffer, pose.layout, pose.vertexOffset)))) pose.buffer = buffer;
         }
     }
 
