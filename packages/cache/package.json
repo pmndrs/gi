@@ -12,6 +12,7 @@
     },
     "dependencies": {
         "@pmndrs/gi-core": "workspace:*",
+        "@pmndrs/motion-vectors": "0.1.0",
         "denoiser": "2.1.0"
     },
     "linkedSiblings": {

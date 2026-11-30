@@ -21,6 +21,13 @@ Rules:
 
 ---
 
+## 2026-11-30 · Sibling migration step F (#100), first piece: camera-cut detection · siblings agent (Fable 5.2)
+Did (branch `motion-vectors-step-f`, worktree `dev\gi-motion`): `@pmndrs/motion-vectors` 0.1.0 as a pinned dependency of the cache and the published package (external in the bundle, `verify-packed`'s list). `packages/cache/src/cut-detection.ts` (`ScreenCutDetection`: the package's `MotionFromDepth` + `CutDetector` on `FrameScreen.depth`, the verdict read back, depth formats only), `settings.cutDetection` (off, a `PREPARE_SETTINGS` entry), compare toggle `rccut` (E13), wired in `radiance-cache-technique.ts` (`takeCut` → `resetScreenHistory`; counters). New GPU page `tools/gpu/pages/radiance-cache-cut`. `storage-buffers.test.ts`: WebGPU's flag globals for Node (the package reads them), the new binding axis, the package's three pipelines. DECISIONS 2026-11-30, register E13, the API page, the plan.
+Verified (RTX 3060 Laptop, headless Chrome, bench lock `--no-cool-wait`): lint, typecheck, `pnpm test` (145 files, 2,102 pass). GPU: `radiance-cache-cut` PASS (18 s): no cut during a slow pan, one cut 2 frames after the jump (92% of surface pixels inconsistent), no second one, the `r32float`-depth run skips every frame.
+Numbers: DECISIONS 2026-11-30 (denoised error after the jump, on / off: frame 8 0.21 / 0.64, frame 16 0.16 / 0.40, frame 64 0.042 / 0.066).
+Not verified: the setting through the three adapter and in the viewer (the page feeds the cache a `depth32float` copy of its own depth); `verify:packed` and `examples:build` (the dependency is new in the published manifest; CI runs them); the four long radiance-cache pages the issue names (the default path is unchanged; Dennis's ruling on long runs, 2026-11-29); the Mac.
+Dennis's eye test (2026-11-30, viewer, two-room, `rccut` on and off): no difference he could see, so it stays off; what a default-on would need is in DECISIONS.
+Next: the rest of F (DECISIONS lists it); an ask to `pmndrs/motion-vectors` for a depth read that takes a float colour texture, and for its oracle materials.
 ## 2026-11-29 · #38 (and #39's measurement): the composite behind blended surfaces that write no depth · bugs agent (Fable 5.2)
 Did: worktree `gi-bug-38`, branch `fix-38-blend-normals` (from main c54a7d91).
 - **Measured first** with a new manual page, `three-blend-foliage` (sponza-full's cypress view, one frozen field): the composite pass's normal target and term on the pixels blended surfaces cover, against the same pass drawn without transparent objects; and for #39 everything GI adds on the leaves through the upscaler, a plain half-resolution pass, without mipmaps, with depth write on, and as cutouts.
