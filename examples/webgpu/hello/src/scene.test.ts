@@ -76,6 +76,43 @@ describe("the hello example's scene description", () => {
         expect(furnace.recorded.materials.some((material) => material.albedoTexture !== undefined)).toBe(true);
     });
 
+    it("draws the checker wall as a cutout, reading its texture's alpha where GI does", () => {
+        const scene = recordingSceneApi();
+        const described = describeScene(scene.api, loadManifest('alpha-checker'));
+        const wall = described.data.materials.findIndex((material) => material.name === 'alpha-checker-wall');
+        const drawn = described.rendererMaterials[wall];
+        expect(drawn.pass).toBe('cutout');
+        expect(drawn.alphaCutoff).toBe(0.5);
+        expect(drawn.opacity).toBe(1);
+        expect(drawn.castsShadow).toBe(true);
+        // The same texture and uv mapping the platform's material got.
+        const platform = scene.recorded.materials[wall];
+        expect(drawn.alphaTexture?.texture).toBe(platform.albedoTexture);
+        expect(drawn.alphaTexture?.uv).toEqual(platform.albedoUv);
+    });
+
+    it('draws the glass pane blended and mostly clear, with no shadow, and the wall around it opaque', () => {
+        const described = describeScene(recordingSceneApi().api, loadManifest('glass-wall'));
+        const glass = described.rendererMaterials[described.data.materials.findIndex((material) => material.name === 'glass-pane')];
+        expect(glass.pass).toBe('blended');
+        expect(glass.opacity).toBeGreaterThan(0);
+        expect(glass.opacity).toBeLessThan(0.2);
+        expect(glass.castsShadow).toBe(false);
+        expect(glass.alphaTexture).toBeUndefined();
+        const wall = described.rendererMaterials[described.data.materials.findIndex((material) => material.name === 'partition-wall')];
+        expect(wall.pass).toBe('opaque');
+        expect(wall.castsShadow).toBe(true);
+    });
+
+    it('draws every material of an opaque scene opaque', () => {
+        const described = describeScene(recordingSceneApi().api, loadManifest('cornell-box'));
+        for (const drawn of described.rendererMaterials) {
+            expect(drawn.pass).toBe('opaque');
+            expect(drawn.castsShadow).toBe(true);
+            expect(drawn.alphaTexture).toBeUndefined();
+        }
+    });
+
     it("draws a textured material with its texture's mean colour and a metal with no diffuse colour", () => {
         const described = describeScene(recordingSceneApi().api, loadManifest('textured-furnace'));
         described.data.materials.forEach((material, index) => {
