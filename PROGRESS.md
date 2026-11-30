@@ -23,6 +23,14 @@ Rules:
 ---
 
 
+
+## 2026-11-30 · SRC.5g (#144) · the change response on Bistro's interior and Sponza · lead (main session, Fable 5.2)
+Did: ran a lamp's step on the two big scenes with the change response off and on (one ray kept). No code change. The numbers are also on the issue.
+Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock, load average 3 to 4): `viewer-split-rc-response` passes on both, off and on.
+Not verified: Windows; a moving object; Bistro's street.
+Numbers (viewer defaults, bounce on; share of the step still to go, whole picture, at frames 1 / 8 / 32 / 100 / 300): Bistro interior off 0.98 / 0.83 / 0.47 / 0.11 / 0.01, on 0.89 / 0.53 / 0.21 / 0.06 / 0.00 (within 5% from frame 42 where it was 84); Sponza off 0.98 / 0.85 / 0.49 / 0.12 / 0.02, on 0.93 / 0.56 / 0.22 / 0.06 / 0.02. The solver's time on Sponza is 7.9 ms either way. These scenes get less of their light by bounces than two-room, so they start faster and the response halves what is left.
+Next: the default is Dennis's (#144).
+
 ## 2026-11-30 · SRC.5 · Split RC's phases are milestones and issues on GitHub · lead (main session, Fable 5.2)
 Did: on Dennis's word, made a milestone for each of Split RC's three phases, a tracking issue for each (#160, #161, #162), and an issue for every open piece of work (#138 to #158; the existing #129, #84 and #85 were put under their phases), each a sub-issue of its phase's tracking issue, labelled `split-rc` (a new label), and added to the Rendering Initiative project (pmndrs project 7) with a status. Finished work is listed in the tracking issues as ticked lines, not as issues. Also #159, outside the phases: the radiance cache may trace its first frame before the scene's trees are built, as Split RC did. The plan has a table of the issues ("On GitHub").
 Verified: the three tracking issues list 1, 11 and 12 sub-issues.
