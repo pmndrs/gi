@@ -46,9 +46,25 @@ import { DEFAULT_DDGI_SETTINGS, type DDGISettingsInput } from '@pmndrs/gi-ddgi/s
 import { loadMlp } from '@pmndrs/gi-cache/neural-cache/mlp-loader';
 import { RADIANCE_CACHE_STORAGE_BUFFERS_PER_STAGE, RadianceCacheTechnique } from '@pmndrs/gi-cache/radiance-cache-technique';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, type RadianceCacheSettings } from '@pmndrs/gi-cache/settings';
-import { SplitRadianceCascades, splitRcLargestBufferBytes } from '@pmndrs/gi-radiance-cascades/solver';
+import { SplitRadianceCascades, splitRcHistoryCutBin, splitRcLargestBindingBytes, splitRcLargestBufferBytes } from '@pmndrs/gi-radiance-cascades/solver';
 import { SplitRcTechnique } from '@pmndrs/gi-radiance-cascades/technique';
 import { createRcTransport } from '@pmndrs/gi-radiance-cascades/standalone/transport';
+
+/**
+ * WebGPU's flag objects, which a browser defines as globals and Node doesn't. gi's own code never
+ * reads them (its files import in Node), but `@pmndrs/motion-vectors` does when its passes are
+ * made (the cache's cut detection), so the inventory device needs them. The values are the
+ * WebGPU specification's.
+ */
+const WEBGPU_FLAG_GLOBALS = {
+    GPUBufferUsage: { MAP_READ: 0x1, MAP_WRITE: 0x2, COPY_SRC: 0x4, COPY_DST: 0x8, INDEX: 0x10, VERTEX: 0x20, UNIFORM: 0x40, STORAGE: 0x80, INDIRECT: 0x100, QUERY_RESOLVE: 0x200 },
+    GPUTextureUsage: { COPY_SRC: 0x1, COPY_DST: 0x2, TEXTURE_BINDING: 0x4, STORAGE_BINDING: 0x8, RENDER_ATTACHMENT: 0x10 },
+    GPUShaderStage: { VERTEX: 0x1, FRAGMENT: 0x2, COMPUTE: 0x4 },
+    GPUMapMode: { READ: 0x1, WRITE: 0x2 },
+} as const;
+for (const [name, flags] of Object.entries(WEBGPU_FLAG_GLOBALS)) {
+    if (!(name in globalThis)) Object.defineProperty(globalThis, name, { value: flags, configurable: true });
+}
 
 /** The most storage buffers per stage Chrome gives on Apple GPUs (M5 Pro, 2026-11-26). */
 const APPLE_STORAGE_BUFFERS_PER_STAGE = 10;
@@ -216,8 +232,10 @@ const CACHE_AXES: readonly Axis<CacheConfiguration>[] = [
  * 2026-11-28): prepared without it, the hash grid's three second-bounce
  * passes, E10's pass and the neural tail aren't made, and the other passes
  * are built without their indirect lines (same bindings, fewer pipelines).
+ * `cutDetection` since pmndrs/gi#100: prepared with it, `@pmndrs/motion-vectors`'
+ * three pipelines are made too (their own layouts; the cache's are untouched).
  */
-const CACHE_BINDING_AXES = ['ssgi', 'worldCache', 'secondBounce', 'neuralCache', 'ddgiBelow', 'useMultibounce'];
+const CACHE_BINDING_AXES = ['ssgi', 'worldCache', 'secondBounce', 'neuralCache', 'ddgiBelow', 'useMultibounce', 'cutDetection'];
 
 async function cachePipelines(configuration: CacheConfiguration, features: readonly string[]): Promise<InventoryPipeline[]> {
     return inventory(features, async (device) => {
@@ -296,6 +314,10 @@ async function ddgiPipelines(configuration: DDGIConfiguration, features: readonl
 // ---------------------------------------------------------------- Split RC
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+/** What a WebGPU device made with default limits binds of a storage buffer at once, and the largest buffer it makes. */
+const DEFAULT_BINDING_BYTES = 128 * 1024 * 1024;
+const DEFAULT_BUFFER_BYTES = 256 * 1024 * 1024;
 
 /**
  * What Split RC's fused trace-and-deposit kernel binds with the second
@@ -385,6 +407,9 @@ const DEPENDENCY_PIPELINES: Readonly<Record<string, RegExp>> = {
     '@pmndrs/bvh@0.1.1 (GpuMeshRefit)': /^gi mesh refit /,
     '@pmndrs/bvh@0.1.1 (GpuBvhRefit)': /refit bvhRefit/,
     'denoiser@2.1.0 (Gi1Denoiser)': /^gi1 /,
+    // The cache's camera-cut detection (`cutDetection`, pmndrs/gi#100): camera motion from depth, and the cut count.
+    '@pmndrs/motion-vectors@0.1.0 (MotionFromDepth)': /^motion-camera$/,
+    '@pmndrs/motion-vectors@0.1.0 (CutDetector)': /^motion-cut-(count|resolve)$/,
     '@pmndrs/raytracer (RtIntervalTracer)': /^RC interval /,
     ...(mlp ? { '@pathtracer/mlp (the neural tail)': /^nn / } : {}),
 };
@@ -539,10 +564,86 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
             solver.dispose();
             const declared = splitRcLargestBufferBytes(settings);
             expect(declared).toBe(Math.max(...sizes));
-            expect(new SplitRcTechnique(settings).requirements.limits).toEqual({ maxStorageBufferBindingSize: declared, maxBufferSize: declared });
+            expect(new SplitRcTechnique(settings).requirements.limits).toEqual({ maxStorageBufferBindingSize: splitRcLargestBindingBytes(settings), maxBufferSize: declared });
         }
-        // The paper's default of 32,768 probes: the history, over the 128 MiB a WebGPU device binds by default.
-        expect(splitRcLargestBufferBytes()).toBeGreaterThan(128 * 1024 * 1024);
+        // The paper's default of 32,768 probes: the history is one buffer over the 128 MiB a WebGPU device binds at
+        // once by default and under the 256 MiB it allows a buffer, and bound as two ranges it needs less than 128 (pmndrs/gi#62).
+        expect(splitRcLargestBufferBytes()).toBeGreaterThan(DEFAULT_BINDING_BYTES);
+        expect(splitRcLargestBufferBytes()).toBeLessThan(DEFAULT_BUFFER_BYTES);
+        expect(splitRcLargestBindingBytes()).toBeLessThan(DEFAULT_BINDING_BYTES);
+    });
+
+    it('Split RC at the default settings on a device with default limits: the history is one buffer bound as two ranges, at the cost of one binding (pmndrs/gi#62)', async () => {
+        /** The solver's pipelines and every bind group entry that binds its history, on a device that binds `bindingBytes` at once. */
+        const build = async (bindingBytes: number, storageBuffersPerStage: number, settings: { secondBounce: boolean; fusedTrace?: boolean }) => {
+            const { device } = createInventoryGpu();
+            // Every real device has the offset alignment (256); the inventory device lists only the limits its other tests read.
+            Object.assign(device.limits, { maxStorageBufferBindingSize: bindingBytes, maxBufferSize: DEFAULT_BUFFER_BYTES, maxStorageBuffersPerShaderStage: storageBuffersPerStage, minStorageBufferOffsetAlignment: 256 });
+            const pipelines = recordComputePipelines(device);
+            const buffers: GPUBuffer[] = [];
+            const createBuffer = device.createBuffer.bind(device);
+            device.createBuffer = (descriptor: GPUBufferDescriptor) => {
+                const buffer = createBuffer(descriptor);
+                if (descriptor.label === 'Split RC bin sums') buffers.push(buffer);
+                return buffer;
+            };
+            const bindings: GPUBufferBinding[] = [];
+            const createBindGroup = device.createBindGroup.bind(device);
+            device.createBindGroup = (descriptor: GPUBindGroupDescriptor) => {
+                for (const entry of descriptor.entries) {
+                    const resource = entry.resource as GPUBufferBinding;
+                    if (buffers.includes(resource.buffer as GPUBuffer)) bindings.push(resource);
+                }
+                return createBindGroup(descriptor);
+            };
+            const platform = new GIPlatformImpl(device);
+            const technique = platform.addTechnique(new SplitRcTechnique(settings));
+            const needs = platform.limitNeeds;
+            await platform.prepare();
+            const path = technique.tracePath;
+            platform.dispose();
+            return { pipelines, buffers, bindings, path, needs };
+        };
+        const historyBytes = splitRcLargestBufferBytes();
+        const cutBin = splitRcHistoryCutBin({}, DEFAULT_BINDING_BYTES);
+        expect(cutBin).not.toBeNull();
+        expect(splitRcHistoryCutBin({}, historyBytes)).toBeNull();
+
+        // Default limits: it prepares, on the separate passes, and nothing asks for more than the defaults.
+        const atDefaults = await build(DEFAULT_BINDING_BYTES, DEFAULT_STORAGE_BUFFERS_PER_STAGE, { secondBounce: false });
+        expect(atDefaults.needs.maxStorageBufferBindingSize).toBeLessThanOrEqual(DEFAULT_BINDING_BYTES);
+        expect(atDefaults.needs.maxBufferSize).toBeLessThanOrEqual(DEFAULT_BUFFER_BYTES);
+        expect(atDefaults.path).toBe('separate');
+        expect(describeOver(atDefaults.pipelines, DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
+        // One history buffer, whole; every binding of it a range under the limit, the two ranges meeting at the cut.
+        expect(atDefaults.buffers).toHaveLength(1);
+        expect(atDefaults.buffers[0].size).toBe(historyBytes);
+        expect(atDefaults.bindings.length).toBeGreaterThan(0);
+        const cutByte = cutBin! * 20;
+        expect(cutByte % 256).toBe(0);
+        for (const binding of atDefaults.bindings) {
+            expect(binding.size).toBeLessThanOrEqual(DEFAULT_BINDING_BYTES);
+            expect([`0+${cutByte}`, `${cutByte}+${historyBytes - cutByte}`]).toContain(`${binding.offset}+${binding.size}`);
+        }
+        expect(atDefaults.bindings.filter((binding) => binding.offset === 0)).toHaveLength(atDefaults.bindings.length / 2);
+
+        // With the cut the fused kernel binds one more: 9 without the bounce, 10 with it (the Mac's limit).
+        for (const secondBounce of [false, true]) {
+            const fused = await build(DEFAULT_BINDING_BYTES, APPLE_STORAGE_BUFFERS_PER_STAGE, { secondBounce });
+            expect(fused.path).toBe('fused');
+            const kernel = fused.pipelines.filter((pipeline) => /split-rc\/trace-deposit$/.test(pipeline.label));
+            expect(kernel).toHaveLength(1);
+            expect(kernel[0].storageBuffers).toBe((secondBounce ? SPLIT_RC_FUSED_WITH_BOUNCE : DEFAULT_STORAGE_BUFFERS_PER_STAGE) + 1);
+            expect(describeOver(fused.pipelines, APPLE_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
+        }
+        // So with the bounce a device at 9 takes the separate passes when the history is cut.
+        expect((await build(DEFAULT_BINDING_BYTES, SPLIT_RC_FUSED_WITH_BOUNCE, { secondBounce: true })).path).toBe('separate');
+
+        // A device that binds the whole buffer is as before: one binding, the fused kernel at 8 without the bounce.
+        const whole = await build(historyBytes, DEFAULT_STORAGE_BUFFERS_PER_STAGE, { secondBounce: false });
+        expect(whole.path).toBe('fused');
+        for (const binding of whole.bindings) expect(binding.offset ?? 0).toBe(0);
+        expect(describeOver(whole.pipelines, DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
     });
 
     it(`the platform's pipelines made after prepare (mesh packing, ray batches, the SH export): at most ${APPLE_STORAGE_BUFFERS_PER_STAGE}`, async () => {

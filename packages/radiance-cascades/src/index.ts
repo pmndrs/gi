@@ -15,7 +15,7 @@ export type { SplitRcHistorySettings } from './history.ts';
 export type { SplitRcScreen, SplitRcProbeStats, SplitRcCascadeStats } from './probes.ts';
 export type { SplitRcTransport, SplitRcRayJob } from './transport.ts';
 export { SHADED_FORMAT } from './wgsl/shading.ts';
-export { binSumsBytes } from './deposits.ts';
+export { binSumsBytes, binSumsRanges, type BinSumsRanges } from './deposits.ts';
 export * from './technique.ts';
 export { SplitRcPositions, POSITION_FORMAT, type SplitRcPositionCamera, type SplitRcPositionInput } from './positions.ts';
 export { SplitRcPlatformTransport, type SplitRcPlatformTransportOptions } from './platform-transport.ts';

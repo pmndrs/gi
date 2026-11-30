@@ -31,7 +31,7 @@
 
 import type { TechniqueContext } from '@pmndrs/gi-core/platform/contract/technique';
 import type { ComputeKernel, WgslModule } from '@pmndrs/gi-core/platform/contract/wgsl';
-import { checkScreenOfRays } from './deposits.ts';
+import { binSumsEntries, binSumsLayoutEntries, checkScreenOfRays } from './deposits.ts';
 import { LINEAR_WORKGROUP_SIZE, linearDispatch, SPLIT_RC_LINEAR_DISPATCH_WGSL } from './dispatch.ts';
 import { rayConeSpread, splitRcPlatformTraceWgsl } from './platform-transport.ts';
 import { PROBE_GROUP_LAYOUT, SCREEN_GROUP_LAYOUT, type SplitRcProbes } from './probes.ts';
@@ -40,7 +40,7 @@ import type { SplitRadianceCascades } from './solver.ts';
 import { beginPass } from './timing.ts';
 import { SPLIT_RC_RESULT_WGSL, type SplitRcFusedTrace, type SplitRcFusedTraceJob } from './transport.ts';
 import { SPLIT_RC_BOUNCE_LIGHT_WGSL } from './wgsl/bounce.ts';
-import { SPLIT_RC_DEPOSIT_WGSL } from './wgsl/deposits.ts';
+import { SPLIT_RC_DEPOSIT_WGSL, splitRcAtomicBinSumsWgsl } from './wgsl/deposits.ts';
 import { splitRcScreenWgsl } from './wgsl/probes.ts';
 import { splitRcLaneBindingsWgsl, SPLIT_RC_RAY_WGSL } from './wgsl/rays.ts';
 import { GPU_BUFFER_USAGE, GPU_SHADER_STAGE } from './gpu-constants.ts';
@@ -48,8 +48,15 @@ import { GPU_BUFFER_USAGE, GPU_SHADER_STAGE } from './gpu-constants.ts';
 /** The kernel's bind groups. Group 0 is the platform's modules (the kernel builder's). */
 export const FUSED_GROUP = { probes: 1, lanes: 2, screen: 3 } as const;
 
-/** Bindings of the kernel's group of lanes and light. The last two only with the second bounce. */
-export const FUSED_LANES_BINDING = { lanes: 0, binSums: 1, merged: 2, laneKind: 3 } as const;
+/**
+ * Bindings of the kernel's group of lanes and light. `merged` and `laneKind`
+ * only with the second bounce; `binSumsHigh` only where the history is bound
+ * as two ranges (`binSumsRanges()` in `deposits.ts`), which costs the kernel
+ * one more storage buffer binding.
+ */
+export const FUSED_LANES_BINDING = { lanes: 0, binSums: 1, merged: 2, laneKind: 3, binSumsHigh: 4 } as const;
+
+const FUSED_SUMS_BINDINGS = { binding: FUSED_LANES_BINDING.binSums, highBinding: FUSED_LANES_BINDING.binSumsHigh };
 
 const COMPUTE = GPU_SHADER_STAGE.COMPUTE;
 
@@ -87,10 +94,10 @@ function kernelStorageBuffers(modules: readonly WgslModule[], ownGroups: readonl
  * and 3 are the probe store's own layouts, so the store's bind groups bind
  * to them.
  */
-export function fusedTraceGroups(secondBounce: boolean): GPUBindGroupLayoutDescriptor[] {
+export function fusedTraceGroups(secondBounce: boolean, historyCutBin: number | null = null): GPUBindGroupLayoutDescriptor[] {
     const lanes: GPUBindGroupLayoutEntry[] = [
         { binding: FUSED_LANES_BINDING.lanes, visibility: COMPUTE, buffer: { type: 'storage' } },
-        { binding: FUSED_LANES_BINDING.binSums, visibility: COMPUTE, buffer: { type: 'storage' } },
+        ...binSumsLayoutEntries(historyCutBin, FUSED_SUMS_BINDINGS, 'storage'),
     ];
     if (secondBounce) {
         lanes.push(
@@ -108,10 +115,12 @@ export interface FusedTraceWgslOptions {
     /** The cone one ray stands for (`rayConeSpread`). */
     coneSpread: number;
     secondBounce: boolean;
+    /** Where the history's second range starts when it is bound as two, else null or left out. */
+    historyCutBin?: number | null;
 }
 
 /** The kernel's own WGSL, after the platform's modules (which the kernel builder puts first). */
-export function fusedTraceWgsl({ shaderHead, coneSpread, secondBounce }: FusedTraceWgslOptions): string {
+export function fusedTraceWgsl({ shaderHead, coneSpread, secondBounce, historyCutBin = null }: FusedTraceWgslOptions): string {
     // Only with the second bounce: last frame's merged light, the uniform that tells the two kinds of
     // lane apart, and what a hit reflects of that light.
     const bounceBindings = secondBounce
@@ -150,9 +159,8 @@ ${SPLIT_RC_LINEAR_DISPATCH_WGSL}
 // One record a lane, its ray inside: the ray passes wrote the ray and the source; this kernel writes
 // the result.
 ${splitRcLaneBindingsWgsl('in-lanes', { group: FUSED_GROUP.lanes, lanes: FUSED_LANES_BINDING.lanes, access: 'read_write' })}
-// The sums of every direction of every probe slot of every cascade, each float as its bits
-// (SplitRcBinSums): the history the rays add to.
-@group(${FUSED_GROUP.lanes}) @binding(${FUSED_LANES_BINDING.binSums}) var<storage, read_write> binSums: array<atomic<u32>>;
+// The history the rays add to (SplitRcBinSums, each float as its bits).
+${splitRcAtomicBinSumsWgsl({ group: FUSED_GROUP.lanes, ...FUSED_SUMS_BINDINGS, cutBin: historyCutBin })}
 ${bounceBindings}
 ${SPLIT_RC_DEPOSIT_WGSL}
 ${splitRcPlatformTraceWgsl(coneSpread)}
@@ -196,6 +204,8 @@ export class SplitRcPlatformFusedTrace implements SplitRcFusedTrace {
         private readonly probes: SplitRcProbes,
         private readonly rays: SplitRcRays,
         private readonly binSums: GPUBuffer,
+        /** Where the history's second range starts, or null when it is bound whole. */
+        private readonly historyCutBin: number | null,
         /** Last frame's merged light; null without the second bounce. */
         private readonly merged: GPUBuffer | null,
         /**
@@ -213,13 +223,17 @@ export class SplitRcPlatformFusedTrace implements SplitRcFusedTrace {
      * Storage buffers the kernel binds, the platform's modules' and its own:
      * what a device's `maxStorageBuffersPerShaderStage` must allow.
      */
-    static storageBuffersNeeded(context: TechniqueContext, secondBounce: boolean): number {
-        return kernelStorageBuffers([context.shade.module], fusedTraceGroups(secondBounce));
+    static storageBuffersNeeded(context: TechniqueContext, secondBounce: boolean, historyCutBin: number | null = null): number {
+        return kernelStorageBuffers([context.shade.module], fusedTraceGroups(secondBounce, historyCutBin));
     }
 
-    /** Whether the context's device can bind the kernel. */
-    static fits(context: TechniqueContext, secondBounce: boolean): boolean {
-        return SplitRcPlatformFusedTrace.storageBuffersNeeded(context, secondBounce) <= context.device.limits.maxStorageBuffersPerShaderStage;
+    /**
+     * Whether the context's device can bind the kernel. `historyCutBin` is
+     * the history's cut on that device (`binSumsRanges`): bound as two
+     * ranges, the kernel binds one storage buffer more.
+     */
+    static fits(context: TechniqueContext, secondBounce: boolean, historyCutBin: number | null = null): boolean {
+        return SplitRcPlatformFusedTrace.storageBuffersNeeded(context, secondBounce, historyCutBin) <= context.device.limits.maxStorageBuffersPerShaderStage;
     }
 
     /**
@@ -236,6 +250,7 @@ export class SplitRcPlatformFusedTrace implements SplitRcFusedTrace {
         const { probes } = solver;
         const secondBounce = solver.bounce !== null;
         const { cascades } = probes.layout;
+        const historyCutBin = solver.deposits.cutBin;
         const kernel = await context.kernels.computeKernel({
             label: 'split-rc/trace-deposit',
             modules: [context.shade.module],
@@ -243,9 +258,10 @@ export class SplitRcPlatformFusedTrace implements SplitRcFusedTrace {
                 shaderHead: probes.shaderHeadAt(FUSED_GROUP.probes),
                 coneSpread: rayConeSpread(cascades[cascades.length - 1].bins),
                 secondBounce,
+                historyCutBin,
             }),
             entryPoint: ENTRY_POINT,
-            ownGroups: fusedTraceGroups(secondBounce),
+            ownGroups: fusedTraceGroups(secondBounce, historyCutBin),
         });
         const device = context.device;
         let laneKind: GPUBuffer | null = null;
@@ -262,7 +278,7 @@ export class SplitRcPlatformFusedTrace implements SplitRcFusedTrace {
             words[hitsOffset / 4] = LANE_KIND.hits;
             laneKind.unmap();
         }
-        return new SplitRcPlatformFusedTrace(device, kernel, probes, solver.rays, solver.deposits.binSums, secondBounce ? solver.merge.merged : null, laneKind);
+        return new SplitRcPlatformFusedTrace(device, kernel, probes, solver.rays, solver.deposits.binSums, historyCutBin, secondBounce ? solver.merge.merged : null, laneKind);
     }
 
     /** Bytes of GPU memory it holds: the lane kind's uniform. */
@@ -312,7 +328,7 @@ export class SplitRcPlatformFusedTrace implements SplitRcFusedTrace {
             const entries: GPUBindGroupEntry[] = [
                 // Bound whole: the buffer holds exactly the lanes, so arrayLength() is the lane count.
                 { binding: FUSED_LANES_BINDING.lanes, resource: { buffer: lanes } },
-                { binding: FUSED_LANES_BINDING.binSums, resource: { buffer: this.binSums } },
+                ...binSumsEntries(this.binSums, this.historyCutBin, FUSED_SUMS_BINDINGS),
             ];
             if (this.merged && this.laneKind) {
                 const offset = kind === 'hits' ? this.device.limits.minUniformBufferOffsetAlignment : 0;
