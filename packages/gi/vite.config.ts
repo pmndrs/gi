@@ -112,8 +112,9 @@ export default defineConfig({
         },
         rollupOptions: {
             // three and its addons (the composite uses three's own GTAO) stay the user's copy;
-            // the npm dependencies (the BVH with its workers, the radiance cache's denoiser) are installed with the package.
-            external: [/^@pmndrs\/bvh(\/|$)/, /^denoiser(\/|$)/, /^three(\/|$)/],
+            // the npm dependencies (the BVH with its workers, the radiance cache's denoiser and its cut
+            // detection, @pmndrs/motion-vectors) are installed with the package.
+            external: [/^@pmndrs\/bvh(\/|$)/, /^@pmndrs\/motion-vectors(\/|$)/, /^denoiser(\/|$)/, /^three(\/|$)/],
             output: {
                 manualChunks: layerChunk,
                 chunkFileNames: 'chunks/[name]-[hash].js',
