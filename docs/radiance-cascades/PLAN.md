@@ -21,8 +21,8 @@ In this order (set 2026-11-30, after PRs [132](https://github.com/pmndrs/gi/pull
 1. **Pass times in the viewer.** Done 2026-11-30: the stats box shows each pass's GPU time from the platform's timer, and `viewer-split-rc` records them. Everything after this is measured with it.
 2. **A ray budget for real scenes.** Done 2026-11-30: the viewer's default is one ray per 4 × 4 pixels (7 to 18 ms on Sponza and Bistro where one a pixel is 69 to 175; the light the same within 1%, flicker about 1%; DECISIONS). Measured with the new page `viewer-split-rc-budget`.
 3. **The first frame was wrong.** Done 2026-11-30: it was traced before the scene's ray-tracing trees were built, so every ray saw sky. The technique now waits for them; Sponza opens at 0.94 of its settled light where it opened at 6.4 times.
-4. **Bistro's foliage** gets almost no light.
-5. **Skip a probe request the neighbouring pixel already made.**
+4. **Bistro's foliage.** Done 2026-11-30, nothing to fix: against a path-traced answer Split RC is within 20% on the foliage, and DDGI is 1.4 to 3 times too bright there. It looks black because foliage is dark and the tone curve stretches the gap.
+5. **Skip a probe request the neighbouring pixel already made.** Small since the measurements of step 2: the whole probes pass is 0.19 ms of 7.2 on Sponza. After step 6. Larger and new from the same measurements: the passes that do not trace (history, merge, shading) take 2 to 3 ms whatever the rays, a third of the frame at the viewer's default.
 6. **Moving and added geometry.**
 7. **Re-measure the three earlier choices.**
 8. **The rest of SRC.5d:** the Cycles accuracy page, the upscaler in the viewer, quality in motion.
@@ -35,7 +35,7 @@ One row for each piece of work. "Mac" means checked on the Apple M5 Pro's GPU. T
 | --- | --- | --- | --- | --- |
 | 1 | Steps 1.1 to 1.9: layout, sparse probes, rays, deposit, merge, shading, gallery, second bounce, dense solver removed | SRC.4 | Built, Mac. Targets confirmed (Dennis, 2026-11-30) | Windows run. |
 | 2 | Split RC as a technique on the platform | SRC.5b | Built and reviewed, Mac | Windows run. |
-| 2 | In the viewer on the shared scenes | SRC.5d | In progress: selectable, runs on five scenes, pass times in the stats box, one ray per 4 × 4 pixels by default (7 to 18 ms on Sponza and Bistro) | Bistro's foliage, the Cycles accuracy page, the upscaler in the viewer, motion. |
+| 2 | In the viewer on the shared scenes | SRC.5d | In progress: selectable, runs on five scenes, pass times in the stats box, one ray per 4 × 4 pixels by default (7 to 18 ms on Sponza and Bistro) | The accuracy page, the upscaler in the viewer, motion. |
 | 2 | Speed: the deposit's retries removed | SRC.5 | Done: 2.0 to 1.05 ms, bounce off (the port: 0.72) | Nothing. |
 | 2 | Speed: probe storage as one buffer, a lane as one record, one kernel that traces, shades and deposits | SRC.5e.1 to SRC.5e.3 | Built, Mac. The gain is about 2% of the solver's frame | Windows run. Whether the fused kernel stays the default. |
 | 2 | Speed: which tree builder | SRC.5e.4 | Done: the stand-alone transport builds on the GPU by default. Ours is 1.31 times the port's time, from 1.49 | Nothing. |

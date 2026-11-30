@@ -24,6 +24,25 @@ Rules:
 
 
 
+
+## 2026-11-30 · SRC.5d · Bistro's dark foliage: Split RC is near a path-traced answer there, DDGI is too bright · an implementer agent, its reference read by the lead
+Did: measured why trees, hedge and planters on Bistro's street look black with Split RC where DDGI lights them. No fault found in Split RC, and nothing changed in it. Against a path-traced answer at the same pixels Split RC is within 20% on every foliage material, and DDGI is 1.4 to 3 times too bright: its probes are 4 m apart and do not see leaves blocking the sky (a known DDGI miss, DECISIONS 2026-11-09). Foliage reflects little, and the tone curve's dark end turns a 2 to 3 times gap in light into 7 to 10 times in the displayed value, hence "black". The reference is a small path tracer the agent wrote over the platform's own tracer and hit shading (6 bounces, two-sided, 256 paths at up to 200 pixels a material); the lead read its shader: cosine-weighted directions, sky on a miss, the lights' light at each hit, carried on by the bounce albedo. It shares the platform's view of the scene, so it cannot show a fault they have in common.
+Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock; viewer code, 1280 × 720, first bookmark, one ray per 4 × 4 pixels, after 120 frames): the table below. Each ray's pixel was matched to its triangle on the CPU (2 of 55,904 unmatched).
+Not verified: Windows. Any other view or scene. The page is temporary and not committed (`tools/gpu/pages/tmp-split-rc-foliage`, untracked in this worktree): it is the start of the accuracy page (plan step 8), which has no Cycles references on this machine.
+Numbers (irradiance, luminance; reference about the G-buffer normal):
+| Material | Reference | Split RC | DDGI |
+|---|---|---|---|
+| Hedge | 0.067 | 0.054 (-19%) | 0.144 (+116%) |
+| Ivy | 0.052 | 0.046 (-11%) | 0.092 (+77%) |
+| Cypress | 0.036 | 0.043 (+18%) | 0.106 (+195%) |
+| Plant pots | 0.053 | 0.050 (-5%) | 0.075 (+42%) |
+| Flowers | 0.085 | 0.081 (-5%) | 0.108 (+27%) |
+| Concrete wall | 0.156 | 0.157 (+1%) | 0.139 (-11%) |
+| Brick wall | 0.109 | 0.106 (-3%) | 0.093 (-15%) |
+| Cobbles | 0.157 | 0.151 (-4%) | 0.165 (+5%) |
+Also found, real but small: on leaf cards the G-buffer normal faces away from the camera on 58% of cypress pixels and 28% of hedge pixels (bent vertex normals, and three flips normals on back faces), so 54% of cypress rays start into their own card and 15% hit within 1 cm (walls: 0.2%). Split RC still lands within 20%. Ruled out: back-to-back twin triangles (none in 232,000), probes missing (0 to 0.2% of foliage pixels without light). The platform's camera rays stop short of the depth buffer on 21.5% of cypress pixels (cut-outs read at a coarser mip, a guess); every technique shares that.
+Next: moving and added geometry (plan step 6); skipping duplicate probe requests is small now (the probes pass is 0.19 ms of 7.2 on Sponza). Possible later, not measured: start a pixel's ray towards the camera's side of the surface where the G-buffer normal faces away.
+
 ## 2026-11-30 · SRC.5d · the first frame was traced before the scene's trees were built; the technique waits now · an implementer agent, reviewed and re-run on the big scenes by the lead
 Did: found why Split RC's first frame was wrong by the same amount at every ray count: in the viewer the technique's first screen ran while the platform was still building the meshes' trees, and rays miss a mesh that has no tree yet (`ray-queries.ts`, documented). Every ray of that frame brought back the sky (black indoors), and those sums stayed in the history, fading at 0.97 a frame. The solver was not at fault: on known-answer scenes with the trees built, frame 1 reads the answer on both trace paths. Fix: after each `prepare`, `SplitRcTechnique.encodeScreen` runs no solver frame while `context.queries.rays.building` is true; its irradiance says "no light known" meanwhile. Once the first trees are built it never waits again, so a mesh added later does not stop the light. DDGI already waited the same way. New getter `waitingForTrees`. `rc-split-technique` has a new check (`life.treesBuilding`): with a mesh's tree still building a screen runs no solver frame, and the first frame after it reads a glowing box's answer. `viewer-split-rc-budget` counts its frames from the solver's first.
 Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): typecheck, lint, unit tests of `packages/radiance-cascades`, `packages/gi` and the viewer (186); `rc-split-technique` and `viewer-split-rc` pass; the new check fails with the fix's line removed ("the solver ran frame 1; it should run none") (agent). `viewer-split-rc-budget` on furnished-room (agent) and on Sponza and both Bistro scenes (lead), stride 4, no reset: all pass.
