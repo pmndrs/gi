@@ -2,6 +2,7 @@
 // to, and Capsaicin's hash grid behind it (docs/design/radiance-cache.md, "World cache as a slot").
 export {
     checkHashGridCacheLimits,
+    COMPACT_HASH_GRID_CACHE_SIZE,
     DEFAULT_HASH_GRID_CACHE_OPTIONS,
     HASH_GRID_COUNTER,
     hashGridCacheBufferLayout,
@@ -9,6 +10,7 @@ export {
     type HashGridCacheBufferLayout,
     type HashGridCacheCapacity,
     type HashGridCacheOptions,
+    type HashGridCacheSize,
 } from './capacity.ts';
 export { HashGridCache, type HashGridCacheBuffers } from './hash-grid-cache.ts';
 export { HASH_GRID_CACHE_GROUP_ENTRIES } from './hash-grid-wgsl.ts';

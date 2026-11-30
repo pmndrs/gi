@@ -1,7 +1,10 @@
 /**
  * RC3.1: the radiance cache's hash grid (packages/core/src/techniques/
  * radiance-cache/world-cache) on the GPU, at Capsaicin's default capacity
- * (2^14 buckets × 16 tiles × 85 cells, about 1 GiB).
+ * (2^14 buckets × 16 tiles × 85 cells, about 1 GiB). With
+ * `VITE_RC_HASH_GRID_SIZE=compact` every check runs at the compact capacity
+ * instead (`hashGridCacheSize: 'compact'`, 2^11 buckets × 64 tiles, about
+ * 0.5 GiB; P6.8, pmndrs/gi#104).
  *
  * 1. **Limits:** a device with WebGPU's default limits (a second adapter,
  *    made and destroyed first) gets `GILimitError` naming
@@ -49,7 +52,7 @@ import type { Vec3 } from '../../../../packages/core/src/platform/contract/math.
 import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import type { GpuTimerScope } from '../../../../packages/core/src/platform/contract/timing.ts';
-import { cellResetFrameWords, DEFAULT_HASH_GRID_CACHE_OPTIONS, hashGridCacheCapacity, type HashGridCacheOptions } from '../../../../packages/cache/src/world-cache/capacity.ts';
+import { cellResetFrameWords, DEFAULT_HASH_GRID_CACHE_OPTIONS, hashGridCacheCapacity, type HashGridCacheOptions, type HashGridCacheSize } from '../../../../packages/cache/src/world-cache/capacity.ts';
 import { HashGridCache } from '../../../../packages/cache/src/world-cache/hash-grid-cache.ts';
 import {
     hashGridCacheCellIndex,
@@ -81,6 +84,8 @@ const f32 = Math.fround;
 /** The cache's passes untimed: this page times nothing. */
 const NO_TIMER: GpuTimerScope = { computePass: () => undefined };
 
+/** `VITE_RC_HASH_GRID_SIZE=compact`: the page at the compact capacity (P6.8, pmndrs/gi#104); anything else, Capsaicin's. */
+const SIZE: HashGridCacheSize = (import.meta.env as Record<string, unknown>).VITE_RC_HASH_GRID_SIZE === 'compact' ? 'compact' : 'capsaicin';
 const RENDER_WIDTH = 1280;
 const RENDER_HEIGHT = 720;
 const FOV_Y = Math.PI / 3;
@@ -233,7 +238,7 @@ try {
         try {
             const defaultPlatform = new GIPlatformImpl(defaultDevice, { label: 'hash-grid default limits' });
             const context: WorldCacheContext = { device: defaultDevice, kernels: defaultPlatform.kernels, compute: defaultPlatform.compute, shade: defaultPlatform.shade, timer: NO_TIMER };
-            await new HashGridCache().prepare(context);
+            await new HashGridCache({ ...DEFAULT_HASH_GRID_CACHE_OPTIONS, hashGridCacheSize: SIZE }).prepare(context);
         } catch (error) {
             refusal = error;
         }
@@ -256,7 +261,8 @@ try {
     adapterSummary = summarizeAdapterInfo(device.adapterInfo, device.features);
     data.limits = { maxStorageBufferBindingSize: device.limits.maxStorageBufferBindingSize, maxBufferSize: device.limits.maxBufferSize };
 
-    const options: HashGridCacheOptions = { ...DEFAULT_HASH_GRID_CACHE_OPTIONS };
+    const options: HashGridCacheOptions = { ...DEFAULT_HASH_GRID_CACHE_OPTIONS, hashGridCacheSize: SIZE };
+    data.size = SIZE;
     // An empty platform: the cache's population kernels light hits through its hit shading
     // (none here: this page's probe rays are empty, so they run on no rays).
     const platform = new GIPlatformImpl(device, { label: 'hash-grid' });
@@ -271,9 +277,10 @@ try {
     await cache.prepare({ device, kernels, compute: platform.compute, shade: platform.shade, timer: NO_TIMER });
 
     const capacity = cache.capacity;
-    const expected = hashGridCacheCapacity(DEFAULT_HASH_GRID_CACHE_OPTIONS);
-    assert(capacity.numBuckets === 16384 && capacity.numTilesPerBucket === 16 && capacity.numCellsPerTile === 85, 'not Capsaicin\'s default capacity');
-    assert(capacity.numCells === expected.numCells && capacity.numCells === 22282240, `cells ${capacity.numCells}`);
+    const expected = hashGridCacheCapacity(options);
+    const [wantedBuckets, wantedSlots, wantedCells] = SIZE === 'compact' ? [2048, 64, 11141120] : [16384, 16, 22282240];
+    assert(capacity.numBuckets === wantedBuckets && capacity.numTilesPerBucket === wantedSlots && capacity.numCellsPerTile === 85, `not the ${SIZE} capacity: ${capacity.numBuckets} buckets x ${capacity.numTilesPerBucket}`);
+    assert(capacity.numCells === expected.numCells && capacity.numCells === wantedCells, `cells ${capacity.numCells}`);
     const layout = cache.layout;
     assert(cache.memoryBytes >= layout.totalBytes && cache.memoryBytes < layout.totalBytes + 4096, `memoryBytes ${cache.memoryBytes} against the buffers' ${layout.totalBytes}`);
     data.capacity = cache.stats;
@@ -601,16 +608,16 @@ try {
         const filled = await results(sixteen.length * 3);
         const slots = new Set<number>();
         for (let index = 0; index < sixteen.length; index++) {
-            assert(filled[index * 3] !== INVALID_ID, `tile ${index} of 16 was refused`);
+            assert(filled[index * 3] !== INVALID_ID, `tile ${index} of ${sixteen.length} was refused`);
             slots.add(filled[index * 3 + 1]);
         }
-        assert(slots.size === 16 && Math.min(...slots) === firstSlot && Math.max(...slots) === firstSlot + 15, 'the 16 tiles don\'t fill the bucket\'s 16 slots');
+        assert(slots.size === wantedSlots && Math.min(...slots) === firstSlot && Math.max(...slots) === firstSlot + wantedSlots - 1, `the ${wantedSlots} tiles don't fill the bucket's ${wantedSlots} slots`);
         const overflowBefore = (await readWords(device, cache.bucketOverflowCount.buffer, cache.bucketOverflowCount.offset, 1))[0];
         const seventeenth = sharing.hits[capacity.numTilesPerBucket];
         runKernel('insert', encodeHits([seventeenth]), 1);
         const refused = await results(3);
         const overflow = (await readWords(device, cache.bucketOverflowCount.buffer, cache.bucketOverflowCount.offset, 1))[0];
-        assert(refused[0] === INVALID_ID && refused[2] === 0, `the 17th tile got cell ${refused[0]}`);
+        assert(refused[0] === INVALID_ID && refused[2] === 0, `the tile after the bucket's last got cell ${refused[0]}`);
         assert(overflowBefore === 0 && overflow === 1, `overflow count ${overflowBefore} before, ${overflow} after (expected 0 and 1)`);
         runKernel('find', encodeHits([seventeenth]), 1);
         assert((await results(2))[0] === INVALID_ID, 'the refused tile was found');
@@ -623,7 +630,7 @@ try {
         encodeFrame(3001);
         assert((await readWords(device, cache.bucketOverflowCount.buffer, cache.bucketOverflowCount.offset, 1))[0] === 0, 'ClearCounters left the overflow count');
         data.fullBucket = { bucket, overflowCount: overflow };
-        log(`full bucket: 16 tiles fill bucket ${bucket}; the 17th is refused, overflow count 1, then 0 after ClearCounters`);
+        log(`full bucket: ${wantedSlots} tiles fill bucket ${bucket}; the next is refused, overflow count 1, then 0 after ClearCounters`);
     }
 
     // ---- 6. Many threads inserting one tile get one slot ----
