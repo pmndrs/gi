@@ -76,6 +76,8 @@ downsampler's SPEC §14 lists only these as gi's users. DDGI's per-frame mark, s
 
 **The check list is shorter since 2026-11-29 (Dennis; DECISIONS of that day):** no full `pnpm test:gpu` after a step. Each step runs the pages below that exercise what it changed, and its PR names the ones it left out.
 
+**Step F, first piece (2026-11-30, #100):** camera-cut detection in the radiance cache from `@pmndrs/motion-vectors` (`cutDetection`, off; DECISIONS 2026-11-30). gi's velocity already has the package's convention, so nothing was converted. Left of F: the contract's wording, camera motion from depth as the no-velocity fallback, the oracle audit page (needs the package to ship its oracle materials), and a depth read that takes a float colour depth (an ask upstream).
+
 **Checks after each step (the original list):** lint, typecheck, unit tests. From C on, also: `trace-oracle` (0 mismatches), `trace-materials`, `trace-inline`, `trace-bench-quick` (all tracers agree), `trace-runtime-trees`, `ddgi-gpu-trees` (was `ddgi-tree-swap`), `ddgi-trees-no-subgroups`, `scene-*`, `three-composite`, `three-neutrality`, `three-deforming-gi`, `platform-compute` (both reduction paths), every `radiance-cache-*` page (hash-grid, image, overflow, probes, scenes, stability, temporal, three, viewer, world-cache), `examples-site`. Then the full `pnpm test:gpu`; accuracy pages within noise.
 
 **Mac (M5 Pro):** the same correctness set after C and D. It is the deciding machine for E: quantized nodes were 3–7% slower there. Intel UHD gets correctness only.

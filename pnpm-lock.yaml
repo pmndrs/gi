@@ -17,6 +17,9 @@ importers:
       '@pmndrs/bvh':
         specifier: 0.1.1
         version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/motion-vectors':
+        specifier: 0.1.0
+        version: 0.1.0(three@0.187.0)
       '@pmndrs/raytracer':
         specifier: 0.1.0
         version: 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
@@ -100,6 +103,9 @@ importers:
       '@pmndrs/gi-core':
         specifier: workspace:*
         version: link:../core
+      '@pmndrs/motion-vectors':
+        specifier: 0.1.0
+        version: 0.1.0(three@0.187.0)
       denoiser:
         specifier: 2.1.0
         version: 2.1.0(three@0.187.0)
@@ -140,6 +146,9 @@ importers:
       '@pmndrs/bvh':
         specifier: 0.1.1
         version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/motion-vectors':
+        specifier: 0.1.0
+        version: 0.1.0(three@0.187.0)
       denoiser:
         specifier: 2.1.0
         version: 2.1.0(three@0.187.0)
@@ -649,6 +658,20 @@ packages:
     peerDependencies:
       three: '>=0.170.0'
     peerDependenciesMeta:
+      three:
+        optional: true
+
+  '@pmndrs/motion-vectors@0.1.0':
+    resolution: {integrity: sha512-qxOEJUpPq4KgcGrlfcbcxEuxrwAFtPWDDa13yh2cBs/JbTYGwSh9RwrGsB5CrcKOfbRWdjUXSbcd/5BAIy8oFQ==}
+    peerDependencies:
+      '@pixi/3d': '>=0.1.0'
+      pixi.js: ^8.23.0
+      three: '>=0.186.0'
+    peerDependenciesMeta:
+      '@pixi/3d':
+        optional: true
+      pixi.js:
+        optional: true
       three:
         optional: true
 
@@ -1786,6 +1809,12 @@ snapshots:
       three: 0.187.0
 
   '@pmndrs/downsampler@0.1.1(three@0.187.0)':
+    optionalDependencies:
+      three: 0.187.0
+
+  '@pmndrs/motion-vectors@0.1.0(three@0.187.0)':
+    dependencies:
+      '@webgpu/types': 0.1.74
     optionalDependencies:
       three: 0.187.0
 

@@ -58,6 +58,7 @@ import { cameraRelativeInverseViewProjection, cameraRelativeViewProjection } fro
 import { RadianceCacheDenoiser } from './gi-denoiser.ts';
 import { ScreenIrradiance, screenProbeCellSize } from './screen-irradiance.ts';
 import { armedAtChangeEdge, historyChangesFromEvents, historyChangesWords, ScreenProbeHistory, type HistoryChanges, type HistoryResources } from './screen-probe-history.ts';
+import { ScreenCutDetection } from './cut-detection.ts';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, PROBE_SPAWN_TILE_SIZE, SCREEN_HISTORY_SETTINGS, screenProbeLayout, type RadianceCacheSettings, type ScreenProbeLayout } from './settings.ts';
 import { RadianceCacheShadingModule } from './shading.ts';
 import { HashGridCache } from './world-cache/hash-grid-cache.ts';
@@ -294,6 +295,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      * at most, plus one with none: the world cache's uniform holds 16.
      */
     private readonly changeEvents = new ChangeEventTracker({ maxEvents: 15 });
+    /** Camera-cut detection (cut-detection.ts), made in `prepare` when `settings.cutDetection` is on. */
+    private cutDetection: ScreenCutDetection | null = null;
     /** The SCREEN_HISTORY_SETTINGS values the history was made under (null before the first frame). */
     private historyRules: string | null = null;
     private disposed = false;
@@ -345,6 +348,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const kernels: Kernels = { clearCounters, spawn, compact, sample, populate, blend, debug };
         const irradiance = await ScreenIrradiance.create(context);
         this.screenSpaceGI = this.settings.ssgi ? await context.compute.createScreenSpaceGI({ label: TECHNIQUE_ID }) : null;
+        const cutDetection = this.settings.cutDetection ? await ScreenCutDetection.create(device) : null;
 
         // The spawn tiles of the largest screen the device can draw: a few MB at most, so a
         // resize never has to wait for new utilities (their creation is asynchronous).
@@ -371,6 +375,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.releasePrepared();
         this.irradiance = irradiance;
         this.denoiser = new RadianceCacheDenoiser(device);
+        this.cutDetection = cutDetection;
         this.cache = cache;
         this.previousCamera = null;
         this.prepared = {
@@ -418,6 +423,12 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         }
         this.latestFrameIndex = frame.frame >>> 0;
         this.resetHistoryForSettings();
+        // A cut the detector read back since the last frame (cut-detection.ts): the screen history
+        // starts over, as after the host's own resetHistory(), and the world cache keeps its cells.
+        // Made in prepare when settings.cutDetection was on; turning it off later stops it.
+        const cutDetection = this.settings.cutDetection ? this.cutDetection : null;
+        if (cutDetection?.takeCut()) this.resetScreenHistory();
+        cutDetection?.encode(encoder, screen, frame.camera);
         this.writeFrameUniforms(context.device, prepared, layout, frame);
         // D46 and the world cache's per-frame view (P6.1: the SHaRC cache lets go of its history
         // there): the events armed this frame. E8 and E9 read every event with its epoch.
@@ -699,7 +710,17 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const screen: Record<string, number> = layout ? { 'spawn tiles': layout.maxProbeSpawnCount, 'probe rays at most': layout.maxRayCount } : {};
         const tail: Record<string, number> = {};
         for (const [name, value] of Object.entries(this.tail?.stats ?? {})) tail[`neural tail ${name}`] = value;
-        return { ...screen, ...worldCacheCounters(this.cache), ...tail };
+        const cuts = this.cutDetection?.counts;
+        const cut: Record<string, number> = cuts
+            ? {
+                  'cut detection frames': cuts.frames,
+                  'cut detection frames skipped (float colour depth)': cuts.framesSkipped,
+                  'cut verdicts read': cuts.verdicts,
+                  'camera cuts': cuts.cuts,
+                  'cut inconsistent share (latest)': cuts.lastInconsistentShare,
+              }
+            : {};
+        return { ...screen, ...worldCacheCounters(this.cache), ...tail, ...cut };
     }
 
     /** GPU bytes: the screen probes' buffers and the world cache's (about 1 GiB at Capsaicin's default capacity). */
@@ -729,6 +750,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.prepared?.history.reset();
         this.denoiser?.reset();
         this.screenSpaceGI?.reset();
+        // Frames after a reset are not compared with the ones before it.
+        this.cutDetection?.reset();
         this.previousCamera = null;
         this.litImage = null;
     }
@@ -1038,6 +1061,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.denoiser = null;
         this.screenSpaceGI?.dispose();
         this.screenSpaceGI = null;
+        this.cutDetection?.dispose();
+        this.cutDetection = null;
         this.prepared = null;
     }
 }
