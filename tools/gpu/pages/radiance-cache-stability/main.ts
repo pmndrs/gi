@@ -28,7 +28,12 @@
  * max(E_t−1, 5% of the frame's mean E), as the mean and the 95th percentile
  * over every pixel and frame, and the mean E itself. Moving, the previous
  * frame's E is read at the pixel the velocity points back to; a pixel whose
- * previous pixel shows another surface (a disocclusion) is left out. Still, also the error
+ * previous pixel shows another surface (a disocclusion) is left out. Still, a pixel whose
+ * depth differs from the previous frame's is left out too (issue #109): this page's screen is
+ * drawn by primary rays, which pass a blended surface at random, a new pick each frame
+ * (NOTES, T4.5; on Sponza its dirt decals, 8% of the pixels), while three draws those surfaces
+ * the same every frame. Their share is reported (`primaryChangedShare`) with the numbers that
+ * keep them (`meanChangeAll`, `p95ChangeAll`), as `ddgi-flicker` does. Still, also the error
  * against a converged reference (the raw irradiance averaged over 64 still frames), since
  * frame-to-frame change alone rewards lag.
  *
@@ -175,6 +180,10 @@ interface FrameImage {
 interface Measurement {
     readonly meanChange: number;
     readonly p95Change: number;
+    /** Still only: the same with the pixels whose primary hit changed kept, and their share of the pixels compared. */
+    readonly meanChangeAll: number | null;
+    readonly p95ChangeAll: number | null;
+    readonly primaryChangedShare: number | null;
     readonly meanE: number;
     /** Still only: mean |E − ref| / max(ref, 5% of its mean) against the converged reference. */
     readonly referenceError: number | null;
@@ -224,9 +233,14 @@ function worldOf(depth: Float32Array, camera: PageCamera): (x: number, y: number
     };
 }
 
-/** Relative changes of E between two frames, at the pixel the velocity points back to (still: the same pixel). */
-function changes(previous: FrameImage, current: FrameImage, tally: ChangeTally): { leftOut: number } {
+/**
+ * Relative changes of E between two frames, at the pixel the velocity points back to (still: the
+ * same pixel). Still, a pixel whose depth changed since the previous frame (its primary ray passed a
+ * blended surface differently) goes into `tallyAll` only.
+ */
+function changes(previous: FrameImage, current: FrameImage, tally: ChangeTally, tallyAll: ChangeTally): { leftOut: number; primaryChanged: number } {
     let leftOut = 0;
+    let primaryChanged = 0;
     let previousSum = 0;
     let previousCount = 0;
     for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) {
@@ -262,10 +276,13 @@ function changes(previous: FrameImage, current: FrameImage, tally: ChangeTally):
                 source = py * WIDTH + px;
             }
             const before = previous.e[source];
-            tally.add(Math.abs(current.e[pixel] - before) / Math.max(before, floor));
+            const change = Math.abs(current.e[pixel] - before) / Math.max(before, floor);
+            tallyAll.add(change);
+            if (!current.velocity && previous.depth[pixel] !== current.depth[pixel]) primaryChanged++;
+            else tally.add(change);
         }
     }
-    return { leftOut };
+    return { leftOut, primaryChanged };
 }
 
 async function measureScene(
@@ -367,6 +384,8 @@ async function measureScene(
                 await device.queue.onSubmittedWorkDone();
                 let previous = await readFrame(motion === 'moving', denoised);
                 const tally = new ChangeTally();
+                const tallyAll = new ChangeTally();
+                let primaryChanged = 0;
                 let leftOut = 0;
                 let eSum = 0;
                 let eCount = 0;
@@ -388,7 +407,9 @@ async function measureScene(
                             eCount++;
                         }
                     }
-                    leftOut += changes(previous, current, tally).leftOut;
+                    const compared = changes(previous, current, tally, tallyAll);
+                    leftOut += compared.leftOut;
+                    primaryChanged += compared.primaryChanged;
                     if (motion === 'still') {
                         for (let pixel = 0; pixel < current.e.length; pixel++) {
                             if (current.depth[pixel] === 1) continue;
@@ -406,6 +427,9 @@ async function measureScene(
                 results[`${denoised ? `${term}, ` : ''}${motion}, history ${history}, jitter ${jitter ? 'on' : 'off'}`] = {
                     meanChange: Number((tally.sum / Math.max(tally.count, 1)).toFixed(5)),
                     p95Change: Number(tally.percentile(0.95).toFixed(4)),
+                    meanChangeAll: motion === 'still' ? Number((tallyAll.sum / Math.max(tallyAll.count, 1)).toFixed(5)) : null,
+                    p95ChangeAll: motion === 'still' ? Number(tallyAll.percentile(0.95).toFixed(4)) : null,
+                    primaryChangedShare: motion === 'still' ? Number((primaryChanged / Math.max(tallyAll.count, 1)).toFixed(4)) : null,
                     meanE: Number((eSum / Math.max(eCount, 1)).toPrecision(5)),
                     referenceError: referenceErrorCount > 0 ? Number((referenceErrorSum / referenceErrorCount).toFixed(5)) : null,
                     pixels: tally.count,
