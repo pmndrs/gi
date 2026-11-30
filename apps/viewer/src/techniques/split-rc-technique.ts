@@ -23,17 +23,18 @@
  * toggles do: its history starts over.
  *
  * Not yet: the upscaler (as for the radiance cache, the screen stage would
- * need the upscaler's jitter), debug views, and GPU times of its passes in the
- * stats box: the screen stage runs in an encoder of its own after the
- * platform has resolved its timestamps, so neither three's timer nor the
- * platform's sees it (NOTES, "The platform's GPU timer doesn't time the
- * screen stage").
+ * need the upscaler's jitter) and debug views.
+ *
+ * The stats box shows the GPU time of each pass from the platform's timer,
+ * which reads the screen stage's passes (NOTES, "The platform's GPU timer
+ * times the screen stage since P6.6").
  */
 
 import { mrt, normalView, output, packNormalToRGB, pass } from 'three/tsl';
 import type { Node, PassNode } from 'three/webgpu';
 import { createGI, ddgi, giAlbedo, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT, screenInputs, ThreeGI, type GIPlatform, type ScreenInputsNode } from '../ddgi/library';
 import { SplitRcTechnique, type SplitRcTechniqueSettings } from '../../../../packages/gi/src/radiance-cascades';
+import { splitRcPassTimes } from '../stats/split-rc-stats';
 import { applyViewLayers, LAYER_SPLIT_RC, type GiMode } from '../scene/layers';
 import { environmentFor } from './radiance-cache-technique';
 import { DEFAULT_SPLIT_RC_VIEWER_SETTINGS, formatMetres, splitRcSettingsProblem, type SplitRcViewerSettings } from './split-rc-settings';
@@ -46,6 +47,10 @@ export interface SplitRcStatsSnapshot {
     readonly memoryBytes: number;
     readonly tracePath: 'fused' | 'separate' | null;
     readonly settings: SplitRcViewerSettings;
+    /** GPU milliseconds of each pass in the newest timed frame, by name; empty without timestamps. */
+    readonly passes: ReadonlyMap<string, number>;
+    /** The newest timings are from frames before the technique's first screen: nothing to show yet. */
+    readonly timingsPending: boolean;
 }
 
 type Phase = 'preparing' | 'ready' | 'failed';
@@ -75,6 +80,8 @@ export class SplitRcViewerTechnique implements GiTechnique {
     private readonly plainPass: PassNode;
     private giGraph: GiGraph | null = null;
     private readonly warnings = new Set<string>();
+    /** The stats snapshot's pass times, the same map every call. */
+    private readonly passTimes = new Map<string, number>();
 
     constructor(
         private readonly context: TechniqueContext,
@@ -179,7 +186,11 @@ export class SplitRcViewerTechnique implements GiTechnique {
     statsSnapshot(): SplitRcStatsSnapshot | null {
         const technique = this.technique;
         if (!technique || this.phase !== 'ready') return null;
-        return { counters: technique.counters, memoryBytes: technique.memoryBytes, tracePath: technique.tracePath, settings: this.settings };
+        const stats = this.platform?.stats;
+        // Timings arrive a few frames late: until the first timed frame of the solver is read there is none of its passes.
+        const passes = splitRcPassTimes(stats?.passes ?? [], this.passTimes);
+        const timingsPending = this.context.hasTimestamps && passes.size === 0;
+        return { counters: technique.counters, memoryBytes: technique.memoryBytes, tracePath: technique.tracePath, settings: this.settings, passes, timingsPending };
     }
 
     setGiMode(mode: GiMode): void {
@@ -233,6 +244,8 @@ export class SplitRcViewerTechnique implements GiTechnique {
             levels: this.settings.levels,
             ray_stride_px: this.settings.rayStride,
             second_bounce: this.settings.secondBounce ? 1 : 0,
+            react_to_changes: this.settings.reactToChanges ? 1 : 0,
+            change_kept_rays: this.settings.changeKeptRays,
         };
     }
 
@@ -263,5 +276,7 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
         levels: settings.levels,
         rayStride: settings.rayStride,
         secondBounce: settings.secondBounce,
+        // Null is the solver's "no response to changes".
+        changeKeptRays: settings.reactToChanges ? settings.changeKeptRays : null,
     };
 }

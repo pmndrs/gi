@@ -9,14 +9,18 @@
  */
 
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
+import type { Aabb } from '@pmndrs/gi-core/platform/contract/math';
 import { EMPTY_KEY } from './cells.ts';
 import type { Vec3 } from './directions.ts';
+import { NO_SPLIT_RC_CHANGES, type SplitRcChanges } from './history.ts';
 import { splitRcLayout, type SplitRcLayout } from './layout.ts';
 import { frameJitter } from './sequence.ts';
 import { resolveSplitRcSettings, type SplitRcSettings } from './settings.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
 import { splitRcMathWgsl } from './wgsl/math.ts';
 import {
+    CHANGE_BOX_BYTES,
+    CHANGE_BOX_OFFSET,
     COUNTER,
     FRAME_BYTES,
     FRAME_OFFSET,
@@ -31,6 +35,7 @@ import {
     splitRcLayoutWgsl,
     splitRcProbePassesWgsl,
     splitRcProbeStorageWgsl,
+    SPLIT_RC_MAX_CHANGE_BOXES,
     type SplitRcProbeStorageLayout,
     type SplitRcStorageRange,
 } from './wgsl/probes.ts';
@@ -51,7 +56,7 @@ const COMPUTE = GPU_SHADER_STAGE.COMPUTE;
 export const PROBE_GROUP_LAYOUT: GPUBindGroupLayoutDescriptor = {
     label: 'Split RC probes',
     entries: [
-        { binding: PROBE_GROUP_BINDING.frame, visibility: COMPUTE, buffer: { type: 'uniform' } },
+        { binding: PROBE_GROUP_BINDING.frame, visibility: COMPUTE, buffer: { type: 'uniform', minBindingSize: FRAME_BYTES } },
         { binding: PROBE_GROUP_BINDING.storage, visibility: COMPUTE, buffer: { type: 'storage' } },
     ],
 };
@@ -327,14 +332,26 @@ export class SplitRcProbes {
      * shader asks with `splitRcInsert(0u, key)` from the store's shader
      * head; a key the table has no room for is dropped without being
      * counted in `refusedRequests`.
+     * @param changes The frame's scene changes, which the history's ageing
+     * reads (`changeKeptRays` in `history.ts`). None by default. More than
+     * {@link SPLIT_RC_MAX_CHANGE_BOXES} boxes are merged down to that many
+     * ({@link fitChangeBoxes}).
      */
-    rebuild(encoder: GPUCommandEncoder, screen: SplitRcScreen, camera: Vec3, requestMore?: (pass: GPUComputePassEncoder) => void, timer?: GpuTimerScope): void {
+    rebuild(
+        encoder: GPUCommandEncoder,
+        screen: SplitRcScreen,
+        camera: Vec3,
+        requestMore?: (pass: GPUComputePassEncoder) => void,
+        timer?: GpuTimerScope,
+        changes: SplitRcChanges = NO_SPLIT_RC_CHANGES,
+    ): void {
         this.frameNumber += 1;
         const frameConstants = new ArrayBuffer(FRAME_BYTES);
         new Float32Array(frameConstants, FRAME_OFFSET.camera, 3).set(camera);
         new Uint32Array(frameConstants, FRAME_OFFSET.frame, 1)[0] = this.frameNumber;
         new Float32Array(frameConstants, FRAME_OFFSET.jitter, 2).set(frameJitter(this.frameNumber));
         new Uint32Array(frameConstants, FRAME_OFFSET.normalEncoding, 1)[0] = screen.normalEncoding === 'unorm' ? NORMAL_ENCODING.unorm : NORMAL_ENCODING.snormFloat;
+        writeFrameChanges(frameConstants, changes);
         this.device.queue.writeBuffer(this.buffers.frame, 0, frameConstants);
 
         const { cascades, tableEntries } = this.layout;
@@ -461,6 +478,65 @@ function initialContents(layout: SplitRcLayout): Uint32Array<ArrayBuffer> {
         counters[perFrame + free] = capacity;
     }
     return words;
+}
+
+/**
+ * Writes a frame's scene changes into its constants (`SplitRcFrame`): the
+ * count of boxes, the flag for a change with no bounds, and the boxes. A
+ * frame without changes writes a count and a flag of 0, which the history's
+ * ageing reads as "nothing to do".
+ */
+function writeFrameChanges(frameConstants: ArrayBuffer, changes: SplitRcChanges): void {
+    const boxes = fitChangeBoxes(changes.boxes, SPLIT_RC_MAX_CHANGE_BOXES);
+    new Uint32Array(frameConstants, FRAME_OFFSET.changeCount, 1)[0] = boxes.length;
+    new Uint32Array(frameConstants, FRAME_OFFSET.changeEverywhere, 1)[0] = changes.everywhere ? 1 : 0;
+    boxes.forEach((box, index) => {
+        const boxStart = FRAME_OFFSET.changeBoxes + index * CHANGE_BOX_BYTES;
+        new Float32Array(frameConstants, boxStart + CHANGE_BOX_OFFSET.min, 3).set(box.min);
+        new Float32Array(frameConstants, boxStart + CHANGE_BOX_OFFSET.max, 3).set(box.max);
+    });
+}
+
+/** Half the diagonal of a box: the radius of the sphere around it, which is what the history tests a direction against. */
+function halfDiagonal(box: Aabb): number {
+    return Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]) / 2;
+}
+
+function unionOf(a: Aabb, b: Aabb): Aabb {
+    return {
+        min: [Math.min(a.min[0], b.min[0]), Math.min(a.min[1], b.min[1]), Math.min(a.min[2], b.min[2])],
+        max: [Math.max(a.max[0], b.max[0]), Math.max(a.max[1], b.max[1]), Math.max(a.max[2], b.max[2])],
+    };
+}
+
+/**
+ * Boxes merged down to at most `most`: while there are too many, the two
+ * whose union's bounding sphere grows least past the larger of their own
+ * are replaced by their union. No box is dropped: a merged box covers both,
+ * so the history forgets a little more than it had to, never less. The
+ * growth is measured on the sphere because the history tests a direction
+ * against the sphere around a box (`spanCrossesBox()` in `history.ts`).
+ * Fewer boxes than `most` come back as they are.
+ */
+export function fitChangeBoxes(boxes: readonly Aabb[], most: number): Aabb[] {
+    const fitted = [...boxes];
+    while (fitted.length > most) {
+        let best: [number, number] = [0, 1];
+        let bestGrowth = Infinity;
+        for (let i = 0; i < fitted.length; i++) {
+            for (let j = i + 1; j < fitted.length; j++) {
+                const growth = halfDiagonal(unionOf(fitted[i], fitted[j])) - Math.max(halfDiagonal(fitted[i]), halfDiagonal(fitted[j]));
+                if (growth < bestGrowth) {
+                    bestGrowth = growth;
+                    best = [i, j];
+                }
+            }
+        }
+        const [keep, drop] = best;
+        fitted[keep] = unionOf(fitted[keep], fitted[drop]);
+        fitted.splice(drop, 1);
+    }
+    return fitted;
 }
 
 /** Throws when the storage or a pass's dispatch needs more than the device allows. */

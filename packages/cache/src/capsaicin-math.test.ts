@@ -97,6 +97,14 @@ describe('the hemi-octahedral map (sampling.hlsl)', () => {
         }
     });
 
+    it('maps a direction a little longer than 1 along the normal to the centre, not NaN (halves rounded to nearest, register D45)', () => {
+        // What the M5 Pro read back for a centre-cell ray in its probe's frame: z up to 3e-4 over 1.
+        expect(mapToHemiOctahedronInverse([0, 0, 1.0003])).toEqual([0.5, 0.5]);
+        const [u, v] = mapToHemiOctahedronInverse([1e-4, -2e-4, 1.0001]);
+        expect(u).toBe(0.5);
+        expect(v).toBe(0.5);
+    });
+
     it('gives every cell the same solid angle (equal area): uniform points have mean cos 1/2', () => {
         // Uniform over the hemisphere's solid angle: the mean of z is 1/2, of z^2 is 1/3.
         const steps = 400;

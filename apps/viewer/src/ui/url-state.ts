@@ -27,10 +27,11 @@
  * - `rcblend`, `rcfill`, `rccap`, ... the radiance cache's compare toggles (RC4.5), each under its
  *                registry entry's `urlName` (packages/cache/src/compare-toggles.ts),
  *                written only when it differs from ours: `rcblend=capsaicin-hysteresis&rcfill=capsaicin`
- * - `splitspacing`, `splitprobes`, `splitreach`, `splitlevels`, `splitstride`, `splitbounce`: Split RC's
- *                probe spacing (m), probe budget, the finest level's reach (m), levels, pixels per ray along a
- *                side, and `1` for the second bounce (techniques/split-rc-settings.ts), written only when they
- *                differ from the defaults. Changing one starts Split RC over
+ * - `splitspacing`, `splitprobes`, `splitreach`, `splitlevels`, `splitstride`, `splitbounce`, `splitchanges`,
+ *                `splitkept`: Split RC's probe spacing (m), probe budget, the finest level's reach (m), levels,
+ *                pixels per ray along a side, `1` for the second bounce, `1` to react to scene changes, and the
+ *                rays' worth of history kept after a change (techniques/split-rc-settings.ts), written only when
+ *                they differ from the defaults. Changing one starts Split RC over
  * - `probecolor` `history` colours DDGI's probe spheres by how settled they are, `irradiance` by each
  *                probe's own light (RTXGI's probe view) (default: by state)
  * - `atlas`      `irradiance` or `distance`: that probe atlas drawn over the picture

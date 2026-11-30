@@ -24,10 +24,15 @@
  *   counters and memory, and the share of pixels the solver has light for;
  * - what the GI costs, the same way for Split RC and DDGI: the wall time of
  *   a frame drawn and waited for, GI on minus GI off, in alternating rounds.
- *   This is not GPU time alone: the CPU's recording of the frame is in it.
- *   Split RC's passes can't be timed on the GPU here, because the screen
- *   stage runs after the platform has resolved its timestamps (NOTES, "The
- *   platform's GPU timer doesn't time the screen stage").
+ *   This is not GPU time alone: the CPU's recording of the frame is in it;
+ * - the GPU time of each of Split RC's passes, as the stats box gets them
+ *   (the technique's `statsSnapshot`): the median of TIMED_FRAMES frames.
+ *
+ * Judged where the device has timestamps: the stats snapshot has pass times,
+ * their sum is above zero, and the rays' pass is among them. The platform's
+ * timer reads the screen stage's passes (NOTES, "The platform's GPU timer
+ * times the screen stage since P6.6"); a viewer that stopped passing them on
+ * would show "measuring..." for ever.
  *
  * With `VITE_SPLIT_RC_VIEWER_IMAGES=1` each view's picture (as the canvas
  * shows it: at the scene's own exposure, tone mapped) is returned as a JPEG
@@ -70,6 +75,8 @@ const START_TIMEOUT_MS = 600000;
 /** The cost measurement: rounds of GI off and GI on, alternating, each this many frames. */
 const COST_ROUNDS = 4;
 const COST_FRAMES = 20;
+/** Frames whose pass times are read for the median. */
+const TIMED_FRAMES = 40;
 
 const startTime = performance.now();
 const logLines: string[] = [];
@@ -165,6 +172,34 @@ async function giCost(core: ViewerCore, technique: TechniqueId): Promise<{ onMs:
     return { onMs: round(median(on)), offMs: round(median(off)), giMs: round(perRound.reduce((sum, value) => sum + value, 0) / perRound.length), perRound };
 }
 
+/**
+ * The GPU time of each of Split RC's passes as the viewer's stats box gets
+ * them: the median over `frames` frames, in milliseconds, and their sum.
+ * Timings arrive a few frames late, so a frame may repeat the one before.
+ */
+async function passTimes(core: ViewerCore, technique: SplitRcViewerTechnique, frames: number): Promise<{ passes: Record<string, number>; totalMs: number; framesTimed: number }> {
+    const samples = new Map<string, number[]>();
+    let framesTimed = 0;
+    for (let frame = 0; frame < frames; frame++) {
+        await drawFrames(core, 1);
+        const snapshot = technique.statsSnapshot();
+        if (!snapshot || snapshot.passes.size === 0) continue;
+        framesTimed++;
+        for (const [name, ms] of snapshot.passes) {
+            const list = samples.get(name) ?? [];
+            list.push(ms);
+            samples.set(name, list);
+        }
+    }
+    const passes: Record<string, number> = {};
+    let totalMs = 0;
+    for (const [name, list] of samples) {
+        passes[name] = round(median(list));
+        totalMs += median(list);
+    }
+    return { passes, totalMs: round(totalMs), framesTimed };
+}
+
 const failures: string[] = [];
 const data: Record<string, unknown> = { settings: SETTINGS, width: WIDTH, height: HEIGHT };
 const images: Record<string, Record<string, string>> = {};
@@ -242,6 +277,15 @@ try {
         const memoryBytes = splitRcCore.memoryBytes;
         if (IMAGES) sceneImages['split-rc on'] = await capture(core, canvas);
 
+        // The passes' GPU times, as the stats box shows them.
+        const gpuPasses = await passTimes(core, technique, TIMED_FRAMES);
+        if (core.device.features.has('timestamp-query')) {
+            const names = Object.keys(gpuPasses.passes);
+            if (gpuPasses.framesTimed === 0) failures.push(`${sceneId}: the stats snapshot had no pass times in ${TIMED_FRAMES} frames`);
+            else if (!(gpuPasses.totalMs > 0)) failures.push(`${sceneId}: the passes' GPU times add up to ${gpuPasses.totalMs} ms`);
+            else if (!names.some((name) => name.startsWith('trace'))) failures.push(`${sceneId}: no pass that traces rays among the timed passes: ${names.join(', ')}`);
+        }
+
         const views: string[] = [];
         for (const mode of ['only', 'off', 'on'] as GiMode[]) {
             core.setLayout({ giMode: mode });
@@ -301,10 +345,12 @@ try {
             memoryBytes,
             memory,
             splitRcCost,
+            gpuPasses,
             ddgiCost,
             status,
             gpuErrors: newErrors.length,
         };
+        log(`${sceneId}: Split RC passes ${gpuPasses.totalMs} ms on the GPU (${Object.entries(gpuPasses.passes).map(([name, ms]) => `${name} ${ms}`).join(', ')})`);
         log(`${sceneId}: Split RC GI ${splitRcCost.giMs} ms (wall, on - off), DDGI ${ddgiCost.giMs} ms; ${(memoryBytes / 2 ** 20).toFixed(1)} MiB; ${status.join(' / ')}`);
         if (sceneId !== SCENES[SCENES.length - 1]) core.unloadScene();
         else {
