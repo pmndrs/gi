@@ -40,7 +40,7 @@ export {
 export type { DDGILightGroups } from './light-groups.ts';
 export { PROBE_HISTORY_WORD, PROBE_HISTORY_WORDS, PROBE_STATE, PROBE_STATE_LABELS, type DistanceFormat } from './layout.ts';
 // The shading module renderers read (technique.shading), and its debug view ids.
-export { DDGIShadingModule, DDGI_SHADING_PARAMETER_NAMES } from './shading.ts';
+export { DDGIShadingModule, DDGI_SHADING_ENTRY_POINTS, DDGI_SHADING_PARAMETER_NAMES } from './shading.ts';
 export { DDGI_DEBUG_COLORS, DDGI_DEBUG_VIEW, DDGI_PROBE_IRRADIANCE_FUNCTION } from './wgsl/shading.ts';
 // The one sampling function, for the shading module and engine-free test views.
 export { DDGI_SAMPLE_WGSL } from './wgsl/sample.ts';

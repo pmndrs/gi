@@ -49,6 +49,20 @@
  *    at intensity 0, per fragment and through the composite (the same match
  *    bar), and the environment must give the sphere a real share of its
  *    light. The whole image also goes through the match of case 1.
+ * 6. **Two platforms in one pass** (issue #108), on `cornell-box-point`: a
+ *    second DDGI platform on the same three scene, its probes twice as far
+ *    apart and its light at half intensity, so its GI differs from the
+ *    first's. Each platform's shading module used to declare the same WGSL
+ *    names, and either case below failed to compile:
+ *    - **two GI lights in one scene pass**, per fragment: with the second
+ *      light at the higher priority the image must match the image with the
+ *      second light alone (the same match bar);
+ *    - **two composites in one node graph**, on one marked pass that holds
+ *      both lights: the first platform's composite on the left half of the
+ *      screen and the second's on the right. Each half must match that
+ *      platform's per-fragment image.
+ *    The two platforms' own images must differ by more than the bar, or
+ *    neither check says which platform a pixel read.
  */
 
 import {
@@ -67,9 +81,14 @@ import {
     type Node,
     type NodeFrame,
 } from 'three/webgpu';
-import { builtinAOContext, float, vec3 } from 'three/tsl';
+import { builtinAOContext, float, mrt, normalView, output, packNormalToRGB, pass, select, uv, vec3 } from 'three/tsl';
 import { LightProbeGrid } from 'three/addons/lighting/LightProbeGrid.js';
 import { assert } from '../../client.ts';
+import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
+import { DDGITechnique } from '../../../../packages/ddgi/src/ddgi-technique.ts';
+import { ThreeGI } from '../../../../packages/three/src/three-gi.ts';
+import { ddgi, giAlbedo, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT } from '../../../../packages/three/src/composite.ts';
+import { runSteps } from '../three-shared/harness.ts';
 import { runThreePage, type ThreePageContext } from '../three-shared/harness.ts';
 import {
     CompositeRoutes,
@@ -77,6 +96,7 @@ import {
     SHOT_SIZE,
     formatMatch,
     loadCompositeScene,
+    luminanceAt,
     matchStatistics,
     opaqueMask,
     type CompositeScene,
@@ -476,6 +496,99 @@ async function renderTimeCheck(context: ThreePageContext): Promise<RenderTimeRep
     return report;
 }
 
+interface TwoPlatformsReport {
+    /** The first platform's per-fragment image against the second's: how far apart their GI is. */
+    readonly firstAgainstSecond: MatchStatistics;
+    /** Both lights in one pass, the second at the higher priority, against the second light alone. */
+    readonly twoLights: MatchStatistics;
+    /** One node graph with both composites: each half against that platform's per-fragment image. */
+    readonly firstComposite: MatchStatistics;
+    readonly secondComposite: MatchStatistics;
+}
+
+/** Case 6 (file comment): two DDGI platforms on one three scene, in one scene pass and one node graph. */
+async function twoPlatformsCheck(context: ThreePageContext): Promise<TwoPlatformsReport> {
+    const first = await loadCompositeScene(context.device, 'cornell-box-point', { ...SHOT_SIZE, giFrames: GI_FRAMES, probesPerFrame: PROBES_PER_FRAME, log: context.log });
+    const { scene, camera } = first;
+    const volume = first.manifest.volume;
+
+    // The second platform: the same scene and volume, probes twice as far apart, warmed and frozen as the first.
+    const platform = new GIPlatformImpl(context.device, { label: 'three composite, second platform' });
+    platform.setOutput(platform.addTechnique(new DDGITechnique({ volume: { center: volume.center, size: volume.size, spacing: volume.probeSpacing * 2 }, warmUpPasses: 0 })));
+    await platform.prepare();
+    const second = new ThreeGI(platform, scene, { budget: { units: 0 }, environment: null });
+    second.update(camera);
+    await platform.rays.whenBuilt();
+    second.update(camera);
+    second.budget = { units: PROBES_PER_FRAME };
+    await runSteps(context.device, GI_FRAMES, () => second.update(camera, 1 / 60));
+    second.budget = { paused: true };
+
+    const firstLight = first.threeGI.light;
+    const secondLight = second.light;
+    const SECOND_INTENSITY = 0.5;
+    secondLight.priority = firstLight.priority + 1;
+    const show = (firstOn: boolean, secondOn: boolean): void => {
+        firstLight.intensity = firstOn ? 1 : 0;
+        secondLight.intensity = secondOn ? SECOND_INTENSITY : 0;
+    };
+
+    // Two GI lights in one scene pass, per fragment.
+    const perFragmentPass = pass(scene, camera);
+    await perFragmentPass.compileAsync(context.renderer);
+    const reader = new HdrReader(context.renderer, SHOT_SIZE.width, SHOT_SIZE.height);
+    const perFragment = perFragmentPass as unknown as Node;
+    await reader.warm(perFragment);
+    show(true, true);
+    const bothLights = await reader.read(perFragment);
+    show(true, false);
+    const firstAlone = await reader.read(perFragment);
+    show(false, true);
+    const secondAlone = await reader.read(perFragment);
+    show(false, false);
+    const giOff = await reader.read(perFragment);
+
+    // Two composites in one node graph, on one marked pass that holds both lights.
+    show(true, true);
+    const compositePass = pass(scene, camera);
+    compositePass.setMRT(mrt({ output, [GI_ALBEDO_OUTPUT]: giAlbedo, [GI_NORMAL_OUTPUT]: packNormalToRGB(normalView) }));
+    const halves = select(uv().x.lessThan(0.5), ddgi(compositePass, first.threeGI), ddgi(compositePass, second)) as unknown as Node;
+    await compositePass.compileAsync(context.renderer);
+    await reader.warm(halves);
+    const composited = await reader.read(halves);
+
+    // Lit pixels only (the black around the box says nothing), split down the middle.
+    const pixels = SHOT_SIZE.width * SHOT_SIZE.height;
+    const surface = new Uint8Array(pixels);
+    const left = new Uint8Array(pixels);
+    const right = new Uint8Array(pixels);
+    for (let pixel = 0; pixel < pixels; pixel++) {
+        if (luminanceAt(firstAlone, pixel) <= 0) continue;
+        surface[pixel] = 1;
+        // One column each side of the middle is left out: the two halves' filters meet there.
+        const x = pixel % SHOT_SIZE.width;
+        if (x < SHOT_SIZE.width / 2 - 1) left[pixel] = 1;
+        else if (x > SHOT_SIZE.width / 2) right[pixel] = 1;
+    }
+    const report: TwoPlatformsReport = {
+        firstAgainstSecond: matchStatistics(firstAlone, secondAlone, giOff, surface),
+        twoLights: matchStatistics(secondAlone, bothLights, giOff, surface),
+        firstComposite: matchStatistics(firstAlone, composited, giOff, left),
+        secondComposite: matchStatistics(secondAlone, composited, giOff, right),
+    };
+    context.log(formatMatch("two platforms: the first's image against the second's (must differ)", report.firstAgainstSecond));
+    context.log(formatMatch('two GI lights in one pass against the second light alone', report.twoLights));
+    context.log(formatMatch("two composites in one node graph, left half against the first platform's per-fragment image", report.firstComposite));
+    context.log(formatMatch("two composites in one node graph, right half against the second platform's per-fragment image", report.secondComposite));
+
+    reader.dispose();
+    second.dispose();
+    platform.dispose();
+    first.threeGI.dispose();
+    first.platform.dispose();
+    return report;
+}
+
 await runThreePage(
     async (context) => {
         const { renderer, data, log } = context;
@@ -503,6 +616,8 @@ await runThreePage(
         data.match = matches;
         data.outsideVolume = outsideVolume.report;
         data.renderTimeUpdate = await renderTimeCheck(context);
+        const twoPlatforms = await twoPlatformsCheck(context);
+        data.twoPlatforms = twoPlatforms;
         log('done');
 
         for (const [sceneId, stats] of Object.entries(matches)) {
@@ -530,6 +645,19 @@ await runThreePage(
         assert(transparent.opaqueSphere.pixels > 1000, 'the opacity-1 sphere covers too few pixels');
         assert(transparent.opaqueSphere.meanRelative <= MEAN_BAR && transparent.opaqueSphere.p95Relative <= P95_BAR, 'the opacity-1 transparent sphere differs from its per-fragment image');
         assert(transparent.opaqueSphereGiShareComposite >= MIN_SPHERE_GI_SHARE, `the transparent sphere gets ${(transparent.opaqueSphereGiShareComposite * 100).toFixed(2)}% of its light from GI in the composite`);
+        assert(
+            twoPlatforms.firstAgainstSecond.meanRelative > 2 * MEAN_BAR,
+            `two platforms: their images differ by only ${(twoPlatforms.firstAgainstSecond.meanRelative * 100).toFixed(3)}%, too little to tell which platform a pixel read`,
+        );
+        for (const [name, stats] of [
+            ['two GI lights in one pass', twoPlatforms.twoLights],
+            ["two composites, the first platform's half", twoPlatforms.firstComposite],
+            ["two composites, the second platform's half", twoPlatforms.secondComposite],
+        ] as const) {
+            assert(stats.pixels > 1000, `${name}: too few pixels compared`);
+            assert(stats.meanRelative <= MEAN_BAR, `${name}: mean ${(stats.meanRelative * 100).toFixed(3)}% > ${MEAN_BAR * 100}%`);
+            assert(stats.p95Relative <= P95_BAR, `${name}: p95 ${(stats.p95Relative * 100).toFixed(3)}% > ${P95_BAR * 100}%`);
+        }
     },
     SHOT_SIZE,
 );
