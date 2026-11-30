@@ -21,11 +21,34 @@ import type { SharcSettings } from './world-cache/sharc/sharc-settings.ts';
 
 /**
  * Which backend fills the world-cache slot (docs/design/radiance-cache.md,
- * "World cache as a slot"): Capsaicin's GI-1.2 hash grid (the default), or
+ * "World cache as a slot"): Capsaicin's GI-1.2 hash grid, or
  * the SHaRC-style hash cache ported from pmndrs/pathtracer (phase 6
  * experiment P6.1, register E1-E7).
  */
 export type WorldCacheKind = 'gi1-hash-grid' | 'sharc';
+
+/**
+ * What `RadianceCacheSettings.worldCache` takes: a backend by name, or
+ * `'auto'` (TASKS P6.7, pmndrs/gi#103), which picks by what the host stacked
+ * under the radiance cache ({@link resolveWorldCache}).
+ */
+export type WorldCacheSetting = WorldCacheKind | 'auto';
+
+/**
+ * The backend a `worldCache` setting means. `'auto'` is the GI-1.2 hash grid
+ * when a technique with a world-space field (DDGI) is stacked under the
+ * radiance cache, which then gives the grid its later bounces
+ * (`secondBounce: 'auto'`, E10), and SHaRC when nothing is: P6.5 measured the
+ * grid alone 25-62% dark in closed rooms, and SHaRC alone 2-5 points behind
+ * the grid over DDGI at under a third of the memory
+ * (docs/design/radiance-cache-variants.md). SHaRC doesn't read a stacked
+ * field, so over DDGI it would pay for the volume and not use it.
+ */
+export function resolveWorldCache(setting: WorldCacheSetting, worldSpaceFallbackStacked: boolean): WorldCacheKind {
+    if (setting === 'auto') return worldSpaceFallbackStacked ? 'gi1-hash-grid' : 'sharc';
+    if (setting !== 'gi1-hash-grid' && setting !== 'sharc') throw new RangeError(`@pmndrs/gi: worldCache is 'gi1-hash-grid', 'sharc' or 'auto', got ${String(setting)}`);
+    return setting;
+}
 import type { NeuralCacheMode, NeuralTailSettings } from './neural-cache/neural-tail-settings.ts';
 
 /** One probe is `PROBE_SIZE` × `PROBE_SIZE` cells and covers a tile of that many pixels (`probe_size_`, gi1.h:191). */
@@ -150,6 +173,18 @@ export interface RadianceCacheSettings {
      */
     denoiserChangeReset: boolean;
     /**
+     * Camera-cut detection (`@pmndrs/motion-vectors`, cut-detection.ts; sibling migration step F,
+     * pmndrs/gi#100): each frame's depth is compared with the last one's, and a frame whose
+     * surfaces mostly match nothing there (a new shot, a teleport) starts the screen history
+     * over (the screen probes, the denoiser, SSGI), one or two frames later. The world cache
+     * keeps its cells. Default false: without it only the host's `resetHistory()` does that.
+     * Needs the screen's depth in a depth format (three's is); a float colour depth is skipped.
+     * It reads a few words back from the GPU every frame, which SPEC's "no CPU readback, frame
+     * after frame" allows an opt-in setting but not a default (DECISIONS 2026-11-30).
+     * Read at `prepare` (it compiles two pipelines).
+     */
+    cutDetection: boolean;
+    /**
      * `FilterScreenProbes` (gi1.comp:1356-1442; RC4.2): each probe's cells
      * averaged with up to three neighbour probes on each side, across then
      * down, before the SH projection. Capsaicin always runs it (default true);
@@ -264,11 +299,18 @@ export interface RadianceCacheSettings {
      */
     cacheFeedback: boolean;
     /**
-     * The world-cache backend (P6.1): `gi1-hash-grid` (Capsaicin's, the
-     * default; the `hashGridCache*` and multibounce options above are its) or
-     * `sharc`. Read at `prepare`: changing it makes the other cache there.
+     * The world-cache backend (P6.1): `gi1-hash-grid` (Capsaicin's; the
+     * `hashGridCache*` and multibounce options above are its), `sharc`, or
+     * `auto` (P6.7, the default since Dennis's pick of 2026-11-30): the grid
+     * when a technique with a world-space field is stacked under this one
+     * (`gi.setFallback(radianceCache, ddgi)`), SHaRC when none is
+     * ({@link resolveWorldCache}). Read at `prepare`:
+     * changing it makes the other cache there, and so does stacking or
+     * unstacking a technique under `auto` (stack before `prepare`; a change
+     * after it keeps the cache that was made and warns once).
+     * `RadianceCacheTechnique.worldCacheInUse` says which one runs.
      */
-    worldCache: WorldCacheKind;
+    worldCache: WorldCacheSetting;
     /** The SHaRC backend's settings over its defaults (`DEFAULT_SHARC_SETTINGS`), with `worldCache: 'sharc'`. Read every frame, but the table size, fallback levels and pyramid at `prepare`. */
     sharc: Partial<SharcSettings>;
 
@@ -368,7 +410,7 @@ export interface RadianceCacheSettings {
 export const SCREEN_HISTORY_SETTINGS: readonly (keyof RadianceCacheSettings)[] = ['probeBlend', 'emptyCellFill', 'backupFillsAsHistory'];
 
 /** Settings read at `prepare` only: changing one makes the technique again (the viewer restarts it; compare-toggles.ts). */
-export const PREPARE_SETTINGS: readonly (keyof RadianceCacheSettings)[] = ['worldCache', 'hashGridCacheSize', 'ssgi', 'neuralCache', 'useTemporalFeedback'];
+export const PREPARE_SETTINGS: readonly (keyof RadianceCacheSettings)[] = ['worldCache', 'hashGridCacheSize', 'ssgi', 'neuralCache', 'useTemporalFeedback', 'cutDetection'];
 
 /** Capsaicin's defaults (gi1.h:48-71, and SSGI's, ssgi.h:47-50). */
 export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = Object.freeze({
@@ -393,6 +435,7 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     denoiserHistoryClamp: 'neighbourhood',
     denoiserHistoryClip: 2,
     denoiserChangeReset: true,
+    cutDetection: false,
     probeFilter: true,
     probeFilterHistory: false,
     ssgi: false,
@@ -409,7 +452,7 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     secondBounce: 'auto',
     fallbackIndirectSampleCount: 4,
     cacheFeedback: false,
-    worldCache: 'gi1-hash-grid',
+    worldCache: 'auto',
     sharc: Object.freeze({}),
     // Ours (RC4.1, decided: DECISIONS 2026-11-19); compare-toggles.ts lists Capsaicin's values.
     probeBlend: 'running-mean',

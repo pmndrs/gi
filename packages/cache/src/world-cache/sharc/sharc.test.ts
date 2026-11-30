@@ -159,8 +159,8 @@ describe('SHaRC hash cache: settings', () => {
         expect('skyOnMiss' in DEFAULT_SHARC_SETTINGS).toBe(false);
     });
 
-    it('keeps the GI-1.2 hash grid the technique default, and copies the SHaRC overrides', () => {
-        expect(DEFAULT_RADIANCE_CACHE_SETTINGS.worldCache).toBe('gi1-hash-grid');
+    it("is the technique's world cache by name (the default picks by the stack, P6.7), and copies the SHaRC overrides", () => {
+        expect(DEFAULT_RADIANCE_CACHE_SETTINGS.worldCache).toBe('auto');
         const overrides = { bounceRays: 1 };
         const technique = new RadianceCacheTechnique({ worldCache: 'sharc', sharc: overrides });
         expect(technique.settings.worldCache).toBe('sharc');

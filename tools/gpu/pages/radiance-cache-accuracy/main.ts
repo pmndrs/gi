@@ -96,7 +96,7 @@ import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platfo
 import { DDGITechnique } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import { RadianceCacheTechnique } from '../../../../packages/cache/src/radiance-cache-technique.ts';
 import { setCompareValues } from '../../../../packages/cache/src/compare-toggles.ts';
-import { DEFAULT_RADIANCE_CACHE_SETTINGS, type RadianceCacheSettings, type WorldCacheKind } from '../../../../packages/cache/src/settings.ts';
+import { DEFAULT_RADIANCE_CACHE_SETTINGS, resolveWorldCache, type RadianceCacheSettings, type WorldCacheSetting } from '../../../../packages/cache/src/settings.ts';
 import { ddgi, giAlbedo, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT } from '../../../../packages/three/src/composite.ts';
 import { screenInputs } from '../../../../packages/three/src/screen-inputs.ts';
 import { ThreeGI } from '../../../../packages/three/src/three-gi.ts';
@@ -172,8 +172,13 @@ const configurationNames = listFromEnv('VITE_RC_ACCURACY_CONFIGS');
  * `VITE_RC_ACCURACY_WORLD_CACHE=sharc`: the world-cache backend for the whole run (P6.1); the backend
  * is made at prepare, so it is a run's choice, not a configuration's. The settings tied to
  * Capsaicin's hash grid (multibounce, cell size) don't apply to the SHaRC cache.
+ *
+ * `VITE_RC_ACCURACY_WORLD_CACHE=auto` (P6.7, pmndrs/gi#103): the backend picked by the stack, the
+ * GI-1.2 grid with a DDGI volume under the cache and SHaRC without. The pick is made at prepare
+ * too, so the two cases are two runs: one of settings that stack DDGI (`fallback 256`), one of
+ * settings that don't (`default`). A run that mixes them fails, saying so.
  */
-const WORLD_CACHE: WorldCacheKind = env.VITE_RC_ACCURACY_WORLD_CACHE === 'sharc' ? 'sharc' : 'gi1-hash-grid';
+const WORLD_CACHE: WorldCacheSetting = env.VITE_RC_ACCURACY_WORLD_CACHE === 'sharc' ? 'sharc' : env.VITE_RC_ACCURACY_WORLD_CACHE === 'auto' ? 'auto' : 'gi1-hash-grid';
 /** `VITE_RC_ACCURACY_NEURAL=tail`: P6.4's neural tail for the whole run (made at prepare). */
 const NEURAL_CACHE = env.VITE_RC_ACCURACY_NEURAL === 'tail' ? 'tail' : 'off';
 /** The run's settings under every configuration's own: the backend and the tail, made at prepare. */
@@ -378,6 +383,11 @@ async function measureScene(context: ThreePageContext, sceneId: string, views: r
     const accumulator = new IrradianceAccumulator(device, width, height);
     const worldCache = technique.worldCacheBackend;
     assert(worldCache?.lookup, `${sceneId}: the radiance cache has no world-cache lookup`);
+    // The backend that runs: the one named, or what 'auto' picked at prepare from the stack (P6.7).
+    const worldCacheInUse = technique.worldCacheInUse;
+    assert(worldCacheInUse !== null, `${sceneId}: the radiance cache has no world cache after prepare`);
+    assert(worldCacheInUse === resolveWorldCache(WORLD_CACHE, ddgiTechnique !== null), `${sceneId}: worldCache '${WORLD_CACHE}' with ${ddgiTechnique ? 'a DDGI volume stacked' : 'nothing stacked'} made '${worldCacheInUse}'`);
+    log(`${sceneId}: world cache in use ${worldCacheInUse} (setting '${WORLD_CACHE}', ${ddgiTechnique ? 'DDGI stacked at prepare' : 'nothing stacked'})`);
     const worldCacheProbe = await WorldCacheProbe.create(device, worldCache.lookup);
 
     /** One frame as a user's would run: the GI frame, then the composite (scene pass, screen stage, composite). */
@@ -423,6 +433,9 @@ async function measureScene(context: ThreePageContext, sceneId: string, views: r
                 if (ddgiTechnique) {
                     // DDGI under the cache only for E10's settings, from a fresh field each time.
                     const stacked = configuration.ddgiUnits !== undefined;
+                    // 'auto' picks its backend at prepare, where DDGI was stacked: a setting that unstacks it would
+                    // measure the grid alone under the name of 'auto', which means SHaRC there.
+                    assert(WORLD_CACHE !== 'auto' || stacked, `${sceneId}, ${configuration.name}: with VITE_RC_ACCURACY_WORLD_CACHE=auto, run the settings that stack DDGI and those that don't as two runs (VITE_RC_ACCURACY_CONFIGS)`);
                     platform.setFallback(technique, stacked ? ddgiTechnique : undefined);
                     if (stacked) ddgiTechnique.resetHistory();
                 }
@@ -440,7 +453,7 @@ async function measureScene(context: ThreePageContext, sceneId: string, views: r
                 }
                 const asked = configuration.settings.useMultibounce === false ? null : (configuration.settings.secondBounce ?? 'gi1-rays');
                 // The estimator is the hash grid's (SHaRC's cache has its own bounces).
-                if (WORLD_CACHE === 'gi1-hash-grid') assert(technique.worldCache?.secondBounceInUse === asked, `${sceneId}/${view.camera}, ${configuration.name}: the cache ran ${technique.worldCache?.secondBounceInUse}, not ${asked}`);
+                if (worldCacheInUse === 'gi1-hash-grid') assert(technique.worldCache?.secondBounceInUse === asked, `${sceneId}/${view.camera}, ${configuration.name}: the cache ran ${technique.worldCache?.secondBounceInUse}, not ${asked}`);
                 accumulator.clear();
                 for (let frame = 0; frame < MEASURE_FRAMES; frame++) {
                     step();
@@ -580,7 +593,7 @@ await runThreePage(
         sheet.style.flexDirection = 'column';
         sheet.style.gap = '4px';
         document.body.append(sheet);
-        data.settings = { worldCache: WORLD_CACHE, compare: PAGE_COMPARE_VALUES, warmFrames: WARM_FRAMES, measureFrames: MEASURE_FRAMES, configurations: CONFIGURATIONS.map((configuration) => configuration.name) };
+        data.settings = { worldCache: WORLD_CACHE, worldCacheInUse: WORLD_CACHE === 'auto' ? resolveWorldCache('auto', NEEDS_DDGI) : WORLD_CACHE, compare: PAGE_COMPARE_VALUES, warmFrames: WARM_FRAMES, measureFrames: MEASURE_FRAMES, configurations: CONFIGURATIONS.map((configuration) => configuration.name) };
         const scenes: Record<string, Record<string, ViewResult>> = {};
         const skipped: string[] = [];
         data.scenes = scenes;

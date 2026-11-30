@@ -146,7 +146,7 @@ function addThumbnail(row: HTMLElement, caption: string, image: ImageData): void
 
 async function renderScene(context: ThreePageContext, sceneId: string, sheet: HTMLElement): Promise<SceneResult> {
     const { device, renderer, log } = context;
-    const radianceCache = new RadianceCacheTechnique();
+    const radianceCache = new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid' });
     const scene = await loadCompositeScene(device, sceneId, { ...SIZE, giFrames: GI_FRAMES, probesPerFrame: PROBES_PER_FRAME, log, techniques: [radianceCache] });
     // DDGI keeps its warmed field; frames from here update no probes (units 0; the floor may still run a few).
     scene.threeGI.budget = { units: 0 };

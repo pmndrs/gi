@@ -152,7 +152,7 @@ async function measureScene(device: GPUDevice, id: string): Promise<Record<strin
     await timer.ready;
     if (!timer.enabled) throw new Error(`the GPU timer is ${timer.status}: timestamp-query is needed`);
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-cell-cost ${id}` });
-    const technique = new RadianceCacheTechnique({ hashGridCacheSize: GRID_SIZE, ...(sharedComparison ? { secondBounce: 'gi1-rays' as const } : {}) });
+    const technique = new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', hashGridCacheSize: GRID_SIZE, ...(sharedComparison ? { secondBounce: 'gi1-rays' as const } : {}) });
     // The technique's context with the page's timer (the context's other members, getters included, as they are).
     const attach = technique.attach.bind(technique);
     technique.attach = (context: TechniqueContext) => attach(Object.create(context, { timer: { value: timer } }) as TechniqueContext);

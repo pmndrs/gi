@@ -287,7 +287,7 @@ function warmFrame(passes: readonly boolean[]): number | null {
 async function runScenario(device: GPUDevice, kind: SceneKind, settings: Partial<RadianceCacheSettings>, frames: number, judge: Judge, observe?: (state: FrameState, frame: number) => void): Promise<Run> {
     const backend = settings.worldCache === 'sharc' ? 'sharc' : 'gi1';
     const platform = new GIPlatformImpl(device, { label: `sharc page ${kind} ${backend}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(settings));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
     platform.setOutput(technique);
     await platform.prepare();
     const camera = describe(platform, kind);
@@ -460,7 +460,7 @@ async function runLag(device: GPUDevice, settings: Partial<RadianceCacheSettings
     const AFTER = 200;
     const STILL = 30;
     const platform = new GIPlatformImpl(device, { label: 'sharc page lag' });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(settings));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
     platform.setOutput(technique);
     await platform.prepare();
     const camera = describe(platform, 'corner');
@@ -617,7 +617,7 @@ async function scanScene(device: GPUDevice, id: string, loader: 'manifest' | 'vi
     const bookmark = manifest.cameras[0];
     const camera: PageCamera = { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 1000 };
     const platform = new GIPlatformImpl(device, { label: `sharc page scan ${id}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(SHARC_DEFAULT));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...SHARC_DEFAULT }));
     platform.setOutput(technique);
     await platform.prepare();
     let beforeFrame = (): void => {};

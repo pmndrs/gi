@@ -15,6 +15,11 @@
  * 4. **After `dispose`:** the technique's `encodeScreen` and `prepare`, and
  *    the platform's `encodeScreen` after its own `dispose`, throw errors
  *    that say so.
+ *
+ * And, on a scene of its own (`treesBuildingChecks`): **no frame before the
+ * trees.** A technique whose scene still has a mesh waiting for its first
+ * tree traces nothing (rays would miss that mesh and see the sky), and its
+ * first frame once the tree is placed reads the exact answer.
  */
 
 import type { TechniqueScreenFrame } from '../../../../packages/core/src/platform/contract/technique.ts';
@@ -29,8 +34,11 @@ import {
     errors,
     FLAT_TOLERANCE,
     halfCoveredAnswer,
+    IDENTITY,
     readIrradiance,
+    rectangle,
     SKY,
+    soupMesh,
     startRun,
     type Run,
 } from './run.ts';
@@ -132,6 +140,8 @@ export async function lifeChecks(device: GPUDevice, storage: ScreenStorage) {
         for (let pixel = 0; pixel < side * side; pixel++) if (!isShareOfSky(kept, pixel)) keptOrange += 1;
         assert(keptOrange > (side * side) / 2, `${storage.name}: without a reset only ${keptOrange} pixels still show the ceiling's old light, so the reset check could not tell`);
         technique.resetHistory();
+        // Built trees stay built: a reset does not make the technique wait for them again.
+        assert(!technique.waitingForTrees, `${storage.name}: after a reset the technique should not wait for the trees again`);
         await run.frames(view, 1);
         const first = await readIrradiance(device, run, side);
         let lit = 0;
@@ -160,6 +170,8 @@ export async function lifeChecks(device: GPUDevice, storage: ScreenStorage) {
         assert(secondCapacity === SECOND_MAX_PROBES, `after the second prepare the first cascade holds ${secondCapacity} probes, not ${SECOND_MAX_PROBES}`);
         // Until the next screen the irradiance texture is 1 x 1 with nothing in it (technique-shading.ts).
         assert(technique.irradiance?.width === 1 && technique.irradiance.height === 1, 'after prepare the irradiance should be 1 x 1 until the next screen');
+        // A new solver looks at the trees again before its first frame (they are built here, so it goes on at once).
+        assert(technique.waitingForTrees, 'a second prepare should make the technique look at the trees again before tracing');
         await run.settle(view);
         const again = await halfCoveredSettles(device, run, storage, side, `${storage.name}: a half-covered sky after a second prepare with maxProbes ${SECOND_MAX_PROBES}`);
         assert(again.memoryBytes < oldMemory, `the technique holds ${again.memoryBytes} bytes with ${SECOND_MAX_PROBES} probes, ${oldMemory} with ${FIRST_MAX_PROBES}`);
@@ -190,6 +202,81 @@ export async function lifeChecks(device: GPUDevice, storage: ScreenStorage) {
         return { sizes, reset, secondPrepare, afterDispose: { encodeScreen: encodeError, prepare: prepareError, platformEncodeScreen: platformError } };
     } finally {
         // The platform's dispose does nothing the second time.
+        run.dispose();
+    }
+}
+
+/** The glow of the box `treesBuildingChecks` adds, and the walls and ceiling it covers the floor with: 3 m wide, 2 m high. */
+const LATE_BOX_GLOW: [number, number, number] = [0.4, 0.2, 0.1];
+const LATE_BOX_LOW: [number, number, number] = [-1.5, 0, -1.5];
+const LATE_BOX_SIZE: [number, number, number] = [3, 2, 3];
+
+/**
+ * No frame before the trees. A black floor under the sky, its tree built
+ * before the technique's first screen; then a glowing box over it (walls
+ * and ceiling, no floor) added just before that screen, so the box's mesh is
+ * still waiting for its first tree while the screen runs. The page's screen
+ * finds the floor through the platform's tracer, so the screen shows
+ * surfaces either way; the solver's rays, traced then, would miss the box
+ * and bring the sky.
+ *
+ * - The screen while the box's tree is building: the technique says it is
+ *   waiting, the solver ran no frame (`readStats` says frame 0), and the
+ *   irradiance, at the screen's size, says no light is known (alpha 0).
+ * - The screen after `whenBuilt`: the solver's frame 1, and every pixel
+ *   reads the box's glow within FLAT_TOLERANCE (the furnace's exact answer:
+ *   every ray from the floor hits the box). A frame traced while the tree was
+ *   missing would have left the sky in the history.
+ */
+export async function treesBuildingChecks(device: GPUDevice, storage: ScreenStorage) {
+    const side = SIDES[0];
+    // The furnace's view: 0.75 m of floor in the middle of the box, the camera 0.4 m up.
+    const view: DownView = { centre: [0.03, 0, 0.02], height: 0.4, pitch: 0.0156, side };
+    const run = await startRun(device, storage, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 1024 }, side, (scene) => {
+        const floor = scene.createMaterial({ albedo: [0, 0, 0], doubleSided: true, label: 'black floor' });
+        scene.createInstance({ mesh: soupMesh(scene, rectangle([-50, 0, -50], [0, 0, 100], [100, 0, 0]), 'floor'), materials: [floor], transform: IDENTITY, label: 'floor' });
+        scene.setEnvironment({ type: 'color', color: SKY, intensity: 1 });
+    });
+    try {
+        const { platform, technique } = run;
+        // The floor's tree, built and placed with no screen yet: the technique has not looked at the trees.
+        await run.settle(view);
+        assert(technique.waitingForTrees, `${storage.name}: before its first screen the technique should still wait for the trees`);
+
+        const [x, y, z] = LATE_BOX_SIZE;
+        const low = LATE_BOX_LOW;
+        const walls = [
+            ...rectangle([low[0], y, low[2]], [x, 0, 0], [0, 0, z]),
+            ...rectangle(low, [x, 0, 0], [0, y, 0]),
+            ...rectangle([low[0], 0, low[2] + z], [x, 0, 0], [0, y, 0]),
+            ...rectangle(low, [0, 0, z], [0, y, 0]),
+            ...rectangle([low[0] + x, 0, low[2]], [0, 0, z], [0, y, 0]),
+        ];
+        const glow = platform.scene.createMaterial({ albedo: [0, 0, 0], emissive: LATE_BOX_GLOW, emissiveIntensity: 1, doubleSided: true, label: 'glowing box' });
+        platform.scene.createInstance({ mesh: soupMesh(platform.scene, walls, 'glowing box'), materials: [glow], transform: IDENTITY, label: 'glowing box' });
+
+        // A screen while the box's mesh waits for its first tree (its build starts in this frame's update).
+        await run.frames(view, 1);
+        const buildingAfterFrame = platform.rays.building;
+        const statsWhileBuilding = await technique.readStats();
+        assert(statsWhileBuilding.frame === 0, `${storage.name}: with the box's tree still building the solver ran frame ${statsWhileBuilding.frame}; it should run none`);
+        const whileBuilding = await readIrradiance(device, run, side);
+        for (let index = 0; index < whileBuilding.length; index++) {
+            assert(whileBuilding[index] === 0, `${storage.name}: with the box's tree still building the irradiance should say no light is known, but value ${index} is ${whileBuilding[index]}`);
+        }
+        assert(technique.waitingForTrees, `${storage.name}: with the box's tree still building, the technique should say it is waiting`);
+
+        // The tree built; the next frame's update places it, and the technique traces its first frame.
+        await platform.rays.whenBuilt();
+        await run.frames(view, 1);
+        assert(!technique.waitingForTrees, `${storage.name}: with every tree built the technique should stop waiting`);
+        const statsAfter = await technique.readStats();
+        assert(statsAfter.frame === 1, `${storage.name}: the first screen after the trees should be the solver's frame 1, it was ${statsAfter.frame}`);
+        const what = `${storage.name}: the first frame after the box's tree was built`;
+        const first = errors(what, await readIrradiance(device, run, side), view, () => LATE_BOX_GLOW, Math.max(...LATE_BOX_GLOW));
+        assert(first.largest < FLAT_TOLERANCE, `${what}: a pixel is ${(first.largest * 100).toFixed(2)}% of the glow off (the sky left in the history?)`);
+        return { buildingAfterFrame, firstFrame: { largest: first.largest, mean: first.mean } };
+    } finally {
         run.dispose();
     }
 }

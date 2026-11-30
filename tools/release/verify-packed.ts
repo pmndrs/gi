@@ -92,7 +92,8 @@ export const ENTRY_IMPORTS: Record<string, RegExp[]> = {
     'radiance-cascades': BVH_SPECIFIERS,
     // Its denoiser, an npm dependency. `@pathtracer/mlp` (the optional neural tail) is loaded
     // through an `import()` no scanner sees (packages/gi/vite.config.ts), so it isn't listed.
-    'radiance-cache': [...BVH_SPECIFIERS, /^denoiser\/ffx$/],
+    // And its cut detection, `@pmndrs/motion-vectors/webgpu` (engine-free: that entry needs no three).
+    'radiance-cache': [...BVH_SPECIFIERS, /^denoiser\/ffx$/, /^@pmndrs\/motion-vectors\/webgpu$/],
 };
 
 /** npm dependencies every entry imports, which the manifest must pin at an exact version (`0.1.1`, not `^0.1.1`). */
@@ -638,7 +639,7 @@ function main(): void {
             ...checkImportGraph(unpacked),
         ];
         if (failures.length) throw new Error(`The tarball:\n${failures.join('\n')}`);
-        console.log(`Contents and import graphs clean: ${REQUIRED_FILES.join(', ')} present; ${PINNED_DEPENDENCIES.join(', ')} pinned; every entry reaches @pmndrs/bvh (root, /worker) and besides it /core, /ddgi and /radiance-cascades no package, '.' and /three only three, /radiance-cache only denoiser/ffx.`);
+        console.log(`Contents and import graphs clean: ${REQUIRED_FILES.join(', ')} present; ${PINNED_DEPENDENCIES.join(', ')} pinned; every entry reaches @pmndrs/bvh (root, /worker) and besides it /core, /ddgi and /radiance-cascades no package, '.' and /three only three, /radiance-cache only denoiser/ffx and @pmndrs/motion-vectors/webgpu.`);
 
         for (const [name, consumer] of Object.entries(CONSUMERS)) {
             const directory = join(temporaryRoot, `consumer-${name}`);

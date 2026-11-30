@@ -101,7 +101,7 @@ function frameInput(camera: PageCamera): FrameInput {
 
 async function startScene(device: GPUDevice, name: string, camera: PageCamera, describe: (platform: GIPlatformImpl) => Promise<(() => void) | void>): Promise<SceneRun> {
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-probes ${name}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique());
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid' }));
     platform.setOutput(technique);
     await platform.prepare();
     const beforeFrame = (await describe(platform)) ?? (() => {});

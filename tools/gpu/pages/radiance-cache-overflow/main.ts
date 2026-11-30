@@ -238,7 +238,7 @@ async function countRun(
 ): Promise<{ run: CapacityRun; words: Uint32Array; grazing: Grazing | null }> {
     const frames = runFrames(manifest);
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-overflow ${manifest.id}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique({ hashGridCacheNumBuckets: capacity.buckets, hashGridCacheNumTilesPerBucket: capacity.slots }));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', hashGridCacheNumBuckets: capacity.buckets, hashGridCacheNumTilesPerBucket: capacity.slots }));
     platform.setOutput(technique);
     await platform.prepare();
     const sync = new SceneSync(platform.scene, { device, warn: () => {} });

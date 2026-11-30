@@ -50,6 +50,22 @@ import { SplitRadianceCascades, splitRcHistoryCutBin, splitRcLargestBindingBytes
 import { SplitRcTechnique } from '@pmndrs/gi-radiance-cascades/technique';
 import { createRcTransport } from '@pmndrs/gi-radiance-cascades/standalone/transport';
 
+/**
+ * WebGPU's flag objects, which a browser defines as globals and Node doesn't. gi's own code never
+ * reads them (its files import in Node), but `@pmndrs/motion-vectors` does when its passes are
+ * made (the cache's cut detection), so the inventory device needs them. The values are the
+ * WebGPU specification's.
+ */
+const WEBGPU_FLAG_GLOBALS = {
+    GPUBufferUsage: { MAP_READ: 0x1, MAP_WRITE: 0x2, COPY_SRC: 0x4, COPY_DST: 0x8, INDEX: 0x10, VERTEX: 0x20, UNIFORM: 0x40, STORAGE: 0x80, INDIRECT: 0x100, QUERY_RESOLVE: 0x200 },
+    GPUTextureUsage: { COPY_SRC: 0x1, COPY_DST: 0x2, TEXTURE_BINDING: 0x4, STORAGE_BINDING: 0x8, RENDER_ATTACHMENT: 0x10 },
+    GPUShaderStage: { VERTEX: 0x1, FRAGMENT: 0x2, COMPUTE: 0x4 },
+    GPUMapMode: { READ: 0x1, WRITE: 0x2 },
+} as const;
+for (const [name, flags] of Object.entries(WEBGPU_FLAG_GLOBALS)) {
+    if (!(name in globalThis)) Object.defineProperty(globalThis, name, { value: flags, configurable: true });
+}
+
 /** The most storage buffers per stage Chrome gives on Apple GPUs (M5 Pro, 2026-11-26). */
 const APPLE_STORAGE_BUFFERS_PER_STAGE = 10;
 /** What a device three.js makes itself has (WebGPU's default; NOTES). DDGI fits it, and so does Split RC on its separate passes. */
@@ -216,8 +232,10 @@ const CACHE_AXES: readonly Axis<CacheConfiguration>[] = [
  * 2026-11-28): prepared without it, the hash grid's three second-bounce
  * passes, E10's pass and the neural tail aren't made, and the other passes
  * are built without their indirect lines (same bindings, fewer pipelines).
+ * `cutDetection` since pmndrs/gi#100: prepared with it, `@pmndrs/motion-vectors`'
+ * three pipelines are made too (their own layouts; the cache's are untouched).
  */
-const CACHE_BINDING_AXES = ['ssgi', 'worldCache', 'secondBounce', 'neuralCache', 'ddgiBelow', 'useMultibounce'];
+const CACHE_BINDING_AXES = ['ssgi', 'worldCache', 'secondBounce', 'neuralCache', 'ddgiBelow', 'useMultibounce', 'cutDetection'];
 
 async function cachePipelines(configuration: CacheConfiguration, features: readonly string[]): Promise<InventoryPipeline[]> {
     return inventory(features, async (device) => {
@@ -389,6 +407,9 @@ const DEPENDENCY_PIPELINES: Readonly<Record<string, RegExp>> = {
     '@pmndrs/bvh@0.1.1 (GpuMeshRefit)': /^gi mesh refit /,
     '@pmndrs/bvh@0.1.1 (GpuBvhRefit)': /refit bvhRefit/,
     'denoiser@2.1.0 (Gi1Denoiser)': /^gi1 /,
+    // The cache's camera-cut detection (`cutDetection`, pmndrs/gi#100): camera motion from depth, and the cut count.
+    '@pmndrs/motion-vectors@0.1.0 (MotionFromDepth)': /^motion-camera$/,
+    '@pmndrs/motion-vectors@0.1.0 (CutDetector)': /^motion-cut-(count|resolve)$/,
     '@pmndrs/raytracer (RtIntervalTracer)': /^RC interval /,
     ...(mlp ? { '@pathtracer/mlp (the neural tail)': /^nn / } : {}),
 };

@@ -1,0 +1,1060 @@
+date,commit,device,browser,scene,metric,value
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.4/neural-timing/width,1280
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.4/neural-timing/height,720
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.4/neural-timing/warmFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.4/neural-timing/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/gridMsMedian,12.402
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/tailMsMedian,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/inferenceMsMedian,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/trainingMsMedian,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/gatherMsMedian,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/techniqueMsMedian,22.569
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/PurgeRadianceCache,0.047
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/PopulateScreenProbesCells,0.149
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/PopulateMultibounceCells,4.681
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/GenerateReservoirs,0.314
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/GenerateMultibounceReservoirs,0.139
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/PopulateRadianceCache,5.647
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/UpdateRadianceCache,1.025
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/UpdateMultibounceCells,0.151
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/ResolveCells,0.088
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/gridMemoryMiB,1085.1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/tailMemoryMiB,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/networkMemoryMiB,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/techniqueMemoryMiB,1219.7
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/firstBounceEntries,205925
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/secondBounceEntries,62196
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/gi1 multibounce/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/gridMsMedian,11.968
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/tailMsMedian,2.729
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/inferenceMsMedian,0.431
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/trainingMsMedian,0.887
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/gatherMsMedian,1.374
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/techniqueMsMedian,24.613
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/PurgeRadianceCache,0.038
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/PopulateScreenProbesCells,0.142
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/PopulateMultibounceCells,4.448
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/GenerateReservoirs,0.3
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/GenerateMultibounceReservoirs,0.128
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/PopulateRadianceCache,5.466
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/UpdateRadianceCache,1.187
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/NeuralTailGather,1.374
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/NeuralTailTraining,0.887
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/NeuralTailInference,0.431
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/UpdateMultibounceCells,0.109
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/perPassMedianMs/ResolveCells,0.103
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/gridMemoryMiB,1086.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/tailMemoryMiB,24.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/networkMemoryMiB,17.2
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/techniqueMemoryMiB,1245.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/tail/steps,682
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/tail/gateOpen,1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/tail/weights,4192
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/firstBounceEntries,206030
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/secondBounceEntries,62218
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/gridMsMedian,10.679
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/tailMsMedian,2.335
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/inferenceMsMedian,0.412
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/trainingMsMedian,0.794
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/gatherMsMedian,1.124
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/techniqueMsMedian,22.085
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/PurgeRadianceCache,0.037
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/PopulateScreenProbesCells,0.126
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/PopulateMultibounceCells,4.12
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/GenerateReservoirs,0.261
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/GenerateMultibounceReservoirs,0.118
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/PopulateRadianceCache,4.944
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/UpdateRadianceCache,0.858
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/NeuralTailGather,1.124
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/NeuralTailTraining,0.794
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/NeuralTailInference,0.412
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/UpdateMultibounceCells,0.085
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/perPassMedianMs/ResolveCells,0.069
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/gridMemoryMiB,1086.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/tailMemoryMiB,40.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/networkMemoryMiB,33.2
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/techniqueMemoryMiB,1261.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/tail/steps,682
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/tail/gateOpen,1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/tail/weights,4192
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/firstBounceEntries,206074
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/secondBounceEntries,62229
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, f32/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/gridMsMedian,10.214
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/tailMsMedian,3.418
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/inferenceMsMedian,0.956
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/trainingMsMedian,1.378
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/gatherMsMedian,1.124
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/techniqueMsMedian,22.085
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/PurgeRadianceCache,0.023
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/PopulateScreenProbesCells,0.099
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/PopulateMultibounceCells,3.889
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/GenerateReservoirs,0.221
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/GenerateMultibounceReservoirs,0.106
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/PopulateRadianceCache,4.808
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/UpdateRadianceCache,0.852
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/NeuralTailGather,1.124
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/NeuralTailTraining,1.378
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/NeuralTailInference,0.956
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/UpdateMultibounceCells,0.087
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/perPassMedianMs/ResolveCells,0.069
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/gridMemoryMiB,1086.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/tailMemoryMiB,36.8
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/networkMemoryMiB,29.6
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/techniqueMemoryMiB,1258.3
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/tail/steps,682
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/tail/gateOpen,1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/tail/weights,20672
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/firstBounceEntries,206093
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/secondBounceEntries,62232
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, default network/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/gridMsMedian,10.324
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/tailMsMedian,1.834
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/inferenceMsMedian,0.362
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/trainingMsMedian,0.335
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/gatherMsMedian,1.138
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/techniqueMsMedian,20.873
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/PurgeRadianceCache,0.024
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/PopulateScreenProbesCells,0.099
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/PopulateMultibounceCells,3.98
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/GenerateReservoirs,0.224
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/GenerateMultibounceReservoirs,0.109
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/PopulateRadianceCache,4.861
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/UpdateRadianceCache,0.863
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/NeuralTailGather,1.138
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/NeuralTailTraining,0.335
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/NeuralTailInference,0.362
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/UpdateMultibounceCells,0.087
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/ResolveCells,0.069
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/gridMemoryMiB,1086.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/tailMemoryMiB,24.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/networkMemoryMiB,17.2
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/techniqueMemoryMiB,1245.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/tail/steps,533
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/tail/gateOpen,1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/tail/weights,4192
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/firstBounceEntries,206045
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/secondBounceEntries,62224
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, 1 step a frame/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/gridMsMedian,11.046
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/tailMsMedian,2.377
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/inferenceMsMedian,0.37
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/trainingMsMedian,0.762
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/gatherMsMedian,1.149
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/techniqueMsMedian,22.788
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/PurgeRadianceCache,0.025
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/PopulateScreenProbesCells,0.106
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/PopulateMultibounceCells,4.089
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/GenerateReservoirs,0.241
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/GenerateMultibounceReservoirs,0.113
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/PopulateRadianceCache,4.948
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/UpdateRadianceCache,1.002
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/NeuralTailGather,1.149
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/NeuralTailTraining,0.762
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/NeuralTailInference,0.37
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/UpdateMultibounceCells,0.089
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/ResolveCells,0.084
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/gridMemoryMiB,1086.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/tailMemoryMiB,24.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/networkMemoryMiB,17.2
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/techniqueMemoryMiB,1245.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/tail/steps,682
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/tail/gateOpen,1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/tail/weights,4192
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/firstBounceEntries,206022
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/secondBounceEntries,62218
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.4/neural-timing/tail, screen stride 16/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/gridMsMedian,12.955
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/tailMsMedian,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/inferenceMsMedian,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/trainingMsMedian,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/gatherMsMedian,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/techniqueMsMedian,26.066
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/PurgeRadianceCache,0.024
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/PopulateScreenProbesCells,0.104
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/PopulateMultibounceCells,4.757
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/GenerateReservoirs,0.18
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/GenerateMultibounceReservoirs,0.074
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/PopulateRadianceCache,6.519
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/UpdateRadianceCache,0.939
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/UpdateMultibounceCells,0.107
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/perPassMedianMs/ResolveCells,0.084
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/gridMemoryMiB,1085.1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/tailMemoryMiB,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/networkMemoryMiB,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/techniqueMemoryMiB,1219.7
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/firstBounceEntries,150672
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/secondBounceEntries,45384
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/gi1 multibounce/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/gridMsMedian,12.743
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/tailMsMedian,3.674
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/inferenceMsMedian,0.251
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/trainingMsMedian,0.659
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/gatherMsMedian,2.728
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/techniqueMsMedian,29.287
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/PurgeRadianceCache,0.029
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/PopulateScreenProbesCells,0.106
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/PopulateMultibounceCells,4.607
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/GenerateReservoirs,0.171
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/GenerateMultibounceReservoirs,0.072
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/PopulateRadianceCache,6.294
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/UpdateRadianceCache,0.972
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/NeuralTailGather,2.728
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/NeuralTailTraining,0.659
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/NeuralTailInference,0.251
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/UpdateMultibounceCells,0.069
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/perPassMedianMs/ResolveCells,0.077
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/gridMemoryMiB,1086.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/tailMemoryMiB,24.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/networkMemoryMiB,17.2
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/techniqueMemoryMiB,1245.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/tail/steps,682
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/tail/gateOpen,1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/tail/weights,4192
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/firstBounceEntries,151319
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/secondBounceEntries,45580
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/gridMsMedian,11.483
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/tailMsMedian,3.462
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/inferenceMsMedian,0.265
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/trainingMsMedian,0.743
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/gatherMsMedian,2.43
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/techniqueMsMedian,26.698
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/PurgeRadianceCache,0.022
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/PopulateScreenProbesCells,0.101
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/PopulateMultibounceCells,4.276
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/GenerateReservoirs,0.156
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/GenerateMultibounceReservoirs,0.065
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/PopulateRadianceCache,5.769
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/UpdateRadianceCache,0.799
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/NeuralTailGather,2.43
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/NeuralTailTraining,0.743
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/NeuralTailInference,0.265
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/UpdateMultibounceCells,0.063
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/perPassMedianMs/ResolveCells,0.073
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/gridMemoryMiB,1086.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/tailMemoryMiB,40.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/networkMemoryMiB,33.2
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/techniqueMemoryMiB,1261.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/tail/steps,682
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/tail/gateOpen,1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/tail/weights,4192
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/firstBounceEntries,151321
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/secondBounceEntries,45581
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, f32/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/gridMsMedian,11.542
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/tailMsMedian,4.228
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/inferenceMsMedian,0.61
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/trainingMsMedian,1.207
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/gatherMsMedian,2.391
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/techniqueMsMedian,27.323
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/PurgeRadianceCache,0.022
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/PopulateScreenProbesCells,0.1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/PopulateMultibounceCells,4.266
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/GenerateReservoirs,0.154
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/GenerateMultibounceReservoirs,0.066
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/PopulateRadianceCache,5.836
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/UpdateRadianceCache,0.823
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/NeuralTailGather,2.391
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/NeuralTailTraining,1.207
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/NeuralTailInference,0.61
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/UpdateMultibounceCells,0.064
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/perPassMedianMs/ResolveCells,0.072
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/gridMemoryMiB,1086.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/tailMemoryMiB,36.8
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/networkMemoryMiB,29.6
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/techniqueMemoryMiB,1258.3
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/tail/steps,682
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/tail/gateOpen,1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/tail/weights,20672
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/firstBounceEntries,151404
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/secondBounceEntries,45608
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, default network/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/gridMsMedian,12.139
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/tailMsMedian,3.137
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/inferenceMsMedian,0.251
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/trainingMsMedian,0.32
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/gatherMsMedian,2.555
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/techniqueMsMedian,27.87
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/PurgeRadianceCache,0.029
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/PopulateScreenProbesCells,0.11
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/PopulateMultibounceCells,4.515
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/GenerateReservoirs,0.16
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/GenerateMultibounceReservoirs,0.07
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/PopulateRadianceCache,6.105
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/UpdateRadianceCache,0.86
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/NeuralTailGather,2.555
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/NeuralTailTraining,0.32
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/NeuralTailInference,0.251
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/UpdateMultibounceCells,0.07
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/perPassMedianMs/ResolveCells,0.077
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/gridMemoryMiB,1086.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/tailMemoryMiB,24.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/networkMemoryMiB,17.2
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/techniqueMemoryMiB,1245.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/tail/steps,533
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/tail/gateOpen,1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/tail/weights,4192
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/firstBounceEntries,151329
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/secondBounceEntries,45585
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, 1 step a frame/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/gridMsMedian,11.167
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/tailMsMedian,2.958
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/inferenceMsMedian,0.232
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/trainingMsMedian,0.575
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/gatherMsMedian,2.132
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/techniqueMsMedian,25.635
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/PurgeRadianceCache,0.021
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/PopulateScreenProbesCells,0.088
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/PopulateMultibounceCells,4.201
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/GenerateReservoirs,0.142
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/GenerateMultibounceReservoirs,0.064
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/PopulateRadianceCache,5.669
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/UpdateRadianceCache,0.778
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/NeuralTailGather,2.132
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/NeuralTailTraining,0.575
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/NeuralTailInference,0.232
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/UpdateMultibounceCells,0.064
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/perPassMedianMs/ResolveCells,0.071
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/gridMemoryMiB,1086.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/tailMemoryMiB,24.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/networkMemoryMiB,17.2
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/techniqueMemoryMiB,1245.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/workgroupStorageBytes,32768
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/tail/steps,682
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/tail/gateOpen,1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/tail/weights,4192
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/firstBounceEntries,151397
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/secondBounceEntries,45605
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.4/neural-timing/tail, screen stride 16/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.1/sharc-timing/width,1280
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.1/sharc-timing/height,720
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.1/sharc-timing/warmFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.1/sharc-timing/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/cacheMsMedian,12.347
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/cacheMsMean,12.322
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/techniqueMsMedian,22.585
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/PurgeRadianceCache,0.026
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/PopulateScreenProbesCells,0.127
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/PopulateMultibounceCells,4.544
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/GenerateReservoirs,0.283
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/GenerateMultibounceReservoirs,0.126
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/PopulateRadianceCache,5.525
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/UpdateRadianceCache,1.077
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/UpdateMultibounceCells,0.15
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/ResolveCells,0.093
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/cacheMemoryMiB,1085.1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/techniqueMemoryMiB,1219.7
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/gi1-hash-grid/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/cacheMsMedian,9.544
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/cacheMsMean,9.659
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/techniqueMsMedian,18.952
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/perPassMedianMs/SharcBegin,0.349
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/perPassMedianMs/SharcBounce1,2.735
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/perPassMedianMs/SharcBounce2,2.702
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/perPassMedianMs/SharcLight,2.994
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/perPassMedianMs/SharcCombine,0.387
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/perPassMedianMs/SharcResolve,0.168
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/perPassMedianMs/SharcLookup,0.165
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/cacheMemoryMiB,82.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/techniqueMemoryMiB,217.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/cellsInUse,272964
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/slots,1048576
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/rayCount,230400
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/droppedInserts,5
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/ownReads,25886
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/coarseReads,3726
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/thinReads,164
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/cacheReads,179958
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/tailFromCache,49247
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/tailFromLight,17962
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/tailMisses,3518
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/paths,70727
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/secondBounces,68628
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/lightEntries,157317
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/refusedPaths,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/shortRayPaths,19464
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/uncachedPaths,4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc/sharc/emptyReads,48
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/cacheMsMedian,5.727
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/cacheMsMean,5.861
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/techniqueMsMedian,15.534
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcBegin,0.354
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcBounce1,2.765
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcBounce2,0.009
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcLight,1.845
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcCombine,0.247
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcResolve,0.152
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcLookup,0.183
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/cacheMemoryMiB,82.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/techniqueMemoryMiB,217.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/cellsInUse,186751
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/slots,1048576
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/rayCount,230400
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/droppedInserts,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/ownReads,25838
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/coarseReads,12211
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/thinReads,417
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/cacheReads,179977
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/tailFromCache,48375
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/tailFromLight,20206
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/tailMisses,2085
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/paths,70666
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/secondBounces,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/lightEntries,90872
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/refusedPaths,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/shortRayPaths,19405
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/uncachedPaths,14
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, one bounce ray/sharc/emptyReads,51
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/cacheMsMedian,22.552
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/cacheMsMean,23.436
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/techniqueMsMedian,31.259
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcBegin,0.427
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcBounce1,6.661
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcBounce2,6.472
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcLight,7.512
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcCombine,1.006
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcResolve,0.198
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcLookup,0.168
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/cacheMemoryMiB,101.7
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/techniqueMemoryMiB,236.3
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/cellsInUse,313203
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/slots,1048576
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/rayCount,230400
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/droppedInserts,17
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/ownReads,25892
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/coarseReads,973
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/thinReads,94
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/cacheReads,180018
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/tailFromCache,151982
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/tailFromLight,41562
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/tailMisses,12366
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/paths,205910
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/secondBounces,198253
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/lightEntries,445725
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/refusedPaths,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/shortRayPaths,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/uncachedPaths,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.1/sharc-timing/sharc, every probe updating/sharc/emptyReads,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/cacheMsMedian,12.098
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/cacheMsMean,12.16
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/techniqueMsMedian,24.361
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/PurgeRadianceCache,0.024
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/PopulateScreenProbesCells,0.094
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/PopulateMultibounceCells,4.523
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/GenerateReservoirs,0.158
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/GenerateMultibounceReservoirs,0.07
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/PopulateRadianceCache,6.199
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/UpdateRadianceCache,0.85
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/UpdateMultibounceCells,0.109
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/perPassMedianMs/ResolveCells,0.083
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/cacheMemoryMiB,1085.1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/techniqueMemoryMiB,1219.7
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/gi1-hash-grid/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/cacheMsMedian,12.347
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/cacheMsMean,12.262
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/techniqueMsMedian,24.421
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/perPassMedianMs/SharcBegin,0.265
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/perPassMedianMs/SharcBounce1,3.61
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/perPassMedianMs/SharcBounce2,3.678
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/perPassMedianMs/SharcLight,4.143
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/perPassMedianMs/SharcCombine,0.259
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/perPassMedianMs/SharcResolve,0.2
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/perPassMedianMs/SharcLookup,0.151
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/cacheMemoryMiB,82.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/techniqueMemoryMiB,217.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/cellsInUse,374413
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/slots,1048576
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/rayCount,223360
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/droppedInserts,25
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/ownReads,28875
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/coarseReads,10868
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/thinReads,222
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/cacheReads,122137
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/tailFromCache,29126
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/tailFromLight,17117
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/tailMisses,13333
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/paths,59576
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/secondBounces,52539
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/lightEntries,129232
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/refusedPaths,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/shortRayPaths,21784
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/uncachedPaths,13
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc/sharc/emptyReads,7
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/cacheMsMedian,6.492
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/cacheMsMean,6.684
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/techniqueMsMedian,17.605
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcBegin,0.247
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcBounce1,3.385
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcBounce2,0.007
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcLight,2.456
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcCombine,0.16
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcResolve,0.156
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/perPassMedianMs/SharcLookup,0.146
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/cacheMemoryMiB,82.9
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/techniqueMemoryMiB,217.4
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/cellsInUse,289740
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/slots,1048576
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/rayCount,223360
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/droppedInserts,3
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/ownReads,28865
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/coarseReads,21032
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/thinReads,731
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/cacheReads,122227
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/tailFromCache,31588
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/tailFromLight,21013
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/tailMisses,7020
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/paths,59621
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/secondBounces,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/lightEntries,80634
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/refusedPaths,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/shortRayPaths,21726
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/uncachedPaths,41
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, one bounce ray/sharc/emptyReads,7
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/timedFrames,120
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/cacheMsMedian,26.072
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/cacheMsMean,26.14
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/techniqueMsMedian,37.886
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcBegin,0.29
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcBounce1,7.982
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcBounce2,7.186
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcLight,9.455
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcCombine,0.61
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcResolve,0.22
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/perPassMedianMs/SharcLookup,0.144
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/cacheMemoryMiB,101.7
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/techniqueMemoryMiB,236.3
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/timerCounters/framesWithoutSlot,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/timerCounters/passesOverCapacity,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/cellsInUse,438348
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/slots,1048576
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/rayCount,223360
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/droppedInserts,126
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/ownReads,28984
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/coarseReads,1987
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/thinReads,69
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/cacheReads,122197
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/tailFromCache,78204
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/tailFromLight,33351
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/tailMisses,39626
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/paths,151181
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/secondBounces,129374
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/lightEntries,313906
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/refusedPaths,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/shortRayPaths,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/uncachedPaths,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.1/sharc-timing/sharc, every probe updating/sharc/emptyReads,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.3/ddgi-bounce-cost/width,1280
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.3/ddgi-bounce-cost/height,720
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.3/ddgi-bounce-cost/warmFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.3/ddgi-bounce-cost/settleFrames,30
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.3/ddgi-bounce-cost/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/worldCacheMs,10.903
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/probeTraceMs,7.125
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/radianceCacheMs,19.861
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/ddgiMs,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/sections/PurgeRadianceCache,0.036
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/sections/PopulateScreenProbesCells,0.109
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/sections/PopulateMultibounceCells,4.154
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/sections/GenerateReservoirs,0.232
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/sections/GenerateMultibounceReservoirs,0.113
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/sections/PopulateRadianceCache,5.138
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/sections/SampleBounceSourceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/sections/UpdateRadianceCache,0.901
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/sections/UpdateMultibounceCells,0.138
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/sections/ResolveCells,0.082
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/counts/firstBounceEntries,205644
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/counts/secondBounceEntries,61370
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/counts/shadowRays,264785
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/gi1-rays/counts/liveTiles,49336
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/worldCacheMs,5.832
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/probeTraceMs,7.712
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/radianceCacheMs,15.696
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiMs,10.731
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/schedule,0.079
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/trace,5.633
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/gi-direct,1.596
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/blend,0.875
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/write,0.066
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/propagate,2.427
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/census,0.056
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/PurgeRadianceCache,0.029
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/PopulateScreenProbesCells,0.142
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/PopulateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/GenerateReservoirs,0.3
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/GenerateMultibounceReservoirs,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/PopulateRadianceCache,3.19
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/SampleBounceSourceCells,1.306
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/UpdateRadianceCache,0.722
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/UpdateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/ResolveCells,0.143
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/counts/firstBounceEntries,205983
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/counts/secondBounceEntries,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/counts/shadowRays,116749
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 2048 probes/counts/liveTiles,18335
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/worldCacheMs,5.468
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/probeTraceMs,7.365
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/radianceCacheMs,14.808
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiMs,4.564
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/schedule,0.084
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/trace,1.823
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/gi-direct,0.456
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/blend,0.245
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/write,0.038
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/propagate,1.825
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/census,0.093
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/PurgeRadianceCache,0.031
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/PopulateScreenProbesCells,0.123
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/PopulateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/GenerateReservoirs,0.272
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/GenerateMultibounceReservoirs,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/PopulateRadianceCache,3.075
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/SampleBounceSourceCells,1.237
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/UpdateRadianceCache,0.613
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/UpdateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/ResolveCells,0.116
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/counts/firstBounceEntries,206845
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/counts/secondBounceEntries,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/counts/shadowRays,117356
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 512 probes/counts/liveTiles,18270
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/worldCacheMs,5.325
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/probeTraceMs,7.365
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/radianceCacheMs,14.502
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiMs,3.407
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/schedule,0.072
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/trace,1.198
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/gi-direct,0.513
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/blend,0.145
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/write,0.032
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/propagate,1.382
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/census,0.066
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/PurgeRadianceCache,0.025
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/PopulateScreenProbesCells,0.128
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/PopulateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/GenerateReservoirs,0.26
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/GenerateMultibounceReservoirs,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/PopulateRadianceCache,2.934
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/SampleBounceSourceCells,1.26
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/UpdateRadianceCache,0.589
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/UpdateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/ResolveCells,0.129
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/counts/firstBounceEntries,207091
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/counts/secondBounceEntries,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/counts/shadowRays,118663
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/fallback, 256 probes/counts/liveTiles,18339
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/memoryMiB/radianceCache,1199.47
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/memoryMiB/worldCache,1064.91
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/memoryMiB/ddgi,55.3
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.3/ddgi-bounce-cost/memoryMiB/ddgiProbes,19425
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/worldCacheMs,13.31
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/probeTraceMs,11.429
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/radianceCacheMs,27.462
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/ddgiMs,5.484
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/ddgiPasses/ddgi/schedule,0.02
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/ddgiPasses/ddgi/trace,3.711
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/ddgiPasses/ddgi/gi-direct,1.217
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/ddgiPasses/ddgi/blend,0.452
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/ddgiPasses/ddgi/write,0.029
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/ddgiPasses/ddgi/propagate,0.043
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/ddgiPasses/ddgi/census,0.012
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/sections/PurgeRadianceCache,0.039
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/sections/PopulateScreenProbesCells,0.128
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/sections/PopulateMultibounceCells,4.949
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/sections/GenerateReservoirs,0.207
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/sections/GenerateMultibounceReservoirs,0.091
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/sections/PopulateRadianceCache,6.66
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/sections/SampleBounceSourceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/sections/UpdateRadianceCache,0.999
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/sections/UpdateMultibounceCells,0.124
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/sections/ResolveCells,0.112
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/counts/firstBounceEntries,149884
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/counts/secondBounceEntries,44726
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/counts/shadowRays,187535
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/gi1-rays/counts/liveTiles,57234
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/worldCacheMs,5.517
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/probeTraceMs,10.828
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/radianceCacheMs,18.183
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiMs,18.48
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/schedule,0.245
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/trace,7.852
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/gi-direct,2.562
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/blend,0.968
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/write,0.058
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/propagate,5.808
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/ddgiPasses/ddgi/census,0.986
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/PurgeRadianceCache,0.028
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/PopulateScreenProbesCells,0.12
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/PopulateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/GenerateReservoirs,0.181
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/GenerateMultibounceReservoirs,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/PopulateRadianceCache,3.792
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/SampleBounceSourceCells,0.683
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/UpdateRadianceCache,0.592
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/UpdateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/sections/ResolveCells,0.122
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/counts/firstBounceEntries,151796
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/counts/secondBounceEntries,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/counts/shadowRays,87377
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 2048 probes/counts/liveTiles,23301
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/worldCacheMs,5.786
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/probeTraceMs,11.032
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/radianceCacheMs,18.762
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiMs,8.296
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/schedule,0.056
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/trace,2.479
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/gi-direct,1.408
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/blend,0.208
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/write,0.022
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/propagate,3.912
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/ddgiPasses/ddgi/census,0.211
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/PurgeRadianceCache,0.033
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/PopulateScreenProbesCells,0.131
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/PopulateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/GenerateReservoirs,0.176
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/GenerateMultibounceReservoirs,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/PopulateRadianceCache,3.919
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/SampleBounceSourceCells,0.705
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/UpdateRadianceCache,0.711
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/UpdateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/sections/ResolveCells,0.11
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/counts/firstBounceEntries,152173
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/counts/secondBounceEntries,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/counts/shadowRays,87631
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 512 probes/counts/liveTiles,23296
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/worldCacheMs,5.468
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/probeTraceMs,10.66
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/radianceCacheMs,17.752
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiMs,6.663
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/schedule,0.128
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/trace,1.727
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/gi-direct,0.942
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/blend,0.145
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/write,0.023
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/propagate,3.591
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/ddgiPasses/ddgi/census,0.107
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/PurgeRadianceCache,0.027
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/PopulateScreenProbesCells,0.116
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/PopulateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/GenerateReservoirs,0.17
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/GenerateMultibounceReservoirs,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/PopulateRadianceCache,3.784
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/SampleBounceSourceCells,0.672
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/UpdateRadianceCache,0.588
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/UpdateMultibounceCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/sections/ResolveCells,0.113
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/counts/firstBounceEntries,153699
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/counts/secondBounceEntries,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/counts/shadowRays,89584
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/fallback, 256 probes/counts/liveTiles,23248
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/memoryMiB/radianceCache,1199.47
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/memoryMiB/worldCache,1064.91
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/memoryMiB/ddgi,72.25
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.3/ddgi-bounce-cost/memoryMiB/ddgiProbes,28952
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.2/cell-cost/width,1280
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.2/cell-cost/height,720
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.2/cell-cost/warmFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.2/cell-cost/settleFrames,30
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,all,p6.2/cell-cost/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/worldCacheMs,12.408
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/probeTraceMs,8.078
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/techniqueMs,22.462
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/PurgeRadianceCache,0.029
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/PopulateScreenProbesCells,0.122
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/PopulateMultibounceCells,4.73
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/GenerateReservoirs,0.285
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/GenerateMultibounceReservoirs,0.129
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/PopulateRadianceCache,5.855
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/ClaimCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/PrioritizeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/ShadeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/UpdateRadianceCache,1.008
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/UpdateMultibounceCells,0.159
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/sections/ResolveCells,0.091
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/counts/firstBounceEntries,205876
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/counts/secondBounceEntries,61447
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit/counts/shadowRays,265093
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/worldCacheMs,7.645
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/probeTraceMs,7.428
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/techniqueMs,17.084
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/PurgeRadianceCache,0.032
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/PopulateScreenProbesCells,0.12
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/PopulateMultibounceCells,4.322
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/GenerateReservoirs,0.264
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/GenerateMultibounceReservoirs,0.135
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/PopulateRadianceCache,1.005
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/ClaimCells,0.201
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/PrioritizeCells,0.067
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/ShadeCells,0.314
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/UpdateRadianceCache,0.955
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/UpdateMultibounceCells,0.148
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/sections/ResolveCells,0.083
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/counts/firstBounceEntries,205602
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/counts/secondBounceEntries,61535
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/counts/shadowRays,44516
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/counts/cellsHit,106746
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 5k/counts/cellsLit,4980
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/worldCacheMs,7.886
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/probeTraceMs,7.383
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/techniqueMs,17.171
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/PurgeRadianceCache,0.041
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/PopulateScreenProbesCells,0.117
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/PopulateMultibounceCells,4.306
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/GenerateReservoirs,0.27
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/GenerateMultibounceReservoirs,0.136
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/PopulateRadianceCache,0.994
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/ClaimCells,0.21
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/PrioritizeCells,0.059
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/ShadeCells,0.594
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/UpdateRadianceCache,0.935
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/UpdateMultibounceCells,0.144
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/sections/ResolveCells,0.081
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/counts/firstBounceEntries,206452
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/counts/secondBounceEntries,62052
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/counts/shadowRays,44835
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/counts/cellsHit,107006
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 20k/counts/cellsLit,20000
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/worldCacheMs,8.69
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/probeTraceMs,7.147
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/techniqueMs,18.002
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/PurgeRadianceCache,0.025
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/PopulateScreenProbesCells,0.11
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/PopulateMultibounceCells,4.15
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/GenerateReservoirs,0.236
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/GenerateMultibounceReservoirs,0.125
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/PopulateRadianceCache,0.959
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/ClaimCells,0.189
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/PrioritizeCells,0.057
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/ShadeCells,1.739
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/UpdateRadianceCache,0.889
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/UpdateMultibounceCells,0.136
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/sections/ResolveCells,0.075
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/counts/firstBounceEntries,206688
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/counts/secondBounceEntries,61911
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/counts/shadowRays,44909
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/counts/cellsHit,107424
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/budgeted 80k/counts/cellsLit,79993
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/worldCacheMs,10.748
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/probeTraceMs,6.932
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/techniqueMs,19.874
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/PurgeRadianceCache,0.027
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/PopulateScreenProbesCells,0.112
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/PopulateMultibounceCells,4.07
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/GenerateReservoirs,0.235
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/GenerateMultibounceReservoirs,0.12
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/PopulateRadianceCache,5.107
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/ClaimCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/PrioritizeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/ShadeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/UpdateRadianceCache,0.865
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/UpdateMultibounceCells,0.138
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/ResolveCells,0.075
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/counts/firstBounceEntries,205395
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/counts/secondBounceEntries,61840
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 off/counts/shadowRays,264731
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/worldCacheMs,10.613
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/probeTraceMs,6.898
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/techniqueMs,19.116
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/PurgeRadianceCache,0.025
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/PopulateScreenProbesCells,0.1
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/PopulateMultibounceCells,4.042
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/GenerateReservoirs,0.249
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/GenerateMultibounceReservoirs,0.128
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/PopulateRadianceCache,5.006
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/ClaimCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/PrioritizeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/ShadeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/UpdateRadianceCache,0.846
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/UpdateMultibounceCells,0.135
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/ResolveCells,0.081
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/counts/firstBounceEntries,206042
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/counts/secondBounceEntries,61697
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,p6.2/cell-cost/per-hit, a light changing, E9 on/counts/shadowRays,265208
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/worldCacheMs,13.11
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/probeTraceMs,11.49
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/techniqueMs,26.405
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/PurgeRadianceCache,0.024
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/PopulateScreenProbesCells,0.104
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/PopulateMultibounceCells,4.875
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/GenerateReservoirs,0.18
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/GenerateMultibounceReservoirs,0.074
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/PopulateRadianceCache,6.713
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/ClaimCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/PrioritizeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/ShadeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/UpdateRadianceCache,0.94
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/UpdateMultibounceCells,0.113
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/sections/ResolveCells,0.086
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/counts/firstBounceEntries,149896
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/counts/secondBounceEntries,44728
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit/counts/shadowRays,187325
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/worldCacheMs,9.101
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/probeTraceMs,11.619
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/techniqueMs,23.068
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/PurgeRadianceCache,0.029
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/PopulateScreenProbesCells,0.116
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/PopulateMultibounceCells,4.945
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/GenerateReservoirs,0.181
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/GenerateMultibounceReservoirs,0.085
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/PopulateRadianceCache,1.776
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/ClaimCells,0.188
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/PrioritizeCells,0.061
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/ShadeCells,0.626
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/UpdateRadianceCache,0.888
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/UpdateMultibounceCells,0.112
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/sections/ResolveCells,0.093
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/counts/firstBounceEntries,149741
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/counts/secondBounceEntries,44785
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/counts/shadowRays,45856
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/counts/cellsHit,95649
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 5k/counts/cellsLit,4989
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/worldCacheMs,9.581
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/probeTraceMs,11.598
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/techniqueMs,23.028
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/PurgeRadianceCache,0.029
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/PopulateScreenProbesCells,0.109
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/PopulateMultibounceCells,4.91
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/GenerateReservoirs,0.182
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/GenerateMultibounceReservoirs,0.093
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/PopulateRadianceCache,1.788
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/ClaimCells,0.164
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/PrioritizeCells,0.054
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/ShadeCells,1.128
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/UpdateRadianceCache,0.912
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/UpdateMultibounceCells,0.126
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/sections/ResolveCells,0.087
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/counts/firstBounceEntries,149834
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/counts/secondBounceEntries,45050
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/counts/shadowRays,45664
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/counts/cellsHit,95747
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 20k/counts/cellsLit,19989
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/worldCacheMs,11.826
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/probeTraceMs,11.592
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/techniqueMs,25.254
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/PurgeRadianceCache,0.025
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/PopulateScreenProbesCells,0.103
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/PopulateMultibounceCells,4.959
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/GenerateReservoirs,0.193
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/GenerateMultibounceReservoirs,0.085
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/PopulateRadianceCache,1.782
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/ClaimCells,0.163
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/PrioritizeCells,0.053
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/ShadeCells,3.34
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/UpdateRadianceCache,0.93
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/UpdateMultibounceCells,0.109
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/sections/ResolveCells,0.084
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/counts/firstBounceEntries,151245
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/counts/secondBounceEntries,45293
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/counts/shadowRays,48231
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/counts/cellsHit,96070
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/budgeted 80k/counts/cellsLit,79990
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/worldCacheMs,12.971
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/probeTraceMs,11.378
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/techniqueMs,26.161
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/PurgeRadianceCache,0.029
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/PopulateScreenProbesCells,0.116
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/PopulateMultibounceCells,4.843
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/GenerateReservoirs,0.184
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/GenerateMultibounceReservoirs,0.079
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/PopulateRadianceCache,6.595
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/ClaimCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/PrioritizeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/ShadeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/UpdateRadianceCache,0.917
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/UpdateMultibounceCells,0.119
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/sections/ResolveCells,0.088
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/counts/firstBounceEntries,149458
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/counts/secondBounceEntries,44980
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 off/counts/shadowRays,187182
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/worldCacheMs,13.142
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/probeTraceMs,11.339
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/techniqueMs,26.692
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/timedFrames,60
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/PurgeRadianceCache,0.036
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/PopulateScreenProbesCells,0.128
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/PopulateMultibounceCells,4.862
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/GenerateReservoirs,0.24
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/GenerateMultibounceReservoirs,0.092
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/PopulateRadianceCache,6.595
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/ClaimCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/PrioritizeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/ShadeCells,0
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/UpdateRadianceCache,0.974
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/UpdateMultibounceCells,0.119
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/sections/ResolveCells,0.096
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/counts/firstBounceEntries,150128
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/counts/secondBounceEntries,45053
+2026-11-29,7ae4e2c4,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior,p6.2/cell-cost/per-hit, a light changing, E9 on/counts/shadowRays,187895
