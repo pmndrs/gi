@@ -28,6 +28,12 @@ export interface SplitRcViewerSettings {
     reactToChanges: boolean;
     /** With `reactToChanges`, the rays' worth of history a direction crossing a change keeps. */
     changeKeptRays: number;
+    /**
+     * Whether a pixel leaves out the probe requests of the pixel to its left
+     * (`skipRepeatedRequests` in the solver): the same probes, maybe faster.
+     * Set by a link alone (`splitskip=1`), for timing it against the default.
+     */
+    skipRepeatedRequests: boolean;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -45,6 +51,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     reactToChanges: false,
     // The design's start (docs/radiance-cascades/PLAN.md, "Reacting to scene changes").
     changeKeptRays: 1,
+    // Off, as the solver's default is, until a GPU timing says whether it is faster.
+    skipRepeatedRequests: false,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -66,7 +74,8 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.rayStride === b.rayStride &&
         a.secondBounce === b.secondBounce &&
         a.reactToChanges === b.reactToChanges &&
-        a.changeKeptRays === b.changeKeptRays
+        a.changeKeptRays === b.changeKeptRays &&
+        a.skipRepeatedRequests === b.skipRepeatedRequests
     );
 }
 
@@ -84,7 +93,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitchanges', 'splitkept'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitchanges', 'splitkept', 'splitskip'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -108,6 +117,9 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     if (changes === '1') settings.reactToChanges = true;
     if (changes === '0') settings.reactToChanges = false;
     settings.changeKeptRays = pick('splitkept', SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES) ?? settings.changeKeptRays;
+    const skip = params.get('splitskip');
+    if (skip === '1') settings.skipRepeatedRequests = true;
+    if (skip === '0') settings.skipRepeatedRequests = false;
     return settings;
 }
 
@@ -122,6 +134,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.secondBounce !== defaults.secondBounce) params.set('splitbounce', settings.secondBounce ? '1' : '0');
     if (settings.reactToChanges !== defaults.reactToChanges) params.set('splitchanges', settings.reactToChanges ? '1' : '0');
     if (settings.changeKeptRays !== defaults.changeKeptRays) params.set('splitkept', String(settings.changeKeptRays));
+    if (settings.skipRepeatedRequests !== defaults.skipRepeatedRequests) params.set('splitskip', settings.skipRepeatedRequests ? '1' : '0');
 }
 
 /** A spacing in centimetres below a metre ("6.25 cm"), else in metres. */

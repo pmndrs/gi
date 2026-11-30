@@ -23,7 +23,7 @@ describe('url state', () => {
         const state = parseUrlState('?technique=split-rc&wipe=split-rc,ddgi&splitspacing=0.125&splitprobes=8192&splitreach=8&splitlevels=12&splitstride=2&splitbounce=1&splitchanges=1&splitkept=2');
         expect(state.technique).toBe('split-rc');
         expect(state.wipe).toEqual(['split-rc', 'ddgi']);
-        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, reactToChanges: true, changeKeptRays: 2 });
+        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, reactToChanges: true, changeKeptRays: 2, skipRepeatedRequests: false });
         expect(state.sceneSettings).toEqual({});
         expect(parseUrlState(`?${serializeUrlState(state)}`)).toEqual(state);
         // The defaults write nothing; values outside the panel's choices fall back to them.
@@ -33,6 +33,11 @@ describe('url state', () => {
         expect(DEFAULT_URL_STATE.splitRc.reactToChanges).toBe(false);
         expect(parseUrlState('?splitchanges=1').splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, reactToChanges: true });
         expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, reactToChanges: true } })).toBe('splitchanges=1');
+        // Skipping a pixel's repeated probe requests is off by default, and the link turns it on alone.
+        expect(DEFAULT_URL_STATE.splitRc.skipRepeatedRequests).toBe(false);
+        expect(parseUrlState('?splitskip=1').splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, skipRepeatedRequests: true });
+        expect(parseUrlState('?splitskip=1').sceneSettings).toEqual({});
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, skipRepeatedRequests: true } })).toBe('splitskip=1');
     });
 
     it('reads the documented parameters', () => {

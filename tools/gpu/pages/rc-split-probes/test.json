@@ -1,4 +1,4 @@
 {
-    "description": "SRC.4 step 1.2: the sparse probe storage. Every pixel with a surface finds its probe in every cascade; a probe keeps its slot across frames; an unseen probe is freed and its slot reused; a kept probe outlives its pixels for exactly its lifetime; a view moved by 512 cells gets new probes, not old ones with the same keys; full pools in every cascade and a full table drop probes without corrupting others; 65,536 pixels in one cell get one probe; reset; the default 32,768-probe size.",
-    "timeoutMs": 120000
+    "description": "SRC.4 step 1.2: the sparse probe storage. Every pixel with a surface finds its probe in every cascade; a probe keeps its slot across frames; an unseen probe is freed and its slot reused; a kept probe outlives its pixels for exactly its lifetime; a view moved by 512 cells gets new probes, not old ones with the same keys; full pools in every cascade and a full table drop probes without corrupting others; 65,536 pixels in one cell get one probe; reset; the default 32,768-probe size. All of it twice: by default, and with skipRepeatedRequests (a pixel leaves out its left neighbour's requests); then the tables built with and without the skip hold the same keys on the same screens.",
+    "timeoutMs": 240000
 }
