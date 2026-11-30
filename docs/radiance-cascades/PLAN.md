@@ -14,6 +14,19 @@ Three phases. A phase is done when its checks pass on a real GPU and the reviewe
 | 2. Fit our system (SRC.5) | Run on the GI platform like DDGI and the radiance cache. Handle moving and added geometry. Work within browser and device limits. | It runs in the viewer on the shared test scenes, and each change from phase 1 has a reason and a measurement in DECISIONS. | Under way. On the platform, in its own package, in the viewer on five scenes. Not usable on real scenes yet (SRC.5d). Moving geometry not started. |
 | 3. Better than the paper (SRC.6) | Experiments that improve quality or speed past the source. | Each experiment is kept or dropped on measured results. | Two CPU studies done. No experiment built on the GPU. |
 
+### What is next in phase 2
+
+In this order (set 2026-11-30, after PRs [132](https://github.com/pmndrs/gi/pull/132) and [118](https://github.com/pmndrs/gi/pull/118) merged). Each is one step with its own check, commit and PROGRESS entry.
+
+1. **Pass times in the viewer.** The platform times the screen stage since main's fix, so the viewer's stats box can show Split RC's passes. Everything after this is measured with it.
+2. **A ray budget for real scenes.** One ray a pixel is 30 to 76 ms on Sponza and Bistro. Measure the frame and the light's error at each block size, then pick the viewer's default.
+3. **First frames too bright** in sunlit scenes (5.7 times the settled value on Sponza).
+4. **Bistro's foliage** gets almost no light.
+5. **Skip a probe request the neighbouring pixel already made.**
+6. **Moving and added geometry.**
+7. **Re-measure the three earlier choices.**
+8. **The rest of SRC.5d:** the Cycles accuracy page, the upscaler in the viewer, quality in motion.
+
 ### Tracking
 
 One row for each piece of work. "Mac" means checked on the Apple M5 Pro's GPU. The task rows in [TASKS.md](../../TASKS.md) and the entries in [PROGRESS.md](../../PROGRESS.md) have the detail and the numbers.
