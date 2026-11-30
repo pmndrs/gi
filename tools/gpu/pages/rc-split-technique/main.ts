@@ -73,7 +73,7 @@ import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import { GpuTimer } from '../../../../packages/core/src/platform/timing/gpu-timer.ts';
 import { cascadeOfDistance } from '../../../../packages/radiance-cascades/src/cells.ts';
-import type { SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
+import { splitRcHistoryCutBin, splitRcLargestBufferBytes, type SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { SplitRcTechnique } from '../../../../packages/radiance-cascades/src/technique.ts';
 import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/radiance-cascades/src/transport.ts';
 import { NO_RAY } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
@@ -401,11 +401,15 @@ function timesByPass(samples: readonly { passes: readonly { name: string; gpuMs:
  * their `hits/`) do; the passes neither path changed (probe tables, history,
  * rays, merge, shading) are the control. It measures and never fails on a
  * time.
+ *
+ * @param settings The technique's settings; the paper's probe count times
+ * the history at its default size, one binding or two ranges as the device
+ * binds it (pmndrs/gi#62).
  */
-async function timeFrames(device: GPUDevice) {
+async function timeFrames(device: GPUDevice, settings: SplitRcOptions = { ...SETTINGS, maxProbes: 4096, secondBounce: true }) {
     if (!device.features.has('timestamp-query')) return { skipped: 'the device has no timestamp-query' };
     const view = downPageView({ centre: [0.03, 0, 0.02], height: 0.4, pitch: 3 / TIMING_SIDE, side: TIMING_SIDE });
-    const run = await startPairRun(device, FIRST_STORAGE, { ...SETTINGS, maxProbes: 4096, secondBounce: true }, TIMING_SIDE, describeTimingScene);
+    const run = await startPairRun(device, FIRST_STORAGE, settings, TIMING_SIDE, describeTimingScene);
     const timer = new GpuTimer(device);
     try {
         await timer.ready;
@@ -480,7 +484,8 @@ async function timeFrames(device: GPUDevice) {
  * forced onto the fused kernel with the bounce, `prepare` refuses with a
  * `GILimitError` for `maxStorageBuffersPerShaderStage` that says 9 were
  * needed. The furnace's settings keep the history far under the default
- * 128 MiB binding size. The furnace then runs both ways.
+ * 128 MiB binding size. The furnace then runs both ways, and again at the
+ * paper's probe count, whose history is bound as two ranges here.
  */
 async function defaultLimitsChecks() {
     // An adapter makes one device: a second device needs an adapter of its own.
@@ -513,9 +518,60 @@ async function defaultLimitsChecks() {
         // startRun asserts the path each takes (expectedTracePath): separate with the bounce, fused without.
         const withBounce = await furnaceChecks(device, FIRST_STORAGE, { secondBounce: true });
         const withoutBounce = await furnaceChecks(device, FIRST_STORAGE, { secondBounce: false });
+
+        // The paper's probe count (pmndrs/gi#62): the history is 157 MiB in one buffer, more than this device
+        // binds at once, so it is bound as two ranges. That costs the fused kernel a ninth binding, so the
+        // technique takes the separate passes here, bounce or not, and the furnace must still be right.
+        const paperHistory = splitRcLargestBufferBytes(PAPER_PROBES);
+        assert(paperHistory > device.limits.maxStorageBufferBindingSize, `the paper's history (${paperHistory} bytes) should be more than a default device binds at once (${device.limits.maxStorageBufferBindingSize})`);
+        assert(paperHistory <= device.limits.maxBufferSize, `the paper's history (${paperHistory} bytes) should fit a default device's largest buffer (${device.limits.maxBufferSize})`);
+        assert(splitRcHistoryCutBin(PAPER_PROBES, device.limits.maxStorageBufferBindingSize) !== null, 'the history should be cut on this device');
+        const paperProbes = await furnaceChecks(device, FIRST_STORAGE, { ...PAPER_PROBES, secondBounce: false });
+        assert(paperProbes.tracePath === 'separate', `with the history as two ranges a device of 8 storage buffers should take the separate passes, it took ${String(paperProbes.tracePath)}`);
+        const paperProbesWithBounce = await furnaceChecks(device, FIRST_STORAGE, { ...PAPER_PROBES, secondBounce: true });
         await drainDevice(device);
         assert(errorsOnThisDevice.length === 0, `GPU errors on the device with default limits: ${errorsOnThisDevice.join(' | ')}`);
-        return { storageBuffersAllowed: allowed, refusal: refusal.message, furnaceWithBounce: withBounce, furnaceWithoutBounce: withoutBounce };
+        return {
+            storageBuffersAllowed: allowed,
+            refusal: refusal.message,
+            furnaceWithBounce: withBounce,
+            furnaceWithoutBounce: withoutBounce,
+            paperProbes: { historyBytes: paperHistory, bindingBytesAllowed: device.limits.maxStorageBufferBindingSize, furnace: paperProbes, furnaceWithBounce: paperProbesWithBounce },
+        };
+    } finally {
+        device.destroy();
+    }
+}
+
+/** The furnace's settings at the paper's 32,768 probes: the history at its default size, 157 MiB. */
+const PAPER_PROBES: SplitRcOptions = { ...SETTINGS, maxProbes: 32768 };
+
+/**
+ * The fused kernel over a history bound as two ranges: a device with the
+ * default binding size (128 MiB) but the adapter's storage buffers a stage,
+ * where that is enough for the kernel's extra binding (9 without the second
+ * bounce, 10 with it; the Mac allows 10, WebGPU's default 8).
+ */
+async function cutHistoryFusedChecks() {
+    const adapter = await navigator.gpu.requestAdapter();
+    assert(adapter, 'a third adapter should be available for the device with the default binding size');
+    const storageBuffers = adapter.limits.maxStorageBuffersPerShaderStage;
+    if (storageBuffers < FUSED_STORAGE_BUFFERS.withoutBounce + 1) return { skipped: `this adapter allows ${storageBuffers} storage buffers a stage` };
+    const device = await adapter.requestDevice({ requiredLimits: { maxStorageBuffersPerShaderStage: storageBuffers }, requiredFeatures: optionalFeatures(adapter) });
+    const errorsOnThisDevice = watchDevice(device);
+    try {
+        assert(splitRcHistoryCutBin(PAPER_PROBES, device.limits.maxStorageBufferBindingSize) !== null, 'the history should be cut on a device with the default binding size');
+        // startRun asserts the path (expectedTracePath counts the extra binding).
+        const withoutBounce = await furnaceChecks(device, FIRST_STORAGE, { ...PAPER_PROBES, secondBounce: false });
+        assert(withoutBounce.tracePath === 'fused', `the fused kernel should fit ${storageBuffers} storage buffers a stage with the history cut, the technique took ${String(withoutBounce.tracePath)}`);
+        const withBounce = await furnaceChecks(device, FIRST_STORAGE, { ...PAPER_PROBES, secondBounce: true });
+        await drainDevice(device);
+        assert(errorsOnThisDevice.length === 0, `GPU errors on the device with the default binding size: ${errorsOnThisDevice.join(' | ')}`);
+        // Both paths' passes over the cut history, to set beside the same on the whole binding (frameTimingPaperProbes). Needs 10 storage buffers for the fused kernel with the bounce.
+        const frameTiming = storageBuffers >= FUSED_STORAGE_BUFFERS.withBounce + 1 ? await timeFrames(device, { ...PAPER_PROBES, secondBounce: true }) : { skipped: `the fused kernel with the bounce and the cut needs ${FUSED_STORAGE_BUFFERS.withBounce + 1} storage buffers a stage` };
+        await drainDevice(device);
+        assert(errorsOnThisDevice.length === 0, `GPU errors on the device with the default binding size, timing: ${errorsOnThisDevice.join(' | ')}`);
+        return { storageBuffersAllowed: storageBuffers, furnaceWithoutBounce: withoutBounce, furnaceWithBounce: withBounce, frameTiming };
     } finally {
         device.destroy();
     }
@@ -566,9 +622,13 @@ try {
     await drainDevice(device);
     assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
     const defaultLimits = await defaultLimitsChecks();
+    const cutHistoryFused = await cutHistoryFusedChecks();
     const timing = await timeTraces(device);
     await drainDevice(device);
     const frameTiming = await timeFrames(device);
+    await drainDevice(device);
+    // The same at the paper's probe count: the history at 157 MiB, in one binding on this device.
+    const frameTimingPaperProbes = await timeFrames(device, { ...PAPER_PROBES, secondBounce: true });
     await drainDevice(device);
     assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
     reportGpuTest({
@@ -582,8 +642,10 @@ try {
             separatePasses,
             paths,
             defaultLimits,
+            cutHistoryFused,
             timing,
             frameTiming,
+            frameTimingPaperProbes,
             side: SIDE,
             tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE, positionMetres: 'per pixel, from f32 rounding (screen-checks.ts, positionTolerance)' },
         },

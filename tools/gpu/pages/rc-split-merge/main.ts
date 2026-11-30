@@ -582,15 +582,30 @@ async function fadingChecks(device: GPUDevice) {
 async function defaultSizeChecks() {
     const settings = resolveSplitRcSettings();
     const largest = binSumsBytes(splitRcLayout(settings));
+
+    // A device made with default limits binds 128 MiB of a buffer at once, less than the history's 157 MiB:
+    // the merge reads the one buffer as two ranges (pmndrs/gi#62).
+    const defaultAdapter = await navigator.gpu.requestAdapter();
+    assert(defaultAdapter, 'no adapter for the default-limits device');
+    const defaultDevice = await defaultAdapter.requestDevice();
+    assert(defaultDevice.limits.maxStorageBufferBindingSize < largest, `a device with default limits should bind less than the history's ${largest} bytes at once`);
+    const twoRanges = await defaultSizeFrames(defaultDevice, settings, true);
+
     const adapter = await navigator.gpu.requestAdapter();
     assert(adapter, 'no adapter for the default-size device');
     if (adapter.limits.maxStorageBufferBindingSize < largest || adapter.limits.maxBufferSize < largest) {
-        return { skipped: `this adapter binds at most ${adapter.limits.maxStorageBufferBindingSize} bytes; the default settings need ${largest}` };
+        return { twoRanges, oneBinding: { skipped: `this adapter binds at most ${adapter.limits.maxStorageBufferBindingSize} bytes at once; the history is ${largest}` } };
     }
     const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: largest, maxBufferSize: largest } });
+    return { twoRanges, oneBinding: await defaultSizeFrames(device, settings, false) };
+}
+
+/** Two frames of a dense floor at the default settings on `device`, which is destroyed afterwards; `cut` says whether its history should be two ranges. */
+async function defaultSizeFrames(device: GPUDevice, settings: SplitRcSettings, cut: boolean) {
     const errors = watchDevice(device);
     try {
         const rig = await createRig(device, {});
+        assert((rig.deposits.cutBin !== null) === cut, `the history should be bound as ${cut ? 'two ranges' : 'one binding'} on this device`);
         const screen = new TestScreen(device, 256, 192);
         try {
             // A dense floor, as in rc-split-rays: a pixel every 1.5 cm, 1.6 m under the camera.
