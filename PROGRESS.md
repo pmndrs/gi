@@ -21,6 +21,19 @@ Rules:
 
 ---
 
+
+## 2026-11-30 · SRC.5d · Split RC's pass times in the viewer's stats box · lead (main session, Fable 5.2)
+Did: the viewer's stats box shows the GPU time of Split RC's passes: their sum, then each pass with the longest first, smoothed over frames as DDGI's are (`apps/viewer/src/stats/split-rc-stats.ts`: `splitRcPassTimes`, `SplitRcStatsText`). The numbers come from the platform's timer, which has read the screen stage's passes since main's P6.6; the viewer only had to pass them on. With the second bounce on, a pass that runs twice shows as one number. The page `viewer-split-rc` now records each pass's median over 40 frames and fails where the device has timestamps and the snapshot has no pass times, a zero sum, or no pass that traces. The bounce's help text said "off by default"; it is on in the viewer (DECISIONS 2026-11-28) and says so now. Also: the plan lists the order of the remaining phase 2 work ("What is next in phase 2"). Branch `split-rc-phase-2`, from main after PRs 132, 118 and 119.
+Verified (Apple M5 Pro, metal-3, Chrome headless, through the bench lock, load average 3 to 4): typecheck, lint, the viewer's stats unit tests (25, four of them new); `viewer-split-rc` passes with 40 of 40 frames timed on both scenes.
+Not verified: Windows. The box itself was not looked at in a browser window; its lines are unit-tested and the numbers behind them are the page's.
+Numbers (`viewer-split-rc`, 1280 x 720, default settings, one ray a pixel, second bounce on, 1,843,200 ray lanes, fused path, GPU ms, median of 40 frames):
+| Scene | All passes | trace-deposit | rays | probes | shading | merge | history | positions | Wall, GI on minus off |
+|---|---|---|---|---|---|---|---|---|---|
+| Cornell | 4.10 | 2.21 | 1.07 | 0.39 | 0.16 | 0.09 | 0.11 | 0.06 | 4.49 |
+| Two-room | 9.06 | 6.57 | 1.16 | 0.43 | 0.31 | 0.30 | 0.26 | 0.03 | 9.44 |
+The wall-clock cost the page has always recorded is within 10% of the passes' sum, so it was a fair stand-in. The pass that makes the rays takes over 1 ms at this many lanes, where it was 0.05 at the gallery's 57,600.
+Next: the ray budget for real scenes (Sponza and Bistro at each block size, with these pass times), then the order in the plan.
+
 ## 2026-11-29 · #38 (and #39's measurement): the composite behind blended surfaces that write no depth · bugs agent (Fable 5.2)
 Did: worktree `gi-bug-38`, branch `fix-38-blend-normals` (from main c54a7d91).
 - **Measured first** with a new manual page, `three-blend-foliage` (sponza-full's cypress view, one frozen field): the composite pass's normal target and term on the pixels blended surfaces cover, against the same pass drawn without transparent objects; and for #39 everything GI adds on the leaves through the upscaler, a plain half-resolution pass, without mipmaps, with depth write on, and as cutouts.

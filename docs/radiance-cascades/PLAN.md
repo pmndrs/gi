@@ -18,7 +18,7 @@ Three phases. A phase is done when its checks pass on a real GPU and the reviewe
 
 In this order (set 2026-11-30, after PRs [132](https://github.com/pmndrs/gi/pull/132) and [118](https://github.com/pmndrs/gi/pull/118) merged). Each is one step with its own check, commit and PROGRESS entry.
 
-1. **Pass times in the viewer.** The platform times the screen stage since main's fix, so the viewer's stats box can show Split RC's passes. Everything after this is measured with it.
+1. **Pass times in the viewer.** Done 2026-11-30: the stats box shows each pass's GPU time from the platform's timer, and `viewer-split-rc` records them. Everything after this is measured with it.
 2. **A ray budget for real scenes.** One ray a pixel is 30 to 76 ms on Sponza and Bistro. Measure the frame and the light's error at each block size, then pick the viewer's default.
 3. **First frames too bright** in sunlit scenes (5.7 times the settled value on Sponza).
 4. **Bistro's foliage** gets almost no light.
@@ -35,7 +35,7 @@ One row for each piece of work. "Mac" means checked on the Apple M5 Pro's GPU. T
 | --- | --- | --- | --- | --- |
 | 1 | Steps 1.1 to 1.9: layout, sparse probes, rays, deposit, merge, shading, gallery, second bounce, dense solver removed | SRC.4 | Built, Mac. Targets confirmed (Dennis, 2026-11-30) | Windows run. |
 | 2 | Split RC as a technique on the platform | SRC.5b | Built and reviewed, Mac | Windows run. |
-| 2 | In the viewer on the shared scenes | SRC.5d | In progress: selectable, runs on five scenes | A ray budget for real scenes, Bistro's foliage, first-frame brightness, timings for the screen stage, the Cycles accuracy page, the upscaler in the viewer, motion. |
+| 2 | In the viewer on the shared scenes | SRC.5d | In progress: selectable, runs on five scenes | A ray budget for real scenes, Bistro's foliage, first-frame brightness, the Cycles accuracy page, the upscaler in the viewer, motion. |
 | 2 | Speed: the deposit's retries removed | SRC.5 | Done: 2.0 to 1.05 ms, bounce off (the port: 0.72) | Nothing. |
 | 2 | Speed: probe storage as one buffer, a lane as one record, one kernel that traces, shades and deposits | SRC.5e.1 to SRC.5e.3 | Built, Mac. The gain is about 2% of the solver's frame | Windows run. Whether the fused kernel stays the default. |
 | 2 | Speed: which tree builder | SRC.5e.4 | Done: the stand-alone transport builds on the GPU by default. Ours is 1.31 times the port's time, from 1.49 | Nothing. |

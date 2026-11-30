@@ -150,9 +150,9 @@ export const HELP = {
     splitRcStride:
         'How many pixels share one ray each frame. One ray a pixel is the paper\'s and the best; 4 (2 × 2 pixels) traces a quarter of the rays and is much faster, at the cost of more noise and slower settling.',
     splitRcBounce:
-        "Adds light that bounced more than once. It traces a second ray for every first one, so it costs about twice as much. Off by default, as in the paper.",
+        "Adds light that bounced more than once. It traces a second ray for every first one, so it costs about twice as much. On by default here: a scene lit only by glowing surfaces is black beyond the first bounce without it. The paper's own setting is off.",
     statsSplitRc:
-        "Split radiance cascades' numbers: the rays it traces a frame at most, how many probes each cascade can hold, and the GPU memory it holds. The GPU time of its passes is not shown yet: they run after the GPU timer has been read.",
+        "Split radiance cascades' numbers: the rays it traces a frame at most, how many probes each cascade can hold, the GPU memory it holds, and the GPU time of its passes: their sum, then each pass with the longest first. With the second bounce on, a pass that runs twice shows both runs as one number.",
 
     // The radiance cache's compare toggles (RC4.5): each toggle's own help is in its registry entry
     // (packages/cache/src/compare-toggles.ts).
