@@ -225,13 +225,20 @@ function seriesStatistics(frames: readonly Float32Array[], surface: Uint8Array):
     };
 }
 
-/** A scene on a platform with the radiance cache at its defaults, the page's screen, and a frame function. */
+/**
+ * The cache's defaults as this page measured them (pmndrs/gi#109): on the GI-1.2 hash grid. No DDGI
+ * volume is stacked here, so since `worldCache: 'auto'` became the default (P6.7) the defaults alone
+ * would run SHaRC, and the page's stages (the grid's cells, its change resets) would describe another cache.
+ */
+const PAGE_DEFAULTS: RadianceCacheSettings = { ...DEFAULT_RADIANCE_CACHE_SETTINGS, worldCache: 'gi1-hash-grid' };
+
+/** A scene on a platform with the radiance cache at the page's defaults, the page's screen, and a frame function. */
 async function openScene(device: GPUDevice, id: string, loader: 'manifest' | 'viewer', blendedAsCutouts = false) {
     const manifest = loadManifest(id);
     const bookmark = manifest.cameras[0];
     const base: PageCamera = { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 1000 };
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-flicker-stages ${id}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique());
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: PAGE_DEFAULTS.worldCache }));
     platform.setOutput(technique);
     await platform.prepare();
     let beforeFrame = (): void => {};
@@ -387,7 +394,7 @@ async function stillVariants(
         let surface: Uint8Array | null = null;
         let defaultsMean: Float32Array | null = null;
         for (const [name, settings] of variants) {
-            Object.assign(scene.technique.settings, DEFAULT_RADIANCE_CACHE_SETTINGS, settings);
+            Object.assign(scene.technique.settings, PAGE_DEFAULTS, settings);
             scene.technique.resetHistory();
             await scene.frames(WARM_FRAMES + CONVERGE_FRAMES);
             const depth = await scene.readDepth();
@@ -505,7 +512,7 @@ async function stillVariants(
                 surface = mask;
             }
         }
-        Object.assign(scene.technique.settings, DEFAULT_RADIANCE_CACHE_SETTINGS);
+        Object.assign(scene.technique.settings, PAGE_DEFAULTS);
         return { results, picture: picture!, surface: surface! };
     } finally {
         await scene.dispose();
