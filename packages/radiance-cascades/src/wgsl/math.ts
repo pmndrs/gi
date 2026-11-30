@@ -242,6 +242,18 @@ fn splitRcCascadeOfDistance(level: i32, distance: f32) -> u32 {
     return cascade;
 }
 
+// The far end of a cascade's interval in a level of detail (intervalEnds() in cells.ts): the first
+// cascade's end times the length scale once a cascade, in the same float steps as
+// splitRcCascadeOfDistance(), so the two agree on every end to the bit. Only for cascades below the
+// last, which has no far end.
+fn splitRcIntervalEnd(level: i32, cascade: u32) -> f32 {
+    var end = splitRcProbeSpacing(level, 0u) * SPLIT_RC_INTERVAL_SCALE;
+    for (var step = 0u; step < cascade; step++) {
+        end *= SPLIT_RC_LENGTH_SCALE;
+    }
+    return end;
+}
+
 // ---- sequence.ts ----
 
 const SPLIT_RC_R2_INCREMENT = vec2u(${R2_INCREMENT[0]}u, ${R2_INCREMENT[1]}u);

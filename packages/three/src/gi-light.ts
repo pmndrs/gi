@@ -82,6 +82,18 @@
  * - Standard and Physical materials: env diffuse fades out where GI covers;
  *   env specular stays. It also scales the env terms of the multi-scatter
  *   and sheen compensation inside the volume, which read `iblIrradiance` too.
+ *   **The multi-scatter term gets GI's light back** (issue #96): three's
+ *   indirect specular is `radiance × F_ss + F_ms × iblIrradiance / π`, and
+ *   the second part, the light a rough surface's specular lobe scatters
+ *   more than once, would otherwise be lost where GI covers (a rough metal
+ *   reads dark: in a furnace a white one at roughness 1 reads 0.6 of the
+ *   light around it). After three's `indirect` step the node adds
+ *   `F_ms × E_GI / π` to the indirect specular, with three's own F_ms
+ *   ({@link physicalMultiScatterWeight}), where GI still holds the probe
+ *   slot. Sheen needs nothing: three's indirect diffuse already takes the
+ *   sheen term from `irradiance`, which holds GI's. A material with sheen
+ *   on is left as it was (three scales its indirect specular by a sheen
+ *   factor this step doesn't reproduce).
  * - Lambert and Phong materials: unaffected, and nothing to fix: their
  *   lighting model never adds diffuse light from `scene.environment` (it only
  *   uses the environment as a reflection map), so GI is not doubled there.
@@ -108,7 +120,34 @@
  */
 
 import { AnalyticLightNode, Light, NodeUpdateType, Vector4, type Camera, type ExternalTexture, type Node, type NodeBuilder, type NodeFrame } from 'three/webgpu';
-import { If, INFINITY, cameraPosition, float, normalWorld, positionWorld, property, renderGroup, screenUV, select, texture, texture3D, uniform, vec3, wgsl, wgslFn } from 'three/tsl';
+import {
+    DFGLUT,
+    If,
+    INFINITY,
+    cameraPosition,
+    diffuseColor,
+    float,
+    metalness,
+    mix,
+    normalView,
+    normalWorld,
+    positionViewDirection,
+    positionWorld,
+    property,
+    renderGroup,
+    roughness,
+    screenUV,
+    select,
+    specularColor,
+    specularF90,
+    texture,
+    texture3D,
+    uniform,
+    vec3,
+    wgsl,
+    wgslFn,
+} from 'three/tsl';
+import { PhysicalLightingModel } from 'three/webgpu';
 import type { ShadingModule, ShadingParameter } from '@pmndrs/gi-core';
 import { compositeTakesGI } from './composite-mark.ts';
 import { wrapGpuTexture } from './external-texture.ts';
@@ -218,7 +257,51 @@ interface LightingContext {
      */
     threeGiCompositePriority?: Node<'float'>;
     iblIrradiance?: Node<'vec3'>;
-    lightingModel: { indirect(builder: NodeBuilder): void };
+    /**
+     * Ours, per-fragment builds: the irradiance a GI light that replaces the environment's
+     * diffuse light put in the slot, for the multi-scatter term (issue #96). Zero until a claim.
+     */
+    threeGiIrradiance?: Node<'vec3'>;
+    reflectedLight?: { indirectSpecular: Node<'vec3'> };
+    lightingModel: { indirect(builder: NodeBuilder): void; sheen?: boolean };
+}
+
+/** 1 / π: irradiance to the radiance a white Lambert surface would reflect, as three's `iblIrradiance / π`. */
+const RECIPROCAL_PI = 1 / Math.PI;
+
+/**
+ * three's weight on `irradiance / π` in the indirect specular: the light the
+ * specular lobe scatters more than once, `F_ms × E_ms`, for the dielectric
+ * and the metallic lobe mixed by metalness (r187
+ * `PhysicalLightingModel.indirectSpecular`). Built with three's own
+ * `computeMultiscattering` and `DFGLUT` on the material's properties, so it
+ * follows three if the formula changes. Without iridescence, whose materials
+ * the composite doesn't take; per fragment an iridescent material's term
+ * uses the plain F0s.
+ *
+ * Also returns the dielectric lobe's single- and multi-scatter terms, which
+ * the composite's diffuse weight needs (composite.ts). `variablePrefix`
+ * names the shader variables: the composite keeps `threeGi…`, and the
+ * per-fragment path uses its own, so an unmarked pass's WGSL holds none of
+ * the composite's names (the three-unmarked-wgsl page).
+ */
+export function physicalMultiScatterWeight(variablePrefix = 'threeGi'): { readonly multiScatter: Node<'vec3'>; readonly singleScatterDielectric: Node<'vec3'>; readonly multiScatterDielectric: Node<'vec3'> } {
+    const dotNV = normalView.dot(positionViewDirection).clamp();
+    // computeMultiscattering reads only `this.dfg`, which the model's `start` sets the same way.
+    const scattering = { dfg: DFGLUT({ roughness, dotNV }) };
+    // The typings (0.187) list an older signature; r187's takes (singleScatter, multiScatter, specularF90, f0, iridescenceF0).
+    const computeMultiscattering = PhysicalLightingModel.prototype.computeMultiscattering as unknown as (this: object, singleScatter: unknown, multiScatter: unknown, specularF90: unknown, f0: unknown) => void;
+    const singleScatterDielectric = vec3().toVar(`${variablePrefix}SingleScattering`);
+    const multiScatterDielectric = vec3().toVar(`${variablePrefix}MultiScattering`);
+    computeMultiscattering.call(scattering, singleScatterDielectric, multiScatterDielectric, specularF90, specularColor);
+    const singleScatterMetallic = vec3().toVar(`${variablePrefix}SingleScatteringMetallic`);
+    const multiScatterMetallic = vec3().toVar(`${variablePrefix}MultiScatteringMetallic`);
+    computeMultiscattering.call(scattering, singleScatterMetallic, multiScatterMetallic, specularF90, diffuseColor.rgb);
+    return {
+        multiScatter: mix(multiScatterDielectric, multiScatterMetallic, metalness) as unknown as Node<'vec3'>,
+        singleScatterDielectric: singleScatterDielectric as unknown as Node<'vec3'>,
+        multiScatterDielectric: multiScatterDielectric as unknown as Node<'vec3'>,
+    };
 }
 
 /** Lighting models whose `indirect` step is already wrapped (each material build makes its own model). */
@@ -518,11 +601,16 @@ class GILightNode extends AnalyticLightNode<GILight> {
             .and(coverage.greaterThan(0))
             .and(this.intensityUniform.greaterThan(0));
 
+        if (light.replaceEnvironmentDiffuse) context.threeGiIrradiance ||= vec3(0).toVar('threeGiIrradiance');
         If(claims, () => {
             context.lightProbeIrradiance!.assign(lighting.xyz.mul(this.intensityUniform));
             context.lightProbePriority!.assign(this.priorityUniform);
-            // Only a light that replaces the environment's diffuse light says how much to remove.
-            if (light.replaceEnvironmentDiffuse) context.threeGiCoverage!.assign(coverage.mul(this.intensityUniform.saturate()));
+            // Only a light that replaces the environment's diffuse light says how much to remove,
+            // and gives the multi-scatter term its light back (file comment).
+            if (light.replaceEnvironmentDiffuse) {
+                context.threeGiCoverage!.assign(coverage.mul(this.intensityUniform.saturate()));
+                context.threeGiIrradiance!.assign(context.lightProbeIrradiance!);
+            }
         });
     }
 
@@ -601,7 +689,28 @@ function replaceEnvironmentDiffuse(context: LightingContext): void {
         const current = builder.context as unknown as LightingContext;
         if (current.iblIrradiance && current.threeGiCoverage) current.iblIrradiance.mulAssign(float(1).sub(current.threeGiCoverage));
         originalIndirect(builder);
+        addGIMultiScatter(current);
     };
+}
+
+/**
+ * After three's `indirect` step: `F_ms × E_GI / π` into the indirect
+ * specular (file comment, issue #96), where the slot still holds the
+ * irradiance GI put there (a probe light of higher priority may have taken
+ * it since). Only on three's physical model, which is the one with the term;
+ * the model's `ambientOcclusion` step, which runs after, applies its
+ * specular occlusion to it with the rest.
+ */
+function addGIMultiScatter(context: LightingContext): void {
+    const giIrradiance = context.threeGiIrradiance;
+    const slot = context.lightProbeIrradiance;
+    const reflectedLight = context.reflectedLight;
+    const model = context.lightingModel;
+    if (!giIrradiance || !slot || !reflectedLight) return;
+    if (!(model instanceof PhysicalLightingModel) || model.sheen === true) return;
+    const stillGi = (slot.equal(giIrradiance) as unknown as { all(): Node<'bool'> }).all();
+    const irradiance = select(stillGi, giIrradiance, vec3(0));
+    reflectedLight.indirectSpecular.addAssign(physicalMultiScatterWeight('threeGiLight').multiScatter.mul(irradiance).mul(RECIPROCAL_PI));
 }
 
 // `registerNode` stores the node class on the prototype; LightsNode makes one node per light from it.

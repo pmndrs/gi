@@ -586,6 +586,17 @@ export const RADIANCE_CACHE_COMPARE_TOGGLES: readonly CompareToggle[] = [
         help: "Where a light or object changed, the denoiser keeps at most a few frames of history there for 8 frames, so the change shows sooner (ours, on). Capsaicin's denoiser hears of no change (off).",
     }),
 
+    toggle<CompareBooleanToggle>({
+        kind: 'boolean',
+        setting: 'cutDetection',
+        group: 'screen-probes',
+        label: 'Camera cuts: start the screen history over',
+        urlName: 'rccut',
+        register: 'E13',
+        capsaicin: false,
+        help: "Detects a camera cut from depth (@pmndrs/motion-vectors) and restarts the screen probes', the denoiser's and SSGI's history one or two frames later; the world cache keeps its light. Off (ours for now, and Capsaicin, which has none): only the host's resetHistory() does it, and a cut ghosts until the per-pixel tests reject the old view.",
+    }),
+
     // ---- Experiments (not Capsaicin's changes; for seeing what history does) ----
     toggle<CompareBooleanToggle>({
         kind: 'boolean',

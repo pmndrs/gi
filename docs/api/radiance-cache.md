@@ -231,6 +231,7 @@ The screen probes' size, rays and spawn rate are fixed: `PROBE_SIZE` (8 × 8 cel
 | `denoiserHistoryClamp` | `'neighbourhood'` | Clips the long history to a short one (about 4 frames) ± `denoiserHistoryClip` standard errors, so a lighting change shows within a few frames. `'none'` is Capsaicin's unclipped history: 45–160 frames to follow a step change. |
 | `denoiserHistoryClip` | `2` | The clamp's half width. Smaller follows changes sooner and flickers more. |
 | `denoiserChangeReset` | `true` | A short history for 8 frames where the scene changed. |
+| `cutDetection` | `false` | Detects a camera cut from the screen's depth and starts the screen history over (the screen probes, the denoiser, SSGI) one or two frames later; the world cache keeps its light. Without it, call `resetHistory()` at a cut yourself. Needs the depth in a depth format (three's scene pass gives one). Read at `prepare`. |
 
 ### SSGI (with `ssgi: true`)
 
