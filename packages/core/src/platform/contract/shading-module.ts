@@ -22,7 +22,11 @@
  *    renderer), {@link ShadingModule.globalsCode} generates the declarations
  *    and parameterless wrappers.
  *
- * The entry points (each takes the resource parameters after the ones shown):
+ * The entry points (each takes the resource parameters after the ones shown).
+ * The names below are the contract's names for them; in the WGSL each technique
+ * gives them its own names, listed in {@link ShadingModule.entryPoints}
+ * (DDGI: `ddgiShadingIrradiance`, ...), so two techniques' modules fit in one
+ * shader (issue #108):
  *
  * ```wgsl
  * // Diffuse irradiance E arriving at a surface (not radiance: the renderer
@@ -82,6 +86,18 @@ export type ShadingParameter =
           readonly value: () => Float32Array;
       };
 
+/** The WGSL names a module gives the contract's entry points (the file comment lists their signatures). */
+export interface ShadingEntryPoints {
+    /** `giIrradiance` in the contract. */
+    readonly irradiance: string;
+    /** `giCoverage` in the contract. */
+    readonly coverage: string;
+    /** `giDebugColor` in the contract. */
+    readonly debugColor: string;
+    /** `giRadiance` in the contract; only when `provides.radiance` is true. */
+    readonly radiance?: string;
+}
+
 export interface ShadingModule {
     /** The technique that publishes it, e.g. `ddgi`. */
     readonly techniqueId: string;
@@ -89,8 +105,19 @@ export interface ShadingModule {
      * WGSL defining the entry points above, taking resources as parameters.
      * Free of `@group/@binding` declarations so engines can wrap it. Stable
      * until `version` changes.
+     *
+     * Two rules let a host put several modules in one shader (two GI lights
+     * in one scene pass, two composites in one node graph; issue #108):
+     * - every module-scope name in it (functions, constants, structs) starts
+     *   with a prefix of the technique's own (`ddgi`, `rc`), the entry points
+     *   included, so two techniques' modules never declare the same name;
+     * - two modules of one technique with the same `version` publish the same
+     *   string, so a host with two platforms of that technique declares the
+     *   code once and calls it with each platform's resources.
      */
     readonly code: string;
+    /** The names of the entry points in {@link code}. A host calls these, never a fixed name. */
+    readonly entryPoints: ShadingEntryPoints;
     /** The resources each entry point takes after its own arguments, in order. */
     readonly parameters: readonly ShadingParameter[];
     /** Which optional entry points exist. */
@@ -118,7 +145,9 @@ export interface ShadingModule {
     /**
      * Declarations plus parameterless wrappers (`giIrradianceAt(p, n, v, uv)`,
      * `giDebugColorAt(p, n, view, uv)` and so on) for hosts that bind globals, written at the given group with
-     * bindings from 0. Uniforms become one uniform buffer the host fills from
+     * bindings from 0. The wrappers keep the contract's names in every
+     * technique, so a host's shader reads the same whichever module it
+     * includes; such a shader holds one module's globals. Uniforms become one uniform buffer the host fills from
      * {@link writeUniforms}.
      *
      * Self-contained: it starts with {@link code}, so a host includes this

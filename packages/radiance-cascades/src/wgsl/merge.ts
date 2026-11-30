@@ -13,7 +13,7 @@
 
 import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatch.ts';
 import { MIN_BIN_RAYS, MIN_FAR_WEIGHT } from '../merge-rule.ts';
-import { SPLIT_RC_BIN_SUMS_WGSL } from './deposits.ts';
+import { SPLIT_RC_BIN_SUMS_WGSL, splitRcReadBinSumsWgsl } from './deposits.ts';
 import { wgslFloat } from './math.ts';
 import { splitRcPassWgsl } from './probes.ts';
 
@@ -21,7 +21,8 @@ import { splitRcPassWgsl } from './probes.ts';
 export const MERGE_GROUP = { probes: 0, pass: 1, light: 2 } as const;
 
 /** Bindings of the group with the merge's own data. */
-export const MERGE_GROUP_BINDING = { binSums: 0, merged: 1 } as const;
+/** `binSumsHigh` is there only when the history is bound as two ranges (`BinSumsBinding` in `wgsl/deposits.ts`). */
+export const MERGE_GROUP_BINDING = { binSums: 0, merged: 1, binSumsHigh: 2 } as const;
 
 /** Bytes of a merged value: a `vec4f`, the light in rgb and 1 in w, or all 0 where nothing is known. */
 export const MERGED_BYTES = 16;
@@ -36,8 +37,13 @@ export const MERGED_FLOAT = { light: 0, known: 3 } as const;
  */
 export const MERGE_THREADS_PER_PROBE = 64;
 
-/** The merge pass. Needs the store's shader head (math, layout, probe storage in group 0) before it. */
-export const SPLIT_RC_MERGE_PASS_WGSL = /* wgsl */ `
+/**
+ * The merge pass. Needs the store's shader head (math, layout, probe storage in group 0) before it.
+ *
+ * @param cutBin Where the history's second range starts when it is bound as two, else null.
+ */
+export function splitRcMergePassWgsl(cutBin: number | null = null): string {
+    return /* wgsl */ `
 ${splitRcPassWgsl(MERGE_GROUP.pass)}
 ${SPLIT_RC_LINEAR_DISPATCH_WGSL}
 ${SPLIT_RC_BIN_SUMS_WGSL}
@@ -48,8 +54,7 @@ const MIN_BIN_RAYS = ${wgslFloat(MIN_BIN_RAYS)};
 // The least total weight the light from beyond is divided by (MIN_FAR_WEIGHT in merge-rule.ts).
 const MIN_FAR_WEIGHT = ${wgslFloat(MIN_FAR_WEIGHT)};
 
-// Each direction's history, as the deposit passes left it.
-@group(${MERGE_GROUP.light}) @binding(${MERGE_GROUP_BINDING.binSums}) var<storage, read> binSums: array<SplitRcBinSums>;
+${splitRcReadBinSumsWgsl({ group: MERGE_GROUP.light, binding: MERGE_GROUP_BINDING.binSums, highBinding: MERGE_GROUP_BINDING.binSumsHigh, cutBin })}
 // What every probe slot stores after the merge: light in rgb and 1 in w, or all 0 where nothing is
 // known. SPLIT_RC_MERGED_OFFSET and SPLIT_RC_MERGED_VALUES say where a cascade's values are.
 @group(${MERGE_GROUP.light}) @binding(${MERGE_GROUP_BINDING.merged}) var<storage, read_write> merged: array<vec4f>;
@@ -90,7 +95,7 @@ fn surroundingProbes(cascade: u32, cell: vec3i, level: i32) -> array<FarProbe, 8
 // The light of one direction of a probe, with 1 in w, or all 0 if the direction has no rays
 // (mergeDirection() in merge-rule.ts).
 fn mergeDirection(cascade: u32, slot: u32, bin: u32, far: ptr<function, array<FarProbe, 8>>) -> vec4f {
-    let sums = binSums[SPLIT_RC_BIN_OFFSET[cascade] + slot * SPLIT_RC_BINS[cascade] + bin];
+    let sums = binSumsOf(SPLIT_RC_BIN_OFFSET[cascade] + slot * SPLIT_RC_BINS[cascade] + bin);
     if (!(sums.rays >= MIN_BIN_RAYS)) {
         return vec4f(0.0);
     }
@@ -156,3 +161,4 @@ fn mergeCascade(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroup
     }
 }
 `;
+}
