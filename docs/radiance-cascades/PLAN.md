@@ -23,7 +23,7 @@ In this order (set 2026-11-30, after PRs [132](https://github.com/pmndrs/gi/pull
 3. **The first frame was wrong.** Done 2026-11-30: it was traced before the scene's ray-tracing trees were built, so every ray saw sky. The technique now waits for them; Sponza opens at 0.94 of its settled light where it opened at 6.4 times.
 4. **Bistro's foliage.** Done 2026-11-30, nothing to fix: against a path-traced answer Split RC is within 20% on the foliage, and DDGI is 1.4 to 3 times too bright there. It looks black because foliage is dark and the tone curve stretches the gap.
 5. **Skip a probe request the neighbouring pixel already made.** Small since the measurements of step 2: the whole probes pass is 0.19 ms of 7.2 on Sponza. After step 6. Larger and new from the same measurements: the passes that do not trace (history, merge, shading) take 2 to 3 ms whatever the rays, a third of the frame at the viewer's default.
-6. **Moving and added geometry.**
+6. **Moving and added geometry.** Measured 2026-11-30: after a lamp or door step the old light is still 5% of the step 280 to 300 frames later, because the second bounce feeds it back. The design to react to changes is below ("Reacting to scene changes"); it is being built behind a setting that is off.
 7. **Re-measure the three earlier choices.**
 8. **The rest of SRC.5d:** the Cycles accuracy page, the upscaler in the viewer, quality in motion.
 
@@ -44,7 +44,7 @@ One row for each piece of work. "Mac" means checked on the Apple M5 Pro's GPU. T
 | 2 | Storage buffers per stage | SRC.5e, SRC.5f | Counted by main's test: every stage binds 8 or fewer, but the fused kernel with the second bounce at 9, which falls back to separate passes on a device that allows 8. Where the history is bound as two ranges (the row below) the fused kernel binds one more, 9 and 10, and falls back the same way | Nothing for desktop. Dennis approved 9 (2026-11-29); the 10 is new with #62 and is never required. |
 | 2 | Other device limits: buffer sizes, memory on phones, packing radiance | none yet | The default settings run on a device with default limits: the 157 MiB history is one buffer bound as two ranges where a device binds less at once (#62, DECISIONS 2026-11-30). The rest is deferred to the low-end device work (Dennis, 2026-11-28) | Memory on phones, packing radiance, smaller pools, when that work starts. |
 | 2 | Upscaler: gallery controls, and what it buys | SRC.5a, SRC.5c | Built and measured, Mac | Quality in motion, and at ratios 1.5 and 3. |
-| 2 | Moving and added geometry | none yet | Not started | Measure how long stale light lasts, then use the platform's change events. |
+| 2 | Moving and added geometry | SRC.5g | Measured: 5% of a step's old light is left after 280 to 300 frames with the bounce on (100 with it off). Designed ("Reacting to scene changes") | Build it behind a setting, measure the curves again, then Dennis picks the default. |
 | 2 | Re-measure the three earlier "kept" choices | none yet | Not started | Rays per block, plain running average, forgetting unseen directions. |
 | 3 | A better irradiance map | SRC.6a | Studied on the CPU | Two open questions before a GPU build (below). |
 | 3 | Rough reflections by a cone lookup | SRC.6b | Studied on the CPU | A GPU build, and a source for light nearer than the first cascade. |
@@ -99,6 +99,28 @@ The solver (`SplitRadianceCascades`) stays as it is. A technique wraps it, and t
 - **Counters without a readback.** The contract forbids reading back in a frame, so `counters` holds what is known on the CPU (rays a frame, each cascade's capacity, the screen size) and the technique keeps the solver's async `readStats()` for tools.
 
 Done when: a new engine-free page `rc-split-technique` (after `radiance-cache-probes`' set-up) runs the technique on the platform and passes `rc-split-solver`'s scenes with that page's limits (the box that glows the same everywhere, the open sky, the half-covered sky), with normals both ways and depth both ways; its shading module returns the texture's value; the gallery still passes its pages on the shared position pass; and the one-kernel trace is timed against the four-pass one. The viewer, Sponza and Bistro, and the Cycles accuracy page are the step after (SRC.5d).
+
+### Reacting to scene changes: the design (SRC.5g)
+
+**What was measured** (`viewer-split-rc-response`, 2026-11-30, M5 Pro, the viewer's defaults; PROGRESS has the table). A lamp jumps out of two-room's lit room; a door shuts on closed-door's lamp. Share of the step still to go:
+
+| Frames after the step | 8 | 32 | 100 | 300 |
+| --- | --- | --- | --- | --- |
+| The history's decay alone, 0.97 a frame | 0.78 | 0.38 | 0.05 | 0.00 |
+| Lamp step, bounce off | 0.79 | 0.39 | 0.06 | 0.00 |
+| Lamp step, bounce on | 0.92 | 0.72 | 0.36 | 0.05 |
+| Door shuts, bounce on | 0.64 | 0.50 | 0.24 | 0.03 |
+
+With the bounce off the old light fades exactly as the decay says, at any ray count. With it on, each frame's bounce reads the frame before, so old light is fed back: where bounces multiply the light by 2.8 (two-room) it fades at 0.99 a frame, not 0.97, and takes 5 seconds at 60 frames a second to get within 5%. The ray stride is not the cause (0.989 a frame at one ray a pixel, 0.990 at one per 4 × 4, 0.991 at one per 8 × 8).
+
+**The design.** Split RC forgets nothing on a change today. The platform already says where the scene changed: each frame's `SceneChanges` holds boxes for moved, added and removed objects and for lights that changed (a light's box is what it reaches), and `ChangeEventTracker` (`@pmndrs/gi-core`, used by the radiance cache) turns them into events that fire once at a change's start, every 8 frames while it goes on, and once when it stops.
+
+- **The technique** feeds the tracker in `encode`, where the platform hands over the changes (the screen stage gets none), and gives the frame's armed events to the solver in `encodeScreen`.
+- **The solver** puts the events' boxes in its frame constants, the uniform every pass already binds: up to 8 boxes and a flag for a change with no bounds (the sun, the sky). More than 8 are merged by the tracker. No buffer and no binding is added.
+- **The ageing pass**, which already visits every direction of every probe each frame, does the forgetting. In a frame with armed events, a direction whose span (from its probe, along its direction's cone, over its cascade's interval) crosses a box has its sums scaled down so they hold at most `keptRays` rays. New rays then outweigh the old at once, instead of being one among thirty. The second bounce's probes are probes like the others, so the fed-back light is shortened the same way.
+- **What it does not catch:** a surface whose light changed because something moved elsewhere (a shadow that falls far from the object's box). Those directions fade at the old rate. Lights are covered, since a light's box is its reach.
+- **Settings:** `changeResponse` (off by default, DECISIONS 2026-11-30: history changes stay behind a setting until Dennis picks) and `keptRays` (1 to start; measured at 0, 1 and 2).
+- **Checks:** the rule on the CPU (`history.ts`) with unit tests; `rc-split-deposit` compares the GPU's ageing with it for boxes that cross, miss and contain a probe's directions; `viewer-split-rc-response` gives the curves with the setting off and on; a still scene's light and flicker must not change with it on (`viewer-split-rc-budget`), since without events the pass does what it does today.
 
 ### One kernel for trace and deposit: the design (SRC.5e)
 

@@ -25,6 +25,22 @@ Rules:
 
 
 
+
+## 2026-11-30 · SRC.5g · how long stale light lasts after a step, and the design to react · lead (main session, Fable 5.2), page by an implementer agent
+Did: measured Split RC's response to a step in the viewer: new manual page `tools/gpu/pages/viewer-split-rc-response` (an implementer agent) settles a scene for 600 frames, plays one jump of a step motion (a lamp, a door, a cabinet), reads the irradiance for 300 frames and settles again; it reports the share of the step still to go, over the whole picture and over the tenth of the pixels that changed most. The lead then ran the lamp step at other ray strides and with the bounce off to find the cause, and wrote the design to react to changes into the plan ("Reacting to scene changes", task SRC.5g). No solver change yet.
+Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): the page passes on two-room (both lamp jumps), closed-door (both door jumps) and furnished-room (the cabinet): no device or logged error. Typecheck and lint are clean for it.
+Not verified: Windows. DDGI is not in the comparison: its `readRegionMean` gives albedo times light over every pixel, not irradiance, so the same value cannot be read without new code in DDGI. The cabinet's step is too small to time from its view (0.5% of the picture; in the changed region pixels that brightened and darkened cancel).
+Numbers (viewer defaults: one ray per 4 × 4 pixels, bounce on, 1280 × 720; share of the step still to go, whole picture / changed region):
+| Frames after the step | 1 | 8 | 32 | 100 | 200 | 300 |
+|---|---|---|---|---|---|---|
+| Decay alone, 0.97 a frame | 0.97 | 0.78 | 0.38 | 0.05 | 0.00 | 0.00 |
+| Lamp leaves the room (two-room) | 0.99 / 0.99 | 0.92 / 0.91 | 0.72 / 0.68 | 0.36 / 0.31 | 0.13 / 0.11 | 0.05 / 0.04 |
+| Lamp comes back | 0.99 / 0.99 | 0.92 / 0.91 | 0.72 / 0.68 | 0.36 / 0.31 | 0.13 / 0.11 | 0.05 / 0.04 |
+| Door shuts (closed-door) | 0.69 / 0.26 | 0.64 / 0.24 | 0.50 / 0.17 | 0.24 / 0.07 | 0.09 / 0.02 | 0.03 / 0.01 |
+| Door opens | 0.86 / 0.65 | 0.75 / 0.46 | 0.57 / 0.28 | 0.29 / 0.12 | 0.11 / 0.04 | 0.04 / 0.01 |
+The lamp step again, whole picture: bounce off, one ray a pixel 0.970 / 0.784 / 0.379 / 0.049 / - / 0.001 (the decay to three digits); bounce off, one per 4 × 4: 0.972 / 0.792 / 0.393 / 0.058 / - / 0.003; bounce on, one a pixel: 0.989 / 0.917 / 0.708 / 0.346 / - / 0.046; bounce on, one per 8 × 8: 0.992 / 0.934 / 0.759 / 0.417 / - / 0.076. **So it is the second bounce, not the ray count:** each frame's bounce reads the frame before, and where bounces multiply the light by 2.8 the old light fades at 0.99 a frame. With the door, the door's own surface gets new probes at once (the region does 74% of its step in the first frame) and the rest fades at the same slow rate. With the door shut the dark room reads exactly 0: no leak.
+Next: build SRC.5g behind its setting, then the curves again.
+
 ## 2026-11-30 · SRC.5d · Bistro's dark foliage: Split RC is near a path-traced answer there, DDGI is too bright · an implementer agent, its reference read by the lead
 Did: measured why trees, hedge and planters on Bistro's street look black with Split RC where DDGI lights them. No fault found in Split RC, and nothing changed in it. Against a path-traced answer at the same pixels Split RC is within 20% on every foliage material, and DDGI is 1.4 to 3 times too bright: its probes are 4 m apart and do not see leaves blocking the sky (a known DDGI miss, DECISIONS 2026-11-09). Foliage reflects little, and the tone curve's dark end turns a 2 to 3 times gap in light into 7 to 10 times in the displayed value, hence "black". The reference is a small path tracer the agent wrote over the platform's own tracer and hit shading (6 bounces, two-sided, 256 paths at up to 200 pixels a material); the lead read its shader: cosine-weighted directions, sky on a miss, the lights' light at each hit, carried on by the bounce albedo. It shares the platform's view of the scene, so it cannot show a fault they have in common.
 Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock; viewer code, 1280 × 720, first bookmark, one ray per 4 × 4 pixels, after 120 frames): the table below. Each ray's pixel was matched to its triangle on the CPU (2 of 55,904 unmatched).
