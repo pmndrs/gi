@@ -24,6 +24,23 @@ Rules:
 
 
 
+
+## 2026-11-30 · SRC.5d (#140) · Split RC under the upscaler in the viewer · an implementer agent, reviewed and run on the big scenes by the lead
+Did: the viewer's Split RC technique takes the upscaler's presets (`apps/viewer/src/techniques/split-rc-technique.ts`, `supportsUpscale`). The scene pass is drawn at the upscaler's render size, so the screen stage, the solver's whole frame and the composite run at that size, and `upscale()` rebuilds the picture. Two things a screen technique needs beyond that, both written up in the file's header for the radiance cache to follow: the upscaler's jitter reaches the platform through `ThreeGI.jitter` (the unjittered projection plus the offset, so positions rebuilt from depth land where the depth was drawn), and the GI frame runs inside the render graph, just ahead of the screen stage, because the upscaler puts its jitter on the camera only when the pipeline starts. Nothing is reset when the render size changes: the probes are in world space. GI off is upscaled the same way, so a wipe compares like with like. New manual page `viewer-split-rc-upscale`.
+Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): typecheck, lint, the unit tests of the viewer, `packages/three` and `packages/radiance-cascades`; `viewer-split-rc`, `viewer-baselines` and the new page pass on Cornell and two-room (agent) and the new page on Sponza and Bistro's interior (lead): no device or logged error, the irradiance at the render size and back at the canvas's size with the upscaler off, a jitter that is set and changes every frame, and world positions that project back to their pixel centres within 0.0001 pixel (the check fails above 0.02). Three wrong wirings fail the positions check: the jitter's sign flipped (0.83 pixel off), the jitter left out (0.42), the GI frame run before the pipeline (0.77).
+Not verified: Windows. A wipe of two upscaled techniques (only one upscaler a pipeline can jitter; the second should run unjittered, untested). The `native-aa` preset. Nothing in motion: the pictures compared are still views.
+Numbers (1280 × 720, one ray per 4 × 4 render pixels, bounce on; GPU ms of Split RC's passes / the picture against native in display values of 255, 32-frame averages; native's own frame-to-frame floor in the last column):
+| Scene | Native | Quality, 853 × 480 | Balanced, 752 × 423 | Performance, 640 × 360 | Floor |
+|---|---|---|---|---|---|
+| Rays a frame | 115,200 | 51,360 | 39,856 | 28,800 | |
+| Sponza | 6.79 | 4.09 / 1.52 | 3.65 / 1.74 | 3.13 / 2.02 | 0.05 |
+| Bistro interior | 13.12 | 7.12 / 2.94 | 5.78 / 3.42 | 5.00 / 3.88 | 0.14 |
+| Cornell | | 0.72 | 0.83 | 0.90 | 0.27 |
+| Two-room | | 1.32 | 1.58 | 1.69 | 0.52 |
+The picture's difference is the whole picture's, textures and edges included, not the light's alone. Cornell's and two-room's times swung with the GPU's clock between runs and are left out.
+Found in other packages, not changed: the three adapter hands the platform three's matrix arrays themselves, so a GI frame run before the pipeline reads this frame's jittered projection by accident while its jitter says none; three's `velocity` node is shared, and each upscaler pins it to its own unjittered matrix once (a guess: with two upscalers on one camera the motion could go stale after a resize).
+Next: #141, quality in motion, now that the upscaler is in. The ray stride under the upscaler (DECISIONS 2026-11-30 said it should follow the render size): at Performance one ray per 4 × 4 render pixels is 28,800 rays, a quarter of native's.
+
 ## 2026-11-30 · SRC.5g (#144) · the change response on Bistro's interior and Sponza · lead (main session, Fable 5.2)
 Did: ran a lamp's step on the two big scenes with the change response off and on (one ray kept). No code change. The numbers are also on the issue.
 Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock, load average 3 to 4): `viewer-split-rc-response` passes on both, off and on.

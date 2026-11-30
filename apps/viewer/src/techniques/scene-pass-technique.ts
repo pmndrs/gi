@@ -15,7 +15,8 @@ import { applyViewLayers, type GiMode } from '../scene/layers';
 import type { GiTechnique, TechniqueContext, TechniqueId, UpscaleQuality, UpscaleSettings } from './types';
 import { copyViewerCamera, createViewCamera } from './view-camera';
 
-const UPSCALER_QUALITY: Record<UpscaleQuality, QualityMode> = {
+/** The viewer's upscaler presets as `@pmndrs/upscaler` names them (Split RC's technique uses them too). */
+export const UPSCALER_QUALITY: Record<UpscaleQuality, QualityMode> = {
     'native-aa': QualityMode.NativeAA,
     quality: QualityMode.Quality,
     balanced: QualityMode.Balanced,
