@@ -246,35 +246,17 @@ describe('mesh trees from the GPU, tinybvh only as the fallback (T2.12, #26)', (
         rays.dispose();
     });
 
-    it("places every big mesh's GPU tree when the trees outgrow the starting buffers, keeping the hits", async () => {
+    it("places every big mesh's GPU tree when the trees outgrow the starting buffers, with no node headroom, keeping the hits", async () => {
         // Meshes big enough that their trees outgrow the starting buffer several times over.
         const setup = await setUp({ cells: 48 });
         await gpuTreesIn(setup);
         expect(setup.rays.meshTreeCounts).toMatchObject({ onGpuTrees: 3, onTinybvhTrees: 0, waitingForFirstTree: 0 });
         const memory = setup.rays.memory;
         expect(memory.nodesInUse).toBeGreaterThan(0);
-        expect(memory.nodes).toBeGreaterThanOrEqual(memory.nodesInUse);
+        // No headroom: the GPU's trees are final, so no swap needs room (#26).
+        expect(memory.nodes).toBe(memory.nodesInUse);
         expect(hitsDown(setup.rays, 3).filter((hit) => hit === '-1')).toHaveLength(0);
         setup.rays.dispose();
-    });
-
-    // Known gap since step D (DECISIONS 2026-11-30): @pmndrs/bvh's SceneTrees grows the node buffer with
-    // an eighth of headroom whenever GPU trees make it grow, refine: false or not (its GPU_TREE_NODE_HEADROOM,
-    // there for tinybvh's swaps, which gi doesn't make). gi's rule since #26 is no headroom; this stays
-    // an expected failure until the package leaves the headroom out under refine: false (a bvh fix is coming).
-    // Only the size assertion may fail: a setup that breaks returns without throwing, so it.fails reports it.
-    it.fails('sizes the node buffer by what fits when GPU trees make it jump, with no headroom', async () => {
-        let setup: Awaited<ReturnType<typeof setUp>>;
-        try {
-            setup = await setUp({ cells: 48 });
-            await gpuTreesIn(setup);
-        } catch {
-            return;
-        }
-        if (setup.rays.meshTreeCounts.onGpuTrees !== 3) return;
-        const memory = setup.rays.memory;
-        setup.rays.dispose();
-        expect(memory.nodes).toBe(memory.nodesInUse);
     });
 
     it('falls back to tinybvh for a GPU tree the builder refuses, and for trees deeper than gpuMaxDepth', async () => {

@@ -27,10 +27,10 @@
  * twice makes one climb wait for a box no thread writes, so it gives up; the
  * repair pass must still leave exactly the CPU refit's boxes.
  *
- * The platform runs with `gpuTiming`, so the refit's stats are read back
- * (since step D the top level is `@pmndrs/bvh`'s `SceneTrees`, which warns
- * through the platform when a climb gave up), and the refit pass must show in
- * `stats.passes` and its refit count in `stats.counters`.
+ * The platform runs with `gpuTiming`, so the refit's stats are read back:
+ * climbs that gave up are counted (and reported here), and the refit pass
+ * must show in `stats.passes` and its counters in `stats.counters`, with a
+ * refit quality reported (`rays.topLevelRelativeCost`).
  *
  * Since step D this page checks gi's instance source: the top level's gather
  * reads every instance from the scene copy's own table (ray-queries.ts,
@@ -280,6 +280,10 @@ async function runSequence(device: GPUDevice, plan: SequencePlan, expectedPath: 
             result.counters = counters ?? null;
             if (!counters) result.failures.push(`${label}: no "platform top level" counters in stats.counters`);
             else if (counters['refit passes'] < plan.frames) result.failures.push(`${label}: only ${counters['refit passes']} refits for ${plan.frames} moving frames`);
+            if (counters && counters['refit reads that gave up (diagnostics)'] > 0) {
+                log(`${label}: ${counters['refit reads that gave up (diagnostics)']} refit reads gave up and were repaired`);
+            }
+            if (!((platform.rays.topLevelRelativeCost ?? 0) > 0)) result.failures.push(`${label}: no refit quality was reported`);
             if (device.features.has('timestamp-query') && !platform.stats.passes.some((pass) => pass.name === REFIT_PASS)) {
                 result.failures.push(`${label}: the refit pass is missing from stats.passes`);
             }

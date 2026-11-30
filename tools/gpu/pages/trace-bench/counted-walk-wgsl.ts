@@ -103,7 +103,7 @@ export interface BenchWalkOptions {
 /** The child-order condition: true sends the walk into the left child first. */
 function leftFirstCondition(kind: 'closest' | 'any', tieBreak: TieBreak): string {
     if (kind === 'any') return 'leftEntry > rightEntry';
-    if (tieBreak === 'none') return 'leftEntry < rightEntry || leftEntry == ray.tMin';
+    if (tieBreak === 'none') return 'leftEntry < rightEntry || leftEntry == boxNearest';
     const tie =
         tieBreak === 'direction'
             ? 'dot(node.rightMin + node.rightMax - node.leftMin - node.leftMax, 1.0 / setup.inverseDirection) >= 0.0'
@@ -134,9 +134,11 @@ export function benchWalkWgsl(options: BenchWalkOptions): string {
     const farDeclaration = closest
         ? `var instanceRecord = 0u;
     var farthest = ray.tMax;
-    var boxFarthest = ray.tMax * BVH_RAY_TMAX_PADDING;`
+    var boxFarthest = ray.tMax * BVH_RAY_TMAX_PADDING;
+    let boxNearest = ray.tMin - abs(ray.tMin) * BVH_RAY_TMIN_PADDING;`
         : `let farthest = ray.tMax;
-    let boxFarthest = ray.tMax * BVH_RAY_TMAX_PADDING;`;
+    let boxFarthest = ray.tMax * BVH_RAY_TMAX_PADDING;
+    let boxNearest = ray.tMin - abs(ray.tMin) * BVH_RAY_TMIN_PADDING;`;
     const onTriangleHit = closest
         ? `${count(`if (counts.hitsAccepted == 0u) {
                     counts.stepsBeforeFirstHit = counts.steps;
@@ -204,17 +206,17 @@ fn ${name}(${parameters}) -> ${returnType} {
                 ${count('counts.topLevelNodes += 1u;')}
             }
 
-            let leftEntry = bvhBoxEntry(node.leftMin, node.leftMax, setup, ray.tMin, boxFarthest);
+            let leftEntry = bvhBoxEntry(node.leftMin, node.leftMax, setup, boxNearest, boxFarthest);
             var rightEntry = BVH_BOX_MISS;
             if (node.rightIndex != BVH_EMPTY_CHILD) {
-                rightEntry = bvhBoxEntry(node.rightMin, node.rightMax, setup, ray.tMin, boxFarthest);
+                rightEntry = bvhBoxEntry(node.rightMin, node.rightMax, setup, boxNearest, boxFarthest);
             }
             let leftReference = bvhMakeReference(node.leftIndex, node.leftCount);
             let rightReference = bvhMakeReference(node.rightIndex, node.rightCount);
             let hitLeft = leftEntry < BVH_BOX_MISS;
             let hitRight = rightEntry < BVH_BOX_MISS;
             ${count(`// A box entered at tMin is one the ray starts inside.
-            counts.originBoxes += select(0u, 1u, hitLeft && leftEntry <= ray.tMin) + select(0u, 1u, hitRight && rightEntry <= ray.tMin);`)}
+            counts.originBoxes += select(0u, 1u, hitLeft && leftEntry <= boxNearest) + select(0u, 1u, hitRight && rightEntry <= boxNearest);`)}
 
             if (hitLeft && hitRight) {
                 if (${leftFirstCondition(kind, tieBreak)}) {

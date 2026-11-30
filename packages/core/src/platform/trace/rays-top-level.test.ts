@@ -17,7 +17,7 @@ import { PlatformKernelBuilder } from '../kernel-builder.ts';
 import { DROPPED_PASS, TimestampRing } from '../timing/timestamp-ring.ts';
 import { PlatformScene } from '../scene/platform-scene.ts';
 import { createFakeGpu, type FakeBuffer, type FakeGpu } from '../scene/testing/fake-gpu.ts';
-import { TOP_HEADER_WORD } from './layout.ts';
+import { INSTANCE_RECORD_WORDS, TOP_HEADER_WORD, TOP_LEVEL_HEADER_WORDS } from './layout.ts';
 import { INSTANCE_SOURCE_WGSL, MESH_REFIT_PASS, PlatformRayQueries, TOP_LEVEL_REFIT_PASS, type RayQueriesTimer } from './ray-queries.ts';
 
 /** The fake GPU plus what the tracer's top level needs: layouts, features, compute passes and a mappable buffer. */
@@ -117,21 +117,21 @@ describe('the rays backend’s top level', () => {
         await rays.whenBuilt();
         frame();
         expect(rays.building).toBe(false);
+        expect(rays.topLevelCounters?.['shapes built']).toBe(1);
         expect(rays.topLevelInstanceCount).toBe(2);
         const header = topLevelHeader(rays);
         expect(header[TOP_HEADER_WORD.instanceCount]).toBe(2);
         expect(header[TOP_HEADER_WORD.nodeCount]).toBe(1);
 
-        // Moving: one refit pass, no new shape (no snapshot for it).
+        // Moving: one refit pass, no new shape.
         const passesBefore = gpu.compute.passes;
         const refitsBefore = rays.topLevelCounters?.['refit passes'] ?? 0;
-        const snapshotsBefore = rays.topLevelCounters?.['snapshots (shape builds and quality checks)'] ?? 0;
         scene.setTransform(first, translation(-2));
         frame();
         expect(gpu.compute.passes).toBe(passesBefore + 1);
         expect(rays.topLevelCounters?.['refit passes']).toBe(refitsBefore + 1);
         expect(rays.building).toBe(false);
-        expect(rays.topLevelCounters?.['snapshots (shape builds and quality checks)']).toBeLessThanOrEqual(snapshotsBefore + 1);
+        expect(rays.topLevelCounters?.['shapes built']).toBe(1);
 
         // Hiding and showing: refits only, since the shape keeps hidden instances.
         scene.setVisible(first, false);
@@ -146,6 +146,7 @@ describe('the rays backend’s top level', () => {
         expect(rays.building).toBe(true);
         await rays.whenBuilt();
         frame();
+        expect(rays.topLevelCounters?.['shapes built']).toBe(2);
         expect(rays.topLevelInstanceCount).toBe(3);
         expect(topLevelHeader(rays)[TOP_HEADER_WORD.instanceCount]).toBe(3);
 
@@ -211,7 +212,7 @@ describe('the rays backend’s top level', () => {
         rays.dispose();
     });
 
-    it('warns once, through the platform, about refits that gave up, however often the stats say so', async () => {
+    it('warns once about refits that gave up, however often the stats say so, and counts every one', async () => {
         const gpu = createGpu(['subgroups']);
         // Every stats readback reports 3 reads that gave up and one repair.
         const device = gpu.device as unknown as Record<string, unknown>;
@@ -241,8 +242,72 @@ describe('the rays backend’s top level', () => {
             frame();
             await Promise.resolve();
         }
-        // The count itself is the package's own (SceneTrees doesn't expose its top level's counters).
         expect(warnings).toEqual([expect.stringMatching(/gave up/)]);
+        expect(rays.topLevelCounters?.['refit reads that gave up (diagnostics)']).toBeGreaterThan(3);
+        expect(rays.topLevelCounters?.['refit repairs (diagnostics)']).toBeGreaterThan(1);
+        rays.dispose();
+    });
+
+    it("gives a shape built while a reshaped mesh's new tree is still coming the new geometry's bigger box", async () => {
+        const { scene, rays, frame } = await setUp(['subgroups']);
+        const material = scene.createMaterial({});
+        const at = (x: number) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1];
+        const mesh = scene.createMesh(cube());
+        scene.createInstance({ mesh, materials: [material], transform: at(0) });
+        frame();
+        await rays.whenBuilt();
+        frame();
+        // The mesh becomes four times as tall, and an instance comes in the same frame, so a new shape is asked
+        // for before the reshaped mesh's tree can be placed: its box must already cover the new geometry.
+        const tall = cube();
+        for (let at1 = 1; at1 < tall.positions.length; at1 += 3) tall.positions[at1] *= 4;
+        scene.updateMesh(mesh, tall);
+        scene.createInstance({ mesh: scene.createMesh(cube()), materials: [material], transform: at(10) });
+        frame();
+        await rays.whenBuilt();
+        frame();
+        expect(rays.topLevelInstanceCount).toBe(2);
+        // The fake device runs no refit, so the top-level nodes are the shape as built: its root covers y = 4.
+        const buffer = (rays.module.resources()[2] as GPUBufferBinding).buffer as unknown as FakeBuffer;
+        const words = new Uint32Array(buffer.bytes.buffer);
+        const floats = new Float32Array(buffer.bytes.buffer);
+        const root = TOP_LEVEL_HEADER_WORDS + words[TOP_HEADER_WORD.instanceCount] * INSTANCE_RECORD_WORDS;
+        // Child slot boxes: (min.xyz, index, max.xyz, count) per side, eight words each (layout.ts NODE_WORD).
+        const maxY = Math.max(floats[root + 5], floats[root + 8 + 5]);
+        expect(maxY).toBeGreaterThanOrEqual(4);
+        rays.dispose();
+    });
+
+    it('marks a removed mesh absent in the mesh table even when placing another tree fails that frame', async () => {
+        // Room for small trees, but not for 48-byte triangle records of the big mesh.
+        const { gpu, scene, rays, frame } = await setUp(['subgroups'], { limits: { maxStorageBufferBindingSize: 400_000 } });
+        const material = scene.createMaterial({});
+        const small = scene.createMesh(cube());
+        const instance = scene.createInstance({ mesh: small, materials: [material], transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] });
+        frame();
+        await rays.whenBuilt();
+        frame();
+        const meshTable = gpu.buffers.filter((buffer) => buffer.label.includes('top level mesh table') && !buffer.destroyed).at(-1);
+        const smallSlot = scene.meshSlot(small);
+        const rootWord = (table: FakeBuffer) => new Uint32Array(table.bytes.buffer)[smallSlot * 8 + 3];
+        if (!meshTable) throw new Error('no mesh table');
+        expect(rootWord(meshTable)).not.toBe(0xffffffff);
+
+        // A big mesh whose tree can't be placed, uploaded and built first...
+        const triangles = 9000;
+        const positions = new Float32Array(triangles * 9).map((_, index) => (index % 97) / 10);
+        const big = scene.createMesh({ positions, indices: Uint32Array.from({ length: triangles * 3 }, (_, index) => index) });
+        scene.createInstance({ mesh: big, materials: [material], transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1] });
+        frame();
+        await rays.whenBuilt();
+        // ...then, in the frame where placing it fails, the small mesh goes away. The trees bring the top level
+        // up to date on the trees that are placed, then throw (a GILimitError through the backend).
+        scene.destroyInstance(instance);
+        scene.destroyMesh(small);
+        expect(() => frame()).toThrow(GILimitError);
+        const tableAfter = gpu.buffers.filter((buffer) => buffer.label.includes('top level mesh table') && !buffer.destroyed).at(-1);
+        if (!tableAfter) throw new Error('no mesh table');
+        expect(rootWord(tableAfter)).toBe(0xffffffff);
         rays.dispose();
     });
 });

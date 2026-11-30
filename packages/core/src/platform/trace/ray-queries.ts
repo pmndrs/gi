@@ -263,10 +263,6 @@ export class PlatformRayQueries implements RayQueries {
     private readonly walkFrameUniform: GPUBuffer;
     private walkFrame = 0;
 
-    /** For `stats.counters` (SceneTrees doesn't expose its top level's counters): refit passes recorded, shape snapshots taken, and the last one's time. */
-    private topLevelRefits = 0;
-    private snapshots = 0;
-    private lastSnapshotMs = 0;
 
     private closestKernel: ComputeKernel | null = null;
     private anyKernel: ComputeKernel | null = null;
@@ -392,21 +388,29 @@ export class PlatformRayQueries implements RayQueries {
         return this.trees?.topLevelInstanceCount ?? 0;
     }
 
-    /**
-     * The GPU top level's counters in plain words, for `stats.counters`; null on the CPU path.
-     * `SceneTrees` keeps its top level's own counters to itself for now, so the keys only it
-     * knows (shapes built, quality checks and rebuilds, the worker's build time, the
-     * diagnostics' give-ups and repairs) are left out until the package exposes them, rather
-     * than read 0 (PROGRESS 2026-11-30, "Owed when bvh ships the follow-ups"). The refit
-     * passes and the snapshots are counted here.
-     */
+    /** The GPU top level's counters in plain words, for `stats.counters`; null on the CPU path. */
     get topLevelCounters(): Readonly<Record<string, number>> | null {
+        const counters = this.trees?.topLevelCounters;
         if (this.topLevelPath !== 'gpu-refit') return null;
         return {
-            'refit passes': this.topLevelRefits,
-            'last snapshot ms (main thread)': this.lastSnapshotMs,
-            'snapshots (shape builds and quality checks)': this.snapshots,
+            'refit passes': counters?.refits ?? 0,
+            'shapes built': counters?.shapesBuilt ?? 0,
+            'quality checks': counters?.qualityChecks ?? 0,
+            'quality rebuilds': counters?.qualityRebuilds ?? 0,
+            'last shape build ms (worker)': counters?.lastBuildMs ?? 0,
+            'last snapshot ms (main thread)': counters?.lastSnapshotMs ?? 0,
+            'refit reads that gave up (diagnostics)': counters?.refitGaveUp ?? 0,
+            'refit repairs (diagnostics)': counters?.refitRepairs ?? 0,
         };
+    }
+
+    /**
+     * The GPU top level's relative SAH cost as last measured (a quality check, or the
+     * diagnostics' readback), for tools; 0 before any; null on the CPU path.
+     */
+    get topLevelRelativeCost(): number | null {
+        if (this.topLevelPath !== 'gpu-refit') return null;
+        return this.trees?.topLevelCounters?.latestRelativeCost ?? 0;
     }
 
     get memoryBytes(): number {
@@ -612,11 +616,13 @@ export class PlatformRayQueries implements RayQueries {
             throw limitError(refused[0] ?? error, this.device);
         } finally {
             // The later reservation first, so both come off the end of the frame's passes when neither ran.
+            // An update that throws has recorded the rest of its frame first (the package's rule), but
+            // says nothing of which passes: both are given back, so a frame that fails never reports a
+            // pass that didn't run (one that did goes untimed).
             if (topLevelWrites && !recorded.topLevelPass) timer?.dropPass(topLevelWrites);
             if (meshRefitWrites && !recorded.meshRefitPass) timer?.dropPass(meshRefitWrites);
             this.lastVertexBuffer = this.scene.vertexStorage;
         }
-        if (recorded.topLevelPass) this.topLevelRefits++;
         // Flags asked for by material changes alone (no tree placed this update): after every write, before anything traces.
         this.encodeTriangleFlags(encoder, trees.buffers.triangles);
         if (refused.length > 0) throw limitError(refused[0], this.device);
@@ -784,12 +790,9 @@ export class PlatformRayQueries implements RayQueries {
      * transforms are worked out from the transform by the trees.
      */
     private instanceSnapshot(): GpuTopLevelInstanceSnapshot {
-        const start = performance.now();
         const packed = this.scene.packGiInstances();
         const flags = new Uint32Array(packed.slots.length);
         for (let index = 0; index < flags.length; index++) flags[index] = (SNAPSHOT_CONTRIBUTES | (packed.visible[index] ? RECORD_FLAG.visible : 0)) >>> 0;
-        this.snapshots++;
-        this.lastSnapshotMs = performance.now() - start;
         // A hit's instance is the scene copy's slot.
         return { slots: packed.slots, meshSlots: packed.meshSlots, objectToWorld: packed.objectToWorld, flags, instanceIndices: packed.slots };
     }
