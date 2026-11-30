@@ -1,0 +1,5 @@
+{
+    "description": "SRC.5d: Split RC in the viewer under @pmndrs/upscaler (ViewerCore, technique split-rc, the viewer's presets) on cornell-box and two-room at their first bookmark, 1280x720: no device, logged or ordering error from the first frame on; the irradiance is the upscaler's render size, not the canvas's; the jitter reaching the technique (FrameCamera.jitter) is non-zero and changes frame to frame; Split RC's world positions, projected with the camera's jittered projection of their frame, land on their pixels' centres (within 0.02 render pixels on average, where leaving the jitter out would miss by its size); GI on, GI only and GI off draw; turning the upscaler off brings the irradiance back to the canvas size. Records, not judged: the upscaled picture averaged over 32 frames against the native one (mean absolute difference in display values, with native against itself as the noise floor), each pass's GPU time and the rays a frame, native and at each preset. VITE_SPLIT_RC_UPSCALE_SCENES picks scenes, VITE_SPLIT_RC_UPSCALE_PRESETS the presets (default quality,balanced,performance).",
+    "timeoutMs": 1800000,
+    "manual": true
+}

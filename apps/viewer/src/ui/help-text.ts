@@ -66,7 +66,7 @@ export const HELP = {
     compareReference:
         'Split the screen: DDGI on the left, the path-traced Cycles picture of this camera view on the right, at the same exposure and tone mapping. The camera moves to the exact spot, field of view and picture shape the reference was rendered with (dark bars fill the rest of the window), so the two sides line up; move the camera and they no longer do. Its materials are plain matte, so shiny spots differ a little.',
     upscaleToggle:
-        'Draws the picture at a lower resolution and rebuilds it to full size with @pmndrs/upscaler, which saves GPU time. Works with No GI and the light probe grid; VXGI has its own anti-aliasing, so this is switched off while VXGI is on screen.',
+        'Draws the picture at a lower resolution and rebuilds it to full size with @pmndrs/upscaler, which saves GPU time. Works with No GI, DDGI, the light probe grid and split radiance cascades (whose GI is then worked out for the smaller picture too, so it traces fewer rays); the radiance cache is not upscaled yet. VXGI has its own anti-aliasing, so this is switched off while VXGI is on screen.',
     upscaleQuality: 'How much smaller the picture is drawn. Quality is a little smaller and looks nearly sharp; Ultra performance is much smaller and softer.',
     statsToggle:
         "Shows the frame time, the GPU time of one frame, and what DDGI is doing (probes updated, its GPU time, memory, the adapter's CPU time). 'What the stats mean', just below, explains each line. GPU times need a GPU that supports timestamps.",

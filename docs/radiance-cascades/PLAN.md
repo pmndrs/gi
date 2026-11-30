@@ -2,7 +2,7 @@
 
 ## Where we are (2026-11-30)
 
-**In short:** phase 1 is built and checked on the Mac. Phase 2 is under way: Split RC runs on the GI platform as a technique, has its own package, and is on main since [PR 123](https://github.com/pmndrs/gi/pull/123) merged on 2026-11-29. Phase 3 has two CPU studies and nothing on the GPU yet. Nothing from the rebuild has run on Windows.
+**In short:** phase 1 is built and checked on the Mac. Phase 2 is under way: Split RC runs on the GI platform as a technique, has its own package, and is on main since [PR 123](https://github.com/pmndrs/gi/pull/123) merged on 2026-11-29; six more steps landed with [PR 137](https://github.com/pmndrs/gi/pull/137) on 2026-11-30. Phase 3 has two CPU studies and nothing on the GPU yet. Nothing from the rebuild has run on Windows.
 
 How we got here: the first native solver passed its five original phases, but the [audit](divergence.md) found it was not the paper's algorithm: a dense 0.5 m grid with three levels, with twelve of sixteen parts differing from the paper for no recorded reason. Dennis's call (DECISIONS 2026-11-27): rebuild it the paper's way first, then adapt it to our system, then improve on it. The rebuilt solver is in `packages/radiance-cascades/src/`, and the dense one was removed in step 1.9. Its code, its pages and the polished scenes' reflections are in the repository's history, last at commit `c1ce9b7`.
 
@@ -13,6 +13,16 @@ Three phases. A phase is done when its checks pass on a real GPU and the reviewe
 | 1. The paper's structure (SRC.4) | Probes, cascades, directions, rays, merge and shading as the paper and Chandra have them. Memory and speed are recorded, not limited. | The native gallery looks like the Three.js arm at the same settings, and the analytic checks pass. | Built, all nine steps checked on the Mac. Targets confirmed by Dennis, 2026-11-30. Owed: a Windows run. |
 | 2. Fit our system (SRC.5) | Run on the GI platform like DDGI and the radiance cache. Handle moving and added geometry. Work within browser and device limits. | It runs in the viewer on the shared test scenes, and each change from phase 1 has a reason and a measurement in DECISIONS. | Under way. On the platform, in its own package, in the viewer on five scenes. On real scenes it takes 7 to 18 ms at the viewer's default against DDGI's 2 (SRC.5d). Moving geometry not started. |
 | 3. Better than the paper (SRC.6) | Experiments that improve quality or speed past the source. | Each experiment is kept or dropped on measured results. | Two CPU studies done. No experiment built on the GPU. |
+
+### On GitHub
+
+Since 2026-11-30 each phase has a milestone and a tracking issue, every open piece of work is an issue under it, and all of them are in the [Rendering Initiative project](https://github.com/orgs/pmndrs/projects/7). This file keeps the designs and the measurements; the issues say what is open and who has it.
+
+| Phase | Tracking issue | Open issues |
+| --- | --- | --- |
+| 1 | [#160](https://github.com/pmndrs/gi/issues/160) | [#138](https://github.com/pmndrs/gi/issues/138) Windows run |
+| 2 | [#161](https://github.com/pmndrs/gi/issues/161) | [#139](https://github.com/pmndrs/gi/issues/139) accuracy page, [#141](https://github.com/pmndrs/gi/issues/141) quality in motion, [#142](https://github.com/pmndrs/gi/issues/142) the passes that do not trace, [#143](https://github.com/pmndrs/gi/issues/143) duplicate probe requests, [#144](https://github.com/pmndrs/gi/issues/144) response to scene changes, [#145](https://github.com/pmndrs/gi/issues/145) the three earlier choices, [#146](https://github.com/pmndrs/gi/issues/146) the fused kernel's default and timings, [#147](https://github.com/pmndrs/gi/issues/147) Windows run, [#148](https://github.com/pmndrs/gi/issues/148) low-end devices, [#129](https://github.com/pmndrs/gi/issues/129) remove the stand-alone transport |
+| 3 | [#162](https://github.com/pmndrs/gi/issues/162) | [#149](https://github.com/pmndrs/gi/issues/149) irradiance map, [#150](https://github.com/pmndrs/gi/issues/150) rough reflections, [#151](https://github.com/pmndrs/gi/issues/151) hash grid as the bounce's source, [#152](https://github.com/pmndrs/gi/issues/152) the network as the bounce's source, [#153](https://github.com/pmndrs/gi/issues/153) seed new probes, [#154](https://github.com/pmndrs/gi/issues/154) ray budget and history that reacts, [#155](https://github.com/pmndrs/gi/issues/155) near field, [#156](https://github.com/pmndrs/gi/issues/156) less leaking, [#157](https://github.com/pmndrs/gi/issues/157) bounce on unseen hits, [#158](https://github.com/pmndrs/gi/issues/158) smaller experiments, [#84](https://github.com/pmndrs/gi/issues/84) and [#85](https://github.com/pmndrs/gi/issues/85) networks |
 
 ### What is next in phase 2
 
@@ -25,7 +35,7 @@ In this order (set 2026-11-30, after PRs [132](https://github.com/pmndrs/gi/pull
 5. **Skip a probe request the neighbouring pixel already made.** Small since the measurements of step 2: the whole probes pass is 0.19 ms of 7.2 on Sponza. After step 6. Larger and new from the same measurements: the passes that do not trace (history, merge, shading) take 2 to 3 ms whatever the rays, a third of the frame at the viewer's default.
 6. **Moving and added geometry.** Measured 2026-11-30: after a lamp or door step the old light is still 5% of the step 280 to 300 frames later, because the second bounce feeds it back. The response to changes is built behind a setting that is off ("Reacting to scene changes" below): with it on, 12% of a lamp step's old light is left after 100 frames where 36% was. What still limits it is how slowly the second bounce settles. Open: Dennis picks the default; a moving object and the big scenes.
 7. **Re-measure the three earlier choices.**
-8. **The rest of SRC.5d:** the Cycles accuracy page, the upscaler in the viewer, quality in motion.
+8. **The rest of SRC.5d:** the upscaler in the viewer is done (2026-11-30, #140: Sponza 6.8 ms native, 4.1 at Quality, 3.1 at Performance). Open: the accuracy page (#139), quality in motion (#141).
 
 ### Tracking
 
@@ -35,7 +45,7 @@ One row for each piece of work. "Mac" means checked on the Apple M5 Pro's GPU. T
 | --- | --- | --- | --- | --- |
 | 1 | Steps 1.1 to 1.9: layout, sparse probes, rays, deposit, merge, shading, gallery, second bounce, dense solver removed | SRC.4 | Built, Mac. Targets confirmed (Dennis, 2026-11-30) | Windows run. |
 | 2 | Split RC as a technique on the platform | SRC.5b | Built and reviewed, Mac | Windows run. |
-| 2 | In the viewer on the shared scenes | SRC.5d | In progress: selectable, runs on five scenes, pass times in the stats box, one ray per 4 × 4 pixels by default (7 to 18 ms on Sponza and Bistro) | The accuracy page, the upscaler in the viewer, motion. |
+| 2 | In the viewer on the shared scenes | SRC.5d | In progress: selectable, runs on five scenes, pass times in the stats box, one ray per 4 × 4 pixels by default (7 to 18 ms on Sponza and Bistro) | The accuracy page, motion. |
 | 2 | Speed: the deposit's retries removed | SRC.5 | Done: 2.0 to 1.05 ms, bounce off (the port: 0.72) | Nothing. |
 | 2 | Speed: probe storage as one buffer, a lane as one record, one kernel that traces, shades and deposits | SRC.5e.1 to SRC.5e.3 | Built, Mac. The gain is about 2% of the solver's frame | Windows run. Whether the fused kernel stays the default. |
 | 2 | Speed: which tree builder | SRC.5e.4 | Done: the stand-alone transport builds on the GPU by default. Ours is 1.31 times the port's time, from 1.49 | Nothing. |
