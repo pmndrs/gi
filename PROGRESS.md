@@ -5,6 +5,7 @@ Newest entries go at the top. One entry per work session on a task, under 15 lin
 Template:
 
 ```
+
 ## YYYY-MM-DD · T0.x · agent (model)
 Did: what changed, with file paths.
 Verified: the command or check, and its result. Say which device and browser.
@@ -20,12 +21,6 @@ Rules:
 - If you learned something that will matter again, add it to `docs/NOTES.md` too.
 
 ---
-
-
-
-
-
-
 
 ## 2026-11-30 · SRC.5g · Split RC shortens its history where the scene changed, behind a setting that is off · an implementer agent to the lead's design, reviewed and re-timed by the lead
 Did: built the plan's "Reacting to scene changes". The technique feeds the platform's changes to a `ChangeEventTracker` in `encode` and hands the frame's armed events to the solver; the solver writes up to 8 boxes and an "everywhere" flag into its frame constants (the uniform every pass already binds, now 304 bytes: no buffer and no binding added, `storage-buffers.test.ts` unchanged); the ageing pass, in a frame with events only, scales the sums of every direction whose span crosses a box down to at most `changeKeptRays` rays. The test is by the box's bounding sphere, widened by how far a probe's rays can start from its centre (half the cell's diagonal plus a quarter of the first spacing). The rule is on the CPU in `history.ts` (`spanCrossesBox`, `shortenBin`, `probeOriginSpread`) with unit tests. Setting: `changeKeptRays`, null by default, which is off: the shader is then what it was. The viewer has "React to scene changes" (off) and the rays kept (0, 1, 2), link names `splitchanges` and `splitkept`. `rc-split-deposit` has a new scene 8: every sum against the CPU rule after a frame with boxes and a frame with "everywhere", and nothing changed with the setting off.
@@ -129,6 +124,7 @@ Verified (RTX 3060 Laptop, nvidia/ampere, Chrome headless, bench lock): `three-c
 Not verified: with `@pmndrs/reflections`' `FrameGBuffer` (it can't take extra MRT outputs or a context yet: pmndrs/reflections#2); `occlusion: { source }` in the texture form on a GPU; Intel, the Mac.
 After #108 and #38 merged (2026-11-30): main merged in; the MRT helper is `prepareGICompositeOutputs` (was `prepareGIAlbedoOutput`), since it now also makes `normal` follow depth as #38 does for a pass; `three-composite` run again.
 Next: X1 can move to the composite when reflections#2 lands.
+
 ## 2026-11-30 · Sibling migration step F (#100), first piece: camera-cut detection · siblings agent (Fable 5.2)
 Did (branch `motion-vectors-step-f`, worktree `dev\gi-motion`): `@pmndrs/motion-vectors` 0.1.0 as a pinned dependency of the cache and the published package (external in the bundle, `verify-packed`'s list). `packages/cache/src/cut-detection.ts` (`ScreenCutDetection`: the package's `MotionFromDepth` + `CutDetector` on `FrameScreen.depth`, the verdict read back, depth formats only), `settings.cutDetection` (off, a `PREPARE_SETTINGS` entry), compare toggle `rccut` (E13), wired in `radiance-cache-technique.ts` (`takeCut` → `resetScreenHistory`; counters). New GPU page `tools/gpu/pages/radiance-cache-cut`. `storage-buffers.test.ts`: WebGPU's flag globals for Node (the package reads them), the new binding axis, the package's three pipelines. DECISIONS 2026-11-30, register E13, the API page, the plan.
 Verified (RTX 3060 Laptop, headless Chrome, bench lock `--no-cool-wait`): lint, typecheck, `pnpm test` (145 files, 2,102 pass). GPU: `radiance-cache-cut` PASS (18 s): no cut during a slow pan, one cut 2 frames after the jump (92% of surface pixels inconsistent), no second one, the `r32float`-depth run skips every frame.
@@ -136,6 +132,7 @@ Numbers: DECISIONS 2026-11-30 (denoised error after the jump, on / off: frame 8 
 Not verified: the setting through the three adapter and in the viewer (the page feeds the cache a `depth32float` copy of its own depth); `verify:packed` and `examples:build` (the dependency is new in the published manifest; CI runs them); the four long radiance-cache pages the issue names (the default path is unchanged; Dennis's ruling on long runs, 2026-11-29); the Mac.
 Dennis's eye test (2026-11-30, viewer, two-room, `rccut` on and off): no difference he could see, so it stays off; what a default-on would need is in DECISIONS.
 Next: the rest of F (DECISIONS lists it); an ask to `pmndrs/motion-vectors` for a depth read that takes a float colour texture, and for its oracle materials.
+
 ## 2026-11-29 · #38 (and #39's measurement): the composite behind blended surfaces that write no depth · bugs agent (Fable 5.2)
 Did: worktree `gi-bug-38`, branch `fix-38-blend-normals` (from main c54a7d91).
 - **Measured first** with a new manual page, `three-blend-foliage` (sponza-full's cypress view, one frozen field): the composite pass's normal target and term on the pixels blended surfaces cover, against the same pass drawn without transparent objects; and for #39 everything GI adds on the leaves through the upscaler, a plain half-resolution pass, without mipmaps, with depth write on, and as cutouts.
@@ -145,6 +142,7 @@ Verified (RTX 3060 Laptop, nvidia/ampere, Chrome headless, bench lock): `three-c
 Not verified: `three-composite-ao` and `three-composite-sponza` (manual pages; GTAO now reads a normal that matches depth behind such cards); sponza-full against Cycles after the fix (its reference isn't on this machine; the fix moves the whole view's composite term by 0.4%); Intel, the Mac.
 Numbers (#39, GI on the leaves against full resolution): upscaler (Performance) 0.892; half resolution with no upscaler 0.900; upscaler with the leaves as cutouts (depth written) against full-resolution cutouts 0.893; no mipmaps on the blended textures 0.949 (half resolution) and 0.941 (upscaler); whole view 0.989 (upscaler), 0.994 (half resolution).
 Next: #39 waits for Dennis (accept it, or ask the upscaler for a texture LOD bias). A transparent surface that does write depth still has its GI behind it evaluated at the transparent surface (Cornell's half-opaque sphere: 21.7% mean on its pixels, reported, not gated).
+
 ## 2026-11-29 · EX.3 (#108): two GI platforms in one scene pass · bugs agent (Fable 5.2)
 Did: worktree `gi-bug-108`, branch `fix-108-gi-function-names` (from main c54a7d91). Three things kept two platforms out of one shader:
 - **The entry points' names.** `ShadingModule.entryPoints` now lists them (`{ irradiance, coverage, debugColor, radiance? }`), each technique under its own prefix: DDGI `ddgiShadingIrradiance` / `Coverage` / `DebugColor` (and `ddgiShadingProbeIrradiance`, was `giProbeIrradiance`), the radiance cache `rcShading…`. Hosts call `shading.entryPoints.…`. `globalsCode`'s wrappers keep the contract's names (`giIrradianceAt`, ...). DECISIONS 2026-11-29.
@@ -4198,7 +4196,6 @@ Last fixes:
 - the give-up warning is deduped inside `GpuTopLevel`.
 The agent re-ran lint, typecheck, test (645) and tlas-oracle on both GPUs.
 A refit that has to repair, forced, at 10k instances: RTX 8.43 ms, Intel 4.68 ms (median of 3). Most of it is the spin before giving up. Give-ups have never happened outside the forced test on either GPU, so this is a rare-spike cost, not a frame cost.
-
 
 ## 2026-11-05 · T1.4 · implementer (opus); Opus review: pass with notes, fixed; done
 Did (72ebc0e):

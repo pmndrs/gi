@@ -657,7 +657,6 @@ One bullet per fact, each with its source. Add a bullet when something cost you 
 - **The engine-free test view traces its primary rays through the platform's trees,** so it reads 0 until a frame after `rays.whenBuilt()` has placed them (as `createDdgiScene` does). Source: T5.2.
 - **JavaScript hashing: a method call a word ran 10 ns a word, one inlined loop on locals 1.9 ns** (Node 24 on the M5 Pro, two 32-bit multiply-rotate lanes, 48 MB). Source: T5.2, `ContentHasher.words`.
 
-
 ## Split Radiance Cascades
 
 - **Split RC is its own package, `packages/radiance-cascades`** (2026-11-29, SRC.5f, after merging main's PKG.1). The solver's and the technique's files sit flat in `src/`, with their WGSL in `src/wgsl/`. The stand-alone transport (`createRcTransport`, for a host without the platform) is in `src/standalone/`: it is the only technique code allowed to import `@pmndrs/bvh`, because it builds its own trees (lint, `local/technique-layers`). Everything else reaches the platform through `@pmndrs/gi-core/platform/contract/*`. GPU pages import the files by relative path (`packages/radiance-cascades/src/solver.ts`); other packages by name (`@pmndrs/gi-radiance-cascades/solver`). Older notes and PROGRESS entries name the files under `packages/ddgi-core/src/techniques/radiance-cascades/split/`: the same files.
@@ -737,7 +736,6 @@ One bullet per fact, each with its source. Add a bullet when something cost you 
 - **Native Split RC's flicker is the bins' ray count over the history, not the tracer** (2026-11-27, Apple M5 Pro). In the gallery a bin gets about three rays a frame. At history 0.8 a still view flickered visibly near the lamps; at 0.94 it is close to Three.js. Four times the rays (`?stride=1`) halves the noise but leaves the worst pixels. Ray-count-weighted sums, as the reference uses, add nothing at the same history. To measure it, read the canvas inside `requestAnimationFrame` with `drawImage` (after the frame the WebGPU canvas reads back black) and compare frames with the camera at `camera=receiver`.
 - **Gallery reflection timing at normal 60 Hz cadence is not a cost** on the RTX 3060 Laptop. Below 70% load the SM clock moves between 210 and ~1,500 MHz within a pair, and on/off differences ranged from −2.2 to +2.7 ms with either frame-end marker. Use the uncapped run. Source: #46, PROGRESS 2026-11-26.
 - The native WebGPU rough-specular output is incident radiance and observed support. The material adapter applies Fresnel. Opaque near hits retain the broad near-bin lobe. Sparse observations can also cause a fallback to that lobe. The narrower query can recover angular detail from distant intervals when the near interval transmits. [Implementation](../packages/radiance-cascades/src/specular.ts)
-
 
 The native solver accepts world-position and signed normal textures. Its output is linear diffuse irradiance; multiply by albedo / π before display. The gallery can render reduced-resolution inputs and reconstruct from color, depth and motion.
 
