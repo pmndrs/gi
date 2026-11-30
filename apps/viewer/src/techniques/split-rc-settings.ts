@@ -1,8 +1,9 @@
 /**
  * Split RC's settings as the viewer exposes them: the ones that trade quality
  * for speed and memory (docs/radiance-cascades/SPEC.md, "Settings"), the
- * choices the panel offers, and how a link writes them. The other settings
- * stay at the solver's defaults.
+ * history's (how long light is remembered, which directions are held, how it
+ * reacts to changes), the choices the panel offers, and how a link writes
+ * them. The other settings stay at the solver's defaults.
  *
  * No engine imports, so the link's parsing (ui/url-state.ts) stays
  * unit-tested.
@@ -10,6 +11,7 @@
 
 // The solver's defaults are not part of the published surface; read by path, as the radiance cache's compare toggles are.
 import { DEFAULT_SPLIT_RC_SETTINGS, MAX_LEVEL_SPAN_CELLS, MAX_LEVELS } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history.ts';
 
 export interface SplitRcViewerSettings {
     /** Distance between first-cascade probes near the camera, in metres. */
@@ -28,6 +30,13 @@ export interface SplitRcViewerSettings {
     reactToChanges: boolean;
     /** With `reactToChanges`, the rays' worth of history a direction crossing a change keeps. */
     changeKeptRays: number;
+    /**
+     * Factor a direction's history shrinks by each frame (the solver's `decay`), so it
+     * averages about 1 / (1 - decay) frames of rays.
+     */
+    decay: number;
+    /** A direction holding this many rays or fewer keeps its history unshrunk (the solver's `heldRays`); 0 lets every direction fade. */
+    heldRays: number;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -45,6 +54,9 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     reactToChanges: false,
     // The design's start (docs/radiance-cascades/PLAN.md, "Reacting to scene changes").
     changeKeptRays: 1,
+    // The solver's own, so a link without `splitdecay` or `splitheld` changes nothing.
+    decay: DEFAULT_SPLIT_RC_HISTORY.decay,
+    heldRays: DEFAULT_SPLIT_RC_HISTORY.heldRays,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -55,6 +67,13 @@ export const SPLIT_RC_LEVEL_CHOICES = [4, 8, 12, 16] as const;
 export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4, 6, 8] as const;
 /** Rays' worth of history kept after a change: the values the design measures. */
 export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
+/**
+ * How fast the history fades, for re-measuring the solver's 0.97 (Chandra's) against the Three.js
+ * port's 0.94 and the values either side. They average about 10, 17, 33, 67 and 100 frames.
+ */
+export const SPLIT_RC_DECAY_CHOICES = [0.9, 0.94, 0.97, 0.985, 0.99] as const;
+/** Rays at or below which a direction is not faded: 0 fades every direction; 2 is Chandra's. */
+export const SPLIT_RC_HELD_RAYS_CHOICES = [0, 1, 2, 4, 8] as const;
 
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
@@ -66,7 +85,9 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.rayStride === b.rayStride &&
         a.secondBounce === b.secondBounce &&
         a.reactToChanges === b.reactToChanges &&
-        a.changeKeptRays === b.changeKeptRays
+        a.changeKeptRays === b.changeKeptRays &&
+        a.decay === b.decay &&
+        a.heldRays === b.heldRays
     );
 }
 
@@ -84,7 +105,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitchanges', 'splitkept'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -108,6 +129,8 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     if (changes === '1') settings.reactToChanges = true;
     if (changes === '0') settings.reactToChanges = false;
     settings.changeKeptRays = pick('splitkept', SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES) ?? settings.changeKeptRays;
+    settings.decay = pick('splitdecay', SPLIT_RC_DECAY_CHOICES) ?? settings.decay;
+    settings.heldRays = pick('splitheld', SPLIT_RC_HELD_RAYS_CHOICES) ?? settings.heldRays;
     return settings;
 }
 
@@ -122,6 +145,16 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.secondBounce !== defaults.secondBounce) params.set('splitbounce', settings.secondBounce ? '1' : '0');
     if (settings.reactToChanges !== defaults.reactToChanges) params.set('splitchanges', settings.reactToChanges ? '1' : '0');
     if (settings.changeKeptRays !== defaults.changeKeptRays) params.set('splitkept', String(settings.changeKeptRays));
+    if (settings.decay !== defaults.decay) params.set('splitdecay', String(settings.decay));
+    if (settings.heldRays !== defaults.heldRays) params.set('splitheld', String(settings.heldRays));
+}
+
+/**
+ * About how many frames a decay averages over, 1 / (1 - decay), to the nearest frame: 33 for
+ * 0.97 (33.3), 17 for 0.94 (16.7). The panel shows it because a frame count says more than the factor.
+ */
+export function framesAveraged(decay: number): number {
+    return Math.round(1 / (1 - decay));
 }
 
 /** A spacing in centimetres below a metre ("6.25 cm"), else in metres. */
