@@ -155,6 +155,10 @@ export const HELP = {
         "On by default. When something in the scene moves, appears, disappears or a light changes, Split RC forgets most of the old light it had gathered in the directions that look towards that place, so the new light shows within a few frames instead of fading in over several seconds. Light that changed because of a shadow falling far from the moved object still fades at the usual pace.",
     splitRcKept:
         "With React to scene changes on: how much old light a direction keeps after a change, counted in rays. One (the starting choice) keeps the old light as much as one new ray, so the next frames' rays take over at once while the picture stays calm. None forgets it entirely, which reacts fastest and flickers most for a moment. Two is calmer and a little slower.",
+    splitRcDecay:
+        "How many frames of rays each probe direction averages its light over. Shorter memory follows a moving light or object faster, but the picture flickers more because each frame's few rays weigh more. Longer memory is calmer but leaves old light behind for longer after something changes. About 33 frames is the default (Chandra's choice); about 17 frames is what the Three.js port uses.",
+    splitRcHeld:
+        "A probe direction that has gathered only this many rays or fewer is not faded from frame to frame. Directions that rays rarely reach, such as dim corners, then keep their light between two rays instead of going black. The cost is that old light stays there longer after something changes. Two rays is the default (Chandra's choice); off lets every direction fade.",
     statsSplitRc:
         "Split radiance cascades' numbers: the rays it traces a frame at most, how many probes each cascade can hold, the GPU memory it holds, and the GPU time of its passes: their sum, then each pass with the longest first. With the second bounce on, a pass that runs twice shows both runs as one number.",
 
