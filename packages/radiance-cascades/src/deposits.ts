@@ -23,12 +23,61 @@ import { GPU_BUFFER_USAGE, GPU_SHADER_STAGE } from './gpu-constants.ts';
 
 /**
  * Bytes of the buffer that holds every direction's sums for a layout. It is
- * the solver's largest: 157 MiB at the default settings, above the 128 MiB a
- * device binds unless more is asked for. Use this to request
- * `maxStorageBufferBindingSize` and `maxBufferSize` when creating the device.
+ * the solver's largest: 157 MiB at the default settings. A device's
+ * `maxBufferSize` must allow it (256 MiB by default). It is above the 128 MiB
+ * a device binds at once unless more is asked for, so there it is bound as
+ * two ranges ({@link binSumsRanges}).
  */
 export function binSumsBytes(layout: SplitRcLayout): number {
     return layout.bins * BIN_SUMS_BYTES;
+}
+
+/**
+ * Directions a cut between the history's two ranges is a multiple of. A
+ * binding's offset must be a multiple of `minStorageBufferOffsetAlignment`
+ * (256 bytes on every device we know), and 64 directions are 1,280 bytes.
+ */
+const CUT_BIN_STEP = 64;
+
+/** How the history's one buffer is bound on a device. */
+export interface BinSumsRanges {
+    /** The first direction of the second range, or null when one binding holds the whole buffer. */
+    cutBin: number | null;
+    /** Bytes of the largest binding. */
+    largestBindingBytes: number;
+}
+
+/**
+ * How the history is bound where a binding may hold `maxBindingBytes`: whole
+ * if it fits, and otherwise as two ranges of the same buffer, cut in the
+ * middle (rounded down to {@link CUT_BIN_STEP} directions). The cut is by
+ * direction, not by cascade: no pass needs a cascade to itself, and the
+ * middle leaves the most room under the limit (79 MiB a range at the default
+ * settings, where the last cascade alone is 59 MiB).
+ *
+ * Two ranges, not a second buffer: extra buffers are a hard limit (DECISIONS
+ * 2026-11-27), and the values are the same either way. A third range is not
+ * offered; settings that large also pass the default `maxBufferSize`, so the
+ * device needs higher limits anyway.
+ *
+ * @throws GILimitError when half the history is more than a binding holds.
+ */
+export function binSumsRanges(layout: SplitRcLayout, maxBindingBytes: number): BinSumsRanges {
+    const bytes = binSumsBytes(layout);
+    if (bytes <= maxBindingBytes) return { cutBin: null, largestBindingBytes: bytes };
+    const cutBin = Math.floor(layout.bins / 2 / CUT_BIN_STEP) * CUT_BIN_STEP;
+    const largestBindingBytes = (layout.bins - cutBin) * BIN_SUMS_BYTES;
+    if (cutBin === 0 || largestBindingBytes > maxBindingBytes) throw new GILimitError('maxStorageBufferBindingSize', largestBindingBytes, maxBindingBytes);
+    return { cutBin, largestBindingBytes };
+}
+
+/**
+ * The smallest `maxStorageBufferBindingSize` the history runs with: the
+ * larger of its two ranges, or all of it when it is too small to cut.
+ */
+export function binSumsSmallestBindingBytes(layout: SplitRcLayout): number {
+    const cutBin = Math.floor(layout.bins / 2 / CUT_BIN_STEP) * CUT_BIN_STEP;
+    return cutBin === 0 ? binSumsBytes(layout) : (layout.bins - cutBin) * BIN_SUMS_BYTES;
 }
 
 /** Threads of a cascade's ageing pass: up to `AGE_THREADS_PER_PROBE` a probe slot. */
@@ -70,9 +119,13 @@ export class SplitRcDeposits {
          * Every direction's sums (`SplitRcBinSums` in `wgsl/deposits.ts`):
          * the history, which the frame's rays add to and the merge reads.
          * Can be copied from. A probe's count of rays seen is in its record
-         * in the probe store.
+         * in the probe store. Bind it through {@link binSumsLayoutEntries}
+         * and {@link binSumsEntries}: on a device that binds less than its
+         * size at once it is two ranges ({@link cutBin}).
          */
         readonly binSums: GPUBuffer,
+        /** The first direction of the history's second range, or null when it is bound whole (`binSumsRanges`). */
+        readonly cutBin: number | null,
         private readonly ageGroup: GPUBindGroup,
         private readonly ageHistory: GPUComputePipeline,
         /** Null for a solver made for the fused kernel. */
@@ -96,8 +149,13 @@ export class SplitRcDeposits {
         const { layout } = probes;
         const { limits } = device;
         const bytes = binSumsBytes(layout);
-        if (bytes > limits.maxStorageBufferBindingSize) throw new GILimitError('maxStorageBufferBindingSize', bytes, limits.maxStorageBufferBindingSize);
         if (bytes > limits.maxBufferSize) throw new GILimitError('maxBufferSize', bytes, limits.maxBufferSize);
+        // One binding where the device binds that much, else two ranges of the one buffer.
+        const { cutBin } = binSumsRanges(layout, limits.maxStorageBufferBindingSize);
+        if (cutBin !== null && (cutBin * BIN_SUMS_BYTES) % limits.minStorageBufferOffsetAlignment !== 0) {
+            // No device we know asks for more than 256; one that did would need the whole buffer in one binding.
+            throw new GILimitError('maxStorageBufferBindingSize', bytes, limits.maxStorageBufferBindingSize);
+        }
         // Throws if a cascade's ageing pass has more threads than a full grid of workgroups.
         for (const cascade of layout.cascades) linearDispatch(ageThreads(cascade), limits.maxComputeWorkgroupsPerDimension);
 
@@ -106,15 +164,15 @@ export class SplitRcDeposits {
 
         const compute = GPU_SHADER_STAGE.COMPUTE;
         const readOnly = { type: 'read-only-storage' } as const;
-        const readWrite = { type: 'storage' } as const;
+        const sumsBindings = { binding: LIGHT_GROUP_BINDING.binSums, highBinding: LIGHT_GROUP_BINDING.binSumsHigh };
         const ageGroupLayout = device.createBindGroupLayout({
             label: 'Split RC history',
-            entries: [{ binding: LIGHT_GROUP_BINDING.binSums, visibility: compute, buffer: readWrite }],
+            entries: binSumsLayoutEntries(cutBin, sumsBindings, 'storage'),
         });
         const ageGroup = device.createBindGroup({
             label: 'Split RC history',
             layout: ageGroupLayout,
-            entries: [{ binding: LIGHT_GROUP_BINDING.binSums, resource: { buffer: binSums } }],
+            entries: binSumsEntries(binSums, cutBin, sumsBindings),
         });
 
         // Ageing reads no screen, so its layout ends before the screen's group, the last.
@@ -125,7 +183,7 @@ export class SplitRcDeposits {
 
         const module = device.createShaderModule({
             label: 'Split RC deposit passes',
-            code: probes.shaderHead + splitRcDepositPassesWgsl(history, rays.placement),
+            code: probes.shaderHead + splitRcDepositPassesWgsl(history, rays.placement, cutBin),
         });
         const ageHistory = device.createComputePipelineAsync({
             label: 'Split RC ageHistory',
@@ -133,13 +191,13 @@ export class SplitRcDeposits {
             compute: { module, entryPoint: 'ageHistory' },
         });
         if (options.fusedTrace) {
-            return new SplitRcDeposits(device, probes, rays, history, binSums, ageGroup, await ageHistory, null);
+            return new SplitRcDeposits(device, probes, rays, history, binSums, cutBin, ageGroup, await ageHistory, null);
         }
 
         const depositGroupLayout = device.createBindGroupLayout({
             label: 'Split RC deposit',
             entries: [
-                { binding: LIGHT_GROUP_BINDING.binSums, visibility: compute, buffer: readWrite },
+                ...binSumsLayoutEntries(cutBin, sumsBindings, 'storage'),
                 // No ray buffer when the lanes' records hold the rays.
                 ...(rays.placement === 'own-buffer' ? [{ binding: LIGHT_GROUP_BINDING.rays, visibility: compute, buffer: readOnly }] : []),
                 { binding: LIGHT_GROUP_BINDING.lanes, visibility: compute, buffer: readOnly },
@@ -164,7 +222,7 @@ export class SplitRcDeposits {
                 compute: { module, entryPoint: 'depositHitRays' },
             }),
         ]);
-        return new SplitRcDeposits(device, probes, rays, history, binSums, ageGroup, await ageHistory, { depositRays, depositHitRays, groupLayout: depositGroupLayout });
+        return new SplitRcDeposits(device, probes, rays, history, binSums, cutBin, ageGroup, await ageHistory, { depositRays, depositHitRays, groupLayout: depositGroupLayout });
     }
 
     /** Bytes of GPU memory the deposits hold. The rays' results are in the lanes' records, which the rays hold. */
@@ -275,7 +333,7 @@ export class SplitRcDeposits {
                 label: 'Split RC deposit',
                 layout: pipelines.groupLayout,
                 entries: [
-                    { binding: LIGHT_GROUP_BINDING.binSums, resource: { buffer: this.binSums } },
+                    ...binSumsEntries(this.binSums, this.cutBin, { binding: LIGHT_GROUP_BINDING.binSums, highBinding: LIGHT_GROUP_BINDING.binSumsHigh }),
                     { binding: LIGHT_GROUP_BINDING.rays, resource: { buffer: rays } },
                     { binding: LIGHT_GROUP_BINDING.lanes, resource: { buffer: lanes } },
                 ],
@@ -284,6 +342,28 @@ export class SplitRcDeposits {
         }
         return { pipelines, group: this.sized.group, lanes: count };
     }
+}
+
+/** Where a group binds the history: its binding, and the second range's when the buffer is cut. */
+export interface BinSumsBindingNumbers {
+    binding: number;
+    highBinding: number;
+}
+
+/** The layout entries of the history in a compute pass's group: one, or two when the buffer is bound as two ranges. */
+export function binSumsLayoutEntries(cutBin: number | null, { binding, highBinding }: BinSumsBindingNumbers, type: 'storage' | 'read-only-storage'): GPUBindGroupLayoutEntry[] {
+    const entry = (number: number): GPUBindGroupLayoutEntry => ({ binding: number, visibility: GPU_SHADER_STAGE.COMPUTE, buffer: { type } });
+    return cutBin === null ? [entry(binding)] : [entry(binding), entry(highBinding)];
+}
+
+/** The history's bind group entries for {@link binSumsLayoutEntries}: the whole buffer, or its two ranges. */
+export function binSumsEntries(binSums: GPUBuffer, cutBin: number | null, { binding, highBinding }: BinSumsBindingNumbers): GPUBindGroupEntry[] {
+    if (cutBin === null) return [{ binding, resource: { buffer: binSums } }];
+    const cutByte = cutBin * BIN_SUMS_BYTES;
+    return [
+        { binding, resource: { buffer: binSums, offset: 0, size: cutByte } },
+        { binding: highBinding, resource: { buffer: binSums, offset: cutByte, size: binSums.size - cutByte } },
+    ];
 }
 
 /**

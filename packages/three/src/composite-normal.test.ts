@@ -7,7 +7,7 @@ import { ddgi, giAlbedo, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT, GINormalOutputNode 
 import { GILight } from './gi-light.ts';
 
 function fakeSource() {
-    const shading: ShadingModule = { techniqueId: 'fake', code: '', parameters: [], provides: { radiance: false }, globalsCode: () => '', writeUniforms: () => {}, version: 1 };
+    const shading: ShadingModule = { techniqueId: 'fake', code: '', entryPoints: { irradiance: 'fakeIrradiance', coverage: 'fakeCoverage', debugColor: 'fakeDebugColor' }, parameters: [], provides: { radiance: false }, globalsCode: () => '', writeUniforms: () => {}, version: 1 };
     return { light: new GILight(shading) };
 }
 

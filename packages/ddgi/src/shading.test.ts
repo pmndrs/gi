@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ShadingParameter } from '@pmndrs/gi-core/platform/contract/shading-module';
 import { DDGITechnique } from './ddgi-technique.ts';
-import { DDGI_SHADING_PARAMETER_NAMES, DDGIShadingModule, type DDGIFieldTextures, type DDGIShadingSource } from './shading.ts';
+import { DDGI_SHADING_ENTRY_POINTS, DDGI_SHADING_PARAMETER_NAMES, DDGIShadingModule, type DDGIFieldTextures, type DDGIShadingSource } from './shading.ts';
 import { DDGI_DEBUG_VIEW } from './wgsl/shading.ts';
 
 /** A stand-in GPUTexture: the module only hands it on. */
@@ -41,19 +41,20 @@ describe('the DDGI shading module', () => {
 
     it('declares no bindings and no storage in its code, and says it has no giRadiance', () => {
         expect(shading.code).not.toMatch(/@group|@binding|var<storage/);
-        expect(shading.code).toMatch(/fn giIrradiance\(/);
-        expect(shading.code).toMatch(/fn giCoverage\(/);
-        expect(shading.code).toMatch(/fn giDebugColor\(/);
+        expect(shading.entryPoints).toBe(DDGI_SHADING_ENTRY_POINTS);
+        expect(shading.code).toMatch(/fn ddgiShadingIrradiance\(/);
+        expect(shading.code).toMatch(/fn ddgiShadingCoverage\(/);
+        expect(shading.code).toMatch(/fn ddgiShadingDebugColor\(/);
         // The points view's irradianceFunction (DV-03): one probe's own light.
-        expect(shading.code).toMatch(/fn giProbeIrradiance\(\s*point: u32,\s*direction: vec3f,/);
-        expect(shading.code).not.toMatch(/fn giRadiance\(/);
+        expect(shading.code).toMatch(/fn ddgiShadingProbeIrradiance\(\s*point: u32,\s*direction: vec3f,/);
+        expect(shading.entryPoints).not.toHaveProperty('radiance');
         expect(shading.provides.radiance).toBe(false);
         // A probe field: another technique can read it at its own hits (the radiance cache's second bounce, P6.3).
         expect(shading.provides.worldSpaceIrradiance).toBe(true);
     });
 
     it('uses the parameter names as the WGSL parameter names, in order', () => {
-        const signature = /fn giIrradiance\(([^)]*)\)/s.exec(shading.code)?.[1] ?? '';
+        const signature = /fn ddgiShadingIrradiance\(([^)]*)\)/s.exec(shading.code)?.[1] ?? '';
         const names = signature
             .split(',')
             .map((part) => part.trim().split(':')[0])
@@ -88,6 +89,16 @@ describe('the DDGI shading module', () => {
         expect(globals).toMatch(/fn giDebugColorAt\(position: vec3f, normal: vec3f, view: u32, screenUV: vec2f\) -> vec3f/);
         expect(globals).toMatch(/fn giProbeIrradianceAt\(point: u32, direction: vec3f\) -> vec3f/);
         expect(globals).not.toContain('var<storage');
+    });
+
+    it("starts every module-scope name with DDGI's prefix, and publishes one code for every platform (issue #108)", () => {
+        // Two techniques' modules in one shader must not declare the same name (the contract's first rule).
+        // Module scope is column 0 in this code; names inside function bodies (indented) may be anything.
+        const moduleScope = [...shading.code.matchAll(/^(?:fn|const|struct|alias|var(?:<[^>]*>)?|override)\s+([A-Za-z_][A-Za-z0-9_]*)/gm)].map((match) => match[1]);
+        expect(moduleScope.length).toBeGreaterThan(10);
+        expect(moduleScope.filter((name) => !/^(ddgi|DDGI|Ddgi)/.test(name))).toEqual([]);
+        // Two platforms of DDGI publish the same string, so a host declares it once (the second rule).
+        expect(new DDGIShadingModule(fakeSource()).code).toBe(shading.code);
     });
 
     it('is version 2: the volume table replaced the volume uniforms (M3, several volumes)', () => {

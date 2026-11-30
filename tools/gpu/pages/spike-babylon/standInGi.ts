@@ -162,6 +162,8 @@ export function createStandInGi(device: GPUDevice, initialAtlasSize: number, atl
     const module: ShadingModule = {
         techniqueId: 'stand-in',
         code: GI_IRRADIANCE_WGSL,
+        // The spike's module has the irradiance entry point only, under the contract's own name.
+        entryPoints: { irradiance: 'giIrradiance', coverage: 'giCoverage', debugColor: 'giDebugColor' },
         parameters,
         provides: { radiance: false },
         globalsCode() {

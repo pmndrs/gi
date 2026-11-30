@@ -179,6 +179,7 @@ The composite node for three's pipeline (see "Dense scenes" above). Built like t
 
 - The pass's MRT must write `giAlbedo` and `normal: packNormalToRGB(normalView)` (three's SSGI and GTAO convention). The node says so if it doesn't.
 - It marks its pass through `scenePass.contextNode`, keeping any context you already set (GTAO's `builtinAOContext`, say). Set your own context before calling `ddgi()`.
+- **Two platforms on one pass** (#108): two GI lights can light one scene pass, and two `ddgi()` composites can read it in one node graph (a wipe between two techniques, as example C2). Per fragment the lights share three's light-probe slot by priority, as with a `LightProbeGrid`. Each composite adds its own platform's GI to the pass colour: two composites don't choose between each other, so show one per pixel.
 - **Which surfaces it lights:** opaque surfaces with Standard, Physical, Lambert or Phong materials. Physical materials with clearcoat, sheen, iridescence, transmission, dispersion or rough diffuse keep GI per fragment, and so do transparent surfaces and unlit ones.
 - **Transparent surfaces in front of composited ones.** It depends on whether the transparent surface writes depth:
   - *It writes depth* (three's default for a transparent material): the composited GI behind it is evaluated at the transparent surface, because the pass's normal and depth are its own. Behind a 50%-opaque sphere in Cornell that reads about 19% too dark. Where that matters, draw transparent objects after the composite.
