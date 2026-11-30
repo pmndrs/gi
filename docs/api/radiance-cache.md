@@ -150,7 +150,8 @@ From the host it asks for rays through the platform's tracer (the scene copy eve
 The default world cache follows the stack (`worldCache: 'auto'`). Over a DDGI volume it is the GI-1.2 hash grid, and the cache holds about **1.1 GiB** of GPU memory at 1280 × 720 (1,124 MiB, of which the world cache is 1,053 MiB). That is Capsaicin's own hash-grid capacity (2^14 buckets × 16 tiles × 85 cells), kept on purpose. With nothing stacked it is SHaRC, 56 MiB in place of the grid. The screen probes' share grows with the screen; the world cache's doesn't.
 
 - `cache.memoryBytes` gives the technique's bytes, and `gi.stats.memory` the platform's total.
-- The world cache's capacity comes from `hashGridCacheNumBuckets`, `hashGridCacheNumTilesPerBucket` and `hashGridCacheTileCellRatio`, read at `prepare`. Only Capsaicin's values are checked.
+- The world cache's capacity comes from `hashGridCacheNumBuckets`, `hashGridCacheNumTilesPerBucket` and `hashGridCacheTileCellRatio`, read at `prepare`. Only Capsaicin's values and the compact size are checked.
+- `hashGridCacheSize: 'compact'` halves the hash grid: 513 MiB instead of 1,025 (131,072 tiles in 2^11 buckets of 64, instead of 262,144 in 2^14 buckets of 16). It holds a 1280 × 720 view; at 1920 × 1080 keep `'capsaicin'` (the numbers are under "Limits" below).
 - `worldCache: 'sharc'` uses 56 MiB instead (below).
 - Each cell's last-reset frame, 32 MiB, is made when `cellChangeReset` (on by default) or `cellShading: 'budgeted'` is first used. The budgeted lists add 5.5 MB at 1280 × 720.
 - `neuralCache: 'tail'` adds 26 MiB at 1280 × 720.
@@ -160,7 +161,7 @@ The default world cache follows the stack (`worldCache: 'auto'`). Over a DDGI vo
 `new RadianceCacheTechnique(settings)` takes any of the settings below; the rest keep their defaults (`DEFAULT_RADIANCE_CACHE_SETTINGS`). `cache.settings` is the live object:
 
 - Almost every setting is **read every frame**: change it on `cache.settings` and the next frame uses it.
-- Some are **read at `prepare`**: `worldCache`, `ssgi`, `neuralCache` and `neural`, the hash grid's capacity (`hashGridCacheNumBuckets`, `hashGridCacheNumTilesPerBucket`, `hashGridCacheTileCellRatio`) and three of SHaRC's keys. To change one, make the technique again (the viewer does).
+- Some are **read at `prepare`**: `worldCache`, `ssgi`, `neuralCache` and `neural`, the hash grid's capacity (`hashGridCacheSize`, `hashGridCacheNumBuckets`, `hashGridCacheNumTilesPerBucket`, `hashGridCacheTileCellRatio`) and three of SHaRC's keys. To change one, make the technique again (the viewer does).
 - `ssgi` is also fixed at construction, because it decides which screen channels the technique asks for.
 
 ```ts
@@ -213,6 +214,7 @@ The screen probes' size, rays and spawn rate are fixed: `PROBE_SIZE` (8 × 8 cel
 | `hashGridCacheTileCellRatio` | `8` | Cells across a tile (8 × 8). Read at `prepare`. |
 | `hashGridCacheNumBuckets` | `14` | log2 of the bucket count (16,384). With the next one, sets the capacity and so the memory. Read at `prepare`; only Capsaicin's values are checked. |
 | `hashGridCacheNumTilesPerBucket` | `4` | log2 of the tiles per bucket (16). Read at `prepare`. |
+| `hashGridCacheSize` | `'capsaicin'` | `'capsaicin'`: the capacity the two settings above give (262,144 tiles, about 1 GiB). `'compact'`: 131,072 tiles in 2^11 buckets of 64, about 0.5 GiB, whatever the two settings say. Read at `prepare`. |
 | `hashGridCacheMaxSampleCount` | `16` | A cell's temporal sample cap. Higher is steadier and slower to follow light changes. |
 | `hashGridCacheDiscardMultibounceRayProbability` | `0.7` | The share of first-bounce hits that trace no second-bounce ray. |
 | `hashGridCacheMaxMultibounceSampleCount` | `16` | The second bounce's sample cap with GI-1.2's rays. |
@@ -293,7 +295,8 @@ P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-ca
 - **Textures at hits** are sampled at the hit, as for DDGI's rays: probe-ray hits go through the platform's `giSurfaceAt`, which reads each texture at the mip of the ray's footprint (a ray cone of the platform's default spread). `gi.hitShadingSettings.sampleTextures = false` reads each texture's mean colour instead, for comparisons (platform.md). The pixel itself uses its real texture through `giAlbedo`.
 - **Emissive surfaces aren't lights** for the cache. Their light reaches a probe only when its ray hits them; it doesn't reach the cells near them. DDGI underneath fills this in.
 - **Not under the upscaler yet**, and full resolution only.
-- **About 1.1 GiB of GPU memory** at the default capacity, whatever the scene's size. Integrated and mobile GPUs may not have it; the Intel UHD runs it for correctness only.
+- **About 1.1 GiB of GPU memory** at the default capacity, whatever the scene's size. Integrated and mobile GPUs may not have it; the Intel UHD runs it for correctness only. `hashGridCacheSize: 'compact'` takes about 0.6 GiB at 1280 × 720.
+- **The hash grid can run out of room while the camera moves.** A hit whose bucket is full isn't cached and reads black for that ray that frame. How many tiles a view needs follows the screen's size, not the scene's. Over a full turn and a flight on Sponza and Bistro exterior (RTX 3060): at 1280 × 720, 0.0000-0.0014% of the hits at Capsaicin's size and 0.0006-0.05% at `'compact'`; at 1920 × 1080, 0.08-0.4% at Capsaicin's size and 1.0-2.7% at `'compact'`. With the camera still, at most 0.0007% and 0.035%.
 - **GPU time is not tuned yet.** The world cache alone took about 12 ms on Sponza at 1280 × 720 (RTX 3060 laptop, thermally limited runs); native Capsaicin's whole diffuse GI takes 7.95 ms there with hardware ray tracing.
 - **A degenerate camera throws.** A canvas of 0 × 0 pixels (a hidden iframe) gives three a camera whose projection can't be inverted, and the screen stage throws inside three's render.
 - **Moving objects:** cells and probes near a change forget their history (`cellChangeReset`, `probeChangeReset`, `denoiserChangeReset`), but no cache entry moves with its object yet.

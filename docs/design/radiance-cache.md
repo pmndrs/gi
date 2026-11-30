@@ -258,7 +258,7 @@ The world-cache variants (the GI-1.2 grid alone and over DDGI, SHaRC alone and o
 
 ## World-cache memory
 
-Capsaicin's defaults allocate about 1 GiB for the hash cache (2^14 buckets × 16 tiles × 85 cells, two value arrays and two per-cell scratch arrays; `source-map.md` §4.2). We allocate the same, under the adapter-maximum limits the platform already asks for; never a cap from WebGPU's default 128 MiB binding (DECISIONS 2026-11-09). A device that can't fit it throws `GILimitError` naming the limit. Capacity is a setting chosen by measured bucket overflow and quality. Sizing the update scratch per updated tile instead of per cell is a lever (it frees several hundred MB). The technique reports its GPU memory in stats.
+Capsaicin's defaults allocate about 1 GiB for the hash cache (2^14 buckets × 16 tiles × 85 cells, two value arrays and two per-cell scratch arrays; `source-map.md` §4.2). We allocate the same, under the adapter-maximum limits the platform already asks for; never a cap from WebGPU's default 128 MiB binding (DECISIONS 2026-11-09). A device that can't fit it throws `GILimitError` naming the limit. Capacity is a setting chosen by measured bucket overflow and quality: `hashGridCacheSize: 'compact'` halves it (131,072 tiles in 2^11 buckets of 64, 513 MiB), which holds a 1280 × 720 view but not a 1920 × 1080 one; Capsaicin's size stays the default (P6.8, DECISIONS 2026-11-30, with the refused inserts counted per capacity and screen size). Sizing the update scratch per updated tile instead of per cell is a lever (it frees several hundred MB). The technique reports its GPU memory in stats.
 
 ## Where the code goes
 

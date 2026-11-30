@@ -262,7 +262,7 @@ Each cell is the radiance cache's passes plus DDGI's, with the world cache's own
 | budgeted | 1,202 (1,068) | as gi12-ddgi |
 | neural-tail | 1,246 (1,087) | none |
 
-The GI-1.2 grid's 1 GiB is Capsaicin's default capacity (2^14 buckets × 16 tiles × 85 cells; "World-cache memory" in radiance-cache.md). Most of it sits unused on every scene here: Sponza fills about 50,000 tiles of 262,144. The screen side adds about 135 MiB at 720p and about 330 MiB at 1080p.
+The GI-1.2 grid's 1 GiB is Capsaicin's default capacity (2^14 buckets × 16 tiles × 85 cells; "World-cache memory" in radiance-cache.md). Most of it sits unused on every scene here with the camera still: Sponza fills about 50,000 tiles of 262,144. (P6.8 later counted a moving camera and 1080p: up to 120,000 tiles at 720p and over 216,000 at 1080p; `hashGridCacheSize: 'compact'` is the half-size grid, DECISIONS 2026-11-30.) The screen side adds about 135 MiB at 720p and about 330 MiB at 1080p.
 
 
 
