@@ -21,6 +21,12 @@ Rules:
 
 ---
 
+## 2026-11-30 · SRC.4 · the phase-1 targets are confirmed · Split RC lead (main session, Fable 5.2)
+Did: Dennis confirmed the two phase-1 targets as proposed (DECISIONS 2026-11-30): brightness within 10% of the Three.js arm, frame-to-frame change no more than 1.5 times its. PLAN and TASKS SRC.4 say so. No code changed.
+Verified: nothing new run. The numbers the targets are met by are `rc-split-gallery`'s on the Apple M5 Pro: 0.99 and 0.95 to 1.0, second bounce off.
+Not verified: Windows. Nothing from the rebuild has run on the RTX.
+Next: a Windows run of the Split RC pages closes phase 1 (whoever has the RTX). SRC.4 stays `review` until then.
+
 ## 2026-11-30 · #62: PR 132 read against Split RC's decisions, merged with main, timed against main · Split RC lead (main session, Fable 5.2)
 Did (on Dennis's ask, on the Mac agent's branch `mac-62-history-buffer`): read the whole change. Merged main at `c0a037ce` (one conflict, this file; both entries kept). Added `packages/radiance-cascades/src/history-ranges.test.ts`: `binSumsRanges` had no test of its own (whole where it fits; two ranges at an offset a device accepts for every size of history; a `GILimitError` by the limit's name one byte under the larger range). PLAN: the fused kernel's section and the tracking table say it binds one more where the history is two ranges, and that PR 123 is merged; TASKS SRC.5 and SRC.5f likewise.
 Found: no stored value, no buffer and no pass changes; a device that binds the whole history runs the same shaders but for three small functions around the atomics. Three earlier choices do change, each stated in the entry below and in DECISIONS 2026-11-30: (1) the technique declares the larger range (79 MiB) as its binding size, where it declared the buffer's (2026-11-29); no host in this repository builds a device from `limitNeeds`, so none changes path. (2) The 2026-11-28 deferral of device limits is narrowed to memory. (3) Where the history is cut the fused kernel binds 9, and 10 with the bounce; Dennis approved 9 (2026-11-29). The technique picks the path, so 10 is never required. The `cutBin === 0` branches can't be reached: the fewest probes the settings take (64) still make a history large enough to cut.
