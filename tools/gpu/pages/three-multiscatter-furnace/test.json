@@ -1,0 +1,4 @@
+{
+    "description": "Issue #96: in the furnace room (radiance 0.5 everywhere) with DDGI and a flat scene.environment, white metal spheres at roughness 1 and 0.5 must read the furnace's radiance, per fragment and through the composite (within 3%): the multi-scatter part of three's indirect specular takes GI's irradiance inside the volume.",
+    "timeoutMs": 600000
+}
