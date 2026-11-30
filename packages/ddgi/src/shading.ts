@@ -10,11 +10,16 @@
  *   because three can't bind a foreign buffer and compatibility-mode devices
  *   may allow none in fragment shaders (NOTES). 4 textures, within the rule
  *   of at most 6 (docs/api/platform.md, walk-through gap 1).
- * - **Code:** `giIrradiance`, `giCoverage` and `giDebugColor` (wgsl/shading.ts),
- *   on `ddgiSampleVolumes`, the blend the update kernel uses for bounce light;
- *   and `giProbeIrradiance`, one probe's own light, for the `points` debug
- *   view (DV-03).
- * - **No `giRadiance` yet** (`provides.radiance` is false). A rough-only
+ * - **Code:** the contract's entry points under DDGI's own names
+ *   (`DDGI_SHADING_ENTRY_POINTS`: `ddgiShadingIrradiance`,
+ *   `ddgiShadingCoverage`, `ddgiShadingDebugColor`; wgsl/shading.ts), on
+ *   `ddgiSampleVolumes`, the blend the update kernel uses for bounce light;
+ *   and `ddgiShadingProbeIrradiance`, one probe's own light, for the `points`
+ *   debug view (DV-03). Every name in the code starts with `ddgi` or `DDGI`,
+ *   and the code is the same string for every DDGI platform, so a host can
+ *   hold two platforms' modules, or DDGI's and another technique's, in one
+ *   shader (the contract's two rules, issue #108).
+ * - **No radiance entry point yet** (`provides.radiance` is false). A rough-only
  *   fallback (the irradiance in the reflected direction ÷ π) is only right at
  *   roughness 1; anything smoother needs a blend with the host's environment
  *   specular, which belongs with the three adapter's environment work.
@@ -26,8 +31,8 @@
  *   re-reading `texture()`.
  */
 
-import type { ShadingModule, ShadingParameter } from '@pmndrs/gi-core/platform/contract/shading-module';
-import { DDGI_SHADING_WGSL } from './wgsl/shading.ts';
+import type { ShadingEntryPoints, ShadingModule, ShadingParameter } from '@pmndrs/gi-core/platform/contract/shading-module';
+import { DDGI_PROBE_IRRADIANCE_FUNCTION, DDGI_SHADING_WGSL } from './wgsl/shading.ts';
 
 /** The textures the module reads from the technique. */
 export interface DDGIFieldTextures {
@@ -54,13 +59,23 @@ export const DDGI_SHADING_PARAMETER_NAMES = {
     volumeTable: 'ddgiVolumeTable',
 } as const;
 
+/** The names of the contract's entry points in DDGI's WGSL (wgsl/shading.ts). */
+export const DDGI_SHADING_ENTRY_POINTS = {
+    irradiance: 'ddgiShadingIrradiance',
+    coverage: 'ddgiShadingCoverage',
+    debugColor: 'ddgiShadingDebugColor',
+} as const satisfies ShadingEntryPoints;
+
 /**
  * The entry points and the arguments each takes before the resources, for
- * the parameterless wrappers `globalsCode` writes (`giIrradianceAt`, ...).
+ * the parameterless wrappers `globalsCode` writes. `wrapper` is the wrapper's
+ * name, the contract's name with `At` (`giIrradianceAt`, ...), the same in
+ * every technique; `name` is the function in the code that it calls.
  */
-const ENTRY_POINTS: readonly { readonly name: string; readonly arguments: readonly (readonly [string, string])[]; readonly returns: string }[] = [
+const ENTRY_POINTS: readonly { readonly name: string; readonly wrapper: string; readonly arguments: readonly (readonly [string, string])[]; readonly returns: string }[] = [
     {
-        name: 'giIrradiance',
+        name: DDGI_SHADING_ENTRY_POINTS.irradiance,
+        wrapper: 'giIrradianceAt',
         arguments: [
             ['position', 'vec3f'],
             ['normal', 'vec3f'],
@@ -70,7 +85,8 @@ const ENTRY_POINTS: readonly { readonly name: string; readonly arguments: readon
         returns: 'vec3f',
     },
     {
-        name: 'giCoverage',
+        name: DDGI_SHADING_ENTRY_POINTS.coverage,
+        wrapper: 'giCoverageAt',
         arguments: [
             ['position', 'vec3f'],
             ['normal', 'vec3f'],
@@ -78,7 +94,8 @@ const ENTRY_POINTS: readonly { readonly name: string; readonly arguments: readon
         returns: 'f32',
     },
     {
-        name: 'giDebugColor',
+        name: DDGI_SHADING_ENTRY_POINTS.debugColor,
+        wrapper: 'giDebugColorAt',
         arguments: [
             ['position', 'vec3f'],
             ['normal', 'vec3f'],
@@ -88,7 +105,8 @@ const ENTRY_POINTS: readonly { readonly name: string; readonly arguments: readon
         returns: 'vec3f',
     },
     {
-        name: 'giProbeIrradiance',
+        name: DDGI_PROBE_IRRADIANCE_FUNCTION,
+        wrapper: 'giProbeIrradianceAt',
         arguments: [
             ['point', 'u32'],
             ['direction', 'vec3f'],
@@ -106,6 +124,7 @@ const VEC4_FLOATS = 4;
 export class DDGIShadingModule implements ShadingModule {
     readonly techniqueId = 'ddgi';
     readonly code = DDGI_SHADING_WGSL;
+    readonly entryPoints = DDGI_SHADING_ENTRY_POINTS;
     readonly parameters: readonly ShadingParameter[];
     /** Its field answers at any point in its volumes: another technique can read it as a bounce source (P6.3). */
     readonly provides = { radiance: false, worldSpaceIrradiance: true } as const;
@@ -181,7 +200,7 @@ export class DDGIShadingModule implements ShadingModule {
         for (const entry of ENTRY_POINTS) {
             const signature = entry.arguments.map(([name, type]) => `${name}: ${type}`).join(', ');
             const callArguments = entry.arguments.map(([name]) => name).join(', ');
-            lines.push(`fn ${entry.name}At(${signature}) -> ${entry.returns} {`, `    return ${entry.name}(${callArguments}, ${resourceArguments});`, '}');
+            lines.push(`fn ${entry.wrapper}(${signature}) -> ${entry.returns} {`, `    return ${entry.name}(${callArguments}, ${resourceArguments});`, '}');
         }
         return `${lines.join('\n')}\n`;
     }

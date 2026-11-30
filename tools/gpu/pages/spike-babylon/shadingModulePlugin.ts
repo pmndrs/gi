@@ -5,7 +5,7 @@
  *   1. declares the module's textures, samplers and vec4f uniforms in the PBR
  *      fragment shader, under names Babylon's WGSL processor understands;
  *   2. pastes the module's parameter-style WGSL;
- *   3. calls `giIrradiance(...)` and adds E/pi * albedo to the PBR diffuse;
+ *   3. calls the module's irradiance entry point and adds E/pi * albedo to the PBR diffuse;
  *   4. each draw: wraps the module's current `GPUTexture`s (re-wrapping only
  *      when a texture object changed), copies the vec4f values, samplers follow their texture automatically (Babylon auto-binds <texture>Sampler).
  *
@@ -235,7 +235,7 @@ export class ShadingModulePlugin extends MaterialPluginBase {
     let giView = vec3f(viewDirectionW.x, viewDirectionW.y, -viewDirectionW.z);
     // Babylon exposes the pixel position but not the viewport size: the plugin adds it as a uniform.
     let giScreenUV = fragmentInputs.position.xy * uniforms.${SCREEN_INFO_UNIFORM}.xy;
-    let giIrradianceE = giIrradiance(giPosition, giNormal, giView, giScreenUV, ${argumentsInOrder.join(', ')});
+    let giIrradianceE = ${this.shading.entryPoints.irradiance}(giPosition, giNormal, giView, giScreenUV, ${argumentsInOrder.join(', ')});
 
     // Babylon's environment irradiance already includes 1/pi ("L = E * rho / pi",
     // sphericalPolynomial.pure.js:187-199), then goes through the same three
