@@ -19,6 +19,16 @@ export function wgslFloat(value: number): string {
     return /[.e]/.test(text) ? text : `${text}.0`;
 }
 
+/**
+ * A float literal that is exactly the 32-bit float nearest `value`. The
+ * shortest text that gives back that float's own double, so the shader's
+ * 32-bit float is exact and no compiler has to round it (WGSL lets a
+ * compiler round an inexact literal either way).
+ */
+export function wgslFloat32(value: number): string {
+    return wgslFloat(Math.fround(value));
+}
+
 /** A WGSL array constant of unsigned integers. */
 export function wgslUintArray(values: readonly number[]): string {
     return `array<u32, ${values.length}>(${values.map((value) => `${value}u`).join(', ')})`;

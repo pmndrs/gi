@@ -14,7 +14,8 @@
 import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatch.ts';
 import { MIN_BIN_RAYS, MIN_FAR_WEIGHT } from '../merge-rule.ts';
 import { SPLIT_RC_BIN_SUMS_WGSL, splitRcReadBinSumsWgsl } from './deposits.ts';
-import { wgslFloat } from './math.ts';
+import type { SplitRcLayout } from '../layout.ts';
+import { wgslFloat, wgslUintArray } from './math.ts';
 import { splitRcPassWgsl } from './probes.ts';
 
 /** The bind groups of the merge pass. Group 0 is the probe storage in every Split RC pass. */
@@ -32,23 +33,82 @@ export const MERGED_FLOAT = { light: 0, known: 3 } as const;
 
 /**
  * The most threads that share one probe's stored values in the merge pass,
- * as in the pass that ages the history: a slot without a probe costs 64
- * threads that stop at once.
+ * as in the pass that ages the history: a slot without a probe costs at most
+ * 64 threads that stop at once.
  */
-export const MERGE_THREADS_PER_PROBE = 64;
+export const MERGE_MAX_THREADS_PER_PROBE = 64;
+
+/**
+ * About how many directions one thread of the merge merges, in a cascade
+ * with a cascade above it.
+ *
+ * Every thread of such a cascade first finds the eight probes of the next
+ * cascade around its probe: eight hash-table lookups, each a few atomic
+ * loads, plus the found probes' rays seen. That costs about as much as
+ * merging a few directions, and it is the same for every thread of a probe.
+ * With one thread a stored value (32 a first-cascade probe) the lookups were
+ * most of the pass. So a thread takes a share of the probe's directions. 16
+ * makes the lookups a small part of a thread's work (a direction is one read
+ * of its sums and up to eight of the light stored above), and keeps the loop
+ * short. A cascade still has about as many threads as its directions over
+ * 16: around 70,000 in each of the first three cascades at Sponza's probe
+ * counts, enough to fill the GPU. A first-cascade value merges one
+ * direction and a higher cascade's value four (the four inside it that it
+ * averages), so with the default settings the first cascade gets 2 threads
+ * a probe, the second 8 and the third 32. 32 (one thread a first-cascade
+ * probe) would halve the lookups again with half the threads; only a timing
+ * can tell which is faster.
+ */
+export const MERGE_DIRECTIONS_PER_THREAD = 16;
+
+/**
+ * Threads of the merge pass that share one probe's stored values in a
+ * cascade. The dispatch (`merge.ts`) and the shader (`SPLIT_RC_MERGE_THREADS`)
+ * both take it from here.
+ *
+ * The last cascade looks up no probes above it, so it keeps one thread a
+ * stored value, up to {@link MERGE_MAX_THREADS_PER_PROBE}. The others take
+ * about {@link MERGE_DIRECTIONS_PER_THREAD} directions a thread.
+ */
+export function mergeThreadsPerProbe(layout: SplitRcLayout, cascade: number): number {
+    const { bins, mergedValues } = layout.cascades[cascade];
+    if (cascade === layout.cascades.length - 1) return Math.min(mergedValues, MERGE_MAX_THREADS_PER_PROBE);
+    // Every stored value merges bins / mergedValues directions (1 in the first cascade, 4 above it),
+    // so this never gives a thread without a value.
+    return Math.min(Math.ceil(bins / MERGE_DIRECTIONS_PER_THREAD), mergedValues, MERGE_MAX_THREADS_PER_PROBE);
+}
+
+/**
+ * The probe slot and the stored values one thread of a cascade's merge pass
+ * works out. The CPU twin of `mergeCascade()`'s first lines and its loop
+ * over values, line for line: the slot is the thread over the threads a
+ * probe, and the thread takes every that-many-th value from its number
+ * among its probe's threads.
+ */
+export function mergeThreadValues(layout: SplitRcLayout, cascade: number, thread: number): { slot: number; values: number[] } {
+    const threadsPerProbe = mergeThreadsPerProbe(layout, cascade);
+    const { mergedValues } = layout.cascades[cascade];
+    const slot = Math.floor(thread / threadsPerProbe);
+    const values: number[] = [];
+    for (let value = thread % threadsPerProbe; value < mergedValues; value += threadsPerProbe) values.push(value);
+    return { slot, values };
+}
 
 /**
  * The merge pass. Needs the store's shader head (math, layout, probe storage in group 0) before it.
  *
+ * @param layout The store's layout, for the threads each cascade gives a probe.
  * @param cutBin Where the history's second range starts when it is bound as two, else null.
  */
-export function splitRcMergePassWgsl(cutBin: number | null = null): string {
+export function splitRcMergePassWgsl(layout: SplitRcLayout, cutBin: number | null = null): string {
     return /* wgsl */ `
 ${splitRcPassWgsl(MERGE_GROUP.pass)}
 ${SPLIT_RC_LINEAR_DISPATCH_WGSL}
 ${SPLIT_RC_BIN_SUMS_WGSL}
 
-const MERGE_THREADS_PER_PROBE = ${MERGE_THREADS_PER_PROBE}u;
+// Per cascade: the threads that share a probe's stored values (mergeThreadsPerProbe() in wgsl/merge.ts,
+// which also sizes the dispatch).
+const SPLIT_RC_MERGE_THREADS = ${wgslUintArray(layout.cascades.map((_, cascade) => mergeThreadsPerProbe(layout, cascade)))};
 // A direction with fewer rays than this has no light to give (MIN_BIN_RAYS in merge-rule.ts).
 const MIN_BIN_RAYS = ${wgslFloat(MIN_BIN_RAYS)};
 // The least total weight the light from beyond is divided by (MIN_FAR_WEIGHT in merge-rule.ts).
@@ -121,15 +181,17 @@ fn mergeDirection(cascade: u32, slot: u32, bin: u32, far: ptr<function, array<Fa
 }
 
 // For every cascade, from the last down to the first: merges each living probe's directions and
-// stores the result. Up to MERGE_THREADS_PER_PROBE threads a slot, each with every that-many-th
-// stored value.
+// stores the result. SPLIT_RC_MERGE_THREADS[cascade] threads a slot, each with every that-many-th
+// stored value. The thread finds the probes around its probe once, before its loop over values,
+// so a probe's lookups are done once a thread rather than once a value.
+// mergeThreadValues() in wgsl/merge.ts mirrors the lines marked [partition], for the unit tests.
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn mergeCascade(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
     let cascade = splitRcPass.cascade;
     let values = SPLIT_RC_MERGED_VALUES[cascade];
-    let threadsPerProbe = min(values, MERGE_THREADS_PER_PROBE);
+    let threadsPerProbe = SPLIT_RC_MERGE_THREADS[cascade]; // [partition]
     let thread = splitRcThreadNumber(id, workgroups);
-    let slot = thread / threadsPerProbe;
+    let slot = thread / threadsPerProbe; // [partition]
     if (slot >= SPLIT_RC_CAPACITY[cascade] || !splitRcIsAlive(cascade, slot)) {
         return;
     }
@@ -139,7 +201,8 @@ fn mergeCascade(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroup
         far = surroundingProbes(cascade, splitRcProbeCell(probe), splitRcProbeLevel(probe));
     }
 
-    for (var value = thread % threadsPerProbe; value < values; value += threadsPerProbe) {
+    // Each value is merged exactly as when a thread had one value: only which thread does it changed.
+    for (var value = thread % threadsPerProbe; value < values; value += threadsPerProbe) { // [partition]
         var stored: vec4f;
         if (cascade == 0u) {
             // The first cascade keeps every direction, for the shading.

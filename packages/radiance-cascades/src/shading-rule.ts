@@ -91,6 +91,24 @@ export interface IrradianceTexel {
     weight: number;
 }
 
+/** The cosine between a texel's direction and a probe direction, or 0 for a direction behind the texel's. */
+function cosineWeight(towards: Vec3, from: Vec3): number {
+    return Math.max(towards[0] * from[0] + towards[1] * from[1] + towards[2] * from[2], 0);
+}
+
+/**
+ * The weight a first-cascade direction gets in a texel of an irradiance map
+ * (`irradianceMap()`). It depends only on the map's layout and the first
+ * cascade's polar resolution, so the GPU reads it from a table made when
+ * its shader is made (`wgsl/shading.ts`) instead of working it out for
+ * every probe.
+ *
+ * @param theta The first cascade's polar resolution.
+ */
+export function irradianceWeight(texel: number, bin: number, theta: number): number {
+    return cosineWeight(texelDirection(texel), binDirection(bin, theta));
+}
+
 /**
  * A probe's irradiance map from its merged directions: for each of the 36
  * texel directions, the light of every direction on its side weighted by
@@ -107,8 +125,8 @@ export function irradianceMap(merged: readonly Merged[], theta: number): Irradia
         const sum: IrradianceTexel = { light: [0, 0, 0], weight: 0 };
         merged.forEach((light, bin) => {
             if (!light) return;
-            const from = binDirection(bin, theta);
-            const cosine = Math.max(towards[0] * from[0] + towards[1] * from[1] + towards[2] * from[2], 0);
+            // The same weight as irradianceWeight(texel, bin, theta), with the texel's direction worked out once.
+            const cosine = cosineWeight(towards, binDirection(bin, theta));
             for (let channel = 0; channel < 3; channel++) sum.light[channel] += light[channel] * cosine;
             sum.weight += cosine;
         });
