@@ -64,6 +64,7 @@ Found:
 Verified (RTX 3060 Laptop, nvidia/ampere, Chrome headless; without the bench lock on Dennis's word, nothing here is timed): `radiance-cache-flicker-stages` PASS in each mode (all variants, `defaults`, `stable`). `pnpm lint`, `typecheck`, `test` pass.
 Not verified: `radiance-cache-stability` and `-sharc` after the change (an hour each; typechecked only, and the new page measures the same split: 0.218% on the pixels whose depth holds still). The moving camera through three's own drawing.
 Next (Dennis's call): Sponza still is 0.21% against DDGI's 0.1% bar with nothing left to switch; getting under it means halving the probes' noise (more rays a probe, or a longer history with its lag), or accepting it. The moving-camera outliers need their own look (a picture of where they are, and the denoiser's state there).
+
 ## 2026-11-29 · P6.9 (#105), the M5 half: the variants timed on the M5 Pro · Mac agent (Fable 5.2)
 Did (branch `mac-105-variants-timing`, from `origin/main` at `d9093ce2`; no code change): ran `radiance-cache-variants-timing` whole, three times back to back. Rows in `bench/results/radiance-cache-variants-m5.csv` (bench README section), the table and its reading in `docs/design/radiance-cache-variants.md` "GPU time", TASKS P6.9.
 Verified (Apple M5 Pro, macOS 26.6.2, Chrome 158.0.8127.88 headless, `vendor=apple architecture=metal-3`, AC power, bench lock): the page PASS three times (633, 786, 711 s), all ten presets on all seven scenes, the neural tail included.
