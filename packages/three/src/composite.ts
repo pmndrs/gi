@@ -492,15 +492,16 @@ export class DDGICompositeNode extends Node {
 
         const composite = Fn(() => {
             const screen = uv();
-            const sceneColor = colorTexture.sample(screen).toVar('threeGiSceneColor');
-            const result = vec4(sceneColor).toVar('threeGiComposited');
-            const weight = weightTexture.sample(screen).rgb.toVar('threeGiWeight');
+            // Unnamed variables: three numbers them, so two composites in one node graph don't meet (issue #108).
+            const sceneColor = colorTexture.sample(screen).toVar();
+            const result = vec4(sceneColor).toVar();
+            const weight = weightTexture.sample(screen).rgb.toVar();
             const depth = depthTexture.sample(screen).r;
             // Background pixels and surfaces that shade GI themselves (weight 0) skip the probe lookup.
             const lit = isBackgroundDepth(depth).not().and(weight.r.add(weight.g).add(weight.b).greaterThan(0));
             If(lit, () => {
                 const viewPosition = getViewPosition(screen, depth, projectionMatrixInverse);
-                const worldPosition = cameraWorldMatrix.mul(vec4(viewPosition, 1)).xyz.toVar('threeGiPosition');
+                const worldPosition = cameraWorldMatrix.mul(vec4(viewPosition, 1)).xyz.toVar();
                 // The pass stores the view-space shading normal; the camera's world matrix turns it into world space.
                 const viewNormal = unpackRGBToNormal(normalTexture.sample(screen).rgb);
                 const worldNormal = cameraWorldMatrix.mul(vec4(viewNormal, 0)).xyz.normalize();
@@ -516,7 +517,7 @@ export class DDGICompositeNode extends Node {
                         computeCoverage: this.computeCoverage,
                         ...moduleNodes.resources(),
                     }) as unknown as ReturnType<typeof vec4>
-                ).toVar('threeGiLighting');
+                ).toVar();
                 // The per-fragment path adds GI only where its coverage claims the probe slot.
                 If(lighting.w.greaterThan(0), () => {
                     let irradiance = lighting.xyz.mul(this.intensity);

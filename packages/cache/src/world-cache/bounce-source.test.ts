@@ -18,7 +18,8 @@ function fakeModule(withUniform: boolean): ShadingModule {
     if (withUniform) parameters.push({ kind: 'vec4f', name: 'fieldScale', value: () => new Float32Array([1, 2, 3, 4]) });
     return {
         techniqueId: 'fake-field',
-        code: 'fn giIrradiance(p: vec3f, n: vec3f, v: vec3f, uv: vec2f, a: texture_2d_array<f32>, s: sampler, t: texture_2d<f32>) -> vec3f { return vec3f(1.0); }',
+        entryPoints: { irradiance: 'fieldIrradiance', coverage: 'fieldCoverage', debugColor: 'fieldDebugColor' },
+        code: 'fn fieldIrradiance(p: vec3f, n: vec3f, v: vec3f, uv: vec2f, a: texture_2d_array<f32>, s: sampler, t: texture_2d<f32>) -> vec3f { return vec3f(1.0); }',
         parameters,
         provides: { radiance: false, worldSpaceIrradiance: true },
         globalsCode: (group: number) => `// globals at group ${group}\nfn giIrradianceAt(p: vec3f, n: vec3f, v: vec3f, uv: vec2f) -> vec3f { return vec3f(1.0); }`,

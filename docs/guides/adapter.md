@@ -324,7 +324,7 @@ let color = emission + albedo / PI * irradiance;
 - **Don't count the environment twice.** If your engine adds its own ambient or environment diffuse light, fade it by `1 − coverage` where GI covers the point. The three adapter does this for three's environment light.
 - **Debug views:** `ddgi.debugViews` lists them; `giDebugColorAt(position, normal, id)` draws a screen view by id (GI only, coverage, probe states). The probe points view gives a texture of positions you draw as small spheres.
 
-**An engine that declares shader resources itself** (three's `wgslFn`, Babylon's material plugins) uses `code` instead of `globalsCode`: declare each parameter its own way, in order, and call `giIrradiance(position, normal, viewDirection, screenUV, ...)` with them after the first four arguments. The three adapter builds this call in `entryWgsl` (`packages/three/src/gi-light.ts`).
+**An engine that declares shader resources itself** (three's `wgslFn`, Babylon's material plugins) uses `code` instead of `globalsCode`: declare each parameter its own way, in order, and call the module's irradiance entry point, `${shading.entryPoints.irradiance}(position, normal, viewDirection, screenUV, ...)`, with them after the first four arguments. The entry points have a name per technique (DDGI's is `ddgiShadingIrradiance`), so two techniques' modules fit in one shader; two platforms of one technique publish the same `code`, so declare it once and call it with each platform's resources. The three adapter builds this call in `entryWgsl` (`packages/three/src/gi-light.ts`).
 
 ## Step 10: check your adapter
 

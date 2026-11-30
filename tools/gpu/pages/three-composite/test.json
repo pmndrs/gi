@@ -1,4 +1,4 @@
 {
-    "description": "T1.14: the GI composite on three's pass() and mrt() against GI per fragment on the Cornell scenes at the stored camera (mean <= 0.5%, p95 <= 2%); transparent objects keep GI; whether GI's frame can run from a light node's render-time update and still land before the render; scene.environmentNode keeps its diffuse light on a sphere outside the volume (issue #94); ddgi() on a host's own textures against ddgi(scenePass) (issue #95).",
+    "description": "T1.14: the GI composite on three's pass() and mrt() against GI per fragment on the Cornell scenes at the stored camera (mean <= 0.5%, p95 <= 2%); transparent objects keep GI; whether GI's frame can run from a light node's render-time update and still land before the render; scene.environmentNode keeps its diffuse light on a sphere outside the volume (issue #94); two DDGI platforms in one scene pass and one node graph (issue #108); ddgi() on a host's own textures against ddgi(scenePass) (issue #95).",
     "timeoutMs": 600000
 }
