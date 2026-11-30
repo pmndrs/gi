@@ -22,6 +22,24 @@ Rules:
 ---
 
 
+
+## 2026-11-30 · SRC.5d · a ray budget for real scenes: the viewer's default is one ray per 4 × 4 pixels · lead (main session, Fable 5.2), page by an implementer agent
+Did: measured what the ray stride costs and what it does to the light on the big scenes, then set the viewer's default to 4 (`apps/viewer/src/techniques/split-rc-settings.ts`; choices 1, 2, 3, 4, 6, 8; help text; DECISIONS). The solver's and the technique's default stays the paper's 1. New manual page `tools/gpu/pages/viewer-split-rc-budget` (an implementer agent, read by the lead): for each stride on one scene a settling curve from an empty history (frames 1 to 512), then 64 frames read back for each pixel's flicker (standard deviation over mean, plain and with the pixel's straight-line trend taken out, since the bounce is still settling), the mean picture against the first stride's, and every pass's GPU time.
+Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): typecheck, lint, the viewer's unit tests (84); the page passes on two-room, Sponza and both Bistro scenes: no device or logged error, no value not finite or negative.
+Not verified: Windows. No picture was looked at: the flicker is a number, and nothing was measured in motion. Another agent's work loaded the machine during Sponza's run (load average 55), so its times may read a few percent high; the stride-4 time agrees with a run on a quiet machine (7.2 against 6.8 ms). Bistro's street has no one-ray-a-pixel row: that run (page `viewer-split-rc`) lost the device to a Metal GPU timeout, so its reference is stride 2.
+Numbers (1280 × 720, default settings, second bounce on; GPU ms of all Split RC passes / flicker in % of a pixel's light, trend taken out / mean picture against the reference in %):
+| Stride | Rays a frame | Sponza | Bistro interior | Bistro street (ref. 2) | Two-room |
+|---|---|---|---|---|---|
+| 1 | 1,843,200 | 68.8 / 0.27 / ref. | 174.7 / 0.41 / ref. | device lost | 9.5 / 0.03 / ref. |
+| 2 | 460,800 | 19.6 / 0.55 / -0.3 | 47.5 / 0.78 / -0.1 | 34.2 / 0.46 / ref. | 3.3 / 0.06 / 0.0 |
+| 3 | 204,960 | 11.8 / 0.79 / -0.5 | 25.6 / 1.10 / 0.0 | 19.1 / 0.66 / -0.1 | 2.2 / 0.10 / -0.1 |
+| 4 | 115,200 | 7.2 / 1.03 / -0.9 | 17.8 / 1.26 / -0.1 | 13.7 / 0.83 / 0.0 | 1.8 / 0.14 / -0.1 |
+| 6 | 51,360 | 4.7 / 1.31 / -0.9 | 11.8 / 1.54 / +0.3 | 9.6 / 1.05 / -0.1 | |
+| 8 | 28,800 | 3.7 / 1.34 / -1.3 | 9.0 / 1.72 / +0.1 | 7.6 / 1.11 / -0.2 | |
+At stride 4 on Sponza the passes are: trace and deposit 4.8, merge 0.66, history 0.58, shading 0.55, probes 0.19, rays 0.18: about 2.2 to 3 ms does not depend on the rays. A pixel's mean differs from the reference's by 0.9 to 4% on average (strides 2 to 8). Settling does not depend on the stride: within 10% of the settled light by frame 64 on Sponza, 16 on Bistro's interior, 8 on its street, 128 on two-room, where the bounce still adds 1.5% between frames 256 and 512. DDGI on the same views: 2.2 to 2.5 ms (wall time, GI on minus off).
+Found, for the next step: **the solver's first frame is wrong by an amount that does not depend on the rays**: Sponza 6.4 times its settled light at every stride, Bistro's street 1.9 times, Bistro's interior exactly 0, two-room the same value in frames 1 and 2. It then decays at the history's rate. An agent is on the cause.
+Next: the first frame (plan step 3), then the foliage.
+
 ## 2026-11-30 · SRC.5d · Split RC's pass times in the viewer's stats box · lead (main session, Fable 5.2)
 Did: the viewer's stats box shows the GPU time of Split RC's passes: their sum, then each pass with the longest first, smoothed over frames as DDGI's are (`apps/viewer/src/stats/split-rc-stats.ts`: `splitRcPassTimes`, `SplitRcStatsText`). The numbers come from the platform's timer, which has read the screen stage's passes since main's P6.6; the viewer only had to pass them on. With the second bounce on, a pass that runs twice shows as one number. The page `viewer-split-rc` now records each pass's median over 40 frames and fails where the device has timestamps and the snapshot has no pass times, a zero sum, or no pass that traces. The bounce's help text said "off by default"; it is on in the viewer (DECISIONS 2026-11-28) and says so now. Also: the plan lists the order of the remaining phase 2 work ("What is next in phase 2"). Branch `split-rc-phase-2`, from main after PRs 132, 118 and 119.
 Verified (Apple M5 Pro, metal-3, Chrome headless, through the bench lock, load average 3 to 4): typecheck, lint, the viewer's stats unit tests (25, four of them new); `viewer-split-rc` passes with 40 of 40 frames timed on both scenes.

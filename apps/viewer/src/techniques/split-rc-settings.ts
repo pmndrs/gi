@@ -31,7 +31,10 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     maxProbes: DEFAULT_SPLIT_RC_SETTINGS.maxProbes,
     levelDistance: DEFAULT_SPLIT_RC_SETTINGS.levelDistance,
     levels: DEFAULT_SPLIT_RC_SETTINGS.levels,
-    rayStride: 1,
+    // One ray per 4 x 4 pixels, not the paper's one a pixel: at 1280 x 720 that is 7 to 18 ms a frame on
+    // Sponza and Bistro where one a pixel is 69 to 175 ms and lost the device on Bistro's street; the
+    // light is the same within 1% and flickers by about 1% of its value (DECISIONS 2026-11-30).
+    rayStride: 4,
     // On, as the technique's default is: scenes lit by emitters need it (DECISIONS 2026-11-28).
     secondBounce: true,
 };
@@ -41,7 +44,7 @@ export const SPLIT_RC_SPACING_CHOICES = [0.03125, 0.0625, 0.125, 0.25, 0.5] as c
 export const SPLIT_RC_PROBE_CHOICES = [4096, 8192, 16384, 32768, 65536, 131072] as const;
 export const SPLIT_RC_LEVEL_DISTANCE_CHOICES = [1, 2, 4, 8, 16] as const;
 export const SPLIT_RC_LEVEL_CHOICES = [4, 8, 12, 16] as const;
-export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4] as const;
+export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4, 6, 8] as const;
 
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {

@@ -148,7 +148,7 @@ export const HELP = {
         "How far from the camera the finest probes reach. Beyond it each level of detail has probes twice as far apart. A reach of 4 m (the paper's) keeps the finest probes on what is close; together with the spacing it must stay under 510 probe spacings across.",
     splitRcLevels: 'How many levels of detail there are, each reaching twice as far as the one before. Surfaces beyond the last level get no bounced light.',
     splitRcStride:
-        'How many pixels share one ray each frame. One ray a pixel is the paper\'s and the best; 4 (2 × 2 pixels) traces a quarter of the rays and is much faster, at the cost of more noise and slower settling.',
+        "How many pixels share one ray each frame. Rays are nearly all of what Split RC costs, so this is its main speed setting. One ray a pixel is the paper's: the steadiest light, and far too slow on a large scene (it can stall the GPU). One ray per 4 × 4 pixels, the default here, costs about a tenth of that; the light comes out the same on average and flickers a little more. It settles in the same number of frames at any setting.",
     splitRcBounce:
         "Adds light that bounced more than once. It traces a second ray for every first one, so it costs about twice as much. On by default here: a scene lit only by glowing surfaces is black beyond the first bounce without it. The paper's own setting is off.",
     statsSplitRc:

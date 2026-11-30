@@ -11,7 +11,7 @@ Three phases. A phase is done when its checks pass on a real GPU and the reviewe
 | Phase | Goal | Done when | Status (2026-11-30) |
 | --- | --- | --- | --- |
 | 1. The paper's structure (SRC.4) | Probes, cascades, directions, rays, merge and shading as the paper and Chandra have them. Memory and speed are recorded, not limited. | The native gallery looks like the Three.js arm at the same settings, and the analytic checks pass. | Built, all nine steps checked on the Mac. Targets confirmed by Dennis, 2026-11-30. Owed: a Windows run. |
-| 2. Fit our system (SRC.5) | Run on the GI platform like DDGI and the radiance cache. Handle moving and added geometry. Work within browser and device limits. | It runs in the viewer on the shared test scenes, and each change from phase 1 has a reason and a measurement in DECISIONS. | Under way. On the platform, in its own package, in the viewer on five scenes. Not usable on real scenes yet (SRC.5d). Moving geometry not started. |
+| 2. Fit our system (SRC.5) | Run on the GI platform like DDGI and the radiance cache. Handle moving and added geometry. Work within browser and device limits. | It runs in the viewer on the shared test scenes, and each change from phase 1 has a reason and a measurement in DECISIONS. | Under way. On the platform, in its own package, in the viewer on five scenes. On real scenes it takes 7 to 18 ms at the viewer's default against DDGI's 2 (SRC.5d). Moving geometry not started. |
 | 3. Better than the paper (SRC.6) | Experiments that improve quality or speed past the source. | Each experiment is kept or dropped on measured results. | Two CPU studies done. No experiment built on the GPU. |
 
 ### What is next in phase 2
@@ -19,8 +19,8 @@ Three phases. A phase is done when its checks pass on a real GPU and the reviewe
 In this order (set 2026-11-30, after PRs [132](https://github.com/pmndrs/gi/pull/132) and [118](https://github.com/pmndrs/gi/pull/118) merged). Each is one step with its own check, commit and PROGRESS entry.
 
 1. **Pass times in the viewer.** Done 2026-11-30: the stats box shows each pass's GPU time from the platform's timer, and `viewer-split-rc` records them. Everything after this is measured with it.
-2. **A ray budget for real scenes.** One ray a pixel is 30 to 76 ms on Sponza and Bistro. Measure the frame and the light's error at each block size, then pick the viewer's default.
-3. **First frames too bright** in sunlit scenes (5.7 times the settled value on Sponza).
+2. **A ray budget for real scenes.** Done 2026-11-30: the viewer's default is one ray per 4 × 4 pixels (7 to 18 ms on Sponza and Bistro where one a pixel is 69 to 175; the light the same within 1%, flicker about 1%; DECISIONS). Measured with the new page `viewer-split-rc-budget`.
+3. **The first frame is wrong** by an amount that does not depend on the rays: 6.4 times the settled light on Sponza, exactly 0 in Bistro's interior. Being investigated.
 4. **Bistro's foliage** gets almost no light.
 5. **Skip a probe request the neighbouring pixel already made.**
 6. **Moving and added geometry.**
@@ -35,7 +35,7 @@ One row for each piece of work. "Mac" means checked on the Apple M5 Pro's GPU. T
 | --- | --- | --- | --- | --- |
 | 1 | Steps 1.1 to 1.9: layout, sparse probes, rays, deposit, merge, shading, gallery, second bounce, dense solver removed | SRC.4 | Built, Mac. Targets confirmed (Dennis, 2026-11-30) | Windows run. |
 | 2 | Split RC as a technique on the platform | SRC.5b | Built and reviewed, Mac | Windows run. |
-| 2 | In the viewer on the shared scenes | SRC.5d | In progress: selectable, runs on five scenes | A ray budget for real scenes, Bistro's foliage, first-frame brightness, the Cycles accuracy page, the upscaler in the viewer, motion. |
+| 2 | In the viewer on the shared scenes | SRC.5d | In progress: selectable, runs on five scenes, pass times in the stats box, one ray per 4 × 4 pixels by default (7 to 18 ms on Sponza and Bistro) | Bistro's foliage, the first frame's light, the Cycles accuracy page, the upscaler in the viewer, motion. |
 | 2 | Speed: the deposit's retries removed | SRC.5 | Done: 2.0 to 1.05 ms, bounce off (the port: 0.72) | Nothing. |
 | 2 | Speed: probe storage as one buffer, a lane as one record, one kernel that traces, shades and deposits | SRC.5e.1 to SRC.5e.3 | Built, Mac. The gain is about 2% of the solver's frame | Windows run. Whether the fused kernel stays the default. |
 | 2 | Speed: which tree builder | SRC.5e.4 | Done: the stand-alone transport builds on the GPU by default. Ours is 1.31 times the port's time, from 1.49 | Nothing. |

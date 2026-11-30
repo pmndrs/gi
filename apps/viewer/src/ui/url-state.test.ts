@@ -28,7 +28,7 @@ describe('url state', () => {
         expect(parseUrlState(`?${serializeUrlState(state)}`)).toEqual(state);
         // The defaults write nothing; values outside the panel's choices fall back to them.
         expect(serializeUrlState({ ...DEFAULT_URL_STATE })).toBe('');
-        expect(parseUrlState('?splitspacing=0.07&splitprobes=-1&splitstride=9&splitbounce=yes').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+        expect(parseUrlState('?splitspacing=0.07&splitprobes=-1&splitstride=5&splitbounce=yes').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
     });
 
     it('reads the documented parameters', () => {
