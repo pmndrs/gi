@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { context, mrt, normalView, output, packNormalToRGB, pass, vec3 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import type { ShadingModule } from '@pmndrs/gi-core';
-import { ddgi, giAlbedo, giCompositeContext, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT, prepareGIAlbedoOutput, type CompositeGISource, type GICompositeTextures } from './composite.ts';
+import { ddgi, giAlbedo, giCompositeContext, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT, prepareGICompositeOutputs, type CompositeGISource, type GICompositeTextures } from './composite.ts';
 import { flowContextData, hasCompositeMark } from './composite-mark.ts';
 import { GILight } from './gi-light.ts';
 
@@ -52,12 +52,13 @@ describe('ddgi() on textures a host drew itself (issue #95)', () => {
         expect(giCompositeContext(marked)).toBe(marked);
     });
 
-    it("prepares a host's MRT: giAlbedo blends with the material and clears to no weight", () => {
+    it("prepares a host's MRT as a pass's: giAlbedo blends with the material, and normal is wrapped to follow depth (#38)", () => {
         const outputs = mrt({ output, [GI_ALBEDO_OUTPUT]: giAlbedo, [GI_NORMAL_OUTPUT]: packNormalToRGB(normalView) });
-        expect(prepareGIAlbedoOutput(outputs)).toBe(outputs);
+        expect(prepareGICompositeOutputs(outputs)).toBe(outputs);
         const blendModes = (outputs as unknown as { blendModes: Record<string, unknown> }).blendModes;
         expect(blendModes[GI_ALBEDO_OUTPUT]).toBeDefined();
-        expect(blendModes[GI_NORMAL_OUTPUT]).toBeUndefined();
-        expect(() => prepareGIAlbedoOutput(mrt({ output: output as unknown as Node }))).toThrow(/giAlbedo/);
+        expect(blendModes[GI_NORMAL_OUTPUT]).toBeDefined();
+        expect((outputs.get(GI_NORMAL_OUTPUT) as unknown as { isGINormalOutputNode?: boolean }).isGINormalOutputNode).toBe(true);
+        expect(() => prepareGICompositeOutputs(mrt({ output: output as unknown as Node }))).toThrow(/giAlbedo/);
     });
 });

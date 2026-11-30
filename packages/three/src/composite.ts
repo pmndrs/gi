@@ -22,7 +22,7 @@
  *
  * ```ts
  * const outputs = mrt({ output, giAlbedo, normal: packNormalToRGB(normalView) });
- * prepareGIAlbedoOutput(outputs);                    // giAlbedo's blending and clear
+ * prepareGICompositeOutputs(outputs);                // giAlbedo's blending and clear, and normal following depth
  * renderer.setMRT(outputs);
  * renderer.contextNode = giCompositeContext(renderer.contextNode);   // the mark, while this render draws
  * renderer.setRenderTarget(target);                  // three colour textures named as the outputs, and a depth texture
@@ -53,9 +53,19 @@
  * surface writes weight 0 with its own alpha, and the composite gives the
  * `giAlbedo` target the material's blending, so what's behind keeps the
  * share of its weight that its colour keeps (`1 − α` for normal blending).
- * The normal and depth targets hold the transparent surface's own, though
- * (they don't blend), so that share of GI is evaluated at the transparent
- * surface rather than behind it. Measured in the three-composite page.
+ * Where that share is lit depends on whether the transparent surface writes
+ * depth, and the normal target follows the depth target:
+ * - *It writes depth* (three's default for a transparent material): the
+ *   depth and normal targets hold the transparent surface's own, so that
+ *   share of GI is evaluated at the transparent surface rather than behind
+ *   it. Measured in the three-composite page.
+ * - *It writes none* (`depthWrite: false`, which GLTFLoader gives every glTF
+ *   BLEND material: foliage cards, decals): the depth target keeps the
+ *   surface behind, so the normal target must too, or the surface behind is
+ *   lit at its own position with the card's normal (issue #38). The composite
+ *   wraps the pass's `normal` output for this (`GINormalOutputNode`): such a
+ *   material writes it with alpha 0 and the target blends by that alpha, so
+ *   the normal behind stays. Every other material writes alpha 1.
  *
  * Fog: the composite adds GI after the material's fog, so a fogged scene
  * gets un-fogged GI. Neither test scene has fog.
@@ -97,7 +107,7 @@
  * leave `occlusion` off with it, or turn its SSGI off. The node warns.
  */
 
-import { BlendMode, MaterialBlending, Node, NodeUpdateType, PhysicalLightingModel, type Camera, type MRTNode, type NodeBuilder, type PassNode, type Texture, type TextureNode } from 'three/webgpu';
+import { BlendMode, MaterialBlending, Node, NodeUpdateType, NormalBlending, PhysicalLightingModel, type Camera, type MRTNode, type NodeBuilder, type PassNode, type Texture, type TextureNode } from 'three/webgpu';
 import GTAONode from 'three/addons/tsl/display/GTAONode.js';
 import {
     DFGLUT,
@@ -221,24 +231,66 @@ export interface CompositeGISource {
 }
 
 /**
- * The `giAlbedo` target's blending and clear: a transparent surface dims the
- * weight behind it as its blending dims the colour (file comment), and
- * pixels with no surface keep weight 0 whatever the background colour (three
- * clears every MRT target to the scene background otherwise).
+ * The pass's `normal` output with an alpha that says whether this material
+ * may write it (file comment, issue #38): 0 for a transparent material that
+ * writes no depth, so the target keeps the normal of the surface whose depth
+ * it keeps; 1 for every other material. The composite puts it around the
+ * host's own node (`packNormalToRGB(normalView)`) and gives the target
+ * alpha blending ({@link configureWeightOutput}).
+ */
+export class GINormalOutputNode extends Node {
+    static get type(): string {
+        return 'GINormalOutputNode';
+    }
+
+    readonly isGINormalOutputNode = true;
+
+    constructor(
+        /** The host's normal output: the packed view-space normal in rgb. */
+        readonly normalNode: Node,
+    ) {
+        super('vec4');
+    }
+
+    setup(builder: NodeBuilder): Node {
+        const material = builder.material;
+        const keepsWhatIsBehind = material !== null && material.transparent === true && material.depthWrite === false;
+        return vec4(vec3(this.normalNode as unknown as TslNode), keepsWhatIsBehind ? 0 : 1) as unknown as Node;
+    }
+}
+
+/**
+ * Prepares a composite pass's MRT:
+ * - **`giAlbedo`'s blending and clear:** a transparent surface dims the
+ *   weight behind it as its blending dims the colour (file comment), and
+ *   pixels with no surface keep weight 0 whatever the background colour
+ *   (three clears every MRT target to the scene background otherwise).
+ * - **`normal` follows depth** ({@link GINormalOutputNode}): the output is
+ *   wrapped once, and its target blends by the output's own alpha
+ *   (`src × α + dst × (1 − α)`, whatever the material's blending is), so a
+ *   material that writes no depth leaves the normal behind it in place.
  */
 function configureWeightOutput(outputs: MRTNode): void {
     outputs.setBlendMode(GI_ALBEDO_OUTPUT, new BlendMode(MaterialBlending));
     outputs.setClearColor(GI_ALBEDO_OUTPUT, 0x000000, 0);
+    if (!outputs.has(GI_NORMAL_OUTPUT)) return;
+    const normalOutput = outputs.get(GI_NORMAL_OUTPUT) as unknown as Node & { isGINormalOutputNode?: boolean };
+    if (normalOutput.isGINormalOutputNode !== true) {
+        (outputs as unknown as { outputNodes: Record<string, Node> }).outputNodes[GI_NORMAL_OUTPUT] = new GINormalOutputNode(normalOutput);
+    }
+    outputs.setBlendMode(GI_NORMAL_OUTPUT, new BlendMode(NormalBlending));
 }
 
 /**
- * Sets the `giAlbedo` output's blending and clear colour on a host's own MRT
- * node (`mrt({ output, giAlbedo, normal })` given to `renderer.setMRT`), as
- * `ddgi(scenePass)` does for a pass's. For the texture form of `ddgi()`
- * (file comment). Returns the node.
+ * Prepares a host's own MRT node (`mrt({ output, giAlbedo, normal })` given
+ * to `renderer.setMRT`) as `ddgi(scenePass)` prepares a pass's: the
+ * `giAlbedo` output's blending and clear colour, and the `normal` output
+ * following depth behind materials that write none (issue #38,
+ * {@link GINormalOutputNode}). For the texture form of `ddgi()` (file
+ * comment). Returns the node.
  */
-export function prepareGIAlbedoOutput<Outputs extends MRTNode>(outputs: Outputs): Outputs {
-    if (!outputs.has(GI_ALBEDO_OUTPUT)) throw new Error(`@pmndrs/gi/three: prepareGIAlbedoOutput needs an MRT with a '${GI_ALBEDO_OUTPUT}' output: mrt({ output, ${GI_ALBEDO_OUTPUT}: giAlbedo, ... }).`);
+export function prepareGICompositeOutputs<Outputs extends MRTNode>(outputs: Outputs): Outputs {
+    if (!outputs.has(GI_ALBEDO_OUTPUT)) throw new Error(`@pmndrs/gi/three: prepareGICompositeOutputs needs an MRT with a '${GI_ALBEDO_OUTPUT}' output: mrt({ output, ${GI_ALBEDO_OUTPUT}: giAlbedo, ... }).`);
     configureWeightOutput(outputs);
     return outputs;
 }
@@ -264,9 +316,9 @@ export function giCompositeContext(existing: Parameters<typeof compositeMarkCont
 export interface GICompositeTextures {
     /** The scene's lit colour, linear HDR (the `output` MRT output), drawn with the composite's mark (`giCompositeContext`). */
     readonly output: Texture | TextureNode;
-    /** The `giAlbedo` output, with its blending and clear (`prepareGIAlbedoOutput`). */
+    /** The `giAlbedo` output, with its blending and clear (`prepareGICompositeOutputs`). */
     readonly giAlbedo: Texture | TextureNode;
-    /** The packed view-space normal, `packNormalToRGB(normalView)`. */
+    /** The packed view-space normal, `packNormalToRGB(normalView)`, prepared the same way so it follows depth. */
     readonly normal: Texture | TextureNode;
     /** The render's depth texture. */
     readonly depth: Texture | TextureNode;

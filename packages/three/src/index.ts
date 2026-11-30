@@ -12,7 +12,7 @@ export {
     ddgi,
     giAlbedo,
     giCompositeContext,
-    prepareGIAlbedoOutput,
+    prepareGICompositeOutputs,
     DEFAULT_GI_OCCLUSION_RADIUS,
     GI_ALBEDO_OUTPUT,
     GI_NORMAL_OUTPUT,
