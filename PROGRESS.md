@@ -23,6 +23,21 @@ Rules:
 
 
 
+
+## 2026-11-30 · SRC.5d · the first frame was traced before the scene's trees were built; the technique waits now · an implementer agent, reviewed and re-run on the big scenes by the lead
+Did: found why Split RC's first frame was wrong by the same amount at every ray count: in the viewer the technique's first screen ran while the platform was still building the meshes' trees, and rays miss a mesh that has no tree yet (`ray-queries.ts`, documented). Every ray of that frame brought back the sky (black indoors), and those sums stayed in the history, fading at 0.97 a frame. The solver was not at fault: on known-answer scenes with the trees built, frame 1 reads the answer on both trace paths. Fix: after each `prepare`, `SplitRcTechnique.encodeScreen` runs no solver frame while `context.queries.rays.building` is true; its irradiance says "no light known" meanwhile. Once the first trees are built it never waits again, so a mesh added later does not stop the light. DDGI already waited the same way. New getter `waitingForTrees`. `rc-split-technique` has a new check (`life.treesBuilding`): with a mesh's tree still building a screen runs no solver frame, and the first frame after it reads a glowing box's answer. `viewer-split-rc-budget` counts its frames from the solver's first.
+Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): typecheck, lint, unit tests of `packages/radiance-cascades`, `packages/gi` and the viewer (186); `rc-split-technique` and `viewer-split-rc` pass; the new check fails with the fix's line removed ("the solver ran frame 1; it should run none") (agent). `viewer-split-rc-budget` on furnished-room (agent) and on Sponza and both Bistro scenes (lead), stride 4, no reset: all pass.
+Not verified: Windows. The machine was loaded by other agents during the big-scene runs (load average 24 to 56), which does not touch these numbers (light, not time).
+Numbers (mean irradiance over lit pixels at the solver's frames 1, 2, 4, 8, 16 and 512; before the fix in brackets):
+| Scene | 1 | 2 | 4 | 8 | 16 | 512 | Frame 1 over settled | Within 10% by frame |
+|---|---|---|---|---|---|---|---|---|
+| Sponza | 0.0329 (0.229) | 0.0328 | 0.0341 | 0.0348 | 0.0351 | 0.0352 | 0.94 (6.4) | 1 (64) |
+| Bistro interior | 0.248 (0) | 0.255 | 0.274 | 0.284 | 0.295 | 0.300 | 0.83 (0) | 4 (16) |
+| Bistro street | 0.107 (0.241) | 0.108 | 0.116 | 0.122 | 0.125 | 0.127 | 0.84 (1.9) | 4 (8) |
+| Furnished room | 0.407 (0.21) | 0.409 | 0.594 | 0.792 | 0.973 | 1.788 | 0.23 | |
+What is left of the first frames' rise is the second bounce filling in: frame 1 equals frame 2 because the bounce reads last frame's light. The furnished room is lit almost only by bounced light, so it still takes hundreds of frames; that is the bounce's speed, not a start-up fault, and phase 3 has it (SRC.6c to 6e).
+Next: the radiance cache (`packages/cache`) has no such wait either and may have the same fault (not ours; for its owner). Bistro's foliage (an agent is on the cause).
+
 ## 2026-11-30 · SRC.5d · a ray budget for real scenes: the viewer's default is one ray per 4 × 4 pixels · lead (main session, Fable 5.2), page by an implementer agent
 Did: measured what the ray stride costs and what it does to the light on the big scenes, then set the viewer's default to 4 (`apps/viewer/src/techniques/split-rc-settings.ts`; choices 1, 2, 3, 4, 6, 8; help text; DECISIONS). The solver's and the technique's default stays the paper's 1. New manual page `tools/gpu/pages/viewer-split-rc-budget` (an implementer agent, read by the lead): for each stride on one scene a settling curve from an empty history (frames 1 to 512), then 64 frames read back for each pixel's flicker (standard deviation over mean, plain and with the pixel's straight-line trend taken out, since the bounce is still settling), the mean picture against the first stride's, and every pass's GPU time.
 Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): typecheck, lint, the viewer's unit tests (84); the page passes on two-room, Sponza and both Bistro scenes: no device or logged error, no value not finite or negative.

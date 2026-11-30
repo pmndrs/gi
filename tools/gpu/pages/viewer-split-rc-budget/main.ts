@@ -15,10 +15,13 @@
  *    after frames 1, 2, 4, ... 512: its mean over the pixels it has light for
  *    (alpha above 0.5, "lit"), and the lit share; at frame 1 also the probes
  *    alive per cascade (whether the first frame already has its probes).
- *    With `VITE_SPLIT_RC_BUDGET_RESET=1` (the default) the solver's history
- *    is reset once the technique has started, so frame 1 is the solver's
- *    first; with `0` frames count from the first drawn after the start, as
- *    the viewer shows them (one with GI may already have been drawn).
+ *    The technique traces nothing until the platform's mesh trees are built
+ *    (`SplitRcTechnique.waitingForTrees`), so frames are drawn until it
+ *    traces; frame 1 is then the solver's first either way. With
+ *    `VITE_SPLIT_RC_BUDGET_RESET=1` (the default) the solver's history is
+ *    reset after that and frame 1 is the first after the reset; with `0`
+ *    frame 1 is the first frame the solver traced (counted by the solver, so
+ *    a frame the start already traced counts too).
  * 2. Flicker: 64 more frames, each read back, giving every pixel's luminance
  *    a temporal mean, a standard deviation, and the spread around its
  *    least-squares straight line over those frames (see `flicker`).
@@ -75,6 +78,8 @@ const FLICKER_FLOOR = 0.01;
 const IRRADIANCE_TEXEL_BYTES = 8;
 /** How long the technique gets to start, per stride. */
 const START_TIMEOUT_MS = 600000;
+/** How long the technique gets, once started, to find the platform's mesh trees built and trace its first frame. */
+const TREES_TIMEOUT_MS = 120000;
 
 const startTime = performance.now();
 const logLines: string[] = [];
@@ -387,9 +392,20 @@ try {
             results.push({ rayStride, failed: technique.failed });
             continue;
         }
-        // `showReady` may already have drawn a frame with GI once the technique was ready; forgetting the
-        // history here makes the next frame the solver's first, so the settling curve counts from it exactly.
-        // Without the reset the curve counts frames as the viewer shows them after the start.
+        // The technique traces nothing while the platform still builds the scene's first mesh trees (rays
+        // would miss those meshes and see the sky). Frames are drawn until it traces, so the curve below
+        // starts at the solver's first frame, not at frames that drew no Split RC light.
+        const treesWaitStarted = performance.now();
+        while (splitRc.waitingForTrees) {
+            if (performance.now() - treesWaitStarted > TREES_TIMEOUT_MS) {
+                throw new Error(`stride ${rayStride}: Split RC still waited for the scene's mesh trees ${TREES_TIMEOUT_MS / 1000} s after it started`);
+            }
+            await drawFrames(core, 1);
+        }
+        // Frames the solver has traced so far: the one that found the trees built, and any `showReady` drew after them.
+        const tracedBeforeCurve = splitRc.solver?.frame ?? 0;
+        // With the reset the next frame is the solver's first again; without it the curve counts the frames
+        // already traced, so frame n is the solver's frame n.
         if (RESET_HISTORY) splitRc.resetHistory();
 
         const bad: BadValues = { nonFinite: 0, negative: 0 };
@@ -402,12 +418,14 @@ try {
         // 1. The settling curve.
         const settling: { frame: number; mean: number; litShare: number }[] = [];
         let firstFrameProbes: { solverFrame: number; probesAlive: number[] } | null = null;
-        let drawn = 0;
+        let drawn = RESET_HISTORY ? 0 : tracedBeforeCurve;
         for (const frame of SETTLING_FRAMES) {
+            // Without the reset, a point the start already traced past is not on the curve.
+            if (frame < drawn) continue;
             await drawFrames(core, frame - drawn);
             drawn = frame;
             settling.push(settlingPoint(frame, await readIrradiance(device, irradianceTexture(), bad)));
-            if (frame === SETTLING_FRAMES[0]) {
+            if (settling.length === 1) {
                 // Whether the first frame already has its probes, or only gets them a frame later.
                 const firstStats = await splitRc.readStats();
                 firstFrameProbes = { solverFrame: firstStats.frame, probesAlive: firstStats.cascades.map((cascade) => cascade.probes) };
@@ -466,6 +484,7 @@ try {
             rayStride,
             settling: settling.map((point) => ({ frame: point.frame, mean: significant(point.mean), litShare: round(point.litShare, 4) })),
             firstFrameProbes,
+            tracedBeforeCurve,
             framesTo90,
             firstFrameOverSettled: firstFrameOverSettled === null ? null : round(firstFrameOverSettled),
             // Raw includes the light still climbing; detrended is the frame-to-frame noise alone (`flicker`).

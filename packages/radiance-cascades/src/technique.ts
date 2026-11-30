@@ -26,6 +26,10 @@
  * does nothing in `encode`. The radiance cache is the other screen technique
  * and the pattern this follows (NOTES, 2026-11-28).
  *
+ * After each `prepare` it traces nothing until the platform's mesh trees are
+ * built (`waitingForTrees`): a frame traced before then misses the scene and
+ * would leave sky in the history for dozens of frames.
+ *
  * The technique owns two textures beside the solver's buffers: the world
  * positions and the irradiance (`shaded`). The contract forbids reading back
  * within a frame, so `counters` holds only what the CPU knows; the solver's
@@ -135,6 +139,12 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     /** A view of the host's normals, made again only when the host hands over another texture. */
     private normal: { texture: GPUTexture; view: GPUTextureView } | null = null;
     private disposed = false;
+    /**
+     * Whether the scene's mesh trees were not all built when this technique
+     * last looked: set by `prepare`, cleared for good at the first screen
+     * that finds them built (see `encodeScreen`).
+     */
+    private treesPending = true;
 
     constructor(settings: Partial<SplitRcTechniqueSettings> = {}) {
         // The second bounce is on unless the host turns it off (DECISIONS 2026-11-28). The solver's
@@ -193,6 +203,8 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
             this.release();
             this.prepared = { solver, tracer, positions };
             this.shaded = createShaded(device, 1, 1);
+            // A new solver starts its history empty, so it waits for the trees again (`encodeScreen`).
+            this.treesPending = true;
         } catch (error) {
             fused?.dispose();
             solver.dispose();
@@ -227,6 +239,15 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         this.retiredShaded?.destroy();
         this.retiredShaded = null;
         const shaded = this.shadedFor(context.device, screen.width, screen.height);
+        // Rays miss a mesh that has no tree yet, so a frame traced while the platform still builds the
+        // first trees sees mostly sky (or black indoors), and its sums sit in the history for dozens
+        // of frames. Until the trees are there the solver does not run, and the irradiance texture,
+        // already the screen's size, says no light is known (alpha 0). DDGI waits the same way. Only
+        // the first trees after `prepare`: once built, a mesh added later never stops the light.
+        if (this.treesPending) {
+            if (context.queries.rays.building) return;
+            this.treesPending = false;
+        }
         const worldPosition = prepared.positions.encode(encoder, {
             depth: screen.depth,
             reversedDepth: screen.reversedDepth,
@@ -243,6 +264,15 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
             shaded: shaded.view,
             timer: context.timer,
         });
+    }
+
+    /**
+     * Whether the technique is still waiting for the platform's first mesh
+     * trees since its last `prepare`, so its screens trace nothing and its
+     * irradiance says no light is known. For tools and tests.
+     */
+    get waitingForTrees(): boolean {
+        return this.treesPending;
     }
 
     /** The solver, for tools and tests; null before `prepare`. */
@@ -318,7 +348,10 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         return prepared.solver.memory.total + prepared.positions.bytes + shadedBytes + tracerBytes;
     }
 
-    /** Forgets every probe and its light; the next frame is the solver's first again. */
+    /**
+     * Forgets every probe and its light; the next frame is the solver's first
+     * again. It does not wait for the trees again: built trees stay built.
+     */
     resetHistory(): void {
         this.prepared?.solver.reset();
     }
