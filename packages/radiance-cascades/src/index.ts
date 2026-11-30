@@ -11,7 +11,7 @@
 export * from './standalone/transport.ts';
 export * from './solver.ts';
 export type { SplitRcSettings } from './settings.ts';
-export type { SplitRcHistorySettings } from './history.ts';
+export type { SplitRcHistorySettings, SplitRcChanges } from './history.ts';
 export type { SplitRcScreen, SplitRcProbeStats, SplitRcCascadeStats } from './probes.ts';
 export type { SplitRcTransport, SplitRcRayJob } from './transport.ts';
 export { SHADED_FORMAT } from './wgsl/shading.ts';

@@ -33,7 +33,7 @@
 import { SplitRcBounce } from './bounce.ts';
 import type { Vec3 } from './directions.ts';
 import { binSumsBytes, binSumsRanges, binSumsSmallestBindingBytes, SplitRcDeposits } from './deposits.ts';
-import type { SplitRcHistorySettings } from './history.ts';
+import { NO_SPLIT_RC_CHANGES, type SplitRcChanges, type SplitRcHistorySettings } from './history.ts';
 import { splitRcLayout } from './layout.ts';
 import { SplitRcMerge } from './merge.ts';
 import { SplitRcProbes, type SplitRcProbeStats, type SplitRcScreen } from './probes.ts';
@@ -95,6 +95,16 @@ export type SplitRcFrameInput = SplitRcFrameTracer & {
      * bounce's rays start with `split-rc/hits/`.
      */
     timer?: GpuTimerScope;
+    /**
+     * Where the scene changed this frame, for a solver made with
+     * `changeKeptRays` (`history.ts`): the directions whose span crosses a
+     * box, or every direction with `everywhere`, keep at most that many rays
+     * of their history. Up to `SPLIT_RC_MAX_CHANGE_BOXES` (8) boxes go to the
+     * GPU as they are; more are merged into 8 on the CPU
+     * (`fitChangeBoxes()` in `probes.ts`), none dropped. Ignored by a solver
+     * made without `changeKeptRays`. None when left out.
+     */
+    changes?: SplitRcChanges;
 };
 
 /** Bytes of GPU memory the solver holds, by what holds them. */
@@ -193,7 +203,7 @@ export class SplitRadianceCascades {
      * settings need).
      */
     static async create(device: GPUDevice, options: SplitRcOptions = {}): Promise<SplitRadianceCascades> {
-        const { rayStride, decay, heldRays, secondBounce = false, fusedTrace = false, ...settings } = options;
+        const { rayStride, decay, heldRays, changeKeptRays, secondBounce = false, fusedTrace = false, ...settings } = options;
         // A later stage may refuse (most likely a device limit): the earlier stages' buffers must not be left behind.
         const made: { dispose(): void }[] = [];
         const keep = <T extends { dispose(): void }>(stage: T): T => {
@@ -203,7 +213,7 @@ export class SplitRadianceCascades {
         try {
             const probes = keep(await SplitRcProbes.create(device, definedOnly(settings)));
             const rays = keep(await SplitRcRays.create(device, probes, { rayStride, placement: fusedTrace ? 'in-lanes' : 'own-buffer' }));
-            const deposits = keep(await SplitRcDeposits.create(device, probes, rays, definedOnly({ decay, heldRays }), { fusedTrace }));
+            const deposits = keep(await SplitRcDeposits.create(device, probes, rays, definedOnly({ decay, heldRays, changeKeptRays }), { fusedTrace }));
             const merge = keep(await SplitRcMerge.create(device, probes, deposits));
             const shading = keep(await SplitRcShading.create(device, probes, merge));
             const bounce = secondBounce ? keep(await SplitRcBounce.create(device, probes, rays, merge, { fusedTrace })) : null;
@@ -253,7 +263,9 @@ export class SplitRadianceCascades {
         // a new size replaces the buffers, and a first frame or a reset leaves nothing to bounce off.
         const hasLastHits = bounce !== null && this.tracedScreen?.width === screen.width && this.tracedScreen.height === screen.height;
 
-        this.probes.rebuild(encoder, screen, camera, hasLastHits ? (pass) => bounce.requestProbes(pass) : undefined, timer);
+        // Without the response to changes the frame's constants say none, so the ageing does what it always did.
+        const changes = this.history.changeKeptRays !== null ? (input.changes ?? NO_SPLIT_RC_CHANGES) : NO_SPLIT_RC_CHANGES;
+        this.probes.rebuild(encoder, screen, camera, hasLastHits ? (pass) => bounce.requestProbes(pass) : undefined, timer, changes);
         this.deposits.startFrame(encoder, timer);
         ('fused' in tracer ? tracer.fused : tracer.transport).beginFrame();
         if (hasLastHits) {
