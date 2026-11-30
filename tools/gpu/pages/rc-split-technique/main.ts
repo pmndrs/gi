@@ -39,7 +39,8 @@
  *
  * Then the technique's life (`life-checks.ts`): a resize to a larger and a
  * smaller screen, a reset, a second `prepare` with fewer probes, and use
- * after `dispose`.
+ * after `dispose`; and no solver frame while a mesh of the scene still waits
+ * for its first tree, then the exact answer in the first frame after it.
  *
  * The technique has two paths (SRC.5e.3): one fused kernel that traces,
  * shades, adds the bounce's light and deposits each ray, and the separate
@@ -80,7 +81,7 @@ import { NO_RAY } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts'
 import { createRcTransport, type RcRGB } from '../../../../packages/radiance-cascades/src/standalone/transport.ts';
 import { assert, drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
-import { lifeChecks } from './life-checks.ts';
+import { lifeChecks, treesBuildingChecks } from './life-checks.ts';
 import { bounceChecks, directLightChecks, transportChecks } from './light-checks.ts';
 import { pathChecks } from './path-checks.ts';
 import {
@@ -608,7 +609,7 @@ try {
     };
     await drainDevice(device);
     assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
-    const life = await lifeChecks(device, LIFE_STORAGE);
+    const life = { ...(await lifeChecks(device, LIFE_STORAGE)), treesBuilding: await treesBuildingChecks(device, LIFE_STORAGE) };
     await drainDevice(device);
     assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
     // The separate passes on known answers, so the fallback cannot rot.

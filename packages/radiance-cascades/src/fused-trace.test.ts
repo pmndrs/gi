@@ -19,7 +19,7 @@ import { RAY_BYTES, RAY_FLOAT, splitRcLaneBindingsWgsl, splitRcRayPassesWgsl } f
 
 const settings = resolveSplitRcSettings();
 const layout = splitRcLayout(settings);
-const history = { decay: 0.97, heldRays: 0 };
+const history = { decay: 0.97, heldRays: 0, changeKeptRays: null };
 
 /** The body of a WGSL struct as written, from its name to its closing brace. */
 function structBody(code: string, name: string): string {
