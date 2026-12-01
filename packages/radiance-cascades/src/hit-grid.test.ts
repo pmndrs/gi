@@ -32,22 +32,16 @@ import {
     hitGridLevel,
     hitGridNormalBin,
     hitGridPackPlace,
-    hitGridSeedPoints,
     HitGridTable,
     hitGridUnpackPlace,
     resolveHitGridSettings,
-    seedBin,
-    seedRadiance,
     type HitGridKey,
     type SplitRcHitGridSettings,
 } from './hit-grid-rule.ts';
-import { parentCell, probePosition, surfaceCell } from './cells.ts';
-import { binDirection } from './directions.ts';
 import { NO_SPLIT_RC_CHANGES } from './history.ts';
-import { binInterval, mergeDirection, type FarProbe } from './merge-rule.ts';
-import { polarResolution, resolveSplitRcSettings } from './settings.ts';
+import { resolveSplitRcSettings } from './settings.ts';
 import { packAlbedo, unpackAlbedo } from './transport.ts';
-import { splitRcHitGridLookupWgsl, splitRcHitGridSeedWgsl, splitRcHitGridUpdateWgsl } from './wgsl/hit-grid.ts';
+import { splitRcHitGridLookupWgsl, splitRcHitGridUpdateWgsl } from './wgsl/hit-grid.ts';
 
 const settings = resolveSplitRcSettings();
 const grid = resolveHitGridSettings();
@@ -343,7 +337,7 @@ describe("Split RC's hit grid: bounces through its own samples", () => {
 
 describe("Split RC's hit grid: settings and the WGSL twin", () => {
     it('defaults to 2^18 cells of 48 bytes, 12 MiB, no response to changes, and checks every setting', () => {
-        expect(DEFAULT_SPLIT_RC_HIT_GRID).toEqual({ cells: 2 ** 18, cellSize: 0.25, maxSamples: 64, maxAge: 240, screenSamples: 16384, changeKeptSamples: null, newProbeSeedRays: null });
+        expect(DEFAULT_SPLIT_RC_HIT_GRID).toEqual({ cells: 2 ** 18, cellSize: 0.25, maxSamples: 64, maxAge: 240, screenSamples: 16384, changeKeptSamples: null });
         expect(HIT_GRID_CELL_BYTES).toBe(48);
         // The last field is the place's two words.
         expect(Object.values(HIT_GRID_CELL_WORD).at(-1)! + 2).toBe(HIT_GRID_CELL_WORDS);
@@ -392,92 +386,6 @@ describe("Split RC's hit grid: settings and the WGSL twin", () => {
         const reacting = splitRcHitGridUpdateWgsl({ grid: { ...options.grid, changeKeptSamples: 2 } });
         expect(reacting).toContain('const HIT_GRID_CHANGE_RESPONSE = true;');
         expect(reacting).toContain('const HIT_GRID_CHANGE_KEPT_SAMPLES = 2.0;');
-    });
-});
-
-describe("Split RC's hit grid: seeding a new probe", () => {
-    const floorE: Vec3 = [2, 1, 0.5];
-    const wallE: Vec3 = [0.4, 0.8, 1.2];
-
-    it("starts a direction from E / π of its own normal direction's cell, else the mean of those found, else nothing", () => {
-        const found: Array<Vec3 | null> = [null, null, floorE, null, wallE, null];
-        expect(seedRadiance(found, [0.1, 0.9, 0.2])).toEqual(floorE.map((value) => value / Math.PI));
-        expect(seedRadiance(found, [0.2, 0.1, 0.9])).toEqual(wallE.map((value) => value / Math.PI));
-        // Straight down: no cell of that direction, so the mean of the floor's and the wall's.
-        const mean = seedRadiance(found, [0, -1, 0])!;
-        [0, 1, 2].forEach((channel) => expect(mean[channel]).toBeCloseTo((floorE[channel] + wallE[channel]) / 2 / Math.PI, 12));
-        expect(seedRadiance([null, null, null, null, null, null], [0, 1, 0])).toBeNull();
-        expect(seedBin(null, 1)).toEqual({ radiance: [0, 0, 0], passed: 0, rays: 0 });
-        expect(seedBin([1, 2, 3], 2)).toEqual({ radiance: [2, 4, 6], passed: 0, rays: 2 });
-    });
-
-    it("gives a seeded direction the seed's light whatever lies beyond it, until its own rays blend in", () => {
-        const seed = seedBin(seedRadiance([null, null, floorE, null, null, null], [0, 1, 0]), 1);
-        const bright: FarProbe = { weight: 1, merged: [100, 100, 100] };
-        expect(mergeDirection(binInterval(seed), [bright])).toEqual(floorE.map((value) => value / Math.PI));
-        // One ray that passed the interval: half the seed, half what lies beyond.
-        const withRay = { ...seed, passed: seed.passed + 1, rays: seed.rays + 1 };
-        expect(mergeDirection(binInterval(withRay), [bright])![0]).toBeCloseTo(floorE[0] / Math.PI / 2 + 50, 10);
-    });
-
-    it("shades the surface a probe was seeded for with the grid's irradiance: E / π in every direction is E over its half space", () => {
-        // A cascade with many directions, so the sum over its bins is close to the integral.
-        const theta = polarResolution(settings, 3);
-        const bins = 2 * theta * theta;
-        const found: Array<Vec3 | null> = [null, null, floorE, null, null, null];
-        let irradiance = 0;
-        for (let bin = 0; bin < bins; bin++) {
-            const direction = binDirection(bin, theta);
-            const radiance = seedRadiance(found, direction)!;
-            // Each bin is 4π / bins of the sphere (the mapping is equal-area).
-            irradiance += radiance[0] * Math.max(direction[1], 0) * ((4 * Math.PI) / bins);
-        }
-        expect(irradiance / floorE[0]).toBeCloseTo(1, 2);
-    });
-
-    it("finds the floor's own cell from the probes of the first three cascades of a floor point, at any height of the floor", () => {
-        const cpuTable = table({ cells: 1 << 16 });
-        let found = 0;
-        let probes = 0;
-        // Floors at many heights within the cubes, and many points across each.
-        for (let step = 0; step < 200; step++) {
-            const height = (step / 200) * 0.5;
-            const point: Vec3 = [0.37 + step * 0.011, height, -0.21 - step * 0.007];
-            const floorKey = key(point, [0, 1, 0]);
-            cpuTable.add(floorKey, floorE, 'hit', 1);
-            cpuTable.resolve(1);
-            const level = hitGridLevel(settings, point, CAMERA);
-            const side = hitGridCellSize(grid, level);
-            let cell = surfaceCell(settings, point, [0, 1, 0], level, 0);
-            for (let cascade = 0; cascade < 3; cascade++) {
-                const probe = probePosition(settings, cell, level, cascade);
-                const answer = hitGridSeedPoints(probe, hitGridNormalBin([0, 1, 0]), side)
-                    .map((place) => cpuTable.lookup(key(place, [0, 1, 0])))
-                    .find((irradiance) => irradiance !== null);
-                probes += 1;
-                if (answer && answer[0] === floorE[0]) found += 1;
-                cell = parentCell(cell);
-            }
-        }
-        expect(found / probes).toBeGreaterThanOrEqual(0.99);
-    });
-
-    it('checks the setting: null or above 0', () => {
-        expect(resolveHitGridSettings({ newProbeSeedRays: 2 }).newProbeSeedRays).toBe(2);
-        expect(() => resolveHitGridSettings({ newProbeSeedRays: 0 })).toThrow(RangeError);
-        expect(() => resolveHitGridSettings({ newProbeSeedRays: Number.POSITIVE_INFINITY })).toThrow(RangeError);
-    });
-
-    it('compiles the seed pass only for a grid that seeds, with the seed and the layout as the CPU has them', () => {
-        const code = splitRcHitGridSeedWgsl({ grid: { ...grid, newProbeSeedRays: 2 }, seedRays: 2, cutBin: null });
-        expect(code).toContain('const HIT_GRID_SEED_RAYS = 2.0;');
-        expect(code).toContain('fn seedNewProbes(');
-        // Every function it calls from the shared WGSL is included (one thread a slot needs the dispatch's numbering).
-        expect(code).toContain('fn splitRcThreadNumber(');
-        expect(code).toContain('var<storage, read> hitGridWords: array<u32>;');
-        expect(code).toContain('const HIT_GRID_SEED_STEPS = array<f32, HIT_GRID_SEED_TRIES>(0.0, -0.5, 0.5);');
-        // With the history in two ranges, both bound.
-        expect(splitRcHitGridSeedWgsl({ grid, seedRays: 1, cutBin: 64 })).toContain('binSumsHigh');
     });
 });
 

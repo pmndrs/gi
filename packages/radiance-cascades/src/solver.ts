@@ -387,8 +387,7 @@ export class SplitRadianceCascades {
             const shading = keep(await SplitRcShading.create(device, probes, merge));
             // Only the cascades' own bounce has passes of the solver's: the other source's pass is the host's.
             const bounce = bounceSource === 'cascades' ? keep(await SplitRcBounce.create(device, probes, rays, merge, { fusedTrace })) : null;
-            // The grid seeds new probes into the deposits' history, when its settings ask.
-            const hitGrid = bounceSource === 'hit-grid' ? keep(await SplitRcHitGrid.create(device, probes, rays, hitGridOptions, { binSums: deposits.binSums, cutBin: deposits.cutBin })) : null;
+            const hitGrid = bounceSource === 'hit-grid' ? keep(await SplitRcHitGrid.create(device, probes, rays, hitGridOptions)) : null;
             return new SplitRadianceCascades(probes.settings, deposits.history, probes, rays, deposits, merge, shading, bounce, fusedTrace, bounceSource, hitGrid);
         } catch (error) {
             for (const stage of made) stage.dispose();
@@ -451,8 +450,6 @@ export class SplitRadianceCascades {
         const changes = this.respondsToChanges ? (input.changes ?? NO_SPLIT_RC_CHANGES) : NO_SPLIT_RC_CHANGES;
         this.probes.rebuild(encoder, screen, camera, hasLastHits ? (pass) => bounce.requestProbes(pass) : undefined, timer, changes);
         this.deposits.startFrame(encoder, timer);
-        // After the ageing has emptied the new probes, before any ray is added to them.
-        this.hitGrid?.seedNewProbes(encoder, timer);
         ('fused' in tracer ? tracer.fused : tracer.transport).beginFrame();
         if (hasLastHits) {
             // The lanes still hold last frame's rays: they become the rays from its hits, in place.

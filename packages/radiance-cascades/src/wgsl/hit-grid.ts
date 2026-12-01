@@ -42,17 +42,15 @@ import {
     HIT_GRID_HEADER,
     HIT_GRID_HEADER_WORDS,
     HIT_GRID_INDEX_SEED,
-    HIT_GRID_NORMAL_BINS,
     HIT_GRID_PLACE_COORDINATE_BITS,
     HIT_GRID_PROBE_STEPS,
     type SplitRcHitGridSettings,
 } from '../hit-grid-rule.ts';
 import { SPLIT_RC_RESULT_WGSL } from '../transport.ts';
 import { SPLIT_RC_HIT_WGSL } from './bounce.ts';
-import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT, MAX_RAY_RADIANCE, splitRcAtomicBinSumsWgsl } from './deposits.ts';
 import { SPLIT_RC_HIT_NORMAL_WGSL, SPLIT_RC_HIT_SAMPLE_LIFT_WGSL } from './hit-samples.ts';
 import { wgslFloat } from './math.ts';
-import { SCREEN_GROUP_BINDING, SURFACE_LIGHT_COUNT, splitRcPassWgsl, splitRcScreenWgsl } from './probes.ts';
+import { SCREEN_GROUP_BINDING, SURFACE_LIGHT_COUNT, splitRcScreenWgsl } from './probes.ts';
 import { SPLIT_RC_RAY_GRID_WGSL, SPLIT_RC_RAY_WGSL, splitRcLaneBindingsWgsl } from './rays.ts';
 
 /** The bind groups of the grid's passes. Group 0 is the probe storage in every Split RC pass. */
@@ -157,24 +155,6 @@ fn hitGridKeyOf(position: vec3f, normal: vec3f) -> HitGridKey {
 `;
 }
 
-/**
- * Finding a key's cell in a pass that binds the grid read-only, as
- * `hitGridWords` (the look-up and the seeding of new probes).
- */
-const HIT_GRID_FIND_WGSL = /* wgsl */ `
-// The cell holding a key, or HIT_GRID_NO_CELL. Walks every step: a freed cell may have left a hole
-// in the walk before the key's cell (HitGridTable.find in hit-grid-rule.ts).
-fn hitGridFind(key: HitGridKey) -> u32 {
-    for (var step = 0u; step < HIT_GRID_PROBE_STEPS; step++) {
-        let cell = (key.first + step) & (HIT_GRID_CELLS - 1u);
-        if (hitGridWords[hitGridCellBase(cell) + HIT_GRID_CHECKSUM] == key.checksum) {
-            return cell;
-        }
-    }
-    return HIT_GRID_NO_CELL;
-}
-`;
-
 /** What the grid's passes are compiled from. */
 export interface HitGridWgslOptions {
     grid: SplitRcHitGridSettings;
@@ -205,7 +185,19 @@ ${splitRcLaneBindingsWgsl('own-buffer', { group: HIT_GRID_GROUP.grid, rays: HIT_
 // The look-up's counts within the probe storage (SURFACE_LIGHT_COUNT in wgsl/probes.ts), zeroed before the pass.
 const HIT_GRID_ANSWERED_WORD = ${options.countsStart + SURFACE_LIGHT_COUNT.answered}u;
 const HIT_GRID_MISSED_WORD = ${options.countsStart + SURFACE_LIGHT_COUNT.missed}u;
-${HIT_GRID_FIND_WGSL}
+
+// The cell holding a key, or HIT_GRID_NO_CELL. Walks every step: a freed cell may have left a hole
+// in the walk before the key's cell (HitGridTable.find in hit-grid-rule.ts).
+fn hitGridFind(key: HitGridKey) -> u32 {
+    for (var step = 0u; step < HIT_GRID_PROBE_STEPS; step++) {
+        let cell = (key.first + step) & (HIT_GRID_CELLS - 1u);
+        if (hitGridWords[hitGridCellBase(cell) + HIT_GRID_CHECKSUM] == key.checksum) {
+            return cell;
+        }
+    }
+    return HIT_GRID_NO_CELL;
+}
+
 // The workgroup's counts, added to the storage's once at its end. Workgroup memory starts at zero.
 var<workgroup> answeredInWorkgroup: atomic<u32>;
 var<workgroup> missedInWorkgroup: atomic<u32>;
@@ -254,162 +246,6 @@ fn addHitGridLight(
         if (missed > 0u) {
             atomicAdd(&splitRcStorage[HIT_GRID_MISSED_WORD], missed);
         }
-    }
-}
-`;
-}
-
-/** The bind groups of the pass that seeds new probes. Groups 0 and 1 are the probe storage and the pass's cascade, as in the history's ageing. */
-export const HIT_GRID_SEED_GROUP = { probes: 0, pass: 1, seed: 2 } as const;
-
-/** Bindings of the seeding pass's own group: the history (one binding, or two ranges), and the grid. */
-export const HIT_GRID_SEED_BINDING = { binSums: 0, binSumsHigh: 1, cells: 2 } as const;
-
-/** What the seeding pass is compiled from. */
-export interface HitGridSeedWgslOptions {
-    grid: SplitRcHitGridSettings;
-    /** The rays' worth a seed counts as (`newProbeSeedRays`). */
-    seedRays: number;
-    /** Where the history's second range starts, or null when it is bound whole (`binSumsRanges()` in `deposits.ts`). */
-    cutBin: number | null;
-}
-
-/**
- * The pass that seeds new probes from the grid, `seedNewProbes`
- * (pmndrs/gi#153; `newProbeSeedRays` in `hit-grid-rule.ts`, which says why
- * and what it approximates). It runs after the history's ageing, which has
- * just emptied every new probe's directions, and before the frame's rays are
- * added. One thread a probe slot of a cascade finds the new probes, and each
- * workgroup then seeds its own, one after another, with all its threads, so
- * a still frame costs a load a slot. (A workgroup a slot, its first build,
- * read 0.27 ms a frame on two-room with nothing to seed.)
- * Needs the store's shader head (math, layout, probe storage in group 0)
- * before it.
- *
- * Storage buffers: the probe storage, the history (two with its ranges) and
- * the grid, read plainly: 3, or 4.
- */
-export function splitRcHitGridSeedWgsl(options: HitGridSeedWgslOptions): string {
-    return /* wgsl */ `
-${splitRcPassWgsl(HIT_GRID_SEED_GROUP.pass)}
-${SPLIT_RC_LINEAR_DISPATCH_WGSL}
-${hitGridCommonWgsl(options.grid)}
-${splitRcAtomicBinSumsWgsl({ group: HIT_GRID_SEED_GROUP.seed, binding: HIT_GRID_SEED_BINDING.binSums, highBinding: HIT_GRID_SEED_BINDING.binSumsHigh, cutBin: options.cutBin })}
-// The grid, read plainly: no pass writes it while this one runs.
-@group(${HIT_GRID_SEED_GROUP.seed}) @binding(${HIT_GRID_SEED_BINDING.cells}) var<storage, read> hitGridWords: array<u32>;
-${HIT_GRID_FIND_WGSL}
-
-// The rays' worth a seed counts as.
-const HIT_GRID_SEED_RAYS = ${wgslFloat(options.seedRays)};
-// One thread a probe slot finds the new probes; a workgroup's threads then share each new probe's
-// directions, as the ageing's do.
-const HIT_GRID_SEED_THREADS = ${LINEAR_WORKGROUP_SIZE}u;
-const HIT_GRID_NORMAL_BINS = ${HIT_GRID_NORMAL_BINS}u;
-// Where a probe looks for a normal direction's cell, in cubes along its axis (hitGridSeedPoints()).
-const HIT_GRID_SEED_TRIES = 3u;
-const HIT_GRID_SEED_STEPS = array<f32, HIT_GRID_SEED_TRIES>(0.0, -0.5, 0.5);
-// A direction's sums: how many floats, and where each is among them (BIN_SUMS_FLOAT in wgsl/deposits.ts).
-const HIT_GRID_SUMS_FLOATS = ${BIN_SUMS_BYTES / 4}u;
-const HIT_GRID_SUMS_RADIANCE = ${BIN_SUMS_FLOAT.radiance}u;
-const HIT_GRID_SUMS_PASSED = ${BIN_SUMS_FLOAT.passed}u;
-const HIT_GRID_SUMS_RAYS = ${BIN_SUMS_FLOAT.rays}u;
-// The most a ray adds to a sum (MAX_RAY_RADIANCE in wgsl/deposits.ts): a seed is held to it too.
-const HIT_GRID_MAX_SEED_RADIANCE = ${wgslFloat(MAX_RAY_RADIANCE)};
-
-// The workgroup's slots whose probe is new this frame and how many (counted, then copied to a plain
-// word to read uniformly); and for the probe being seeded, the irradiance of the cell it found for
-// each normal direction (w 1 where it found one).
-var<workgroup> seedNewSlots: array<u32, HIT_GRID_SEED_THREADS>;
-var<workgroup> seedNewCount: atomic<u32>;
-var<workgroup> seedNewProbeCount: u32;
-var<workgroup> seedIrradiance: array<vec4f, HIT_GRID_NORMAL_BINS>;
-
-// The unit axis of a normal direction (hitGridBinAxis() in hit-grid-rule.ts).
-fn hitGridBinAxis(bin: u32) -> vec3f {
-    var axis = vec3f(0.0);
-    axis[bin >> 1u] = select(1.0, -1.0, (bin & 1u) == 1u);
-    return axis;
-}
-
-// The irradiance of the cell of a normal direction that a probe at 'position' finds, w 1 where it
-// finds one: its centre first, then half a cube behind and ahead along the axis (hitGridSeedPoints()).
-// A cell no resolve has blended a sample into yet knows nothing.
-fn hitGridSeedCell(position: vec3f, bin: u32) -> vec4f {
-    let axis = hitGridBinAxis(bin);
-    let ownLevel = splitRcLevelOf(position, splitRcFrame.camera, 0.0);
-    let cubeSide = ldexp(HIT_GRID_CELL_SIZE, select(ownLevel, SPLIT_RC_LEVELS - 1, ownLevel < 0));
-    for (var attempt = 0u; attempt < HIT_GRID_SEED_TRIES; attempt++) {
-        let cell = hitGridFind(hitGridKeyOf(position + axis * (HIT_GRID_SEED_STEPS[attempt] * cubeSide), axis));
-        if (cell == HIT_GRID_NO_CELL) {
-            continue;
-        }
-        let base = hitGridCellBase(cell);
-        if (bitcast<f32>(hitGridWords[base + HIT_GRID_HELD_SAMPLES]) > 0.0) {
-            let irradiance = bitcast<vec3f>(vec3u(hitGridWords[base + HIT_GRID_IRRADIANCE], hitGridWords[base + HIT_GRID_IRRADIANCE + 1u], hitGridWords[base + HIT_GRID_IRRADIANCE + 2u]));
-            return vec4f(max(irradiance, vec3f(0.0)), 1.0);
-        }
-    }
-    return vec4f(0.0);
-}
-
-@compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
-fn seedNewProbes(
-    @builtin(global_invocation_id) id: vec3u,
-    @builtin(num_workgroups) workgroups: vec3u,
-    @builtin(local_invocation_index) local: u32,
-) {
-    let cascade = splitRcPass.cascade;
-    // 1. One thread a slot: a probe new in its slot this frame (in its cascade's table this frame, its
-    // slot taken this frame) goes on the workgroup's list. The ageing pass has just emptied its directions.
-    let slot = splitRcThreadNumber(id, workgroups);
-    if (slot < SPLIT_RC_CAPACITY[cascade] && splitRcIsAlive(cascade, slot) && splitRcProbeBorn(splitRcProbeIndex(cascade, slot)) == splitRcFrame.frame) {
-        seedNewSlots[atomicAdd(&seedNewCount, 1u)] = slot;
-    }
-    workgroupBarrier();
-    if (local == 0u) {
-        seedNewProbeCount = atomicLoad(&seedNewCount);
-    }
-    // Read through workgroupUniformLoad, so the compiler knows every thread of the workgroup loops the
-    // same number of times and reaches the barriers in the loop together.
-    let newProbes = workgroupUniformLoad(&seedNewProbeCount);
-
-    // 2. The workgroup's new probes one after another, every thread on each. A still frame has none.
-    let bins = SPLIT_RC_BINS[cascade];
-    let theta = splitRcPolarResolution(cascade);
-    for (var index = 0u; index < newProbes; index++) {
-        let newSlot = seedNewSlots[index];
-        let probe = splitRcProbeIndex(cascade, newSlot);
-        if (local < HIT_GRID_NORMAL_BINS) {
-            let position = splitRcProbePosition(splitRcProbeCell(probe), splitRcProbeLevel(probe), cascade);
-            seedIrradiance[local] = hitGridSeedCell(position, local);
-        }
-        workgroupBarrier();
-
-        // seedRadiance() in hit-grid-rule.ts: a direction's own normal direction's cell where found, else
-        // the mean of those found; a probe that found none keeps its empty directions.
-        var found = vec4f(0.0);
-        for (var bin = 0u; bin < HIT_GRID_NORMAL_BINS; bin++) {
-            found += seedIrradiance[bin];
-        }
-        if (found.w > 0.0) {
-            let mean = found.rgb / found.w;
-            let firstBin = SPLIT_RC_BIN_OFFSET[cascade] + newSlot * bins;
-            for (var bin = local; bin < bins; bin += HIT_GRID_SEED_THREADS) {
-                let own = seedIrradiance[hitGridNormalBin(splitRcBinDirection(bin, theta))];
-                let irradiance = select(mean, own.rgb, own.w > 0.0);
-                // E / pi: the even radiance that gives the surface the grid's irradiance (seedRadiance()).
-                let radiance = min(irradiance / HIT_GRID_PI, vec3f(HIT_GRID_MAX_SEED_RADIANCE));
-                // seedBin(): the seed as HIT_GRID_SEED_RAYS rays that ended inside the interval, none passed.
-                let first = (firstBin + bin) * HIT_GRID_SUMS_FLOATS;
-                for (var channel = 0u; channel < 3u; channel++) {
-                    binSumStore(first + HIT_GRID_SUMS_RADIANCE + channel, bitcast<u32>(radiance[channel] * HIT_GRID_SEED_RAYS));
-                }
-                binSumStore(first + HIT_GRID_SUMS_PASSED, 0u);
-                binSumStore(first + HIT_GRID_SUMS_RAYS, bitcast<u32>(HIT_GRID_SEED_RAYS));
-            }
-        }
-        // The next probe's look-ups overwrite seedIrradiance: every thread must be done reading it.
-        workgroupBarrier();
     }
 }
 `;

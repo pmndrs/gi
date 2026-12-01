@@ -78,17 +78,6 @@
  * record keeps its cube, level and normal direction (`place`, two words,
  * `hitGridPackPlace`).
  *
- * **Seeding new probes** (`newProbeSeedRays`, off by default, pmndrs/gi#153).
- * A probe exists only where the screen shows a surface, so an area the
- * camera has just turned to has only new probes, whose directions start
- * empty. The grid often knows the light there already: the training rays
- * reach surfaces the camera never saw. With the setting on, a pass after the
- * history's ageing looks the grid up at each new probe's place
- * (`hitGridSeedPoints`) and starts every direction with that many rays'
- * worth of E / π (`seedRadiance`, `seedBin`): even light that gives the
- * surface the grid's irradiance. The shape of the light over the half space
- * is lost; the probe's own rays bring it back as they arrive.
- *
  * **Bounces.** The training rays' own hits look up the grid too, so their
  * light holds the grid's bounce there, and the samples they give carry it on:
  * a bounce more a frame. Each step multiplies by an albedo below 1, so the
@@ -99,7 +88,7 @@
 import type { Aabb } from '@pmndrs/gi-core/platform/contract/math';
 import { hashKey, KEY_OFFSET, levelOf } from './cells.ts';
 import type { Vec3 } from './directions.ts';
-import { NO_SPLIT_RC_CHANGES, type BinSums, type SplitRcChanges } from './history.ts';
+import { NO_SPLIT_RC_CHANGES, type SplitRcChanges } from './history.ts';
 import type { SplitRcSettings } from './settings.ts';
 
 /** The hit grid's settings. */
@@ -124,14 +113,6 @@ export interface SplitRcHitGridSettings {
      * sample). The grid's twin of the history's `changeKeptRays`.
      */
     changeKeptSamples: number | null;
-    /**
-     * Seeding a new probe from the grid (pmndrs/gi#153), or null for none (the
-     * default): a probe new in its slot starts each direction with this many
-     * rays' worth of the grid's light at its place (`seedRadiance`) instead of
-     * empty, so an area the camera just turned to does not start dark. Its
-     * own rays then outweigh the seed as they arrive.
-     */
-    newProbeSeedRays: number | null;
 }
 
 /**
@@ -151,7 +132,6 @@ export const DEFAULT_SPLIT_RC_HIT_GRID: Readonly<SplitRcHitGridSettings> = Objec
     maxAge: 240,
     screenSamples: 16384,
     changeKeptSamples: null,
-    newProbeSeedRays: null,
 });
 
 /** The most cells a table may have: 2^26 cells are 2.5 GiB, more than any device binds. */
@@ -164,7 +144,7 @@ const MAX_CELLS_LOG2 = 26;
  */
 export function resolveHitGridSettings(partial: Partial<SplitRcHitGridSettings> = {}): SplitRcHitGridSettings {
     const settings = { ...DEFAULT_SPLIT_RC_HIT_GRID, ...definedOnly(partial) };
-    const { cells, cellSize, maxSamples, maxAge, screenSamples, changeKeptSamples, newProbeSeedRays } = settings;
+    const { cells, cellSize, maxSamples, maxAge, screenSamples, changeKeptSamples } = settings;
     if (!Number.isInteger(cells) || cells < 1 || cells > 2 ** MAX_CELLS_LOG2 || (cells & (cells - 1)) !== 0) {
         throw new RangeError(`Split RC hitGrid.cells must be a power of two up to 2^${MAX_CELLS_LOG2}, got ${cells}`);
     }
@@ -174,9 +154,6 @@ export function resolveHitGridSettings(partial: Partial<SplitRcHitGridSettings> 
     if (!Number.isInteger(screenSamples) || screenSamples < 0) throw new RangeError(`Split RC hitGrid.screenSamples must be a whole number, 0 or more, got ${screenSamples}`);
     if (changeKeptSamples !== null && !(changeKeptSamples >= 0 && Number.isFinite(changeKeptSamples))) {
         throw new RangeError(`Split RC hitGrid.changeKeptSamples must be null (no response to changes) or 0 or more, got ${changeKeptSamples}`);
-    }
-    if (newProbeSeedRays !== null && !(newProbeSeedRays > 0 && Number.isFinite(newProbeSeedRays))) {
-        throw new RangeError(`Split RC hitGrid.newProbeSeedRays must be null (no seeding) or above 0, got ${newProbeSeedRays}`);
     }
     return settings;
 }
@@ -405,72 +382,6 @@ export function hitGridCellTouchedByChanges(key: HitGridKey, grid: SplitRcHitGri
  */
 export function cutHeldSamples(heldSamples: number, keptSamples: number): number {
     return Math.min(heldSamples, keptSamples);
-}
-
-// ---------------------------------------------------------------------------
-// Seeding a new probe from the grid (pmndrs/gi#153)
-// ---------------------------------------------------------------------------
-
-/**
- * Where a new probe looks for the grid's cell of one normal direction: its
- * centre, then half a cube behind it and half a cube ahead along the
- * direction's axis, the first found wins. A probe's centre is not on the
- * surface that asked for it: it is the centre of the cell holding a point
- * just in front of the surface (`surfaceCell()` in `cells.ts`), up to half
- * the cascade's spacing from it along the normal, while the grid's cube is
- * picked a quarter of a cube in front of the surface (`hitGridKeyOf`). So the
- * surface's cube is the centre's, or the one behind or ahead of it. Within a
- * cascade whose cells are no larger than the grid's cubes (the first three
- * at the defaults) the three tries find it but for a few surfaces on a
- * cube's edge (`hit-grid.test.ts` counts them); a larger cell's centre can
- * be anywhere in it, and its probe mostly finds nothing.
- */
-export function hitGridSeedPoints(probe: Vec3, bin: number, cubeSide: number): Vec3[] {
-    const axis = hitGridBinAxis(bin);
-    const along = (step: number): Vec3 => [probe[0] + axis[0] * step, probe[1] + axis[1] * step, probe[2] + axis[2] * step];
-    return [along(0), along(-cubeSide / 2), along(cubeSide / 2)];
-}
-
-/**
- * The radiance a new probe's direction starts with, from the irradiance E of
- * the cells it found, one for each normal direction (null where none): E / π
- * of the cell whose normal direction is the probe direction's own, else of
- * the mean of those found; null where it found none.
- *
- * Why E / π: the grid holds irradiance at a surface, and a probe direction
- * needs radiance. Light that arrives evenly from every direction at radiance
- * L gives E = πL, so E / π is the even light that would give the surface's
- * irradiance. Seeding every direction of the probe with it makes the probe
- * shade that surface with exactly the grid's E (`hit-grid.test.ts`), and the
- * shape of the light over its half space is lost: a bright window to one
- * side reads as an even glow. Using the cell of the direction's own normal
- * keeps a little of the shape where a probe holds several surfaces (a floor
- * and a wall meeting it: light from above is the floor's, from the side the
- * wall's).
- */
-export function seedRadiance(found: ReadonlyArray<Vec3 | null>, direction: Vec3): [number, number, number] | null {
-    const own = found[hitGridNormalBin(direction)];
-    if (own) return [own[0] / Math.PI, own[1] / Math.PI, own[2] / Math.PI];
-    const known = found.filter((irradiance): irradiance is Vec3 => irradiance !== null);
-    if (known.length === 0) return null;
-    const mean = [0, 1, 2].map((channel) => known.reduce((sum, irradiance) => sum + irradiance[channel], 0) / known.length);
-    return [mean[0] / Math.PI, mean[1] / Math.PI, mean[2] / Math.PI];
-}
-
-/**
- * The sums a new probe's direction starts with: `seedRays` rays that ended
- * inside its interval with the seed's radiance, none passed (empty where
- * there is no seed, as without seeding). An interval that stops every ray
- * hides what lies beyond it, so until its own rays arrive the direction
- * reads the seed whatever the cascades above it hold, and a newly shown
- * area does not start dark for want of light from beyond. Its own rays then
- * blend in as rays always do, each counting one against the seed's
- * `seedRays`; with `seedRays` at the history's `heldRays` or below, the seed
- * is held until they arrive (`ageBin` in `history.ts`).
- */
-export function seedBin(radiance: Vec3 | null, seedRays: number): BinSums {
-    if (!radiance) return { radiance: [0, 0, 0], passed: 0, rays: 0 };
-    return { radiance: [radiance[0] * seedRays, radiance[1] * seedRays, radiance[2] * seedRays], passed: 0, rays: seedRays };
 }
 
 /**

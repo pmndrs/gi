@@ -563,7 +563,7 @@ describe("Split RC bounce source: its own hit grid ('hit-grid')", () => {
         expect(bound).toEqual([solver.rays.gridBuffer, solver.rays.buffers!.rays, solver.rays.buffers!.lanes, solver.hitGrid!.cells]);
     });
 
-    it("reacting to changes and seeding new probes add no buffer, and change no shader but the grid's own; seeding adds one pass after the ageing", async () => {
+    it("reacting to changes adds no buffer and no pass, and changes no shader but the grid's update", async () => {
         const run = async (hitGrid: SplitRcOptions['hitGrid']) => {
             const prepared = await preparedTechnique({ bounceSource: 'hit-grid', hitSamples: 4096, hitGrid }, { current: null });
             const passes: string[][] = [];
@@ -571,31 +571,18 @@ describe("Split RC bounce source: its own hit grid ('hit-grid')", () => {
             return { prepared, passes, buffers: prepared.device.bufferShapes, shaders: prepared.device.shaders };
         };
         const plain = await run({});
-        const both = await run({ changeKeptSamples: 1, newProbeSeedRays: 1 });
-        expect(both.buffers).toEqual(plain.buffers);
-        // Every shader module the plain grid made is made again as it was, but the grid's update (its resolve
-        // reacts) and one more, the seeding pass.
+        const reacting = await run({ changeKeptSamples: 1 });
+        expect(reacting.buffers).toEqual(plain.buffers);
+        expect(reacting.passes).toEqual(plain.passes);
+        // Every shader module the plain grid made is made again as it was, but the grid's update: its resolve reacts.
         const label = (shader: string) => shader.split('\n', 1)[0];
-        const changed = both.shaders.filter((shader) => !plain.shaders.includes(shader)).map(label);
-        expect(changed.sort()).toEqual(['Split RC hit grid seed', 'Split RC hit grid update']);
-        expect(plain.shaders.filter((shader) => !both.shaders.includes(shader)).map(label)).toEqual(['Split RC hit grid update']);
-        expect(plain.passes.flat()).not.toContain('split-rc/hit-grid-seed');
-        for (const passes of both.passes) {
-            // Seeded after the ageing has emptied the new probes, before any ray is added to them.
-            const order = ['split-rc/history', 'split-rc/hit-grid-seed', 'split-rc/rays', 'split-rc/deposit'].map((name) => passes.indexOf(name));
-            expect(order.every((place) => place >= 0)).toBe(true);
-            expect([...order].sort((a, b) => a - b)).toEqual(order);
-        }
-        // One thread a probe slot of each cascade, in workgroups of 64.
-        const solver = both.prepared.technique.solver!;
-        const seedDispatches = both.prepared.device.dispatches.filter((dispatch) => dispatch.pipeline === 'Split RC seedNewProbes').slice(-solver.probes.layout.cascades.length);
-        expect(seedDispatches.map((dispatch) => dispatch.workgroups[0] * dispatch.workgroups[1])).toEqual(solver.probes.layout.cascades.map((cascade) => Math.ceil(cascade.capacity / 64)));
+        expect(reacting.shaders.filter((shader) => !plain.shaders.includes(shader)).map(label)).toEqual(['Split RC hit grid update']);
+        expect(plain.shaders.filter((shader) => !reacting.shaders.includes(shader)).map(label)).toEqual(['Split RC hit grid update']);
+        // The frame's changes reach the frame constants for the grid alone too: the history does not respond here.
+        const solver = reacting.prepared.technique.solver!;
+        expect(solver.history.changeKeptRays).toBeNull();
         expect(solver.respondsToChanges).toBe(true);
-        expect(solver.hitGrid!.seedsNewProbes).toBe(true);
-        // The seed writes into the deposits' history, bound as the ageing binds it.
-        const seedGroup = both.prepared.device.bindGroups.find((group) => group.label === 'Split RC hit grid seed')!;
-        const seedBound = (seedGroup.entries as GPUBindGroupEntry[]).map((entry) => (entry.resource as GPUBufferBinding).buffer);
-        expect(seedBound).toEqual([solver.deposits.binSums, solver.hitGrid!.cells]);
+        expect(plain.prepared.technique.solver!.respondsToChanges).toBe(false);
     });
 
     it('makes one buffer more than the cascades\' own bounce, the grid, at the size its settings ask', async () => {
