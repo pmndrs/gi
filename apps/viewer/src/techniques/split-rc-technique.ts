@@ -74,6 +74,11 @@
  * cache's need for the screen's motion reaches the screen inputs through
  * `screenNeeds`. Its cost is the whole cache's (its rays and its memory).
  *
+ * **Bounce from a small neural network** (link `splitsource=network`;
+ * pmndrs/gi#152, an experiment): Split RC's own setting, nothing beside it.
+ * It needs the private `@pathtracer/mlp`; without it Split RC warns once and
+ * uses its own probes.
+ *
  * Not yet: debug views.
  *
  * The stats box shows the GPU time of each pass from the platform's timer,
@@ -99,7 +104,7 @@ import {
     type ScreenInputsNode,
     type ThreeGIJitter,
 } from '../ddgi/library';
-import { SplitRcTechnique, type SplitRcTechniqueSettings } from '../../../../packages/gi/src/radiance-cascades';
+import { SplitRcTechnique, type SplitRcBounceSource, type SplitRcTechniqueSettings } from '../../../../packages/gi/src/radiance-cascades';
 // `@pmndrs/gi/radiance-cache`, read from source by path as radiance-cache-technique.ts does: only for "Bounce from" the hash grid.
 import { RadianceCacheTechnique } from '../../../../packages/gi/src/radiance-cache';
 import { splitRcPassTimes } from '../stats/split-rc-stats';
@@ -363,7 +368,7 @@ export class SplitRcViewerTechnique implements GiTechnique {
             case 'ready': {
                 const { spacing, rayStride, maxProbes, secondBounce } = this.settings;
                 const rays = rayStride === 1 ? 'one ray a pixel' : `one ray per ${rayStride} × ${rayStride} pixels`;
-                const bounce = secondBounce ? (this.technique?.bounceSource === 'world-cache' ? ", second bounce from the radiance cache's hash grid" : ', second bounce on') : '';
+                const bounce = secondBounce ? (BOUNCE_SOURCE_WORDS[this.technique?.bounceSource ?? 'cascades'] ?? ', second bounce on') : '';
                 const memory = ((this.technique?.memoryBytes ?? 0) / 2 ** 20).toFixed(0);
                 // The cache runs whole to feed the bounce: its memory is part of what this costs.
                 const cacheMemory = this.bounceCache ? ` (and ${(this.bounceCache.memoryBytes / 2 ** 20).toFixed(0)} MiB for the radiance cache)` : '';
@@ -466,6 +471,13 @@ function upscaleJitter(camera: PerspectiveCamera, node: UpscalerNode): ThreeGIJi
 }
 
 /** The viewer's settings as the core technique takes them; the rest are the solver's defaults. */
+/** How the description names the second bounce's source, where it is not Split RC's own. */
+const BOUNCE_SOURCE_WORDS: Partial<Record<SplitRcBounceSource, string>> = {
+    'world-cache': ", second bounce from the radiance cache's hash grid",
+    // Until its warm-up gate opens (some seconds) the network adds nothing; the stats say when ("network bounce on").
+    network: ', second bounce from a small neural network (an experiment; it adds nothing while it learns the scene)',
+};
+
 function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTechniqueSettings> {
     return {
         spacing: settings.spacing,

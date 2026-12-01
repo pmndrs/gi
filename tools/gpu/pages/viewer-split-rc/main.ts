@@ -46,7 +46,10 @@
  * techniques/split-rc-settings.ts). With `splitsource=world-cache` each scan
  * also records the hits the radiance cache knew and did not
  * (`readStats().surfaceLight`), and a scan whose Split RC does not run that
- * bounce fails.
+ * bounce fails. With `splitsource=network` (needs the private
+ * `@pathtracer/mlp`) each scan records the network's training steps and
+ * whether its answers are added yet, and a scan whose Split RC does not run
+ * the network fails.
  */
 
 import { reportGpuTest, summarizeAdapterInfo } from '../../client.ts';
@@ -278,7 +281,12 @@ try {
                 // With "Bounce from" the radiance cache (splitsource=world-cache): the hits the cache knew and did not.
                 bounceSource: splitRc.bounceSource,
                 surfaceLight: stats.surfaceLight,
+                // With "Bounce from" the network (splitsource=network): its training steps and whether its answers are added yet.
+                network: splitRc.network ? { trainingSteps: splitRc.counters['network training steps'], bounceOn: splitRc.counters['network bounce on'] === 1 } : null,
             });
+            if (SETTINGS.secondBounce && SETTINGS.bounceSource === 'network' && splitRc.bounceSource !== 'network') {
+                failures.push(`${sceneId} frame ${frame}: the link asks for the bounce from the network, and Split RC runs '${splitRc.bounceSource}'`);
+            }
             if (SETTINGS.secondBounce && SETTINGS.bounceSource === 'world-cache' && (splitRc.bounceSource !== 'world-cache' || !stats.surfaceLight)) {
                 failures.push(`${sceneId} frame ${frame}: the link asks for the bounce from the radiance cache, and Split RC runs '${splitRc.bounceSource}'`);
             }

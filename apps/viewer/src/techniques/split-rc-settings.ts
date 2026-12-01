@@ -84,7 +84,7 @@ export const SPLIT_RC_LEVEL_DISTANCE_CHOICES = [1, 2, 4, 8, 16] as const;
 export const SPLIT_RC_LEVEL_CHOICES = [4, 8, 12, 16] as const;
 export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4, 6, 8] as const;
 /** Where the second bounce can come from, as the link writes them (`splitsource`). */
-export const SPLIT_RC_BOUNCE_SOURCE_CHOICES: readonly SplitRcBounceSource[] = ['cascades', 'world-cache'];
+export const SPLIT_RC_BOUNCE_SOURCE_CHOICES: readonly SplitRcBounceSource[] = ['cascades', 'world-cache', 'network'];
 /** Rays' worth of history kept after a change: the values the design measures. */
 export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
 /**

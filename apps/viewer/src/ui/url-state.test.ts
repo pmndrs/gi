@@ -50,8 +50,14 @@ describe('url state', () => {
         expect(worldCache.sceneSettings).toEqual({});
         expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, bounceSource: 'world-cache' } })).toBe('splitsource=world-cache');
         // Anything else is the default, and the default writes nothing.
-        expect(parseUrlState('?splitsource=network').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+        expect(parseUrlState('?splitsource=hash-grid').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
         expect(parseUrlState('?splitsource=cascades').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+    });
+
+    it("reads and writes Split RC's bounce from the network (splitsource=network)", () => {
+        const network = parseUrlState('?technique=split-rc&splitsource=network');
+        expect(network.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, bounceSource: 'network' });
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, bounceSource: 'network' } })).toBe('splitsource=network');
     });
 
     it("keeps Split RC's history settings at the solver's defaults unless the link sets them", () => {
