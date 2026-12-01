@@ -604,6 +604,18 @@ export class PlatformScene implements SceneApi, SceneCopy {
     }
 
     /**
+     * The label of the material in a slot (`GiSurface.material`), as it was
+     * created or last updated, or undefined for a free slot or a material
+     * without one. For tools that name what a ray hit (the three adapter
+     * labels a material with its three name). A walk over the materials: not
+     * for per-frame use.
+     */
+    materialLabelAt(slot: number): string | undefined {
+        for (const entry of this.materials.values()) if (entry.slot === slot) return entry.descriptor.label;
+        return undefined;
+    }
+
+    /**
      * An instance's mesh slot, and the record of each material it uses in
      * slot order, as the GPU will read them (views of the CPU mirror: read
      * them at once). For the tracer's triangle-flag upkeep (T4.2,
