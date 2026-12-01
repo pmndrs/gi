@@ -1,5 +1,6 @@
 /**
- * The part of `@pathtracer/mlp`'s API the neural tail uses (P6.4), as
+ * The part of `@pathtracer/mlp`'s API the neural tail (P6.4) and Split RC's
+ * network bounce (pmndrs/gi#152) use, as
  * declarations only: tsconfig `paths` falls back to this file when the
  * optional sibling isn't cloned (a public checkout), so the code still
  * type-checks. With the clone, TypeScript reads the package itself. Nothing
@@ -64,6 +65,8 @@ export declare class MlpEngine {
     readonly precision: Precision;
     readonly weightCount: number;
     readonly trainState: GPUBuffer;
+    /** Per-record loss of the last training step (f32 × capacity); Split RC's network bounce reads it back for tools (pmndrs/gi#152). */
+    readonly loss: GPUBuffer;
     readonly inferBackend: 'portable' | 'portable-tiled' | 'sgm' | 'sgm-emulated';
     readonly trainLayout: GPUBindGroupLayout;
     readonly inferLayout: GPUBindGroupLayout;

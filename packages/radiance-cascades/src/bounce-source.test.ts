@@ -1,15 +1,21 @@
 /**
- * The bounce source setting (pmndrs/gi#151) without a GPU: what the
- * technique prepares for each source, the fallback when no source offers a
- * lookup, and which passes a frame encodes with each source. The light
- * itself is checked on the GPU (`rc-split-bounce-world-cache`).
+ * The bounce source setting (pmndrs/gi#151, and #152's `'network'`) without
+ * a GPU: what the technique prepares for each source, the fallbacks when no
+ * source offers a lookup or the network's package is missing, and which
+ * passes a frame encodes with each source. The light itself is checked on
+ * the GPU (`rc-split-bounce-world-cache`, `rc-split-bounce-network`).
+ *
+ * `@pathtracer/mlp` is private, so the network's package is a fake here (the
+ * loader is mocked): an engine that records what it is asked to make and
+ * encode, its hooks' WGSL among it.
  *
  * A recording device stands in for WebGPU: it makes objects that only carry
  * their label, and the frame's passes are read from the names the
  * technique's timer is asked for, the names the platform's timer reports.
  */
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MlpEngineOptions } from '@pathtracer/mlp';
 import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surface-light';
 import type { TechniqueContext, TechniqueScreenFrame } from '@pmndrs/gi-core/platform/contract/technique';
 import type { ComputeKernelOptions } from '@pmndrs/gi-core/platform/contract/wgsl';
@@ -20,6 +26,11 @@ import { SPLIT_RC_BOUNCE_LIGHT_WGSL, SPLIT_RC_HIT_WGSL } from './wgsl/bounce.ts'
 import { probeStorageLayout, SURFACE_LIGHT_COUNT_WORDS } from './wgsl/probes.ts';
 import { splitRcLayout } from './layout.ts';
 import { resolveSplitRcSettings } from './settings.ts';
+import { loadMlp, type MlpModule } from './mlp-loader.ts';
+import { SPLIT_RC_NETWORK_SETTINGS } from './platform-network-bounce.ts';
+import { RAY_GRID_OFFSET } from './wgsl/rays.ts';
+
+vi.mock('./mlp-loader.ts', () => ({ loadMlp: vi.fn() }));
 
 /** A WebGPU object that is only its label. */
 function labelled(descriptor?: { label?: string }): { label: string } {
@@ -43,7 +54,9 @@ function recordingDevice(limits: Partial<GPUSupportedLimits> = {}): GPUDevice {
     const pass = { setPipeline: () => {}, setBindGroup: () => {}, dispatchWorkgroups: () => {}, end: () => {} };
     const encoder = { beginComputePass: () => pass, clearBuffer: () => {}, copyBufferToBuffer: () => {}, finish: () => labelled() };
     return {
+        features: new Set<string>(),
         limits: {
+            maxComputeWorkgroupStorageSize: 32768,
             maxStorageBufferBindingSize: 2 ** 31 - 4,
             maxBufferSize: 2 ** 32,
             maxComputeWorkgroupsPerDimension: 65535,
@@ -161,7 +174,8 @@ describe('Split RC bounce source', () => {
     it('refuses the world cache on the fused trace in the solver, and rejects an unknown source', async () => {
         const device = recordingDevice();
         await expect(SplitRadianceCascades.create(device, { secondBounce: true, bounceSource: 'world-cache', fusedTrace: true })).rejects.toThrow(/separate passes only/);
-        await expect(SplitRadianceCascades.create(device, { secondBounce: true, bounceSource: 'network' as never })).rejects.toThrow(RangeError);
+        await expect(SplitRadianceCascades.create(device, { secondBounce: true, bounceSource: 'network', fusedTrace: true })).rejects.toThrow(/separate passes only/);
+        await expect(SplitRadianceCascades.create(device, { secondBounce: true, bounceSource: 'hash-grid' as never })).rejects.toThrow(RangeError);
     });
 
     it('keeps the probe storage word for word without the world cache, and adds its two counts at the end with it', () => {
@@ -259,5 +273,140 @@ describe('Split RC bounce source', () => {
         expect(runFrame()).not.toContain('split-rc/bounce-light');
         runFrame();
         expect(recorded.warnings.filter((message) => message.includes('no longer offers'))).toHaveLength(1);
+    });
+});
+
+/** What the fake network engine was asked: its options, and each encoded call with the count buffer it read. */
+interface EngineCalls {
+    options: MlpEngineOptions | null;
+    infer: { counts: { label: string; usage: number }; countWord: number }[];
+    trainSteps: number;
+    uploads: number;
+}
+
+/** A stand-in for `@pathtracer/mlp`: the few values the network bounce reads, and an engine that records. */
+function fakeMlp(calls: EngineCalls): MlpModule {
+    const shapes = { default: { inputs: 64, width: 64, hidden: 5, outputs: 3 }, compact: { inputs: 64, width: 32, hidden: 3, outputs: 3 } };
+    const engine = {
+        weightCount: 4192,
+        precision: 'f32',
+        bufferBytes: 1234,
+        inferLayout: labelled({ label: 'infer layout' }),
+        trainLayout: labelled({ label: 'train layout' }),
+        loss: labelled({ label: 'loss' }),
+        uploadWeights: () => {
+            calls.uploads += 1;
+        },
+        encodeInfer: (_encoder: GPUCommandEncoder, counts: GPUBuffer, countWord: number, _hooks: GPUBindGroup, timestampWrites?: GPUComputePassTimestampWrites) => {
+            void timestampWrites;
+            calls.infer.push({ counts: counts as unknown as { label: string; usage: number }, countWord });
+        },
+        encodeTrainStep: () => {
+            calls.trainSteps += 1;
+        },
+        destroy: () => {},
+    };
+    return {
+        MLP_SHAPES: shapes,
+        DEFAULT_TRAIN: { learningRate: 0.002, beta1: 0.9, beta2: 0.999, epsilon: 1e-8, emaDecay: 0.99, lossEpsilon: 0.01 },
+        defaultForwardRecords: (precision: string) => (precision === 'f16' ? 64 : 48),
+        inferTiledWorkgroupBytes: () => 1024,
+        forwardWorkgroupBytes: () => 1024,
+        nrcEncodingWgsl: () => '// the package encoding\n',
+        initWeights: () => new Float32Array(4192).fill(0.5),
+        layerOffset: () => 4096,
+        MlpEngine: {
+            create: (_device: GPUDevice, options: MlpEngineOptions) => {
+                calls.options = options;
+                return Promise.resolve(engine);
+            },
+        },
+    } as unknown as MlpModule;
+}
+
+describe('Split RC bounce source: the network (pmndrs/gi#152)', () => {
+    let calls: EngineCalls;
+    beforeEach(() => {
+        calls = { options: null, infer: [], trainSteps: 0, uploads: 0 };
+        vi.mocked(loadMlp).mockReset();
+        vi.mocked(loadMlp).mockResolvedValue(fakeMlp(calls));
+    });
+
+    const warmupFrames = SPLIT_RC_NETWORK_SETTINGS.warmupSteps / SPLIT_RC_NETWORK_SETTINGS.warmupStepsPerFrame;
+
+    it('traces only the screen\'s rays, trains after the shading, and adds nothing until its warm-up gate opens', async () => {
+        const { technique, recorded, runFrame } = await preparedTechnique({ bounceSource: 'network' }, { current: null });
+        expect(technique.bounceSource).toBe('network');
+        // The device allows the fused kernel's 9 storage buffers, but the network takes the separate passes.
+        expect(technique.tracePath).toBe('separate');
+        expect(technique.solver!.bounce).toBeNull();
+        expect(recorded.warnings).toEqual([]);
+        // The tail's defaults: the compact network, a batch of 16,384, the trained weights answering.
+        expect(calls.options).toMatchObject({ shape: { width: 32, hidden: 3 }, capacity: 16384, useEma: false, infer: 'tiled' });
+        expect(calls.uploads).toBe(1);
+        for (let frame = 1; frame <= warmupFrames; frame++) {
+            expect(technique.counters['network bounce on']).toBe(0);
+            const passes = runFrame();
+            expect(passes.filter((name) => name.includes('hits/'))).toEqual([]);
+            expect(passes.filter((name) => name.endsWith('/trace'))).toEqual(['split-rc/trace']);
+            expect(passes).not.toContain('split-rc/bounce-light');
+            expect(passes.filter((name) => name === 'split-rc/network-train')).toHaveLength(SPLIT_RC_NETWORK_SETTINGS.warmupStepsPerFrame);
+            expect(passes.indexOf('split-rc/network-train')).toBeGreaterThan(passes.indexOf('split-rc/shading'));
+        }
+        expect(calls.infer).toEqual([]);
+        expect(technique.counters['network training steps']).toBe(SPLIT_RC_NETWORK_SETTINGS.warmupSteps);
+        expect(technique.counters['network bounce on']).toBe(1);
+
+        const passes = runFrame();
+        const order = ['split-rc/trace', 'split-rc/bounce-light', 'split-rc/deposit', 'split-rc/shading', 'split-rc/network-train'].map((name) => passes.indexOf(name));
+        expect(order.every((place) => place >= 0)).toBe(true);
+        expect([...order].sort((a, b) => a - b)).toEqual(order);
+        expect(passes.filter((name) => name === 'split-rc/network-train')).toHaveLength(SPLIT_RC_NETWORK_SETTINGS.stepsPerFrame);
+        expect(technique.counters['rays a frame at most']).toBe(technique.solver!.rays.grid!.lanes);
+        // The record count is the lane count in the ray grid's own constants, bound as storage: no buffer of the network's.
+        expect(calls.infer).toHaveLength(1);
+        expect(calls.infer[0].counts.label).toBe('Split RC ray grid');
+        expect(calls.infer[0].counts.usage & 0x80).toBe(0x80);
+        expect(calls.infer[0].countWord).toBe(RAY_GRID_OFFSET.lanes / 4);
+        expect(technique.memoryBytes).toBeGreaterThan(1234);
+
+        // A reset starts the network over: first weights again, the gate closed.
+        technique.resetHistory();
+        expect(calls.uploads).toBe(2);
+        expect(technique.counters['network bounce on']).toBe(0);
+        expect(runFrame()).not.toContain('split-rc/bounce-light');
+    });
+
+    it('asks the network about each hit and adds albedo / π times its answer, with no buffer of questions or answers', async () => {
+        await preparedTechnique({ bounceSource: 'network' }, { current: null });
+        const infer = calls.options!.inferHooks;
+        const train = calls.options!.trainHooks;
+        expect(infer).toContain('fn nnInferLoad');
+        expect(infer).toContain('fn nnInferStore');
+        expect(infer).toContain('hitAt(splitRcLaneRay(r), splitRcResultOf(lanes[r].result))');
+        expect(infer).toContain('hit.albedo / SPLIT_RC_NETWORK_PI * irradiance');
+        expect(train).toContain('fn nnTrainLoad');
+        expect(train).toContain('textureLoad(splitRcNetworkShaded, pixel, 0)');
+        expect(train).toContain('shaded.a > 0.0');
+        // The hooks bind only Split RC's rays and records, and its textures and frame constants.
+        const bindings = (code: string) => [...code.matchAll(/@group\(1\) @binding\(\d+\) var(<[^>]*>)? (\w+)/g)].map((match) => match[2]);
+        expect(bindings(infer).sort()).toEqual(['lanes', 'rays']);
+        expect(bindings(train).sort()).toEqual(['splitRcFrame', 'splitRcNetworkShaded', 'splitRcWorldNormal', 'splitRcWorldPosition']);
+        expect(train).not.toMatch(/var<storage/);
+    });
+
+    it('says once, in plain words, that the package is missing, and runs its own bounce', async () => {
+        vi.mocked(loadMlp).mockRejectedValue(new Error('@pathtracer/mlp is not cloned next to this repository.'));
+        const { technique, recorded, runFrame } = await preparedTechnique({ bounceSource: 'network', fusedTrace: false }, { current: null });
+        expect(technique.bounceSource).toBe('cascades');
+        expect(technique.network).toBeNull();
+        expect(recorded.warnings).toHaveLength(1);
+        expect(recorded.warnings[0]).toMatch(/@pathtracer\/mlp/);
+        expect(recorded.warnings[0]).toMatch(/bounceSource 'cascades'/);
+        runFrame();
+        expect(runFrame()).toContain('split-rc/hits/trace');
+        await technique.prepare();
+        expect(recorded.warnings).toHaveLength(1);
+        expect(technique.counters['network bounce on']).toBeUndefined();
     });
 });

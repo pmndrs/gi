@@ -21,7 +21,9 @@
  * With `bounceSource: 'world-cache'` that light comes from another technique
  * instead (pmndrs/gi#151): no probes at hits, no second trace, and a pass the
  * host hands each frame adds the light after the trace (`SplitRcSurfaceLight`
- * in `transport.ts`).
+ * in `transport.ts`). With `bounceSource: 'network'` (pmndrs/gi#152) the
+ * pass the host hands is a small neural network's answer instead, on the same
+ * seam (`platform-network-bounce.ts`).
  *
  * The host gives it the screen's world positions and normals, the camera's
  * position, a transport, and a texture to write the irradiance to.
@@ -51,7 +53,15 @@ import { probeStorageLayout } from './wgsl/probes.ts';
 import { IRRADIANCE_TEXEL_BYTES } from './wgsl/shading.ts';
 
 /** Where the second bounce's light comes from: see `SplitRcOptions.bounceSource`. */
-export type SplitRcBounceSource = 'cascades' | 'world-cache';
+export type SplitRcBounceSource = 'cascades' | 'world-cache' | 'network';
+
+/** The bounce sources whose light a pass of the host's adds after the trace (`SplitRcFrameInput.surfaceLight`), with no second trace. */
+const HOST_PASS_SOURCES: readonly SplitRcBounceSource[] = ['world-cache', 'network'];
+
+/** Whether a bounce source is one the host's pass adds (see {@link HOST_PASS_SOURCES}). */
+export function isHostPassBounceSource(source: SplitRcBounceSource | null): boolean {
+    return source !== null && HOST_PASS_SOURCES.includes(source);
+}
 
 /** Every setting of the solver. All are optional; the defaults are the paper's. */
 export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitRcHistorySettings> {
@@ -79,7 +89,10 @@ export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitR
      *   the host hands every frame (`SplitRcFrameInput.surfaceLight`; the GI
      *   platform's reads the contract's surface light lookup). No probes at
      *   hits and no second trace: only the screen's rays are traced. Only on
-     *   the separate passes, not with `fusedTrace`.
+     *   the separate passes, not with `fusedTrace`;
+     * - `'network'` (pmndrs/gi#152, an experiment): the same, the pass being
+     *   a small neural network's answer (`@pathtracer/mlp`), trained on the
+     *   irradiance the solver itself shades (`platform-network-bounce.ts`).
      */
     bounceSource?: SplitRcBounceSource;
     /**
@@ -124,9 +137,9 @@ export type SplitRcFrameInput = SplitRcFrameTracer & {
      */
     timer?: GpuTimerScope;
     /**
-     * For a solver made with `bounceSource: 'world-cache'`, the pass that adds
-     * the other technique's light to the rays that hit a surface, run after
-     * the trace. Null when the source has no answer this frame (the host
+     * For a solver made with `bounceSource: 'world-cache'` or `'network'`, the
+     * pass that adds the other source's light to the rays that hit a surface,
+     * run after the trace. Null when the source has no answer this frame (the host
      * says why, as the GI platform's technique does while it rebuilds the
      * pass for a new lookup): the rays then get no bounce. Must be left out
      * for any other solver.
@@ -250,13 +263,13 @@ export class SplitRadianceCascades {
     static async create(device: GPUDevice, options: SplitRcOptions = {}): Promise<SplitRadianceCascades> {
         const { rayStride, decay, heldRays, changeKeptRays, secondBounce = false, bounceSource: requestedSource = 'cascades', fusedTrace = false, skipRepeatedRequests = true, ...settings } = options;
         const bounceSource = secondBounce ? requestedSource : null;
-        if (bounceSource !== null && bounceSource !== 'cascades' && bounceSource !== 'world-cache') {
-            throw new RangeError(`Split RC bounceSource is 'cascades' or 'world-cache', got ${String(bounceSource)}`);
+        if (bounceSource !== null && bounceSource !== 'cascades' && !isHostPassBounceSource(bounceSource)) {
+            throw new RangeError(`Split RC bounceSource is 'cascades', 'world-cache' or 'network', got ${String(bounceSource)}`);
         }
-        // The fused kernel has no form that reads another technique's light: it binds all the storage
+        // The fused kernel has no form that reads another source's light: it binds all the storage
         // buffers the Mac allows already (platform-fused-trace.ts).
-        if (bounceSource === 'world-cache' && fusedTrace) {
-            throw new Error("Split RC: the bounce from another technique (bounceSource 'world-cache') runs on the separate passes only, not with fusedTrace");
+        if (isHostPassBounceSource(bounceSource) && fusedTrace) {
+            throw new Error(`Split RC: the bounce from another source (bounceSource '${String(bounceSource)}') runs on the separate passes only, not with fusedTrace`);
         }
         // A later stage may refuse (most likely a device limit): the earlier stages' buffers must not be left behind.
         const made: { dispose(): void }[] = [];
@@ -371,13 +384,13 @@ export class SplitRadianceCascades {
      * when the bounce comes from another technique.
      */
     private surfaceLightOf(input: SplitRcFrameInput): SplitRcSurfaceLight | null {
-        if (this.bounceSource === 'world-cache') {
+        if (isHostPassBounceSource(this.bounceSource)) {
             if (input.surfaceLight === undefined) {
-                throw new Error("Split RC: this solver takes its bounce from another technique (bounceSource 'world-cache'), so its frames need a surfaceLight pass (or null)");
+                throw new Error(`Split RC: this solver takes its bounce from another source (bounceSource '${String(this.bounceSource)}'), so its frames need a surfaceLight pass (or null)`);
             }
             return input.surfaceLight;
         }
-        if (input.surfaceLight) throw new Error("Split RC: a surfaceLight pass is for a solver made with bounceSource 'world-cache' and the second bounce on");
+        if (input.surfaceLight) throw new Error("Split RC: a surfaceLight pass is for a solver made with bounceSource 'world-cache' or 'network' and the second bounce on");
         return null;
     }
 
