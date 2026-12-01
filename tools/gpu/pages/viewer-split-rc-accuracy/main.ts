@@ -34,8 +34,9 @@
  * - three's own lighting: the picture's direct light, specular and shadows.
  *
  * **How.** For each scene (`VITE_SPLIT_RC_ACCURACY_SCENES`) and view (its
- * first bookmark, or all with `VITE_SPLIT_RC_ACCURACY_VIEWS=all`), 1280 × 720,
- * GI on, no upscaler:
+ * first bookmark, all with `VITE_SPLIT_RC_ACCURACY_VIEWS=all`, or the views a
+ * list names: `lit-room,cornell-box/front`, views.ts), 1280 × 720, GI on, no
+ * upscaler:
  *
  * 1. Split RC alone on screen with the settings of `VITE_SPLIT_RC_ACCURACY_LINK`
  *    (a viewer link; empty is the viewer's defaults). Once the scene's trees
@@ -48,7 +49,11 @@
  *    (`shading-probe.ts`), averaged over `MEASURE_FRAMES` more frames: the
  *    bias, not one frame's noise.
  * 4. The reference: `PATHS` paths of up to `BOUNCES` rays from each matched
- *    sample, about the same normal.
+ *    sample, about the same normal. With `VITE_SPLIT_RC_ACCURACY_CAPPED_BOUNCES`
+ *    (`1,2,3`), the same paths again cut at each of those ray counts: which
+ *    one a technique's light matches says how many bounces it holds (a path
+ *    of n rays holds the light of at most n − 1 reflections between the
+ *    surfaces it sees and the sample).
  * 5. DDGI alone on screen (the viewer's defaults), past its warm-up, then
  *    `WARM_FRAMES` frames, then its E at the same points and normals through
  *    its shading module, averaged over `MEASURE_FRAMES` frames.
@@ -57,7 +62,10 @@
  * the bias of the mean, sum(T − R) / sum(R); the mean and 95th-percentile
  * error of blocks of 8 × 8 samples (8 × STRIDE pixels on screen; tools/compare's
  * definitions, as every accuracy page takes them); the share of samples that
- * read no light in some frame. Per material (GI's material at the hit, named
+ * read no light in some frame. With Split RC's bounce from the radiance
+ * cache (`splitsource=world-cache` or `world-cache-feedback`), the hits the
+ * cache knew and the hits it did not, summed over `STATS_FRAMES` frames after
+ * the measured ones (`readStats().surfaceLight`). Per material (GI's material at the hit, named
  * by its three name), with `MIN_MATERIAL_SAMPLES` samples or more: the mean
  * luminance of the reference's and each technique's E, and each technique's
  * bias. The reference's own noise is in `reference.halves`: the even passes'
@@ -89,6 +97,7 @@ import type { AccuracyNumbers } from '../radiance-cache-accuracy/accuracy.ts';
 import { againstReference, badValues, blockPixels, luminance, materialRows, matchShares, SAMPLE_STATUS, type MaterialRow, type SampleGrid } from './numbers.ts';
 import { SurfaceReference, type MatchedSamples, type MatchTolerance, type ReferenceIrradiance } from './reference.ts';
 import { ShadingModuleProbe, type ProbeAverages, type ProbePoint } from './shading-probe.ts';
+import { parseCappedBounces, parseViewChoice, pickViews, viewChoiceProblems } from './views.ts';
 
 const WIDTH = 1280;
 const HEIGHT = 720;
@@ -103,6 +112,7 @@ const numberFromEnv = (name: string, fallback: number): number => {
 const DEFAULT_SCENES = ['cornell-box-point', 'cornell-box', 'two-room', 'sponza', 'bistro-interior', 'bistro-exterior'];
 const SCENES = (textFromEnv('VITE_SPLIT_RC_ACCURACY_SCENES') ?? DEFAULT_SCENES.join(',')).split(',').map((name) => name.trim()).filter(Boolean);
 const VIEWS = textFromEnv('VITE_SPLIT_RC_ACCURACY_VIEWS') ?? 'first';
+const VIEW_CHOICE = parseViewChoice(VIEWS);
 const SPLIT_RC_SETTINGS = readSplitRcSettings(new URLSearchParams(textFromEnv('VITE_SPLIT_RC_ACCURACY_LINK') ?? ''));
 /**
  * Frames each technique runs before it is measured. Split RC is within 10% of its settled light by frame 64
@@ -119,6 +129,10 @@ const PATHS = numberFromEnv('VITE_SPLIT_RC_ACCURACY_PATHS', 256);
  * added 1.7% of the light (a smoke run): about 3% would be cut off. Twelve leave well under 1%.
  */
 const BOUNCES = numberFromEnv('VITE_SPLIT_RC_ACCURACY_BOUNCES', 12);
+/** Shorter references traced besides the full one, as ray counts (views.ts, `parseCappedBounces`); none by default. */
+const CAPPED_BOUNCES = parseCappedBounces(textFromEnv('VITE_SPLIT_RC_ACCURACY_CAPPED_BOUNCES'), BOUNCES);
+/** Frames whose counts of the hits the radiance cache knew are summed, with Split RC's bounce from it: one frame's are a few thousand rays. */
+const STATS_FRAMES = 8;
 /** Pixels between samples, each way: 4 gives 320 × 180 = 57,600 samples. */
 const STRIDE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_STRIDE', 4);
 const WITH_DDGI = textFromEnv('VITE_SPLIT_RC_ACCURACY_DDGI') !== '0';
@@ -263,6 +277,32 @@ const roundedNumbers = (numbers: AccuracyNumbers): Record<string, number> => ({
     samples: numbers.pixels,
 });
 
+/** The hits Split RC's bounce source knew and missed over `STATS_FRAMES` frames, with its bounce from the radiance cache. */
+interface SurfaceLightCounts {
+    readonly answered: number;
+    readonly missed: number;
+    readonly frames: number;
+}
+
+/**
+ * Sums `readStats().surfaceLight` over `STATS_FRAMES` frames drawn now, or
+ * null when Split RC's bounce does not come from another technique. Each read
+ * follows its frame's submit, as `readStats` asks.
+ */
+async function surfaceLightCounts(core: ViewerCore, splitRc: NonNullable<SplitRcViewerTechnique['splitRc']>): Promise<SurfaceLightCounts | null> {
+    if (splitRc.bounceSource !== 'world-cache') return null;
+    let answered = 0;
+    let missed = 0;
+    for (let frame = 0; frame < STATS_FRAMES; frame++) {
+        await drawFrames(core, 1);
+        const counts = (await splitRc.readStats()).surfaceLight;
+        if (!counts) return null;
+        answered += counts.answered;
+        missed += counts.missed;
+    }
+    return { answered, missed, frames: STATS_FRAMES };
+}
+
 interface TechniqueResult {
     readonly numbers: AccuracyNumbers;
     readonly meanIrradiance: number;
@@ -272,6 +312,8 @@ interface TechniqueResult {
     readonly lowCoverageShare: number;
     readonly frames: number;
     readonly settings: Readonly<Record<string, unknown>>;
+    /** Split RC with its bounce from the radiance cache: the hits the cache knew and missed. */
+    readonly surfaceLight: SurfaceLightCounts | null;
 }
 
 /** Draws `MEASURE_FRAMES` frames of what is on screen, reading the platform's E at the points through its shading module after each; the average. */
@@ -337,7 +379,7 @@ const data: Record<string, unknown> = {
     splitRcSettings: SPLIT_RC_SETTINGS,
     warmFrames: WARM_FRAMES,
     measureFrames: MEASURE_FRAMES,
-    reference: { paths: PATHS, bounces: BOUNCES, backFaces: 'shaded', textureMip: 0, matchTolerance: MATCH_TOLERANCE },
+    reference: { paths: PATHS, bounces: BOUNCES, cappedBounces: CAPPED_BOUNCES, backFaces: 'shaded', textureMip: 0, matchTolerance: MATCH_TOLERANCE },
     stride: STRIDE,
     withDdgi: WITH_DDGI,
 };
@@ -346,13 +388,17 @@ try {
     for (const [name, value] of Object.entries({ WARM_FRAMES, MEASURE_FRAMES, PATHS, BOUNCES, STRIDE })) {
         if (!Number.isInteger(value) || value < 1) throw new Error(`VITE_SPLIT_RC_ACCURACY_${name}: '${value}' is not a whole number of 1 or more`);
     }
-    if (VIEWS !== 'first' && VIEWS !== 'all') throw new Error(`VITE_SPLIT_RC_ACCURACY_VIEWS: '${VIEWS}' is neither 'first' nor 'all'`);
     const manifests = loadAllManifests();
     const sceneManifests: SceneManifest[] = SCENES.map((id) => {
         const manifest = manifests.find((candidate) => candidate.id === id);
         if (!manifest) throw new Error(`VITE_SPLIT_RC_ACCURACY_SCENES: no manifest '${id}'`);
         return manifest;
     });
+    const viewProblems = viewChoiceProblems(
+        VIEW_CHOICE,
+        sceneManifests.map((manifest) => ({ id: manifest.id, bookmarks: manifest.cameras })),
+    );
+    if (viewProblems.length > 0) throw new Error(`VITE_SPLIT_RC_ACCURACY_VIEWS: ${viewProblems.join('; ')}`);
 
     const canvas = document.createElement('canvas');
     canvas.width = WIDTH;
@@ -372,7 +418,7 @@ try {
     for (const manifest of sceneManifests) {
         core.layout = { left: TECHNIQUE_SPLIT_RC, right: null, giMode: 'on', split: 0.5 };
         await core.loadScene(manifest, () => {});
-        const bookmarks = VIEWS === 'all' ? manifest.cameras : manifest.cameras.slice(0, 1);
+        const bookmarks = pickViews(VIEW_CHOICE, manifest.id, manifest.cameras);
         let reference: SurfaceReference | null = null;
         try {
             for (const bookmark of bookmarks) {
@@ -410,16 +456,25 @@ try {
                 const splitAverages = await measureTechnique(core, splitRun.platform, points, TECHNIQUE_SPLIT_RC);
                 if (splitRun.viewer.failed) failures.push(`${label}: Split RC failed: ${splitRun.viewer.failed}`);
                 const splitSettings = splitRun.viewer.describeSettings();
+                const splitSurfaceLight = splitRc ? await surfaceLightCounts(core, splitRc) : null;
+                if (SPLIT_RC_SETTINGS.secondBounce && SPLIT_RC_SETTINGS.bounceSource !== 'cascades' && !splitSurfaceLight) {
+                    failures.push(`${label}: the link asks for the bounce from the radiance cache, and Split RC runs '${splitRc?.bounceSource}'`);
+                }
 
                 // 4. The reference.
                 const traceStarted = performance.now();
                 const referenceIrradiance: ReferenceIrradiance = await reference.trace({ paths: PATHS, bounces: BOUNCES, seed: results.length + 1 });
                 const traceSeconds = (performance.now() - traceStarted) / 1000;
+                // The same paths cut shorter, traced now while Split RC's platform (the reference's) is on screen.
+                const cappedReferences: { bounces: number; irradiance: ReferenceIrradiance }[] = [];
+                for (const bounces of CAPPED_BOUNCES) {
+                    cappedReferences.push({ bounces, irradiance: await reference.trace({ paths: PATHS, bounces, seed: results.length + 1 }) });
+                }
 
                 // 5. DDGI's E at the same samples.
                 const techniques: Record<string, TechniqueResult> = {};
                 const techniqueImages: Record<string, Float32Array> = {};
-                const addTechnique = (name: string, averages: ProbeAverages, settings: Readonly<Record<string, unknown>>): void => {
+                const addTechnique = (name: string, averages: ProbeAverages, settings: Readonly<Record<string, unknown>>, surfaceLight: SurfaceLightCounts | null): void => {
                     const spread = onGrid(averages, order, sampleCount);
                     const bad = badValues(spread.rgb);
                     if (bad.nonFinite > 0 || bad.negative > 0) failures.push(`${label}: ${name}'s irradiance had ${bad.nonFinite} values not finite and ${bad.negative} negative`);
@@ -431,14 +486,15 @@ try {
                         lowCoverageShare: spread.lowCoverageSamples / points.length,
                         frames: averages.frames,
                         settings,
+                        surfaceLight,
                     };
                 };
-                addTechnique(TECHNIQUE_SPLIT_RC, splitAverages, splitSettings);
+                addTechnique(TECHNIQUE_SPLIT_RC, splitAverages, splitSettings, splitSurfaceLight);
                 if (WITH_DDGI) {
                     const ddgiRun = await runDdgi(core, label);
                     const ddgiAverages = await measureTechnique(core, ddgiRun.platform, points, TECHNIQUE_DDGI);
                     if (core.ddgi?.failed) failures.push(`${label}: DDGI failed: ${core.ddgi.failed}`);
-                    addTechnique(TECHNIQUE_DDGI, ddgiAverages, ddgiRun.settings);
+                    addTechnique(TECHNIQUE_DDGI, ddgiAverages, ddgiRun.settings, null);
                 }
 
                 // The reference's own soundness and noise.
@@ -476,6 +532,12 @@ try {
                         halves: roundedNumbers(halves),
                         traceSeconds: round(traceSeconds, 1),
                     },
+                    // Each technique against the paths cut at fewer rays (CAPPED_BOUNCES): its bias is near 0 against the count its light holds.
+                    cappedReferences: cappedReferences.map((capped) => ({
+                        bounces: capped.bounces,
+                        meanIrradiance: significant(meanLuminance(capped.irradiance.total, mask)),
+                        techniques: Object.fromEntries(Object.entries(techniqueImages).map(([name, image]) => [name, roundedNumbers(againstReference(grid, capped.irradiance.total, image, mask))])),
+                    })),
                     techniques: Object.fromEntries(
                         Object.entries(techniques).map(([name, technique]) => [
                             name,
@@ -486,6 +548,9 @@ try {
                                 lowCoverageShare: round(technique.lowCoverageShare),
                                 frames: technique.frames,
                                 settings: technique.settings,
+                                surfaceLight: technique.surfaceLight
+                                    ? { ...technique.surfaceLight, missedShare: round(technique.surfaceLight.missed / Math.max(1, technique.surfaceLight.answered + technique.surfaceLight.missed)) }
+                                    : null,
                             },
                         ]),
                     ),
@@ -509,6 +574,16 @@ try {
                     `${label}: ${points.length} samples compared (${(shares.matched * 100).toFixed(1)}% of surface samples; GI nearer ${(shares.giNearer * 100).toFixed(1)}%, GI farther ${(shares.giFarther * 100).toFixed(1)}%); ` +
                         `reference E ${result.reference.meanIrradiance} (${PATHS} paths, last bounce ${(result.reference.lastBounceShare * 100).toFixed(2)}%, halves' block error ${(halves.meanError8 * 100).toFixed(1)}%, ${result.reference.traceSeconds} s); ${techniqueText}`,
                 );
+                for (const capped of result.cappedReferences) {
+                    const columns = Object.entries(capped.techniques)
+                        .map(([name, numbers]) => `${name} bias ${percent(numbers.bias)}, block mean ${(numbers.meanError8 * 100).toFixed(1)}%`)
+                        .join('; ');
+                    log(`  against paths of ${capped.bounces} ray${capped.bounces === 1 ? '' : 's'} (reference E ${capped.meanIrradiance}): ${columns}`);
+                }
+                if (splitSurfaceLight) {
+                    const share = splitSurfaceLight.missed / Math.max(1, splitSurfaceLight.answered + splitSurfaceLight.missed);
+                    log(`  the radiance cache knew ${splitSurfaceLight.answered} of Split RC's hits and missed ${splitSurfaceLight.missed} (${(share * 100).toFixed(1)}%) over ${splitSurfaceLight.frames} frames`);
+                }
                 for (const row of materials.slice(0, LOGGED_MATERIALS)) {
                     const columns = Object.entries(row.techniques)
                         .map(([name, numbers]) => `${name} ${significant(numbers.mean, 3)} (${percent(numbers.bias)})`)
