@@ -701,6 +701,56 @@ fn worldCacheLookup(position: vec3f, normal: vec3f, direction: vec3f) -> vec4f {
 `;
 }
 
+/**
+ * The hash grid's surface light lookup (the platform contract's
+ * `SurfaceLightLookup`, pmndrs/gi#151): the shared module with its bindings
+ * in `group`, then `giSurfaceLight`, which reads only a cell's INDIRECT
+ * value. A cell holds its direct light (from lights and the sky, the first
+ * hit's own light sample) and, with GI-1.2's multibounce, its indirect light
+ * (the second bounce and, with cache feedback, more): a consumer lights its
+ * hits directly itself, so the direct half would count that light twice.
+ * The indirect value is outgoing radiance with the albedo in it already
+ * (UpdateMultibounceCells weighs each second-bounce sample by albedo / π × cos
+ * over its pdf, cos / π).
+ *
+ * Only for a layout with the indirect arrays (`useMultibounce` at `prepare`,
+ * register D67): without them there is nothing to read, and the cache offers
+ * no lookup rather than one that always says "I don't know".
+ */
+export function hashGridSurfaceLightWgsl(group: number, layout: HashGridCacheBufferLayout): string {
+    if (!layout.multibounce) throw new Error('@pmndrs/gi: the hash grid has no indirect values without useMultibounce at prepare, so no surface light lookup');
+    return /* wgsl */ `
+${hashGridCacheWgsl(group, layout)}
+// ---- The surface light lookup (the platform contract's SurfaceLightLookup, pmndrs/gi#151) ----
+
+// The indirect light leaving 'position' toward -'direction', and in w 1 where the cache knows it,
+// 0 where it doesn't. Found as worldCacheLookup finds its cell (the same key: the position, the
+// ray's direction, a ray longer than a tile, register D24; the hash grid's key has no normal), and
+// the tile touched as there, so cells a consumer reads stay in the cache (PurgeTiles frees a tile
+// untouched for kHashGridCache_TileDecay frames). Weight 0 when the tile isn't in the cache, when
+// the multibounce is off this frame (turning it off empties the cache, and no indirect value is
+// written after), and when the filtered indirect value has no samples yet: a new tile's cells start
+// at 0, and a cell no second-bounce ray has started from (one only ever met as a second hit) stays so.
+fn giSurfaceLight(position: vec3f, normal: vec3f, direction: vec3f) -> vec4f {
+    if (g_HashGridCacheConstants.use_multibounce == 0u) {  // USE_MULTI_BOUNCE
+        return vec4f(0.0);
+    }
+    let data = HashGridCache_Data(g_HashGridCacheConstants.eye_position, position, direction, HASHGRIDCACHE_LOOKUP_HIT_DISTANCE);
+    let found = HashGridCache_FindCell(data);
+    if (found.cell_index == kGI1_InvalidId) {
+        return vec4f(0.0);
+    }
+    HashGridCache_TouchTile(found.tile_index);
+    let indirect_radiance = HashGridCache_FilteredRadianceIndirect(found.cell_index);
+    if (indirect_radiance.w <= 0.0) {
+        return vec4f(0.0);
+    }
+    // Stored as the running mean times its sample count (UpdateTiles): divided as the cache's own lookup divides it.
+    return vec4f(indirect_radiance.rgb / max(indirect_radiance.w, 1.0), 1.0);
+}
+`;
+}
+
 // ---- Kernels ------------------------------------------------------------------------------------
 
 /** Entry points of the cache's own maintenance kernels. */

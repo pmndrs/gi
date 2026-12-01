@@ -13,13 +13,16 @@
  *   world cache **adds** the radiance leaving the hit toward the ray's origin
  *   into that ray's radiance slot. Misses (the sky) and bypassed rays are the
  *   screen cache's.
- * - **WGSL for other readers:** an optional {@link WorldCacheLookup}.
+ * - **WGSL for other readers:** an optional {@link WorldCacheLookup}; and,
+ *   for other techniques, an optional surface light lookup (the platform
+ *   contract's `SurfaceLightLookup`, pmndrs/gi#151): the indirect light alone.
  */
 
 import type { GpuWord } from '@pmndrs/gi-core/platform/contract/compute';
 import type { FrameCamera } from '@pmndrs/gi-core/platform/contract/frame';
 import type { ChangeEvent } from '@pmndrs/gi-core/platform/contract/change-events';
 import type { Aabb } from '@pmndrs/gi-core/platform/contract/math';
+import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surface-light';
 import type { TechniqueContext } from '@pmndrs/gi-core/platform/contract/technique';
 import type { WorldCacheTemporalFeedback } from './temporal-feedback.ts';
 
@@ -204,5 +207,13 @@ export interface WorldCache {
     readonly stats: Readonly<Record<string, number>>;
     /** WGSL lookups for other readers; absent when the cache can't answer them. */
     readonly lookup?: WorldCacheLookup;
+    /**
+     * The indirect light alone, for another technique (the platform
+     * contract's `SurfaceLightLookup`, pmndrs/gi#151), which the radiance
+     * cache offers as its own `surfaceLight`. Null or absent when the cache
+     * can't tell its indirect light from its direct light: before `prepare`,
+     * the hash grid without `useMultibounce`, SHaRC always.
+     */
+    readonly surfaceLight?: SurfaceLightLookup | null;
     dispose(): void;
 }

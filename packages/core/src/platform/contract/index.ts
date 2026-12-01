@@ -18,6 +18,7 @@ export type * from './scene-copy';
 export type * from './shade';
 export type * from './shading-module';
 export type * from './stats';
+export type * from './surface-light';
 export type * from './technique';
 export type * from './timing';
 export type * from './wgsl';

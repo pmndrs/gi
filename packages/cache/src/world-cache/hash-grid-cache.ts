@@ -103,9 +103,11 @@ import {
     HASH_GRID_ENTRY_POINT,
     HASH_GRID_KERNEL_GROUP,
     hashGridCacheWgsl,
+    hashGridSurfaceLightWgsl,
     PURGE_TILES_WORKGROUP_SIZE,
     purgeTilesWgsl,
 } from './hash-grid-wgsl.ts';
+import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surface-light';
 import type { WorldCache, WorldCacheChanges, WorldCacheContext, WorldCacheFrame, WorldCacheLookup, WorldCacheProbeRays } from './world-cache.ts';
 import { TEMPORAL_FEEDBACK_GROUP, TEMPORAL_FEEDBACK_GROUP_ENTRIES, TEMPORAL_FEEDBACK_UNIFORM_BYTES, temporalFeedbackUniformWords, type WorldCacheTemporalFeedback } from './temporal-feedback.ts';
 
@@ -258,6 +260,8 @@ interface Prepared {
     readonly timer: WorldCacheContext['timer'];
     /** RC3.6 (register D68): `GenerateReservoirs`' group 3, last frame's screen for `useTemporalFeedback`. */
     readonly temporalFeedback: TemporalFeedbackResources;
+    /** The surface light lookup over this prepare's buffers (pmndrs/gi#151); null without the indirect arrays (register D67). */
+    readonly surfaceLight: SurfaceLightLookup | null;
     readonly memoryBytes: number;
 }
 
@@ -428,6 +432,19 @@ export class HashGridCache implements WorldCache {
         createBindGroup: (layout: GPUBindGroupLayout) => this.createBindGroup(layout, 'radiance-cache/hash-grid lookup'),
     };
 
+    /**
+     * The surface light lookup (the platform contract's `SurfaceLightLookup`,
+     * pmndrs/gi#151): `giSurfaceLight` reads a cell's indirect value only
+     * (`hashGridSurfaceLightWgsl`). Null before `prepare` and in a cache
+     * prepared without `useMultibounce`, which has no indirect values. A new
+     * object at each `prepare` (new buffers). The cache updates its cells in
+     * `encodeFrame`, the radiance cache's screen stage: a consumer reading
+     * them after it in the same frame reads that frame's.
+     */
+    get surfaceLight(): SurfaceLightLookup | null {
+        return this.prepared?.surfaceLight ?? null;
+    }
+
     /** Whether the cache was prepared with `useMultibounce`, so it holds the indirect values (register D67); null before `prepare`. */
     get preparedWithMultibounce(): boolean | null {
         return this.prepared?.layout.multibounce ?? null;
@@ -589,6 +606,17 @@ export class HashGridCache implements WorldCache {
             group: null,
         };
 
+        // Only the buffers made above: the lookup exposes them, it allocates nothing.
+        const surfaceLight: SurfaceLightLookup | null = multibounce
+            ? {
+                  code: (group: number) => hashGridSurfaceLightWgsl(group, layout),
+                  entries: HASH_GRID_CACHE_GROUP_ENTRIES,
+                  createBindGroup: (bindGroupLayout: GPUBindGroupLayout) => device.createBindGroup({ label: 'radiance-cache/hash-grid surface light', layout: bindGroupLayout, entries: groupEntries(buffers) }),
+                  // Both storage buffers are bound whole; checkHashGridCacheLimits held the device to this already.
+                  limits: { maxStorageBufferBindingSize: Math.max(layout.words.bytes, layout.cellValues.bytes) },
+              }
+            : null;
+
         const purgeArgs = [purgeArgs0, purgeArgs1] as const;
         const allArgs = [...purgeArgs, ...populationPassList(populationPasses).map((populationPass) => populationPass.args), claimFirstArgs, claimSecondArgs, scatterArgs, shadeArgs, ...(sharedMade ? [sharedMade[2]] : [])];
         const argsBytes = allArgs.reduce((sum, args) => sum + args.memoryBytes, 0);
@@ -613,6 +641,7 @@ export class HashGridCache implements WorldCache {
             cellShadingUniform,
             timer: context.timer,
             temporalFeedback,
+            surfaceLight,
             memoryBytes,
         };
         this.bufferPingPong = 0;
