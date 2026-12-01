@@ -15,7 +15,14 @@
  * Why these two and not the history: neither is ever added to. Each value is
  * rounded once when it is stored, and the next stage reads it and rounds
  * nothing more of its own, so the error is one rounding step of a 16-bit
- * float (at most 1/2048 of the value) and does not build up over frames. The
+ * float (at most 1/2048 of the value), not a sum of steps. One path does
+ * carry it from frame to frame: with the second bounce a hit reflects last
+ * frame's rounded merged light, which goes back into the history and the
+ * next merge. Each pass through a surface of albedo a carries a times the
+ * error, so the steady error can reach a / (1 - a) of half a step: about
+ * 0.44% of the light at a = 0.9, 0.05% at 0.5. Rounding to the nearest
+ * keeps it unbiased on average; rounding towards zero would make it a bias,
+ * which is why the stores round to the nearest (below). The
  * pixels' irradiance is written to a 16-bit texture anyway (`SHADED_FORMAT`).
  * The history is a running sum that every ray adds to and every frame
  * shrinks; in 16 bits each of those steps rounds, and the losses add up
@@ -70,7 +77,9 @@ const float32Bits = new Uint32Array(float32Scratch.buffer);
 
 /**
  * The 16-bit float nearest a number, as its 16 bits (IEEE 754 binary16,
- * ties to the even one), as the GPU's `splitRcNearestHalves` gives it. The
+ * ties to the even one). The GPU's `splitRcNearestHalves` gives the same
+ * but at an exact tie, where a GPU whose `pack2x16float` rounds towards
+ * zero keeps the lower of the two: one step apart. The
  * number is first rounded to a 32-bit float, as a shader holds it. Too large
  * for 16 bits gives infinity: callers clamp first.
  */
@@ -113,9 +122,12 @@ export function halfValue(bits: number): number {
     return sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
 }
 
-/** A light value as it is stored: kept between 0 and {@link MAX_HALF}, as its 16 bits. */
+/**
+ * A light value as it is stored: kept between 0 and {@link MAX_HALF}, as its
+ * 16 bits, with no sign: -0 is stored as +0, as the GPU stores it.
+ */
 export function storedHalfBits(value: number): number {
-    return halfBits(Math.min(Math.max(value, 0), MAX_HALF));
+    return halfBits(Math.min(Math.max(value, 0), MAX_HALF)) & 0x7fff;
 }
 
 /** A light value after a store and a read in 16 bits. */

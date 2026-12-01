@@ -38,9 +38,10 @@ const SPLIT_RC_MAX_HALF_BITS = 0x7bffu;
 // round either way (NVIDIA and Intel round towards zero, Apple to the nearest: NOTES), so where the
 // next 16-bit float up is nearer, that one is taken. Values are not negative, so "up" is the next
 // bit pattern, never past the largest finite one. A tie keeps the lower one, where the CPU's twin
-// takes the even one: one step apart.
+// takes the even one: one step apart. The sign bits are cleared first: a -0 that came through the
+// clamp would pack as 0x8000, and the "next half up" from it would be a negative one.
 fn splitRcNearestHalves(values: vec2f) -> u32 {
-    let packed = pack2x16float(values);
+    let packed = pack2x16float(values) & 0x7fff7fffu;
     let lower = vec2u(packed & 0xffffu, packed >> 16u);
     let upper = min(lower + 1u, vec2u(SPLIT_RC_MAX_HALF_BITS));
     let lowerValues = unpack2x16float(packed);

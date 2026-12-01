@@ -73,6 +73,18 @@ export function halfStepAt(value: number): number {
     return bits >= 0x7bff ? halfValue(0x7bff) - halfValue(0x7bfe) : halfValue(bits + 1) - halfValue(bits);
 }
 
+/**
+ * The most of a 16-bit section's values that may be a step or more off the
+ * CPU twin with the same rounding. Both round to the nearest half, so only a
+ * value whose 32-bit sum lands within the GPU's and the CPU's difference of
+ * a halfway point may round the other way: 59 of 355,593 in `rc-split-merge`
+ * and 174 of 548,076 in `rc-split-shade` on the M5 Pro (0.02 and 0.03%).
+ * Rounding towards zero would put about half of all values a step off, the
+ * fault this limit is there to catch, which one step's tolerance alone would
+ * not.
+ */
+export const MOST_SHARE_OFF_TWIN = 0.01;
+
 /** The smallest normal 16-bit float: below it the steps are a fixed 2^-24 and the relative error grows. */
 export const SMALLEST_NORMAL_HALF = 2 ** -14;
 
@@ -112,6 +124,11 @@ export class HalfErrors {
         }
     }
 
+    /** The share of the values compared that were a step or more off their twin. */
+    get shareOffTwin(): number {
+        return this.compared === 0 ? 0 : (this.compared - this.stepsOff[0]) / this.compared;
+    }
+
     /** The most steps any value was off its twin by (3 meaning 3 or more). */
     get mostStepsOff(): number {
         return this.stepsOff.reduce((most, count, steps) => (count > 0 ? steps : most), 0);
@@ -125,6 +142,7 @@ export class HalfErrors {
         return {
             compared: this.compared,
             stepsOffTwin: this.stepsOff,
+            shareOffTwin: this.shareOffTwin,
             largestRelativeToFloat32: this.largestRelative,
             meanRelativeToFloat32: this.meanRelative,
             largestAbsoluteBelowNormal: this.largestBelowNormal,

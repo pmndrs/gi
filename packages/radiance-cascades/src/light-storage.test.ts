@@ -14,6 +14,7 @@ import {
     packIrradianceTexel,
     packMerged,
     roundToHalf,
+    storedHalfBits,
     storedIrradianceTexel,
     storedMerged,
     unpackIrradianceTexel,
@@ -96,9 +97,26 @@ describe('16-bit floats on the CPU', () => {
         }
     });
 
-    it('turn bits back into the numbers they stand for', () => {
-        for (let bits = 0; bits < 0x7c00; bits += 7) expect(halfBits(halfValue(bits))).toBe(bits);
+    it('turn every one of the 65,536 bit patterns back into the number it stands for, and back', () => {
+        for (let bits = 0; bits <= 0xffff; bits++) {
+            const value = halfValue(bits);
+            // A not-a-number comes back as the one canonical pattern.
+            if (Number.isNaN(value)) {
+                expect(halfBits(value)).toBe(0x7e00);
+                continue;
+            }
+            if (halfBits(value) !== bits) expect(halfBits(value), `bits ${bits.toString(16)}`).toBe(bits);
+        }
         expect(halfValue(0x7c00)).toBe(Infinity);
+        expect(halfValue(0xfc00)).toBe(-Infinity);
+        expect(Object.is(halfValue(0x8000), -0)).toBe(true);
+    });
+
+    it('store -0 as +0, as the GPU does', () => {
+        expect(halfBits(-0)).toBe(0x8000);
+        expect(storedHalfBits(-0)).toBe(0);
+        expect(packMerged([-0, 0, -0])).toEqual([0, 0x3c000000]);
+        expect(Object.is(roundToHalf(-0), 0)).toBe(true);
     });
 
     it('keep stored light between 0 and the largest half', () => {

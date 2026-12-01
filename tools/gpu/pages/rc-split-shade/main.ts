@@ -63,7 +63,7 @@ import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascad
 import { IRRADIANCE_TEXEL_BYTES, MAX_SHADED } from '../../../../packages/radiance-cascades/src/wgsl/shading.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
 import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
-import { HalfErrors, readMergeProbes, storedMergedAt } from '../rc-split-shared/light-storage.ts';
+import { HalfErrors, MOST_SHARE_OFF_TWIN, readMergeProbes, storedMergedAt } from '../rc-split-shared/light-storage.ts';
 import { asFloats, readState, roomSurfaces, seenFrom, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
 import { ShadedScreen } from '../rc-split-shared/shaded.ts';
 import { Mismatches, readBuffer } from '../rc-split-shared/util.ts';
@@ -689,6 +689,7 @@ function summarizeHalfFrames(errors: HalfFrameErrors) {
     return {
         mapValuesCompared: errors.maps.compared,
         mapStepsOffTwin: errors.maps.stepsOff,
+        mapShareOffTwin: errors.maps.shareOffTwin,
         pixelsCompared: errors.pixelsCompared,
         largestPixelErrorAgainstFloat32: errors.largestPixelError,
         meanPixelErrorAgainstFloat32: errors.pixelsCompared === 0 ? 0 : errors.pixelErrorSum / errors.pixelsCompared,
@@ -713,6 +714,8 @@ async function halfFloatChecks(device: GPUDevice) {
             await checkHalfFrame(`16-bit room, frame ${index + 1}`, rig, screen, pixels, camera, state, room);
         }
         assert(room.pixelsCompared > 4000, `too few pixels compared with the 32-bit path: ${room.pixelsCompared}`);
+        // A GPU that rounds towards zero would put about half the map values a step off.
+        assert(room.maps.shareOffTwin <= MOST_SHARE_OFF_TWIN, `${(room.maps.shareOffTwin * 100).toFixed(2)}% of the 16-bit map values are a step off the CPU twin's, more than ${MOST_SHARE_OFF_TWIN * 100}%: is the rounding to the nearest half lost?`);
 
         // Rays brighter than 16 bits hold (3e38): maps and pixels are clamped, never infinite.
         const pixels = seenFrom(rig.store.settings, surfaces, home);
@@ -748,6 +751,7 @@ async function halfFloatChecks(device: GPUDevice) {
             absurdlyBright: { ...summarizeHalfFrames(bright), brightestPixel },
             dimSky: { sky: dimSky.slice(0, 3), largestRelativeErrorByChannel: largestOffByChannel, ...summarizeHalfFrames(dim) },
             stepsTolerance: HALF_STEPS_TOLERANCE,
+            mostShareOffTwin: MOST_SHARE_OFF_TWIN,
         };
     } finally {
         screen.destroy();

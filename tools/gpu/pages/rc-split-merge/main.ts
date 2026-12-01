@@ -38,7 +38,12 @@
  *    pmndrs/gi#148): every value against the CPU version with the same
  *    rounding, within `HALF_STEPS_TOLERANCE` steps of a 16-bit float, and
  *    against the 32-bit merge (measured, not judged); rays brighter than 16
- *    bits hold, and a sky too dim for them.
+ *    bits hold, and a sky too dim for them. At most `MOST_SHARE_OFF_TWIN`
+ *    of the values may be a step off the twin.
+ * 7. The rounding to the nearest half where `pack2x16float` rounds towards
+ *    zero, as on NVIDIA and Intel, on this GPU too: the library's pack
+ *    helper compiled with a truncating `pack2x16float` of the page's in place
+ *    of the built-in (`rc-split-shared/nearest-rounding.ts`).
  *
  * Correctness only, nothing timed.
  * `pnpm test:gpu --filter rc-split-merge`
@@ -58,7 +63,8 @@ import { probeSpacing, resolveSplitRcSettings, type SplitRcSettings } from '../.
 import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/merge.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
 import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
-import { HalfErrors, readMergeProbes, storedMergedAt } from '../rc-split-shared/light-storage.ts';
+import { HalfErrors, MOST_SHARE_OFF_TWIN, readMergeProbes, storedMergedAt } from '../rc-split-shared/light-storage.ts';
+import { nearestRoundingChecks } from '../rc-split-shared/nearest-rounding.ts';
 import { asFloats, readState, roomSurfaces, seenFrom, TestScreen, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
 import { Mismatches, readBuffer } from '../rc-split-shared/util.ts';
 
@@ -685,6 +691,8 @@ async function halfFloatChecks(device: GPUDevice) {
             checkHalfFrame(`16-bit room, frame ${index + 1}`, rig, state, room);
         }
         assert(room.compared > 100000, `too few values compared: ${room.compared}`);
+        // A GPU that rounds towards zero would put about half the values a step off.
+        assert(room.shareOffTwin <= MOST_SHARE_OFF_TWIN, `${(room.shareOffTwin * 100).toFixed(2)}% of the 16-bit values are a step off the CPU twin's, more than ${MOST_SHARE_OFF_TWIN * 100}%: is the rounding to the nearest half lost?`);
 
         // Rays brighter than 16 bits hold (3e38): stored as 65,504, never infinite.
         const bright = new HalfErrors();
@@ -722,6 +730,7 @@ async function halfFloatChecks(device: GPUDevice) {
             absurdlyBright: bright.summary(),
             dimSky: { sky: dimSky.slice(0, 3), largestRelativeErrorByChannel: largestOffByChannel, againstTwin: dimErrors.summary() },
             stepsTolerance: HALF_STEPS_TOLERANCE,
+            mostShareOffTwin: MOST_SHARE_OFF_TWIN,
         };
     } finally {
         screen.destroy();
@@ -736,5 +745,6 @@ await runGpuTest(async ({ device }) => {
     const fading = await fadingChecks(device);
     const defaultSize = await defaultSizeChecks();
     const halfFloat = await halfFloatChecks(device);
-    return { room, rule, fullPools, fading, defaultSize, halfFloat, floatTolerance: FLOAT_TOLERANCE };
+    const nearestRounding = await nearestRoundingChecks(device);
+    return { room, rule, fullPools, fading, defaultSize, halfFloat, nearestRounding, floatTolerance: FLOAT_TOLERANCE };
 });
