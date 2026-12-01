@@ -160,6 +160,8 @@ const RINGS_FROM = parsePoint(textFromEnv('VITE_SPLIT_RC_ACCURACY_RINGS_FROM'));
 const RING_WIDTH = numberFromEnv('VITE_SPLIT_RC_ACCURACY_RING_WIDTH', 1);
 /** Rings kept apart within one normal axis's samples; farther ones share the last. */
 const RINGS_PER_AXIS = 64;
+/** With a reference capped at one ray: how many of its brightest samples to list (where a surface sees an emitter directly). */
+const BRIGHTEST_SAMPLES = numberFromEnv('VITE_SPLIT_RC_ACCURACY_BRIGHTEST', 0);
 
 function parsePoint(text: string | null): [number, number, number] | null {
     if (text === null) return null;
@@ -626,6 +628,25 @@ try {
                     rings: rings ? breakdown(rings, ringName) : null,
                     normalAxisRings: axisRings ? breakdown(axisRings, (key) => `${NORMAL_AXIS_NAMES[Math.floor(key / RINGS_PER_AXIS)]} ${ringName(key % RINGS_PER_AXIS)}`) : null,
                 };
+                // The samples whose one-ray reference is brightest (VITE_SPLIT_RC_ACCURACY_BRIGHTEST): where a
+                // surface sees an emitter directly, for checking that it can.
+                const brightest: Record<string, unknown>[] = [];
+                const oneRay = cappedReferences.find((capped) => capped.bounces === 1)?.irradiance.total;
+                if (BRIGHTEST_SAMPLES > 0 && oneRay) {
+                    const order = Array.from(mask.keys())
+                        .filter((sample) => mask[sample])
+                        .sort((a, b) => luminance(oneRay[b * 3], oneRay[b * 3 + 1], oneRay[b * 3 + 2]) - luminance(oneRay[a * 3], oneRay[a * 3 + 1], oneRay[a * 3 + 2]));
+                    for (const sample of order.slice(0, BRIGHTEST_SAMPLES)) {
+                        brightest.push({
+                            sample,
+                            pixel: [(sample % grid.columns) * grid.stride + Math.floor(grid.stride / 2), Math.floor(sample / grid.columns) * grid.stride + Math.floor(grid.stride / 2)],
+                            position: Array.from(matched.positions.subarray(sample * 3, sample * 3 + 3), (value) => round(value, 4)),
+                            normal: Array.from(matched.normals.subarray(sample * 3, sample * 3 + 3), (value) => round(value, 3)),
+                            material: names(matched.slots[sample]),
+                            oneRay: round(luminance(oneRay[sample * 3], oneRay[sample * 3 + 1], oneRay[sample * 3 + 2])),
+                        });
+                    }
+                }
 
                 const newErrors = core.gpuErrors.slice(errorsBefore);
                 if (newErrors.length > 0) failures.push(`${label}: device errors: ${newErrors.slice(0, 3).join(' | ')}`);
@@ -683,6 +704,7 @@ try {
                         Object.entries(breakdowns).map(([grouping, levels]) => [grouping, levels?.map(({ bounces, rows }) => ({ bounces, rows: rows.map(roundedRow) })) ?? null]),
                     ),
                     ringsFrom: RINGS_FROM,
+                    brightestOneRay: brightest,
                     deviceErrors: newErrors.length,
                 };
                 results.push(result);
