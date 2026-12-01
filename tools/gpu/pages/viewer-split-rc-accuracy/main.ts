@@ -158,6 +158,8 @@ const WITH_DDGI = textFromEnv('VITE_SPLIT_RC_ACCURACY_DDGI') !== '0';
  */
 const RINGS_FROM = parsePoint(textFromEnv('VITE_SPLIT_RC_ACCURACY_RINGS_FROM'));
 const RING_WIDTH = numberFromEnv('VITE_SPLIT_RC_ACCURACY_RING_WIDTH', 1);
+/** Rings kept apart within one normal axis's samples; farther ones share the last. */
+const RINGS_PER_AXIS = 64;
 
 function parsePoint(text: string | null): [number, number, number] | null {
     if (text === null) return null;
@@ -613,10 +615,16 @@ try {
                         bounces,
                         rows: materialRows({ slots: keys, mask, albedo: matched.albedo, reference: irradiance.total, techniques: techniqueImages, name }, MIN_MATERIAL_SAMPLES),
                     }));
+                const axes = normalAxisGroups(matched.normals);
+                const rings = RINGS_FROM ? distanceRings(matched.positions, RINGS_FROM, RING_WIDTH) : null;
+                const ringName = (ring: number): string => `${ring * RING_WIDTH} to ${(ring + 1) * RING_WIDTH} m`;
+                // Both at once: a normal axis's samples split by distance (key = axis × RINGS_PER_AXIS + ring).
+                const axisRings = rings ? axes.map((axis, sample) => axis * RINGS_PER_AXIS + Math.min(rings[sample], RINGS_PER_AXIS - 1)) : null;
                 const breakdowns = {
                     materials: breakdown(matched.slots, names),
-                    normalAxis: breakdown(normalAxisGroups(matched.normals), (key) => NORMAL_AXIS_NAMES[key]),
-                    rings: RINGS_FROM ? breakdown(distanceRings(matched.positions, RINGS_FROM, RING_WIDTH), (key) => `${key * RING_WIDTH} to ${(key + 1) * RING_WIDTH} m`) : null,
+                    normalAxis: breakdown(axes, (key) => NORMAL_AXIS_NAMES[key]),
+                    rings: rings ? breakdown(rings, ringName) : null,
+                    normalAxisRings: axisRings ? breakdown(axisRings, (key) => `${NORMAL_AXIS_NAMES[Math.floor(key / RINGS_PER_AXIS)]} ${ringName(key % RINGS_PER_AXIS)}`) : null,
                 };
 
                 const newErrors = core.gpuErrors.slice(errorsBefore);
