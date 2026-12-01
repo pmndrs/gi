@@ -41,12 +41,13 @@
  * counted.
  *
  * Why groups, and not every arm at once: on the M5 Pro, Chrome's Metal
- * backend could not allocate the timestamp queries of more than 7 galleries
- * open together (`CreateQuerySet`: "Cannot allocate sample buffer"; each
- * port gallery holds three's two pools of 2,048 queries, each of ours the
- * platform timer's ring). So a round runs four groups of at most 6 arms
- * (`GROUPS`), each holding the arms its comparisons need; an arm in two
- * groups is measured in both. Each group of each round is reported on its
+ * backend could not allocate the timestamp queries of 8 galleries open
+ * together, and once not even of 6 (`CreateQuerySet`: "Cannot allocate
+ * sample buffer"; each port gallery holds three's two pools of 2,048
+ * queries, each of ours the platform timer's ring, and other pages on the
+ * machine hold theirs). So a round runs groups of 4 arms (`GROUPS`), each
+ * holding the arms its comparisons need; an arm in two groups is measured
+ * in both. Each group of each round is reported on its
  * own, with its comparisons (ours against the port's matching kernels, the
  * bounce, the lights, the split, the timestamps) as differences and ratios
  * inside it.
@@ -123,25 +124,22 @@ const ARMS: Arm[] = [
  * comment for why there are groups).
  */
 const GROUPS: { name: string; arms: string[] }[] = [
-    {
-        name: 'ours against the port',
-        arms: ['ours, bounce off', 'ours, bounce on', 'port grouped, bounce off', 'port grouped, bounce on', 'port by kernel, bounce off', 'port by kernel, bounce on'],
-    },
-    {
-        name: 'the lights, bounce off',
-        arms: ['ours, bounce off', 'ours, bounce off, no lights', 'port by kernel, bounce off', 'port by kernel, bounce off, no lights',
-            'ours on the separate passes, bounce off', 'ours on the separate passes, bounce off, no lights'],
-    },
+    { name: 'ours against the port grouped', arms: ['ours, bounce off', 'ours, bounce on', 'port grouped, bounce off', 'port grouped, bounce on'] },
+    { name: "ours against the port's kernels", arms: ['ours, bounce off', 'ours, bounce on', 'port by kernel, bounce off', 'port by kernel, bounce on'] },
+    { name: 'the lights, bounce off', arms: ['ours, bounce off', 'ours, bounce off, no lights', 'port by kernel, bounce off', 'port by kernel, bounce off, no lights'] },
     { name: 'the lights, bounce on', arms: ['ours, bounce on', 'ours, bounce on, no lights', 'port by kernel, bounce on', 'port by kernel, bounce on, no lights'] },
     {
         name: 'whole frames, untimed',
-        arms: ['ours, bounce off, passes untimed', 'ours, bounce on, passes untimed', 'port, bounce off, passes untimed', 'port, bounce on, passes untimed',
-            'ours, bounce off', 'port grouped, bounce off'],
+        arms: ['ours, bounce off, passes untimed', 'ours, bounce on, passes untimed', 'port, bounce off, passes untimed', 'port, bounce on, passes untimed'],
     },
+    { name: 'the timestamps', arms: ['ours, bounce off', 'ours, bounce off, passes untimed', 'port grouped, bounce off', 'port, bounce off, passes untimed'] },
     {
         name: 'our trace paths',
-        arms: ['ours, bounce off', 'ours on the separate passes, bounce off', 'ours, bounce on', 'ours on the separate passes, bounce on',
-            'port by kernel, bounce off', 'port by kernel, bounce on'],
+        arms: ['ours, bounce off', 'ours on the separate passes, bounce off', 'ours, bounce on', 'ours on the separate passes, bounce on'],
+    },
+    {
+        name: 'the lights on the separate passes',
+        arms: ['ours, bounce off', 'ours, bounce off, no lights', 'ours on the separate passes, bounce off', 'ours on the separate passes, bounce off, no lights'],
     },
 ];
 
