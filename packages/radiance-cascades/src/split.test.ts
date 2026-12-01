@@ -32,7 +32,6 @@ import {
 import { COUNTER, COUNTER_KINDS, countersPerFrame, FRAME_BYTES, FRAME_OFFSET, PROBE_BYTES, PROBE_WORD, PROBE_WORDS, probeStorageLayout, splitRcLayoutWgsl } from './wgsl/probes.ts';
 import { LANE_BYTES, LANE_WORD, RESULT_BYTES, RESULT_FLOAT, SPLIT_RC_RESULT_WGSL } from './transport.ts';
 import { RAY_BYTES, RAY_FLOAT } from './wgsl/rays.ts';
-import { MERGE_DIRECTIONS_PER_THREAD, MERGE_MAX_THREADS_PER_PROBE, mergeThreadsPerProbe, mergeThreadValues, splitRcMergePassWgsl } from './wgsl/merge.ts';
 import { irradianceWeightTable, MAX_IRRADIANCE_WEIGHT_TABLE, splitRcShadingPassesWgsl } from './wgsl/shading.ts';
 
 const settings = resolveSplitRcSettings();
@@ -857,50 +856,6 @@ describe('Split RC merge (Eq. 6 and 7)', () => {
         expect(merged[0].get(key)![1]).toEqual([0, 0, 0]);
     });
 
-    it('shares every stored value of a probe among its threads exactly once, for any settings', () => {
-        for (let cascades = 1; cascades <= 6; cascades++) {
-            for (let directions = 1; directions <= 16; directions++) {
-                const layout = splitRcLayout(resolveSplitRcSettings({ cascades, directions, maxProbes: 64 }));
-                layout.cascades.forEach(({ bins, mergedValues }, cascade) => {
-                    const where = `${cascades} cascades, ${directions} directions, cascade ${cascade}`;
-                    const threadsPerProbe = mergeThreadsPerProbe(layout, cascade);
-                    expect(threadsPerProbe, where).toBeGreaterThanOrEqual(1);
-                    expect(threadsPerProbe, where).toBeLessThanOrEqual(MERGE_MAX_THREADS_PER_PROBE);
-                    if (cascade === cascades - 1) {
-                        // The last cascade looks up no probes above it: one thread a value, as before.
-                        expect(threadsPerProbe, where).toBe(Math.min(mergedValues, MERGE_MAX_THREADS_PER_PROBE));
-                    } else if (threadsPerProbe < MERGE_MAX_THREADS_PER_PROBE) {
-                        // No thread merges more than its share of directions (a value merges bins / mergedValues).
-                        expect(Math.ceil(mergedValues / threadsPerProbe) * (bins / mergedValues), where).toBeLessThanOrEqual(MERGE_DIRECTIONS_PER_THREAD);
-                    }
-                    // The threads of the second slot, as well as the first: each value once, none without a value.
-                    for (const slot of [0, 1]) {
-                        const counts = new Array<number>(mergedValues).fill(0);
-                        for (let thread = slot * threadsPerProbe; thread < (slot + 1) * threadsPerProbe; thread++) {
-                            const share = mergeThreadValues(layout, cascade, thread);
-                            expect(share.slot, where).toBe(slot);
-                            expect(share.values.length, where).toBeGreaterThan(0);
-                            for (const value of share.values) counts[value] += 1;
-                        }
-                        expect(counts.every((count) => count === 1), where).toBe(true);
-                    }
-                });
-            }
-        }
-        // With the default settings: 2 threads a first-cascade probe, 8 and 32 in the next two, 64 in the last.
-        const layout = splitRcLayout(settings);
-        expect(layout.cascades.map((_, cascade) => mergeThreadsPerProbe(layout, cascade))).toEqual([2, 8, 32, 64]);
-    });
-
-    it('gives the shader the same threads a probe and the same loop as mergeThreadValues()', () => {
-        const layout = splitRcLayout(resolveSplitRcSettings({ cascades: 5, directions: 3 }));
-        const shader = splitRcMergePassWgsl(layout);
-        expect(shader).toContain(`const SPLIT_RC_MERGE_THREADS = ${wgslUintArray(layout.cascades.map((_, cascade) => mergeThreadsPerProbe(layout, cascade)))};`);
-        // The lines mergeThreadValues() mirrors.
-        expect(shader).toContain('let threadsPerProbe = SPLIT_RC_MERGE_THREADS[cascade]; // [partition]');
-        expect(shader).toContain('let slot = thread / threadsPerProbe; // [partition]');
-        expect(shader).toContain('for (var value = thread % threadsPerProbe; value < values; value += threadsPerProbe) { // [partition]');
-    });
 });
 
 describe('Split RC shading (section 6)', () => {

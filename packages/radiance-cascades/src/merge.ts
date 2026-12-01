@@ -10,12 +10,12 @@ import { linearDispatch } from './dispatch.ts';
 import type { SplitRcLayout } from './layout.ts';
 import type { SplitRcProbes } from './probes.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
-import { MERGE_GROUP, MERGE_GROUP_BINDING, MERGED_BYTES, mergeThreadsPerProbe, splitRcMergePassWgsl } from './wgsl/merge.ts';
+import { MERGE_GROUP, MERGE_GROUP_BINDING, MERGE_THREADS_PER_PROBE, MERGED_BYTES, splitRcMergePassWgsl } from './wgsl/merge.ts';
 import { GPU_BUFFER_USAGE, GPU_SHADER_STAGE } from './gpu-constants.ts';
 
-/** Threads of a cascade's merge pass: `mergeThreadsPerProbe()` a probe slot, the count the shader divides by. */
-function mergeThreads(layout: SplitRcLayout, cascade: number): number {
-    return layout.cascades[cascade].capacity * mergeThreadsPerProbe(layout, cascade);
+/** Threads of a cascade's merge pass: up to `MERGE_THREADS_PER_PROBE` a probe slot. */
+function mergeThreads(cascade: SplitRcLayout['cascades'][number]): number {
+    return cascade.capacity * Math.min(cascade.mergedValues, MERGE_THREADS_PER_PROBE);
 }
 
 export class SplitRcMerge {
@@ -46,7 +46,7 @@ export class SplitRcMerge {
         if (bytes > limits.maxStorageBufferBindingSize) throw new GILimitError('maxStorageBufferBindingSize', bytes, limits.maxStorageBufferBindingSize);
         if (bytes > limits.maxBufferSize) throw new GILimitError('maxBufferSize', bytes, limits.maxBufferSize);
         // Throws if a cascade's pass has more threads than a full grid of workgroups.
-        for (let cascade = 0; cascade < layout.cascades.length; cascade++) linearDispatch(mergeThreads(layout, cascade), limits.maxComputeWorkgroupsPerDimension);
+        for (const cascade of layout.cascades) linearDispatch(mergeThreads(cascade), limits.maxComputeWorkgroupsPerDimension);
 
         const merged = device.createBuffer({ label: 'Split RC merged light', size: bytes, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC });
         const compute = GPU_SHADER_STAGE.COMPUTE;
@@ -75,7 +75,7 @@ export class SplitRcMerge {
             label: 'Split RC mergeCascade',
             layout: device.createPipelineLayout({ label: 'Split RC merge', bindGroupLayouts: groupLayouts }),
             compute: {
-                module: device.createShaderModule({ label: 'Split RC merge pass', code: probes.shaderHead + splitRcMergePassWgsl(layout, deposits.cutBin) }),
+                module: device.createShaderModule({ label: 'Split RC merge pass', code: probes.shaderHead + splitRcMergePassWgsl(deposits.cutBin) }),
                 entryPoint: 'mergeCascade',
             },
         });
@@ -92,15 +92,15 @@ export class SplitRcMerge {
      * deposits.
      */
     merge(encoder: GPUCommandEncoder, timer?: GpuTimerScope): void {
-        const { layout } = this.probes;
+        const { cascades } = this.probes.layout;
         const pass = beginPass(encoder, 'Split RC merge', timer, 'merge');
         pass.setPipeline(this.pipeline);
         pass.setBindGroup(MERGE_GROUP.probes, this.probes.probeGroup);
         pass.setBindGroup(MERGE_GROUP.light, this.group);
         // From the last cascade down: a cascade reads what the next one stored.
-        for (let cascade = layout.cascades.length - 1; cascade >= 0; cascade--) {
+        for (let cascade = cascades.length - 1; cascade >= 0; cascade--) {
             pass.setBindGroup(MERGE_GROUP.pass, this.probes.passGroups[cascade]);
-            pass.dispatchWorkgroups(...linearDispatch(mergeThreads(layout, cascade), this.device.limits.maxComputeWorkgroupsPerDimension));
+            pass.dispatchWorkgroups(...linearDispatch(mergeThreads(cascades[cascade]), this.device.limits.maxComputeWorkgroupsPerDimension));
         }
         pass.end();
     }

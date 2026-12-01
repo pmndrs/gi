@@ -25,7 +25,7 @@ describe('url state', () => {
         const state = parseUrlState('?technique=split-rc&wipe=split-rc,ddgi&splitspacing=0.125&splitprobes=8192&splitreach=8&splitlevels=12&splitstride=2&splitbounce=1&splitchanges=1&splitkept=2&splitdecay=0.94&splitheld=0');
         expect(state.technique).toBe('split-rc');
         expect(state.wipe).toEqual(['split-rc', 'ddgi']);
-        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: false });
+        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true });
         expect(state.sceneSettings).toEqual({});
         expect(parseUrlState(`?${serializeUrlState(state)}`)).toEqual(state);
         // The defaults write nothing; values outside the panel's choices fall back to them.
@@ -36,11 +36,11 @@ describe('url state', () => {
         expect(DEFAULT_URL_STATE.splitRc.reactToChanges).toBe(true);
         expect(parseUrlState('?splitchanges=0').splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, reactToChanges: false });
         expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, reactToChanges: false } })).toBe('splitchanges=0');
-        // Skipping a pixel's repeated probe requests is off by default, and the link turns it on alone.
-        expect(DEFAULT_URL_STATE.splitRc.skipRepeatedRequests).toBe(false);
-        expect(parseUrlState('?splitskip=1').splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, skipRepeatedRequests: true });
-        expect(parseUrlState('?splitskip=1').sceneSettings).toEqual({});
-        expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, skipRepeatedRequests: true } })).toBe('splitskip=1');
+        // Skipping a pixel's repeated probe requests is on by default, and the link turns it off alone.
+        expect(DEFAULT_URL_STATE.splitRc.skipRepeatedRequests).toBe(true);
+        expect(parseUrlState('?splitskip=0').splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, skipRepeatedRequests: false });
+        expect(parseUrlState('?splitskip=0').sceneSettings).toEqual({});
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, skipRepeatedRequests: false } })).toBe('splitskip=0');
     });
 
     it("keeps Split RC's history settings at the solver's defaults unless the link sets them", () => {

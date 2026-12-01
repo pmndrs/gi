@@ -50,9 +50,10 @@
  *    checked as in section 1, with about 11,000 first-cascade probes, and
  *    slots kept on a second frame.
  *
- * Sections 1 to 9 run twice: as the store is by default, and again with
- * `skipRepeatedRequests`, where a pixel leaves out the probe requests of the
- * pixel to its left (`SplitRcProbeOptions`). Every check above must hold
+ * Sections 1 to 9 run twice: as the store is by default, where a pixel
+ * leaves out the probe requests of the pixel to its left
+ * (`skipRepeatedRequests`, `SplitRcProbeOptions`), and again with it off,
+ * where every pixel inserts as in the paper. Every check above must hold
  * either way. Then:
  * 10. **Skipping repeated requests keeps the tables.** Two stores, one with
  *    the skip and one without, rebuild from the same screens: the room with
@@ -574,8 +575,8 @@ async function fullPoolChecks(device: GPUDevice, options: SplitRcProbeOptions) {
         const recoveredHeld = checkFrame('7. 40 cells, second frame', store, camera, recovered, fewRequests, { everyRequestInTable: true, everyKeyAssigned: true });
         assert(recoveredHeld[0].size === 40, `7. ${recoveredHeld[0].size} of 40 cells have probes two frames after the flood`);
 
-        // 8. A screen of 65,536 pixels, all in one cell: every thread inserts the same key at once.
-        // (With skipRepeatedRequests only each row's first pixel does: 256 threads.)
+        // 8. A screen of 65,536 pixels, all in one cell: with every pixel inserting, every thread inserts the
+        // same key at once; with skipRepeatedRequests (the default) only each row's first pixel does, 256 threads.
         const wide = new TestScreen(device, 256, 256);
         try {
             const random = seededRandom(11);
@@ -807,7 +808,7 @@ async function skipKeepsTablesChecks(device: GPUDevice) {
 
 /** Sections 1 to 9 with the store built one way; a failure names the way. */
 async function storeChecks(device: GPUDevice, options: SplitRcProbeOptions) {
-    const variant = options.skipRepeatedRequests ? 'with skipRepeatedRequests' : 'by default';
+    const variant = options.skipRepeatedRequests === false ? 'with every pixel inserting' : 'by default (skipRepeatedRequests)';
     try {
         const room = await roomChecks(device, options);
         const fullPool = { ...(await fullPoolChecks(device, options)), upperCascades: await fullUpperCascadeChecks(device, options) };
@@ -819,8 +820,9 @@ async function storeChecks(device: GPUDevice, options: SplitRcProbeOptions) {
 }
 
 await runGpuTest(async ({ device }) => {
+    // The default skips a neighbour's repeated requests; the paper's every pixel inserts is checked beside it.
     const byDefault = await storeChecks(device, {});
-    const withSkip = await storeChecks(device, { skipRepeatedRequests: true });
+    const everyPixelInserts = await storeChecks(device, { skipRepeatedRequests: false });
     const skipKeepsTables = await skipKeepsTablesChecks(device);
-    return { ...byDefault, skipRepeatedRequests: withSkip, skipKeepsTables };
+    return { ...byDefault, everyPixelInserts, skipKeepsTables };
 });

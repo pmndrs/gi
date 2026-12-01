@@ -74,11 +74,10 @@ export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitR
     fusedTrace?: boolean;
     /**
      * Whether a pixel leaves out the probe requests the pixel to its left
-     * makes too, when the probe tables are rebuilt. Off by default. The
+     * makes too, when the probe tables are rebuilt. On by default. The
      * tables hold the same probes either way; on trades a second read of the
-     * screen a pixel for fewer atomic inserts, and which is faster is for a
-     * GPU timing to say (`SplitRcProbeOptions.skipRepeatedRequests` in
-     * `probes.ts`).
+     * screen a pixel for fewer atomic inserts, and measured faster
+     * (`SplitRcProbeOptions.skipRepeatedRequests` in `probes.ts`).
      */
     skipRepeatedRequests?: boolean;
 }
@@ -212,7 +211,7 @@ export class SplitRadianceCascades {
      * settings need).
      */
     static async create(device: GPUDevice, options: SplitRcOptions = {}): Promise<SplitRadianceCascades> {
-        const { rayStride, decay, heldRays, changeKeptRays, secondBounce = false, fusedTrace = false, skipRepeatedRequests = false, ...settings } = options;
+        const { rayStride, decay, heldRays, changeKeptRays, secondBounce = false, fusedTrace = false, skipRepeatedRequests = true, ...settings } = options;
         // A later stage may refuse (most likely a device limit): the earlier stages' buffers must not be left behind.
         const made: { dispose(): void }[] = [];
         const keep = <T extends { dispose(): void }>(stage: T): T => {

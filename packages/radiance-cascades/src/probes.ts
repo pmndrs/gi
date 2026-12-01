@@ -121,8 +121,10 @@ export interface SplitRcProbeOptions {
      * as it was: in each row, the first pixel of every run that asks for a
      * key still inserts it (`keysToInsert()` in `requests.ts`). It costs a
      * second read of the screen a pixel, the neighbour's surface, to save
-     * those atomic inserts. Whether that is faster is for a GPU timing to
-     * say, so it stays off until one does.
+     * those atomic inserts. On by default since it was timed (DECISIONS
+     * 2026-12-01): the probes pass takes 0.27 ms on Sponza where it took
+     * 0.32, and 0.50 on two-room where it took 0.62. False is the paper's
+     * every pixel inserts, kept for comparing.
      */
     skipRepeatedRequests?: boolean;
 }
@@ -220,7 +222,7 @@ export class SplitRcProbes {
      */
     static async create(device: GPUDevice, partialSettings: Partial<SplitRcSettings> = {}, options: SplitRcProbeOptions = {}): Promise<SplitRcProbes> {
         const settings = resolveSplitRcSettings(partialSettings);
-        const skipRepeatedRequests = options.skipRepeatedRequests ?? false;
+        const skipRepeatedRequests = options.skipRepeatedRequests ?? true;
         const layout = splitRcLayout(settings);
         checkLimits(device, layout);
 

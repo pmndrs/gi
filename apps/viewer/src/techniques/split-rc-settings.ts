@@ -39,8 +39,8 @@ export interface SplitRcViewerSettings {
     heldRays: number;
     /**
      * Whether a pixel leaves out the probe requests of the pixel to its left
-     * (`skipRepeatedRequests` in the solver): the same probes, maybe faster.
-     * Set by a link alone (`splitskip=1`), for timing it against the default.
+     * (`skipRepeatedRequests` in the solver): the same probes, a little faster.
+     * Set by a link alone (`splitskip=0` turns it off), for timing one against the other.
      */
     skipRepeatedRequests: boolean;
 }
@@ -64,8 +64,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     // The solver's own, so a link without `splitdecay` or `splitheld` changes nothing.
     decay: DEFAULT_SPLIT_RC_HISTORY.decay,
     heldRays: DEFAULT_SPLIT_RC_HISTORY.heldRays,
-    // Off, as the solver's default is, until a GPU timing says whether it is faster.
-    skipRepeatedRequests: false,
+    // On, as the solver's default is since it was timed (DECISIONS 2026-12-01).
+    skipRepeatedRequests: true,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
