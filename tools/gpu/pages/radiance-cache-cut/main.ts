@@ -22,11 +22,12 @@
  * the viewer (the compare panel's "Camera cuts" toggle, `rccut`).
  *
  * The page's screen (radiance-cache-probes/screen.ts) writes its depth into an `r32float`
- * texture, which the detector can't read (cut-detection.ts, "Depth formats only"). So each
- * frame a small render pass copies it into a `depth32float` texture, bit for bit, and the
- * cache gets that as `FrameScreen.depth`, as a three host's scene pass would give it. A third
- * run hands the cache the `r32float` depth with the detection on: it must skip, say so once,
- * and run as with the detection off.
+ * texture, and the cache gets it as it is: since `@pmndrs/motion-vectors` 0.1.1 the detector
+ * reads a float colour depth as well as a depth format (motion-vectors#17), so the cut must be
+ * read from this depth. (Until 0.1.1 this page copied the depth into a `depth32float` texture
+ * each frame, and a third run checked that an `r32float` depth was skipped.) The depth-format
+ * path is what three's scene pass gives; the package checks the two give the same motion bit
+ * for bit (its `check:depth-formats`).
  *
  * `node tools/reference/bench-lock.ts run --no-cool-wait -- pnpm test:gpu --filter radiance-cache-cut --gpu nvidia`
  */
@@ -63,64 +64,6 @@ async function readE(device: GPUDevice, texture: GPUTexture): Promise<Float32Arr
     return e;
 }
 
-/** Copies the page's `r32float` depth into a depth-format texture: a full-screen triangle that writes it as its fragment depth. */
-class DepthFormatCopy {
-    readonly texture: GPUTexture;
-    private readonly pipeline: GPURenderPipeline;
-    private readonly group: GPUBindGroup;
-
-    constructor(device: GPUDevice, source: GPUTexture) {
-        this.texture = device.createTexture({
-            label: 'page depth (depth32float)',
-            size: [source.width, source.height],
-            format: 'depth32float',
-            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
-        });
-        const module = device.createShaderModule({
-            label: 'page depth copy',
-            code: /* wgsl */ `
-@group(0) @binding(0) var pageDepth: texture_2d<f32>;
-
-@vertex
-fn vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
-    // One triangle over the whole target.
-    let corner = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
-    return vec4f(corner * 2.0 - 1.0, 0.0, 1.0);
-}
-
-@fragment
-fn fragment(@builtin(position) position: vec4f) -> @builtin(frag_depth) f32 {
-    return textureLoad(pageDepth, vec2u(position.xy), 0).x;
-}
-`,
-        });
-        this.pipeline = device.createRenderPipeline({
-            label: 'page depth copy',
-            layout: 'auto',
-            vertex: { module, entryPoint: 'vertex' },
-            fragment: { module, entryPoint: 'fragment', targets: [] },
-            depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'always' },
-        });
-        this.group = device.createBindGroup({ layout: this.pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: source.createView() }] });
-    }
-
-    encode(encoder: GPUCommandEncoder): void {
-        const pass = encoder.beginRenderPass({
-            label: 'page depth copy',
-            colorAttachments: [],
-            depthStencilAttachment: { view: this.texture.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
-        });
-        pass.setPipeline(this.pipeline);
-        pass.setBindGroup(0, this.group);
-        pass.draw(3);
-        pass.end();
-    }
-
-    dispose(): void {
-        this.texture.destroy();
-    }
-}
-
 interface Run {
     /** Cuts the detector had read by the end of the pan (null with the detection off). */
     readonly cutsDuringPan: number | null;
@@ -135,11 +78,9 @@ interface Run {
     /** The same for the raw interpolated irradiance the denoiser reads. */
     readonly rawErrorAtFrame: Record<number, number>;
     readonly bad: number;
-    /** Frames the detector skipped for a float colour depth (null with the detection off). */
-    readonly framesSkipped: number | null;
 }
 
-async function measure(device: GPUDevice, cutDetection: boolean, depthFormat: 'depth32float' | 'r32float' = 'depth32float'): Promise<Run> {
+async function measure(device: GPUDevice, cutDetection: boolean): Promise<Run> {
     const manifest = loadManifest('two-room');
     const lit = manifest.cameras.find((entry) => entry.name === 'lit-room') ?? manifest.cameras[0];
     const dark = manifest.cameras.find((entry) => entry.name === 'dark-room-leak-view') ?? manifest.cameras[manifest.cameras.length - 1];
@@ -152,14 +93,12 @@ async function measure(device: GPUDevice, cutDetection: boolean, depthFormat: 'd
     await platform.prepare();
     describeScene(platform, manifest, {}, []);
     const screen = await PageScreen.create(platform, device, WIDTH, HEIGHT);
-    const depthCopy = depthFormat === 'depth32float' ? new DepthFormatCopy(device, screen.screen.depth) : null;
     const frame = (): void => {
         const encoder = device.createCommandEncoder({ label: 'radiance-cache-cut' });
         const input: FrameInput = { deltaTime: 1 / 60, budget: { units: 0 }, camera: frameCamera(camera, WIDTH, HEIGHT) };
         platform.encode(encoder, input);
         screen.encode(encoder, camera);
-        depthCopy?.encode(encoder);
-        platform.encodeScreen(encoder, depthCopy ? { ...screen.screen, depth: depthCopy.texture } : screen.screen);
+        platform.encodeScreen(encoder, screen.screen);
         device.queue.submit([encoder.finish()]);
     };
     const cuts = (): number | null => (cutDetection ? (technique.counters['camera cuts'] ?? 0) : null);
@@ -233,10 +172,8 @@ async function measure(device: GPUDevice, cutDetection: boolean, depthFormat: 'd
             }
             return at;
         };
-        const framesSkipped = cutDetection ? (technique.counters['cut detection frames skipped (float colour depth)'] ?? 0) : null;
-        return { cutsDuringPan, cutActedAtFrame, cutsAtEnd: cuts(), cutShare, errorAtFrame: errorsAt(denoisedFrames), rawErrorAtFrame: errorsAt(rawFrames), bad, framesSkipped };
+        return { cutsDuringPan, cutActedAtFrame, cutsAtEnd: cuts(), cutShare, errorAtFrame: errorsAt(denoisedFrames), rawErrorAtFrame: errorsAt(rawFrames), bad };
     } finally {
-        depthCopy?.dispose();
         screen.dispose();
         platform.dispose();
         await device.queue.onSubmittedWorkDone();
@@ -253,23 +190,18 @@ try {
     deviceErrors = watchDevice(device);
     const on = await measure(device, true);
     const off = await measure(device, false);
-    const floatDepth = await measure(device, true, 'r32float');
     const failures: string[] = [];
     if (on.cutsDuringPan !== 0) failures.push(`detection on: ${on.cutsDuringPan} cut(s) read during the slow pan, expected 0`);
     if (on.cutActedAtFrame === null) failures.push('detection on: the jump to the other room was never read as a cut');
     else if (on.cutActedAtFrame > CUT_FRAMES_GATE) failures.push(`detection on: the cut was acted on ${on.cutActedAtFrame} frames after the jump, gate ${CUT_FRAMES_GATE}`);
     if (on.cutsAtEnd !== null && on.cutsDuringPan !== null && on.cutsAtEnd - on.cutsDuringPan > 1) failures.push(`detection on: ${on.cutsAtEnd - on.cutsDuringPan} cuts after one jump (the reset read as a cut)`);
     if (off.cutsAtEnd !== null) failures.push('detection off: the detector still ran');
-    if (on.framesSkipped !== 0) failures.push(`detection on: ${on.framesSkipped} frames skipped with a depth-format depth`);
-    if (!(floatDepth.framesSkipped !== null && floatDepth.framesSkipped > 0) || floatDepth.cutsAtEnd !== 0) {
-        failures.push(`detection on, r32float depth: expected every frame skipped and no cut, got ${floatDepth.framesSkipped} skipped and ${floatDepth.cutsAtEnd} cuts`);
-    }
-    for (const [name, run] of [['detection on', on], ['detection off', off], ['detection on, r32float depth', floatDepth]] as const) if (run.bad > 0) failures.push(`${name}: ${run.bad} bad values`);
+    for (const [name, run] of [['detection on', on], ['detection off', off]] as const) if (run.bad > 0) failures.push(`${name}: ${run.bad} bad values`);
     await drainDevice(device);
     reportGpuTest({
         status: failures.length === 0 && deviceErrors.length === 0 ? 'pass' : 'fail',
         message: failures.length === 0 ? undefined : failures.join(' | '),
-        data: { width: WIDTH, height: HEIGHT, compare: PAGE_COMPARE_VALUES, cutFramesGate: CUT_FRAMES_GATE, runs: { 'detection on': on, 'detection off': off, 'detection on, r32float depth': floatDepth } },
+        data: { width: WIDTH, height: HEIGHT, compare: PAGE_COMPARE_VALUES, cutFramesGate: CUT_FRAMES_GATE, depthFormat: 'r32float', runs: { 'detection on': on, 'detection off': off } },
         adapter: summarizeAdapterInfo(device.adapterInfo, device.features),
         deviceErrors,
         startTime,

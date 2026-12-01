@@ -734,7 +734,6 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const cut: Record<string, number> = cuts
             ? {
                   'cut detection frames': cuts.frames,
-                  'cut detection frames skipped (float colour depth)': cuts.framesSkipped,
                   'cut verdicts read': cuts.verdicts,
                   'camera cuts': cuts.cuts,
                   'cut inconsistent share (latest)': cuts.lastInconsistentShare,

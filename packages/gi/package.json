@@ -90,7 +90,7 @@
     },
     "dependencies": {
         "@pmndrs/bvh": "0.1.2",
-        "@pmndrs/motion-vectors": "0.1.0",
+        "@pmndrs/motion-vectors": "0.1.1",
         "denoiser": "2.1.0"
     }
 }

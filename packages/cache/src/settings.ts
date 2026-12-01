@@ -178,7 +178,7 @@ export interface RadianceCacheSettings {
      * surfaces mostly match nothing there (a new shot, a teleport) starts the screen history
      * over (the screen probes, the denoiser, SSGI), one or two frames later. The world cache
      * keeps its cells. Default false: without it only the host's `resetHistory()` does that.
-     * Needs the screen's depth in a depth format (three's is); a float colour depth is skipped.
+     * Reads any depth `FrameScreen` allows: a depth format (three's) or `r32float` / `r16float`.
      * It reads a few words back from the GPU every frame, which SPEC's "no CPU readback, frame
      * after frame" allows an opt-in setting but not a default (DECISIONS 2026-11-30).
      * Read at `prepare` (it compiles two pipelines).
