@@ -22,6 +22,24 @@ Rules:
 
 ---
 
+## 2026-12-01 · Step E's trace levers timed VALID on the RTX, as short runs (#169, #99) · implementer (Fable 5.2)
+Did: `tools/reference/trace-levers-split.ts` runs `trace-levers` as 14 short runs (one scene, one comparison, one ray mode), each through the bench lock with a cool wait to 51 C and its own clock file, a non-VALID run retried once, `--append` writing the VALID runs' rows. The page takes `VITE_TRACE_LEVERS_MODES` (`closest`, `any`; default both, so its default job is unchanged); `runLeversPage` has a `modes` argument.
+Why: the page's default job loads the GPU for 170 s and throttled in 60-80% of its samples on every try. One scene and one comparison a run (about 20 s) was VALID in 4 of 8; one ray mode a run (about 10 s) in 14 of 14, two of them on the retry.
+Verified (RTX 3060 Laptop, Chrome 157 headless, every run VALID: 50 C start, 0% throttled). On over off, median of 8 rounds, surface / air rays, closest then any hit:
+- **Merged statics:** Sponza 1.45 / 1.30 closest, 1.36 / 1.23 any; Bistro interior 1.32 / 1.09 closest, 1.27 / 1.53 any. The hot runs' story holds (#168 read 1.49 and 1.28 for surface rays).
+- **Quantized nodes:** half the node bytes; closest hits 3-9% slower (Sponza 0.97 / 0.91, Bistro interior 0.94 / 0.93), any hit 3-5% faster.
+- **Ray masks** and **the walk's finish:** within 1% of off everywhere.
+Rows: `bench/results/trace-levers.csv` (590 new, every run's `timing_valid` 1). Lint, typecheck, `pnpm test` (151 files) pass.
+Not verified: the Mac and Intel. `verify:packed` and `examples:build` not run (tools and a bench page only). DECISIONS not changed.
+
+## 2026-12-01 · Short Windows timing runs (#110, #169, #15) · implementer (Fable 5.2)
+Did: no code. Six short runs on main (26b47a3a) under the bench lock with its cool wait (`--cool-below 55`, the retry 51), RTX 3060 Laptop, Chrome 157 headless. The whole queue took 14 minutes, 9 of them cool waits.
+Verified:
+- **Upscaler 0.6.0 cost (#110), VALID** (started at 50 C, 0% of 71 loaded samples throttled): `three-composite-sponza/run.ts --env VITE_DDGI_SET=upscaled --env VITE_DDGI_SECONDS_1080=0`, 2560 × 1440. The upscaler's own compute: 1.57 ms Performance, 1.75 ms Quality (0.5.0: 1.55 and 1.72). Showing GI through Performance: composite 0.58 ms, with half-resolution GTAO 0.92 ms, with full GTAO 1.77 ms (2026-11-06: 0.41 and 0.73; the composite has gained the normal wrap of #119 and the multi-scatter of #127 since, so this is not the upscaler alone). A first run with both sections, from 54 C, was INVALID (23.6% throttled) and read the same within 0.02 ms.
+- **`ddgi-batch-cost` (#169), VALID** (54 C start, 0% of 17 loaded samples), cornell-box and two-room: a 2 ms budget runs every probe (1,728 and 1,071), update median 1.47 and 1.64 ms, p95 3.03 and 2.56 ms.
+- `ddgi-timing` (#15): PASS, NO VERDICT (the page is 8 s and gave no loaded samples). At 1,024 probes a batch: 1.30 µs a probe on cornell-box-point, 1.24 on two-room.
+- `trace-levers` (#169): PASS, INVALID again (80.6% of 780 loaded samples throttled from a 54 C start). Its 170 s of load can't be VALID on this laptop as one run.
+Not verified: Sponza's Performance-preset accuracy line (#110). It was measured against `cycles-untextured-gi.exr` at the HD Sponza camera, and that reference is not on this machine (lost 2026-11-26, not re-rendered). `m4-textured-accuracy --scenes sponza` against the textured reference reads +27.9% mean, FLIP 0.375, which is #10's known excess and a different measure. No CSV rows written; DECISIONS not changed (the 2026-11-06 numbers are Dennis's accepted record).
 ## 2026-12-01 · #101: FilterProbeMask on @pmndrs/downsampler · #101 implementer (Opus 5.5)
 Did: worktree `gi-probe-mask`, branch `probe-mask-downsampler` from main 26b47a3a (no PR). Exact pin `@pmndrs/downsampler` 0.1.1 (root, cache, gi; external in vite, allowed in verify-packed). `packages/cache/src/probe-mask-mips.ts`: ordered "first valid" fold, `oddSizes: 'floor'`, one level a dispatch, no tail: one pipeline, async `warmup` in `ScreenIrradiance.create`; recorded by `encodePass` into the timed `FilterProbeMask` pass. CPU twin `probeMaskMipChain` (capsaicin-math.ts). New page `radiance-cache-probe-mask`. Hi-Z half not built (no reader). Docs: DECISIONS, NOTES, register text, plan §3/§4.
 Verified (RTX 3060 Laptop, Chrome headless, bench lock, no cool wait): `radiance-cache-probe-mask` PASS 14.6 s: 0 of 375,773 texels differ from gi's kernel (real masks 160x90 and 171x97, 4 frames each; 13 adversarial masks at 173 grids, sides 1-33 and screen grids); no sync downsampler pipeline; `encodeScreen` 0 submits, 0 maps. `radiance-cache-image` PASS 14.9 s. lint, typecheck, `pnpm test` (152 files, 2,180 pass, 13 skipped, 110 s; `probe-mask-mips.test` checks the twin against the package's oracle on over a million texels), `verify:packed` (PowerShell, `PAGES_BASE=/gi/`) PASS 35 s.
