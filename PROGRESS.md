@@ -22,6 +22,13 @@ Rules:
 
 ---
 
+## 2026-12-01 · #100 (step F, last piece): camera motion from depth, off · step F implementer (Opus 5.5)
+Did: worktree `gi-motion-f3`, branch `motion-vectors-step-f3` from main 4ff27ba6 (no PR). Core: `'preferred'` screen channels (`ScreenChannelNeed`, `missingScreenChannelHelp`; three's `channelsFor`/`covers`). Cache: `motionFromDepth` and `motionFromDepthAlways` (compare `rcdepthmotion`, E14), `depth-motion.ts` shared with cut detection. New page `radiance-cache-depth-motion`. Docs: DECISIONS 2026-12-01, `docs/api/radiance-cache.md`, `platform.md`, `three.md`, register E14, plan step F.
+Verified (RTX 3060 Laptop, Chrome headless, bench lock, no cool wait): `radiance-cache-depth-motion` PASS (5 runs with its final gate), `radiance-cache-cut`, `three-velocity-oracle`, `radiance-cache-temporal` (137 s) PASS; lint, typecheck, `pnpm test` (151 files, 2,176 pass, 13 skipped; `storage-buffers.test` now crosses both new settings, 82 s alone), `verify:packed` (PowerShell, `PAGES_BASE=/gi/`).
+Numbers: still geometry, motion within 0.005 px of exact; depth keeps 95-102% of real velocity's gain over no motion (gate 90%). Sliding box: fresher and noisier than velocity, not ghosted (DECISIONS 2026-12-01).
+Not verified: an object moving within its own plane; the viewer by eye; `-stability`, `-change-noise`, `-denoiser-change` with the depth path; Mac and Intel.
+Next: Dennis A/Bs `rcdepthmotion` in the viewer; F's defaults are his.
+
 ## 2026-12-01 · #99 (step E, with #53): the trace levers, measured on the RTX · step E implementer (Opus 5.5)
 Did: worktree `gi-sib-e`, branch `sibling-e-levers` from main 76074db8 (no PR). `TraceLevers` (`trace/wgsl.ts`) on `GIPlatformImplOptions.traceLevers`, both off: `quantizedNodes` (trees and walk) and `rayMasks`; the walk's text and trees are unchanged with both off (`wgsl.test`, `mesh-trees.test`). `VITE_GI_TRACE_LEVERS` for `trace-oracle`/`tlas-oracle`; new page `trace-levers` (interleaved A/B, 8 rounds, package counted walk) and `levers-to-csv.ts`. Merged statics and `hitNormal` not wired (bvh 0.1.2 gaps; `mesh-trees.test` pins the merge refusal and no un-merge); measured bench only. DECISIONS 2026-12-01, plan §5 (register there: no platform register exists), NOTES, TASKS, bench README.
 Verified (RTX 3060 Laptop, Chrome 157 headless, bench lock each run, no cool wait for correctness): with quantized nodes `trace-oracle` PASS 85 s and `tlas-oracle` PASS 109 s; with ray masks 88 s and 104 s; 0 mismatches, 0 slipped. lint, typecheck, `pnpm test` (150 files, 2,182 pass, 1 skipped).
