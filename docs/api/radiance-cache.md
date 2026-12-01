@@ -128,7 +128,7 @@ gi.encodeScreen(encoder, { width, height, depth, normal, normalEncoding: 'snorm-
 // ...then shade, reading gi.shading (the cache answers by screen position)...
 ```
 
-- **`gi.screenNeeds`** says which screen channels to draw. The cache always reads `depth`, `normal` and `velocity` (motion in NDC, current minus previous). With `ssgi: true` it also reads `albedo` (base colour × (1 − metalness)) and `lighting` (your lit colour before GI). The textures must be the screen's size and single-sampled.
+- **`gi.screenNeeds`** says which screen channels to draw. The cache always reads `depth`, `normal` and `velocity` (motion in NDC, current minus previous, y up, free of any jitter, and zero on a first frame: `@pmndrs/motion-vectors`' contract, which three's `velocity` follows). With `ssgi: true` it also reads `albedo` (base colour × (1 − metalness)) and `lighting` (your lit colour before GI). The textures must be the screen's size and single-sampled.
 - **`camera`** is the unjittered camera. If your depth is drawn with a jittered projection, pass the jitter as `camera.jitter` in NDC; the cache rebuilds positions from depth with it.
 - **Reading the result.** `gi.shading` is the cache's shading module, the same shape every technique publishes (adapter guide, step 9). Its irradiance entry point (`shading.entryPoints.irradiance`, `rcShadingIrradiance`) reads the denoised irradiance (the raw one with `denoiser: false`) at `screenUV` and ignores position and normal, so it answers only for the pixel being shaded on this screen. Its coverage is 1 everywhere. You can also read `cache.probes.denoisedIrradiance` (an `rgba16float` texture, E in rgb) in a full-screen pass of your own: that is what three's composite does.
 
