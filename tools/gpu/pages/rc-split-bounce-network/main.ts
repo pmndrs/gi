@@ -41,11 +41,31 @@
  * is on: the faces the camera sees are the ones it trained on, the others
  * are what the experiment bets on.
  *
- * Nothing is tuned to the answers: the light is recorded, not judged. It
- * fails only on real faults: device errors, irradiance that is not a finite
- * number, a compared pixel with no light known at the end, and the network
- * asked for and not used (no `'network'` solver, or a gate that never
- * opened). Correctness only, nothing timed. Needs the optional sibling
+ * **3. Training on the rays' own hits** (`hitSamples`, the arm
+ * `network + hits`, 4,096 rays a frame): the same two scenes again. Each
+ * frame that many rays start at hits of last frame's rays, in the tail of
+ * the ray lanes behind the screen's, and the network also trains on what
+ * they bring back. Recorded for the tail at the end: how many of its lanes
+ * got a ray, how many hit, and its targets (π × each ray's light) over the
+ * exact settled light those rays should bring, the furnace check of the
+ * estimator on the GPU.
+ *
+ * Nothing is tuned to the answers: the light is recorded, and judged only
+ * where #152's design makes a claim. It fails on real faults: device errors,
+ * irradiance that is not a finite number, a compared pixel with no light
+ * known at the end, the network asked for and not used (no `'network'`
+ * solver, or a gate that never opened), the network's training rays asked
+ * for and not traced, or traced with no rays at all (`hitSamples: 0`
+ * must leave the lanes as they were), and a training ray whose packed
+ * normal is not its start's face's (`HIT_NORMAL_TOLERANCE`). And on the
+ * claims (`HIT_CHECKS`), in the closed box:
+ * - the faces the camera never sees get, at the hits, a bounce closer to
+ *   the exact one with the training rays than without;
+ * - the faces it sees are not further from it than without, by more than
+ *   `seenFacesSlack`;
+ * - the box's light is still the exact answer, within `boxLightTolerance`.
+ *
+ * Correctness only, nothing timed. Needs the optional sibling
  * `@pathtracer/mlp` (test.json). Through the lock:
  * `node tools/reference/bench-lock.ts run --no-cool-wait --what "152 rc-split-bounce-network" -- node tools/gpu/run.ts --filter rc-split-bounce-network`.
  */
@@ -56,13 +76,15 @@ import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platfo
 import type { SplitRcBounceSource, SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { SplitRcTechnique } from '../../../../packages/radiance-cascades/src/technique.ts';
 import { packAlbedo, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/radiance-cascades/src/transport.ts';
-import { NO_RAY } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
+import { unpackHitNormal } from '../../../../packages/radiance-cascades/src/wgsl/hit-samples.ts';
+import { NO_RAY, RAY_BYTES, RAY_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
 import { releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 import { halves, readTexture } from '../radiance-cache-probes/readback.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
 import { IDENTITY, rectangle, soupMesh } from '../rc-split-shared/platform.ts';
+import { readBuffer } from '../rc-split-shared/util.ts';
 
 type Vector = [number, number, number];
 
@@ -79,6 +101,56 @@ const RECORD_AT = [30, 60, 120, 240, 480, 960] as const;
 const FRAMES = RECORD_AT[RECORD_AT.length - 1];
 
 const round = (value: number, digits = 4): number => Number(value.toFixed(digits));
+
+/** The network's training rays from hits a frame in the arm that has them: #152's experiment's count. */
+const HIT_SAMPLES = 4096;
+
+/** One run's Split RC: where its bounce comes from and, with the network, the training rays from hits a frame. */
+interface Arm {
+    readonly name: string;
+    readonly bounceSource: SplitRcBounceSource;
+    readonly hitSamples: number;
+}
+
+const ARMS = {
+    cascades: { name: 'cascades', bounceSource: 'cascades', hitSamples: 0 },
+    network: { name: 'network', bounceSource: 'network', hitSamples: 0 },
+    networkHits: { name: 'network + hits', bounceSource: 'network', hitSamples: HIT_SAMPLES },
+} as const satisfies Record<string, Arm>;
+
+/**
+ * How far a training ray's packed normal may be from its start's face's, as 1 − their dot product: the
+ * packing's steps are about 3e-5 radians apart (`NORMAL_STEPS`), and the transport's normal is the
+ * face's to float precision. A wrong normal is off by far more.
+ */
+const HIT_NORMAL_TOLERANCE = 1e-6;
+
+/**
+ * How far off its face a training ray may start, in metres: rays are lifted off their surface by a
+ * twentieth of the probe spacing there (`RAY_ORIGIN_OFFSET`), 3 mm at these settings' finest level and
+ * 2.5 cm at their coarsest; 5 cm leaves room and is still far less than any face's size.
+ */
+const RAY_START_LIFT = 0.05;
+
+/**
+ * The limits of #152's claims about the training rays, in the closed box, at the run's last frame. Set
+ * by the lead's design (pmndrs/gi#152), not fitted to a run:
+ * - `seenFacesSlack`: the faces the camera sees may come out this much further from their exact
+ *   bounce with the training rays (a share of the bounce): a quarter of the batch then trains on
+ *   rays, not pixels, and the network's own frame-to-frame wander is a point or two;
+ * - `boxLightTolerance`: the box's light over its exact answer, within this of 1.
+ */
+const HIT_CHECKS = { seenFacesSlack: 0.02, boxLightTolerance: 0.03 } as const;
+
+/**
+ * The training rays' targets (π × each ray's light) over π × the exact settled light those rays should
+ * bring, summed, at the run's last frame: within this of 1, in the box and in the furnace. A target
+ * holds the network's bounce at the ray's hit, so it is exact only once the network is. Chosen from
+ * the runs of 2026-12-01 on the M5 Pro (box 0.997, furnace 0.988 before the training samples were
+ * moved to the surface; box 0.986 to 0.996 and furnace 0.985 to 0.987 over four runs after); a new
+ * limit, for the lead to keep or change.
+ */
+const TAIL_TARGET_TOLERANCE = 0.03;
 
 // ---------------------------------------------------------------------------
 // The scenes (rc-split-bounce-world-cache's)
@@ -101,6 +173,19 @@ interface PageScene {
      * light the network added at a hit can be compared with the exact answer.
      */
     hitLight(normal: Vector): { own: Vector; settledBounce: Vector };
+    /**
+     * The face a surface point lies on, named as a hit's normal there is (the side the rays come
+     * from: `+y` for a floor), or null off every face. With its unit normal.
+     */
+    faceOf(position: ArrayLike<number>): { face: string; normal: Vector } | null;
+    /** How far a point is from the plane of the face with this unit normal (`faceName`), or null for a normal no face of the scene has. */
+    distanceToFace(position: ArrayLike<number>, normal: Vector): number | null;
+}
+
+/** A face's name from its unit normal along an axis, as the hits are grouped: `+x`, `-y` and so on. */
+function faceName(normal: ArrayLike<number>): string {
+    const axis = [0, 1, 2].reduce((best, candidate) => (Math.abs(normal[candidate]) > Math.abs(normal[best]) ? candidate : best), 0);
+    return `${normal[axis] > 0 ? '+' : '-'}${'xyz'[axis]}`;
 }
 
 const BOX_GLOW: Vector = [0.4, 0.2, 0.1];
@@ -137,6 +222,32 @@ const BOX: PageScene = {
     settled: () => 1 / (1 - PACKED_ALBEDO),
     // Every face glows and settles at glow / (1 - ρ): the bounce adds ρ times that.
     hitLight: () => ({ own: BOX_GLOW, settledBounce: BOX_GLOW.map((glow) => (PACKED_ALBEDO * glow) / (1 - PACKED_ALBEDO)) as Vector }),
+    faceOf(position) {
+        // The nearest of the six planes, its normal pointing into the box (where every ray comes from).
+        let best: { distance: number; normal: Vector } | null = null;
+        for (let axis = 0; axis < 3; axis++) {
+            for (const [plane, inward] of [
+                [BOX_LOW[axis], 1],
+                [BOX_LOW[axis] + BOX_SIZE[axis], -1],
+            ] as const) {
+                const distance = Math.abs(position[axis] - plane);
+                if (!best || distance < best.distance) {
+                    const normal: Vector = [0, 0, 0];
+                    normal[axis] = inward;
+                    best = { distance, normal };
+                }
+            }
+        }
+        // Rays start a few millimetres off their face (the lift); a point farther than this is on none.
+        if (!best || best.distance > 0.05) return null;
+        return { face: faceName(best.normal), normal: best.normal };
+    },
+    distanceToFace(position, normal) {
+        // An inward normal +axis is the face at the box's low side on that axis, -axis the high side's.
+        const axis = [0, 1, 2].reduce((best, candidate) => (Math.abs(normal[candidate]) > Math.abs(normal[best]) ? candidate : best), 0);
+        const plane = normal[axis] > 0 ? BOX_LOW[axis] : BOX_LOW[axis] + BOX_SIZE[axis];
+        return Math.abs(position[axis] - plane);
+    },
 };
 
 const FURNACE_HALF_WIDTH = 200;
@@ -184,6 +295,15 @@ const FURNACE: PageScene = {
         const bounce = facesUp ? PACKED_ALBEDO * PACKED_ALBEDO * floor : PACKED_ALBEDO * floor;
         return { own: [own, own, own], settledBounce: [bounce, bounce, bounce] };
     },
+    faceOf(position) {
+        if (Math.abs(position[1]) < 0.05) return { face: '+y', normal: [0, 1, 0] };
+        if (Math.abs(position[1] - FURNACE_CEILING_Y) < 0.05) return { face: '-y', normal: [0, -1, 0] };
+        return null;
+    },
+    distanceToFace(position, normal) {
+        if (Math.abs(normal[1]) < 0.5) return null;
+        return Math.abs(position[1] - (normal[1] > 0 ? 0 : FURNACE_CEILING_Y));
+    },
 };
 
 // ---------------------------------------------------------------------------
@@ -210,7 +330,25 @@ interface Sample {
     bounceOn?: boolean;
 }
 
+/** The training rays from hits of a run's last frame (the tail of the lanes behind the screen's). */
+interface TailRecord {
+    /** Tail lanes, and those that got a ray (a hit of the frame before to start from). */
+    lanes: number;
+    withRay: number;
+    /** Rays that hit a surface; the rest left the scene. */
+    hits: number;
+    /** Rays whose start is not on the face their packed normal names (within `RAY_START_LIFT`): a fault. */
+    offFace: number;
+    /** Rays whose packed normal is not the normal of a face of the scene (`HIT_NORMAL_TOLERANCE`): a fault. */
+    wrongNormal: number;
+    /** The tail's targets (π × each ray's light) over π × the exact settled light those rays should bring, summed over the rays and channels. */
+    targetOverExact: number;
+    /** How many tail rays started on each face. */
+    startsByFace: Record<string, number>;
+}
+
 interface RunRecord {
+    arm: string;
     bounceSource: SplitRcBounceSource | null;
     tracePath: string | null;
     samples: Sample[];
@@ -232,13 +370,20 @@ interface RunRecord {
         weights: number;
         firstFrameOn: number | null;
     } | null;
+    /** The faces with pixels on screen: the ones the network trains on from the screen. */
+    seenFaces: string[];
+    /** With training rays from hits: the last frame's (`TailRecord`). Null without. */
+    tail: TailRecord | null;
+    /** The solver's ray lanes: the screen's, and every traced one (more by the training rays), and the lanes' buffer's bytes. */
+    lanes: { screen: number; traced: number; bufferBytes: number };
 }
 
-async function runScene(device: GPUDevice, failures: string[], page: PageScene, bounceSource: SplitRcBounceSource): Promise<RunRecord> {
-    const what = `${page.name}, '${bounceSource}'`;
+async function runScene(device: GPUDevice, failures: string[], page: PageScene, arm: Arm): Promise<RunRecord> {
+    const { bounceSource, hitSamples } = arm;
+    const what = `${page.name}, '${arm.name}'`;
     const platform = new GIPlatformImpl(device, { label: `rc-split-bounce-network ${what}` });
     try {
-        const split = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_SETTINGS, bounceSource }));
+        const split = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_SETTINGS, bounceSource, hitSamples }));
         platform.setOutput(split);
         await platform.prepare();
         if (split.bounceSource !== bounceSource) failures.push(`${what}: asked for '${bounceSource}', and Split RC prepared '${split.bounceSource}'`);
@@ -260,6 +405,7 @@ async function runScene(device: GPUDevice, failures: string[], page: PageScene, 
             split.resetHistory();
 
             let groups: Map<string, number[]> | null = null;
+            const seenFaces = new Set<string>();
             const comparedGroups = async (): Promise<Map<string, number[]>> => {
                 if (groups) return groups;
                 const texture = split.worldPositions;
@@ -269,7 +415,10 @@ async function runScene(device: GPUDevice, failures: string[], page: PageScene, 
                 const found = new Map<string, number[]>();
                 for (let pixel = 0; pixel < SIDE * SIDE; pixel++) {
                     if (positions[pixel * 4 + 3] <= 0) continue;
-                    const group = page.groupOf(positions.subarray(pixel * 4, pixel * 4 + 3));
+                    const position = positions.subarray(pixel * 4, pixel * 4 + 3);
+                    const face = page.faceOf(position);
+                    if (face) seenFaces.add(face.face);
+                    const group = page.groupOf(position);
                     if (group === null) continue;
                     const members = found.get(group) ?? [];
                     members.push(pixel);
@@ -334,14 +483,21 @@ async function runScene(device: GPUDevice, failures: string[], page: PageScene, 
             // a ray that hit a surface reflecting some light (`splitRcNetworkHitOf` in wgsl/network.ts).
             const solver = split.solver;
             const lanes = solver?.rays.buffers?.lanes;
-            if (!solver || !lanes) throw new Error(`${what}: no solver or rays after ${FRAMES} frames`);
+            const screenLanes = solver?.rays.grid?.lanes;
+            if (!solver || !lanes || screenLanes === undefined) throw new Error(`${what}: no solver or rays after ${FRAMES} frames`);
             const records = await readLanes(device, lanes, solver.rays.placement);
+            // The training rays are asked for with the network only, and nothing else may grow the lanes.
+            const expectedHitSamples = split.bounceSource === 'network' ? hitSamples : 0;
+            if (solver.rays.hitSamples !== expectedHitSamples || records.sources.length !== screenLanes + expectedHitSamples) {
+                failures.push(`${what}: ${expectedHitSamples} training rays a frame asked for; the solver traces ${solver.rays.hitSamples}, its lanes' buffer holds ${records.sources.length} lanes for ${screenLanes} on screen`);
+            }
             let fromPixels = 0;
             let hitsWithASurface = 0;
             let askedLanes = 0;
             const byFace = new Map<string, { hits: number; sum: number }>();
             const resultFloats = records.results.length / records.sources.length;
-            for (let lane = 0; lane < records.sources.length; lane++) {
+            // The screen's lanes only: the training rays' tail behind them is read below.
+            for (let lane = 0; lane < screenLanes; lane++) {
                 if (records.sources[lane] === NO_RAY) continue;
                 fromPixels += 1;
                 const base = lane * resultFloats;
@@ -355,8 +511,7 @@ async function runScene(device: GPUDevice, failures: string[], page: PageScene, 
                 const { own, settledBounce } = page.hitLight(normal as Vector);
                 let ratio = 0;
                 for (let channel = 0; channel < 3; channel++) ratio += (records.results[base + RESULT_FLOAT.radiance + channel] - own[channel]) / settledBounce[channel] / 3;
-                const axis = [0, 1, 2].reduce((best, candidate) => (Math.abs(normal[candidate]) > Math.abs(normal[best]) ? candidate : best), 0);
-                const face = `${normal[axis] > 0 ? '+' : '-'}${'xyz'[axis]}`;
+                const face = faceName(normal);
                 const entry = byFace.get(face) ?? { hits: 0, sum: 0 };
                 entry.hits += 1;
                 entry.sum += ratio;
@@ -368,8 +523,10 @@ async function runScene(device: GPUDevice, failures: string[], page: PageScene, 
                 if (!network) failures.push(`${what}: the network was asked for and Split RC has none`);
                 else if (firstFrameOn === null) failures.push(`${what}: the network's gate never opened in ${FRAMES} frames, so its answers were never added`);
             }
-            const laneCount = records.sources.length;
+            const laneCount = screenLanes;
+            const tail = expectedHitSamples > 0 ? await readTail(device, solver.rays.buffers!.rays!, records, screenLanes, page, what, failures) : null;
             return {
+                arm: arm.name,
                 bounceSource: split.bounceSource,
                 tracePath: split.tracePath,
                 samples,
@@ -387,6 +544,9 @@ async function runScene(device: GPUDevice, failures: string[], page: PageScene, 
                           firstFrameOn,
                       }
                     : null,
+                seenFaces: [...seenFaces].sort(),
+                tail,
+                lanes: { screen: screenLanes, traced: solver.rays.tracedLanes, bufferBytes: lanes.size },
             };
         } finally {
             screen.dispose();
@@ -394,6 +554,107 @@ async function runScene(device: GPUDevice, failures: string[], page: PageScene, 
     } finally {
         platform.dispose();
     }
+}
+
+/**
+ * The last frame's training rays from hits: the tail of the lanes behind the screen's
+ * (`wgsl/hit-samples.ts`). Each ray's start is read from the rays' buffer and its normal from the
+ * lane's source word; its result says what it hit and the light it brought back.
+ */
+async function readTail(
+    device: GPUDevice,
+    rays: GPUBuffer,
+    records: Awaited<ReturnType<typeof readLanes>>,
+    screenLanes: number,
+    page: PageScene,
+    what: string,
+    failures: string[],
+): Promise<TailRecord> {
+    const rayFloats = new Float32Array(await readBuffer(device, rays));
+    const rayStride = RAY_BYTES / 4;
+    const resultFloats = records.results.length / records.sources.length;
+    const tail: TailRecord = { lanes: records.sources.length - screenLanes, withRay: 0, hits: 0, offFace: 0, wrongNormal: 0, targetOverExact: 0, startsByFace: {} };
+    let targetSum = 0;
+    let exactSum = 0;
+    for (let lane = screenLanes; lane < records.sources.length; lane++) {
+        const packed = records.sources[lane];
+        if (packed === NO_RAY) continue;
+        tail.withRay += 1;
+        const origin = [0, 1, 2].map((axis) => rayFloats[lane * rayStride + RAY_FLOAT.origin + axis]);
+        const normal = unpackHitNormal(packed);
+        // Every face of both scenes is square to an axis: the packed normal must be that axis, and the
+        // start must lie on the face it names, lifted off it by no more than RAY_START_LIFT.
+        const face = faceName(normal);
+        const axisNormal: Vector = [0, 0, 0];
+        axisNormal['xyz'.indexOf(face[1])] = face[0] === '+' ? 1 : -1;
+        const alignment = normal[0] * axisNormal[0] + normal[1] * axisNormal[1] + normal[2] * axisNormal[2];
+        const startDistance = page.distanceToFace(origin, axisNormal);
+        if (!(1 - alignment <= HIT_NORMAL_TOLERANCE) || startDistance === null) tail.wrongNormal += 1;
+        else if (!(startDistance <= RAY_START_LIFT)) tail.offFace += 1;
+        else tail.startsByFace[face] = (tail.startsByFace[face] ?? 0) + 1;
+        const base = lane * resultFloats;
+        const distance = records.results[base + RESULT_FLOAT.distance];
+        const hitNormal = [0, 1, 2].map((axis) => records.results[base + RESULT_FLOAT.normal + axis]) as Vector;
+        if (!(distance >= 0) || hitNormal[0] ** 2 + hitNormal[1] ** 2 + hitNormal[2] ** 2 < 0.5) continue;
+        tail.hits += 1;
+        // The target is π × the ray's light; the exact one π × the settled light of what it hit. π cancels.
+        const { own, settledBounce } = page.hitLight(hitNormal);
+        for (let channel = 0; channel < 3; channel++) {
+            targetSum += records.results[base + RESULT_FLOAT.radiance + channel];
+            exactSum += own[channel] + settledBounce[channel];
+        }
+    }
+    tail.targetOverExact = round(exactSum > 0 ? targetSum / exactSum : 0);
+    if (tail.withRay === 0) failures.push(`${what}: none of the ${tail.lanes} training rays from hits got a ray in the last frame`);
+    if (tail.offFace > 0) failures.push(`${what}: ${tail.offFace} training rays start off the face their normal names`);
+    if (tail.wrongNormal > 0) failures.push(`${what}: ${tail.wrongNormal} training rays carry a normal no face of the scene has`);
+    return tail;
+}
+
+/** A run's bounce at the hits, over the exact settled bounce, its error averaged over a set of faces (weighted by their hits). */
+function facesError(run: RunRecord, faces: readonly string[]): { error: number; hits: number } {
+    let error = 0;
+    let hits = 0;
+    for (const face of faces) {
+        const entry = run.addedOverSettledByFace[face];
+        if (!entry) continue;
+        error += Math.abs(entry.mean - 1) * entry.hits;
+        hits += entry.hits;
+    }
+    return { error: hits > 0 ? round(error / hits) : 0, hits };
+}
+
+/**
+ * #152's claims about the training rays, in the closed box (`HIT_CHECKS`): the faces the camera never
+ * sees closer to their exact bounce, the faces it sees no further, the box's light still exact.
+ */
+function judgeHits(failures: string[], without: RunRecord, withHits: RunRecord): Record<string, unknown> {
+    const faces = Object.keys(withHits.addedOverSettledByFace);
+    const seen = faces.filter((face) => without.seenFaces.includes(face));
+    const unseen = faces.filter((face) => !without.seenFaces.includes(face));
+    const unseenWithout = facesError(without, unseen);
+    const unseenWith = facesError(withHits, unseen);
+    const seenWithout = facesError(without, seen);
+    const seenWith = facesError(withHits, seen);
+    if (unseen.length === 0) failures.push('glowing box: the camera sees every face, so the training rays have nothing to show');
+    else if (!(unseenWith.error < unseenWithout.error)) {
+        failures.push(`glowing box: the faces the camera never sees (${unseen.join(' ')}) are ${unseenWith.error} off their exact bounce with the training rays, ${unseenWithout.error} without`);
+    }
+    if (!(seenWith.error <= seenWithout.error + HIT_CHECKS.seenFacesSlack)) {
+        failures.push(`glowing box: the faces the camera sees (${seen.join(' ')}) are ${seenWith.error} off their exact bounce with the training rays, ${seenWithout.error} without (slack ${HIT_CHECKS.seenFacesSlack})`);
+    }
+    const boxLight = withHits.groups['face middles']?.meanOverSettled ?? Number.NaN;
+    if (!(Math.abs(boxLight - 1) <= HIT_CHECKS.boxLightTolerance)) {
+        failures.push(`glowing box: with the training rays its light is ${boxLight} of the exact answer (within ${HIT_CHECKS.boxLightTolerance} of 1 expected)`);
+    }
+    return {
+        seenFaces: seen,
+        unseenFaces: unseen,
+        unseenError: { without: unseenWithout.error, withHits: unseenWith.error, hits: unseenWith.hits },
+        seenError: { without: seenWithout.error, withHits: seenWith.error, hits: seenWith.hits },
+        boxLightOverExact: { without: without.groups['face middles']?.meanOverSettled ?? null, withHits: boxLight },
+        checks: HIT_CHECKS,
+    };
 }
 
 const startTime = performance.now();
@@ -406,14 +667,28 @@ try {
     releaseDeviceOnPageHide(device);
     deviceErrors = watchDevice(device);
     const failures: string[] = [];
-    const box = { cascades: await runScene(device, failures, BOX, 'cascades'), network: await runScene(device, failures, BOX, 'network') };
-    const furnace = { cascades: await runScene(device, failures, FURNACE, 'cascades'), network: await runScene(device, failures, FURNACE, 'network') };
+    const runArms = async (page: PageScene) => ({
+        cascades: await runScene(device, failures, page, ARMS.cascades),
+        network: await runScene(device, failures, page, ARMS.network),
+        networkHits: await runScene(device, failures, page, ARMS.networkHits),
+    });
+    const box = await runArms(BOX);
+    const furnace = await runArms(FURNACE);
+    const hitChecks = judgeHits(failures, box.network, box.networkHits);
+    for (const [scene, run] of [['glowing box', box.networkHits], ['sunlit furnace', furnace.networkHits]] as const) {
+        const targetOverExact = run.tail?.targetOverExact ?? Number.NaN;
+        if (!(Math.abs(targetOverExact - 1) <= TAIL_TARGET_TOLERANCE)) {
+            failures.push(`${scene}: the training rays' targets are ${targetOverExact} of the exact light they should bring (within ${TAIL_TARGET_TOLERANCE} of 1 expected)`);
+        }
+    }
     const data = {
         side: SIDE,
         frames: FRAMES,
         settings: SPLIT_SETTINGS,
+        hitSamples: HIT_SAMPLES,
         box,
         furnace,
+        hitChecks,
         raysNetworkOverCascades: { box: round(box.network.raysTraced.total / box.cascades.raysTraced.total), furnace: round(furnace.network.raysTraced.total / furnace.cascades.raysTraced.total) },
     };
     console.log(JSON.stringify(data));

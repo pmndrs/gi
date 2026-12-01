@@ -18,9 +18,15 @@
  * The light a hit gets this frame is in next frame's targets, so bounces add
  * up over frames, as the cascades' own do.
  *
- * Buffers: Split RC adds none. The engine's record count is the lane count,
- * a word of the ray grid's constants (`SplitRcRays.laneCount`); for
- * training the engine caps it at the batch. The engine's own buffers (its
+ * With `hitSamples` the solver also traces that many rays a frame from
+ * last frame's hits, in a tail of its own ray lanes (`wgsl/hit-samples.ts`):
+ * the inference covers them too, and each training step's last records are
+ * those rays, so the network also learns surfaces the camera does not see.
+ *
+ * Buffers: Split RC adds none. The engine's record count is the traced lane
+ * count (the screen's lanes and the tail), a word of the ray grid's
+ * constants (`SplitRcRays.tracedLaneCount`); for training the engine caps it
+ * at the batch. The engine's own buffers (its
  * weights, Adam's state and its training scratch) are the only new ones:
  * `bytes` is their total, about 17 MiB at the compact network in f16 and
  * 33 MiB in f32. Nearly all of that is the training scratch (activations and
@@ -36,9 +42,11 @@ import type { Aabb } from '@pmndrs/gi-core/platform/contract/math';
 import type { MlpShape } from '@pathtracer/mlp';
 import { GPU_BUFFER_USAGE, GPU_MAP_MODE } from './gpu-constants.ts';
 import type { MlpModule } from './mlp-loader.ts';
+import type { SplitRcSettings } from './settings.ts';
 import type { SplitRadianceCascades } from './solver.ts';
 import type { GpuTimerScope } from './timing.ts';
 import type { SplitRcSurfaceLight, SplitRcSurfaceLightJob } from './transport.ts';
+import { networkTrainingBatch } from './wgsl/hit-samples.ts';
 import { NETWORK_INFER_BINDING, NETWORK_TRAIN_BINDING, splitRcNetworkInferHooksWgsl, splitRcNetworkTrainHooksWgsl, type NetworkBox } from './wgsl/network.ts';
 
 /**
@@ -73,7 +81,8 @@ export interface SplitRcNetworkSettings {
     /**
      * Records per training step at most: the engine's capacity, which sizes
      * its training scratch (the memory's lever). A step takes the smaller of
-     * this and the screen's ray lanes.
+     * this and the traced ray lanes (the screen's, and the training rays from
+     * hits with `hitSamples`; `networkTrainingBatch`).
      */
     readonly batch: number;
     /** Training steps a frame once the gate is open. */
@@ -142,6 +151,8 @@ export interface SplitRcNetworkEngine {
     readonly engine: SplitRcMlpEngine;
     readonly weights: Float32Array;
     readonly settings: SplitRcNetworkSettings;
+    /** The training rays from hits a frame its training hooks were compiled for (`hitSamples`); the solver must trace as many. */
+    readonly hitSamples: number;
 }
 
 /**
@@ -150,7 +161,15 @@ export interface SplitRcNetworkEngine {
  * @throws GILimitError when the device's workgroup memory can't hold the
  * network's tiles; Error when a kernel fails to compile.
  */
-export async function createSplitRcNetworkEngine(device: GPUDevice, mlp: MlpModule, box: NetworkBox, settings: SplitRcNetworkSettings = SPLIT_RC_NETWORK_SETTINGS): Promise<SplitRcNetworkEngine> {
+export async function createSplitRcNetworkEngine(
+    device: GPUDevice,
+    mlp: MlpModule,
+    box: NetworkBox,
+    settings: SplitRcNetworkSettings = SPLIT_RC_NETWORK_SETTINGS,
+    hitSamples = 0,
+    /** The solver's settings: needed with training rays (the training takes their lift back off). */
+    splitRc?: SplitRcSettings,
+): Promise<SplitRcNetworkEngine> {
     const shape = mlp.MLP_SHAPES[settings.network];
     const precision = settings.precision === 'auto' ? (device.features.has('shader-f16') ? 'f16' : 'f32') : settings.precision;
     const limit = device.limits.maxComputeWorkgroupStorageSize;
@@ -172,12 +191,12 @@ export async function createSplitRcNetworkEngine(device: GPUDevice, mlp: MlpModu
         // The trained weights answer, not an average of them: the tail's choice (the same flicker, less lag).
         useEma: false,
         train: { ...mlp.DEFAULT_TRAIN, learningRate: settings.learningRate },
-        trainHooks: splitRcNetworkTrainHooksWgsl({ encoding, box }),
+        trainHooks: splitRcNetworkTrainHooksWgsl({ encoding, box, hitSamples, splitRc }),
         inferHooks: splitRcNetworkInferHooksWgsl({ encoding, box }),
     });
     const weights = freshWeights(mlp, shape, settings.seed);
     engine.uploadWeights(weights);
-    return { engine, weights, settings };
+    return { engine, weights, settings, hitSamples };
 }
 
 /** The screen textures one frame's training reads. */
@@ -195,15 +214,17 @@ export interface SplitRcNetworkTrainJob {
 export interface SplitRcNetworkLoss {
     /** The engine's relative L2 loss (`|p − t|² / (lum(p)² + 0.01)`), averaged over the step's records; all-zero records count as 0. */
     mean: number;
-    /** Records the step took: the smaller of the batch and the screen's ray lanes. */
+    /** Records the step took: the smaller of the batch and the traced ray lanes (the screen's and the training rays'). */
     records: number;
+    /** Of those, the training rays from hits: the step's last records (`networkTrainingBatch`). */
+    hitRecords: number;
 }
 
 export class SplitRcPlatformNetworkBounce implements SplitRcSurfaceLight {
     /** Training steps encoded since the network was (re)started. */
     private steps = 0;
     private inferGroup: { lanes: GPUBuffer; group: GPUBindGroup } | null = null;
-    private trainGroup: { views: readonly GPUTextureView[]; group: GPUBindGroup } | null = null;
+    private trainGroup: { views: readonly GPUTextureView[]; lanes: GPUBuffer | null; group: GPUBindGroup } | null = null;
 
     constructor(
         private readonly device: GPUDevice,
@@ -211,6 +232,9 @@ export class SplitRcPlatformNetworkBounce implements SplitRcSurfaceLight {
         private readonly solver: SplitRadianceCascades,
     ) {
         if (solver.bounceSource !== 'network') throw new Error("Split RC: the network bounce needs a solver made with bounceSource 'network' and the second bounce on");
+        if (solver.rays.hitSamples !== network.hitSamples) {
+            throw new Error(`Split RC: the network was made for ${network.hitSamples} training rays a frame and the solver traces ${solver.rays.hitSamples}`);
+        }
     }
 
     get settings(): SplitRcNetworkSettings {
@@ -251,20 +275,22 @@ export class SplitRcPlatformNetworkBounce implements SplitRcSurfaceLight {
         if (!this.gateOpen) return;
         const buffers = this.solver.rays.buffers;
         if (!buffers?.rays) throw new Error("Split RC has no rays in a buffer of their own yet: call the rays' generate() first (the network bounce runs on the separate passes)");
-        const count = this.solver.rays.laneCount;
+        // Every traced lane, the training rays' tail too: their light then holds the bounce at their own hits.
+        const count = this.solver.rays.tracedLaneCount;
         // Timed as `bounce-light`, as the other sources' passes are.
         this.network.engine.encodeInfer(encoder, count.buffer, count.word, this.inferGroupFor(buffers.rays, buffers.lanes), job.timer?.computePass('bounce-light'));
     }
 
     /**
-     * This frame's training steps on random screen pixels, after the solver
+     * This frame's training steps on random screen pixels, and on the
+     * training rays from hits where the solver traces some, after the solver
      * shaded them: `warmupStepsPerFrame` until the gate opens, then
      * `stepsPerFrame`.
      */
     train(encoder: GPUCommandEncoder, job: SplitRcNetworkTrainJob): void {
         const steps = this.gateOpen ? this.settings.stepsPerFrame : this.settings.warmupStepsPerFrame;
         if (steps === 0) return;
-        const count = this.solver.rays.laneCount;
+        const count = this.solver.rays.tracedLaneCount;
         const group = this.trainGroupFor(job);
         for (let step = 0; step < steps; step++) {
             this.network.engine.encodeTrainStep(encoder, count.buffer, count.word, group, job.timer?.computePass('network-train'));
@@ -285,7 +311,7 @@ export class SplitRcPlatformNetworkBounce implements SplitRcSurfaceLight {
     async readLoss(): Promise<SplitRcNetworkLoss | null> {
         const grid = this.solver.rays.grid;
         if (this.steps === 0 || !grid) return null;
-        const records = Math.min(grid.lanes, this.settings.batch);
+        const { records, hitRecords } = networkTrainingBatch(grid.lanes, this.network.hitSamples, this.settings.batch);
         const bytes = records * 4;
         const readback = this.device.createBuffer({ label: 'Split RC network loss readback', size: bytes, usage: GPU_BUFFER_USAGE.MAP_READ | GPU_BUFFER_USAGE.COPY_DST });
         try {
@@ -296,7 +322,7 @@ export class SplitRcPlatformNetworkBounce implements SplitRcSurfaceLight {
             const losses = new Float32Array(readback.getMappedRange());
             let sum = 0;
             for (const loss of losses) sum += loss;
-            return { mean: sum / records, records };
+            return { mean: sum / records, records, hitRecords };
         } finally {
             readback.destroy();
         }
@@ -315,7 +341,7 @@ export class SplitRcPlatformNetworkBounce implements SplitRcSurfaceLight {
             label: 'split-rc/network infer hooks',
             layout: this.network.engine.inferLayout,
             entries: [
-                // Bound whole: the buffers hold exactly the lanes, so arrayLength() is the lane count.
+                // Bound whole: the buffers hold exactly the traced lanes, so arrayLength() is their count.
                 { binding: NETWORK_INFER_BINDING.rays, resource: { buffer: rays } },
                 { binding: NETWORK_INFER_BINDING.lanes, resource: { buffer: lanes } },
             ],
@@ -324,10 +350,19 @@ export class SplitRcPlatformNetworkBounce implements SplitRcSurfaceLight {
         return group;
     }
 
-    /** The training hooks' group over this frame's textures, made again when any of them is another one. */
+    /**
+     * The training hooks' group over this frame's textures, and with training
+     * rays over the current ray buffers, made again when any of them is
+     * another one.
+     */
     private trainGroupFor(job: SplitRcNetworkTrainJob): GPUBindGroup {
         const views = [job.worldPosition, job.worldNormal, job.shaded];
-        if (this.trainGroup && this.trainGroup.views.every((view, index) => view === views[index])) return this.trainGroup.group;
+        const rayBuffers = this.network.hitSamples > 0 ? this.solver.rays.buffers : null;
+        if (this.network.hitSamples > 0 && !rayBuffers?.rays) {
+            throw new Error("Split RC has no rays in a buffer of their own yet: call the rays' generate() first (the network bounce runs on the separate passes)");
+        }
+        const lanes = rayBuffers?.lanes ?? null;
+        if (this.trainGroup && this.trainGroup.lanes === lanes && this.trainGroup.views.every((view, index) => view === views[index])) return this.trainGroup.group;
         const group = this.device.createBindGroup({
             label: 'split-rc/network train hooks',
             layout: this.network.engine.trainLayout,
@@ -336,9 +371,16 @@ export class SplitRcPlatformNetworkBounce implements SplitRcSurfaceLight {
                 { binding: NETWORK_TRAIN_BINDING.worldNormal, resource: job.worldNormal },
                 { binding: NETWORK_TRAIN_BINDING.frame, resource: { buffer: this.solver.probes.buffers.frame } },
                 { binding: NETWORK_TRAIN_BINDING.shaded, resource: job.shaded },
+                // Bound whole: the tail is the buffers' last lanes (wgsl/network.ts).
+                ...(rayBuffers?.rays
+                    ? [
+                          { binding: NETWORK_TRAIN_BINDING.rays, resource: { buffer: rayBuffers.rays } },
+                          { binding: NETWORK_TRAIN_BINDING.lanes, resource: { buffer: rayBuffers.lanes } },
+                      ]
+                    : []),
             ],
         });
-        this.trainGroup = { views, group };
+        this.trainGroup = { views, lanes, group };
         return group;
     }
 }

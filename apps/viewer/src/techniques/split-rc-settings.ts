@@ -13,11 +13,12 @@
 import { DEFAULT_SPLIT_RC_SETTINGS, MAX_LEVEL_SPAN_CELLS, MAX_LEVELS } from '../../../../packages/radiance-cascades/src/settings.ts';
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history.ts';
 import type { SplitRcBounceSource } from '../../../../packages/radiance-cascades/src/solver.ts';
+import { DEFAULT_SPLIT_RC_HIT_GRID } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 
 /**
  * Where the viewer can take Split RC's second bounce from: the solver's
- * three sources (its own cascades, the radiance cache's hash grid, a small
- * neural network), and the hash grid again with the radiance cache's
+ * four sources (its own cascades, the radiance cache's hash grid, a small
+ * neural network, Split RC's own hit grid), and the hash grid again with the radiance cache's
  * `cacheFeedback` on (`'world-cache-feedback'`). Without feedback the grid holds two bounces
  * (GI-1.2's): a cell's bounced light is what its second rays found lit
  * directly by the lamps and the sky. With it, a second ray's cell also hands
@@ -55,7 +56,8 @@ export interface SplitRcViewerSettings {
      * Where that light comes from (the solver's `bounceSource`, pmndrs/gi#151
      * and #152): Split RC's own cascades, the radiance cache's hash grid, which
      * the viewer then runs beside it, with or without the cache's
-     * `cacheFeedback`, or a small neural network that learns the scene
+     * `cacheFeedback`, a small neural network that learns the scene, or a
+     * hash grid Split RC fills itself (`'hit-grid'`)
      * ({@link SplitRcViewerBounceSource}). An experiment, off by default.
      */
     bounceSource: SplitRcViewerBounceSource;
@@ -76,6 +78,26 @@ export interface SplitRcViewerSettings {
      * Set by a link alone (`splitskip=0` turns it off), for timing one against the other.
      */
     skipRepeatedRequests: boolean;
+    /**
+     * With the bounce from the network or the hit grid: rays a frame from the
+     * rays' own hits whose light they also learn from, so they learn surfaces
+     * the camera does not see (the solver's `hitSamples`, pmndrs/gi#152).
+     * Set by a link alone (`splithits=4096`), for measuring; 0 learns from
+     * the screen only.
+     */
+    hitSamples: number;
+    /**
+     * With the bounce from the hit grid: the side of its cells near the camera,
+     * in metres (the solver's `hitGrid.cellSize`; they double with each level
+     * of detail). Set by a link alone (`splitgridcell=0.5`), for measuring.
+     */
+    hitGridCellSize: number;
+    /**
+     * With the bounce from the hit grid: the samples a cell's running mean
+     * holds at most (the solver's `hitGrid.maxSamples`). Set by a link alone
+     * (`splitgridcap=16`), for measuring.
+     */
+    hitGridMaxSamples: number;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -101,6 +123,11 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     heldRays: DEFAULT_SPLIT_RC_HISTORY.heldRays,
     // On, as the solver's default is since it was timed (DECISIONS 2026-12-01).
     skipRepeatedRequests: true,
+    // The solver's own: the network and the hit grid learn from the screen alone unless a link asks.
+    hitSamples: 0,
+    // The solver's own: the cascades' second-bounce probes' size.
+    hitGridCellSize: DEFAULT_SPLIT_RC_HIT_GRID.cellSize,
+    hitGridMaxSamples: DEFAULT_SPLIT_RC_HIT_GRID.maxSamples,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -110,7 +137,7 @@ export const SPLIT_RC_LEVEL_DISTANCE_CHOICES = [1, 2, 4, 8, 16] as const;
 export const SPLIT_RC_LEVEL_CHOICES = [4, 8, 12, 16] as const;
 export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4, 6, 8] as const;
 /** Where the second bounce can come from, as the link writes them (`splitsource`). */
-export const SPLIT_RC_BOUNCE_SOURCE_CHOICES: readonly SplitRcViewerBounceSource[] = ['cascades', 'world-cache', 'world-cache-feedback', 'network'];
+export const SPLIT_RC_BOUNCE_SOURCE_CHOICES: readonly SplitRcViewerBounceSource[] = ['cascades', 'world-cache', 'world-cache-feedback', 'network', 'hit-grid'];
 /** Rays' worth of history kept after a change: the values the design measures. */
 export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
 /**
@@ -120,6 +147,16 @@ export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
 export const SPLIT_RC_DECAY_CHOICES = [0.9, 0.94, 0.97, 0.985, 0.99] as const;
 /** Rays at or below which a direction is not faded: 0 fades every direction; 2 is Chandra's. */
 export const SPLIT_RC_HELD_RAYS_CHOICES = [0, 1, 2, 4, 8] as const;
+/**
+ * The training rays from hits a frame a link can ask for (`splithits`), for the network and the hit grid: 4,096 is
+ * #152's experiment. At most half the network's batch (16,384 records a step): a step takes its last records from
+ * the rays, so a count of the whole batch would train it on rays alone and on no pixel of the screen.
+ */
+export const SPLIT_RC_HIT_SAMPLES_CHOICES = [0, 1024, 4096, 8192] as const;
+/** The hit grid's cell sizes near the camera a link can ask for (`splitgridcell`), in metres: powers of two about the default 0.25. */
+export const SPLIT_RC_HIT_GRID_CELL_CHOICES = [0.125, 0.25, 0.5, 1] as const;
+/** The hit grid's sample caps a link can ask for (`splitgridcap`): powers of two about the default 64. */
+export const SPLIT_RC_HIT_GRID_CAP_CHOICES = [8, 16, 32, 64, 128, 256] as const;
 
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
@@ -135,7 +172,10 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.changeKeptRays === b.changeKeptRays &&
         a.decay === b.decay &&
         a.heldRays === b.heldRays &&
-        a.skipRepeatedRequests === b.skipRepeatedRequests
+        a.skipRepeatedRequests === b.skipRepeatedRequests &&
+        a.hitSamples === b.hitSamples &&
+        a.hitGridCellSize === b.hitGridCellSize &&
+        a.hitGridMaxSamples === b.hitGridMaxSamples
     );
 }
 
@@ -153,7 +193,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -184,6 +224,9 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     const skip = params.get('splitskip');
     if (skip === '1') settings.skipRepeatedRequests = true;
     if (skip === '0') settings.skipRepeatedRequests = false;
+    settings.hitSamples = pick('splithits', SPLIT_RC_HIT_SAMPLES_CHOICES) ?? settings.hitSamples;
+    settings.hitGridCellSize = pick('splitgridcell', SPLIT_RC_HIT_GRID_CELL_CHOICES) ?? settings.hitGridCellSize;
+    settings.hitGridMaxSamples = pick('splitgridcap', SPLIT_RC_HIT_GRID_CAP_CHOICES) ?? settings.hitGridMaxSamples;
     return settings;
 }
 
@@ -202,6 +245,9 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.decay !== defaults.decay) params.set('splitdecay', String(settings.decay));
     if (settings.heldRays !== defaults.heldRays) params.set('splitheld', String(settings.heldRays));
     if (settings.skipRepeatedRequests !== defaults.skipRepeatedRequests) params.set('splitskip', settings.skipRepeatedRequests ? '1' : '0');
+    if (settings.hitSamples !== defaults.hitSamples) params.set('splithits', String(settings.hitSamples));
+    if (settings.hitGridCellSize !== defaults.hitGridCellSize) params.set('splitgridcell', String(settings.hitGridCellSize));
+    if (settings.hitGridMaxSamples !== defaults.hitGridMaxSamples) params.set('splitgridcap', String(settings.hitGridMaxSamples));
 }
 
 /**

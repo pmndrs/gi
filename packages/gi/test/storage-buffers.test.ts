@@ -16,7 +16,8 @@
  * - DDGI the same way; the platform's pipelines made after `prepare` (mesh
  *   packing, ray batches, the SH export);
  * - Split RC with and without its second bounce, as a technique on each of
- *   its two trace paths (one fused kernel, or separate passes); since
+ *   its two trace paths (one fused kernel, or separate passes), and with its
+ *   own hit grid as the bounce's source and training rays from hits; since
  *   pmndrs/gi#129 it has no stand-alone transport to count. Everything
  *   fits WebGPU's default of 8 but the fused kernel with the second bounce,
  *   which binds 9 (DECISIONS 2026-11-29). The technique takes that kernel
@@ -340,6 +341,18 @@ async function splitRcTechniquePipelines(secondBounce: boolean, fusedTrace: bool
     });
 }
 
+/** Split RC as a technique with its own hit grid as the bounce's source and training rays from hits (separate passes only). */
+async function splitRcHitGridPipelines(features: readonly string[]): Promise<InventoryPipeline[]> {
+    return inventory(features, async (device) => {
+        const platform = new GIPlatformImpl(device);
+        const technique = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_RC_PROBES, bounceSource: 'hit-grid', hitSamples: 4096 }));
+        await platform.prepare();
+        expect(technique.bounceSource).toBe('hit-grid');
+        expect(technique.tracePath).toBe('separate');
+        platform.dispose();
+    });
+}
+
 // ---------------------------------------------------------------- the guard
 
 /** packages/, from this file. */
@@ -369,6 +382,7 @@ const PIPELINE_SOURCES: Readonly<Record<string, RegExp | 'no storage buffers'>> 
     'ddgi/src/irradiance-sh.ts': /export-sh/,
     'radiance-cascades/src/bounce.ts': /^Split RC (requestHitProbes|generateHitRays|addBounceLight)$/,
     'radiance-cascades/src/deposits.ts': /^Split RC (ageHistory|depositRays|depositHitRays)$/,
+    'radiance-cascades/src/hit-grid.ts': /^Split RC (addHitGridLight|fillHitGrid|resolveHitGrid)$/,
     'radiance-cascades/src/merge.ts': /^Split RC mergeCascade$/,
     'radiance-cascades/src/positions.ts': /^Split RC world positions$/,
     'radiance-cascades/src/probes.ts': /^Split RC (clearTables|request(Kept|Pixel|Parent)Probes|assignSlots|listFreeSlots)$/,
@@ -506,6 +520,21 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
                 expect(describeOver(fused.filter((pipeline) => pipeline !== kernel[0]), DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
                 expect(describeOver(fused, APPLE_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
             }
+        }
+    });
+
+    it(`Split RC with its own hit grid and training rays from hits: every pass at most ${DEFAULT_STORAGE_BUFFERS_PER_STAGE}`, async () => {
+        for (const { name: featureName, features } of FEATURE_SETS) {
+            const pipelines = await splitRcHitGridPipelines(features);
+            print(`Split RC technique, hit grid, ${featureName}`, pipelines);
+            const byLabel = new Map(pipelines.map((pipeline) => [pipeline.label, pipeline.storageBuffers]));
+            // The grid's three passes bind the probe storage, the rays, the lanes and the grid; the training
+            // rays' pass binds the ray passes' group (probe rays and run cursor too) and the probe storage.
+            expect(byLabel.get('Split RC addHitGridLight')).toBe(4);
+            expect(byLabel.get('Split RC fillHitGrid')).toBe(4);
+            expect(byLabel.get('Split RC resolveHitGrid')).toBe(4);
+            expect(byLabel.get('Split RC generateHitSampleRays')).toBe(5);
+            expect(describeOver(pipelines, DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
         }
     });
 

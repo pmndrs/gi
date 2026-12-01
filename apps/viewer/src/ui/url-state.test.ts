@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_URL_STATE, parseUrlState, serializeUrlState } from './url-state';
 import { capsaicinCompareValues, RADIANCE_CACHE_COMPARE_TOGGLES } from '../../../../packages/cache/src/compare-toggles';
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history';
-import { bounceCacheFeedback, framesAveraged, solverBounceSource, SPLIT_RC_BOUNCE_SOURCE_CHOICES, SPLIT_RC_DECAY_CHOICES, SPLIT_RC_HELD_RAYS_CHOICES } from '../techniques/split-rc-settings';
+import { SPLIT_RC_NETWORK_SETTINGS } from '../../../../packages/radiance-cascades/src/platform-network-bounce';
+import {
+    bounceCacheFeedback,
+    framesAveraged,
+    solverBounceSource,
+    SPLIT_RC_BOUNCE_SOURCE_CHOICES,
+    SPLIT_RC_DECAY_CHOICES,
+    SPLIT_RC_HELD_RAYS_CHOICES,
+    SPLIT_RC_HIT_SAMPLES_CHOICES,
+} from '../techniques/split-rc-settings';
 
 describe('url state', () => {
     it("keeps each radiance-cache compare toggle (RC4.5) through a link, and doesn't take it for a scene setting", () => {
@@ -25,7 +34,7 @@ describe('url state', () => {
         const state = parseUrlState('?technique=split-rc&wipe=split-rc,ddgi&splitspacing=0.125&splitprobes=8192&splitreach=8&splitlevels=12&splitstride=2&splitbounce=1&splitchanges=1&splitkept=2&splitdecay=0.94&splitheld=0');
         expect(state.technique).toBe('split-rc');
         expect(state.wipe).toEqual(['split-rc', 'ddgi']);
-        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true });
+        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true, hitSamples: 0, hitGridCellSize: 0.25, hitGridMaxSamples: 64 });
         expect(state.sceneSettings).toEqual({});
         expect(parseUrlState(`?${serializeUrlState(state)}`)).toEqual(state);
         // The defaults write nothing; values outside the panel's choices fall back to them.
@@ -77,12 +86,41 @@ describe('url state', () => {
         expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, bounceSource: 'network' } })).toBe('splitsource=network');
     });
 
-    it("offers four bounce sources, and each survives a link's round trip", () => {
-        expect([...SPLIT_RC_BOUNCE_SOURCE_CHOICES]).toEqual(['cascades', 'world-cache', 'world-cache-feedback', 'network']);
+    it("reads and writes the network's training rays from hits (splithits), none by default", () => {
+        expect(DEFAULT_URL_STATE.splitRc.hitSamples).toBe(0);
+        const hits = parseUrlState('?technique=split-rc&splitsource=network&splithits=4096');
+        expect(hits.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, bounceSource: 'network', hitSamples: 4096 });
+        expect(serializeUrlState(hits)).toBe('technique=split-rc&splitsource=network&splithits=4096');
+        // A count outside the choices falls back to none; the network's whole batch is not a choice (no screen records would be left).
+        expect(parseUrlState('?splithits=1000').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+        expect(parseUrlState('?splithits=16384').splitRc.hitSamples).toBe(0);
+        expect(Math.max(...SPLIT_RC_HIT_SAMPLES_CHOICES)).toBeLessThanOrEqual(SPLIT_RC_NETWORK_SETTINGS.batch / 2);
+    });
+
+    it("offers five bounce sources, and each survives a link's round trip", () => {
+        expect([...SPLIT_RC_BOUNCE_SOURCE_CHOICES]).toEqual(['cascades', 'world-cache', 'world-cache-feedback', 'network', 'hit-grid']);
         for (const bounceSource of SPLIT_RC_BOUNCE_SOURCE_CHOICES) {
             const state = { ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, bounceSource } };
             expect(parseUrlState(`?${serializeUrlState(state)}`).splitRc.bounceSource).toBe(bounceSource);
         }
+    });
+
+    it("reads and writes Split RC's own hit grid (splitsource=hit-grid), with its training rays from hits (splithits)", () => {
+        const grid = parseUrlState('?technique=split-rc&splitsource=hit-grid&splithits=4096');
+        expect(grid.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, bounceSource: 'hit-grid', hitSamples: 4096 });
+        expect(serializeUrlState(grid)).toBe('technique=split-rc&splitsource=hit-grid&splithits=4096');
+        // Its cell size near the camera, by a link alone.
+        const coarse = parseUrlState('?technique=split-rc&splitsource=hit-grid&splitgridcell=0.5');
+        expect(coarse.splitRc.hitGridCellSize).toBe(0.5);
+        expect(serializeUrlState(coarse)).toBe('technique=split-rc&splitsource=hit-grid&splitgridcell=0.5');
+        expect(parseUrlState('?splitgridcell=0.3').splitRc.hitGridCellSize).toBe(DEFAULT_URL_STATE.splitRc.hitGridCellSize);
+        // Its sample cap, the same way.
+        expect(parseUrlState('?splitsource=hit-grid&splitgridcap=16').splitRc.hitGridMaxSamples).toBe(16);
+        expect(serializeUrlState(parseUrlState('?technique=split-rc&splitsource=hit-grid&splitgridcap=16'))).toBe('technique=split-rc&splitsource=hit-grid&splitgridcap=16');
+        expect(parseUrlState('?splitgridcap=20').splitRc.hitGridMaxSamples).toBe(64);
+        // The solver's own source, with no cache under it.
+        expect(solverBounceSource('hit-grid')).toBe('hit-grid');
+        expect(bounceCacheFeedback('hit-grid')).toBe(false);
     });
 
     it("keeps Split RC's history settings at the solver's defaults unless the link sets them", () => {

@@ -63,8 +63,9 @@
  * error of blocks of 8 × 8 samples (8 × STRIDE pixels on screen; tools/compare's
  * definitions, as every accuracy page takes them); the share of samples that
  * read no light in some frame. With Split RC's bounce from the radiance
- * cache (`splitsource=world-cache` or `world-cache-feedback`), the hits the
- * cache knew and the hits it did not, summed over `STATS_FRAMES` frames after
+ * cache (`splitsource=world-cache` or `world-cache-feedback`) or from its
+ * own hit grid (`splitsource=hit-grid`), the hits the
+ * source knew and the hits it did not, summed over `STATS_FRAMES` frames after
  * the measured ones (`readStats().surfaceLight`). Per material (GI's material at the hit, named
  * by its three name), with `MIN_MATERIAL_SAMPLES` samples or more: the mean
  * luminance of the reference's and each technique's E, and each technique's
@@ -92,6 +93,7 @@ import { ViewerCore, type ViewLayout } from '../../../../apps/viewer/src/core/vi
 import { loadAllManifests } from '../../../../apps/viewer/src/scene/manifests.ts';
 import { readSplitRcSettings, solverBounceSource } from '../../../../apps/viewer/src/techniques/split-rc-settings.ts';
 import { SplitRcViewerTechnique } from '../../../../apps/viewer/src/techniques/split-rc-technique.ts';
+import { HIT_GRID_CELL_WORD, HIT_GRID_CELL_WORDS, HIT_GRID_HEADER_WORDS } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 import type { CameraBookmark, SceneManifest } from '../../../../scenes/src/manifest.ts';
 import type { AccuracyNumbers } from '../radiance-cache-accuracy/accuracy.ts';
 import { againstReference, badValues, blockPixels, luminance, materialRows, matchShares, SAMPLE_STATUS, type MaterialRow, type SampleGrid } from './numbers.ts';
@@ -290,7 +292,8 @@ interface SurfaceLightCounts {
  * follows its frame's submit, as `readStats` asks.
  */
 async function surfaceLightCounts(core: ViewerCore, splitRc: NonNullable<SplitRcViewerTechnique['splitRc']>): Promise<SurfaceLightCounts | null> {
-    if (splitRc.bounceSource !== 'world-cache') return null;
+    // The two sources that count what they knew: the radiance cache's grid and Split RC's own.
+    if (splitRc.bounceSource !== 'world-cache' && splitRc.bounceSource !== 'hit-grid') return null;
     let answered = 0;
     let missed = 0;
     for (let frame = 0; frame < STATS_FRAMES; frame++) {
@@ -301,6 +304,55 @@ async function surfaceLightCounts(core: ViewerCore, splitRc: NonNullable<SplitRc
         missed += counts.missed;
     }
     return { answered, missed, frames: STATS_FRAMES };
+}
+
+/**
+ * With Split RC's bounce from its own hit grid: what its cells hold after the measured frames, read
+ * back whole once. Of the cells holding a key: how many, the share whose running mean still holds
+ * fewer samples than its cap (a plain mean of every sample since the cell was made, its early
+ * samples included), and quantiles of the samples held and of the frames since a cell's last
+ * sample. For telling apart why one cell size reads darker than another.
+ */
+interface HitGridCells {
+    readonly live: number;
+    readonly cap: number;
+    readonly belowCapShare: number;
+    readonly heldSamples: { readonly p10: number; readonly p50: number; readonly p90: number };
+    readonly framesSinceSample: { readonly p50: number; readonly p90: number };
+}
+
+async function hitGridCells(device: GPUDevice, splitRc: NonNullable<SplitRcViewerTechnique['splitRc']>): Promise<HitGridCells | null> {
+    const solver = splitRc.solver;
+    const grid = solver?.hitGrid;
+    if (!solver || !grid) return null;
+    const readback = device.createBuffer({ label: 'viewer-split-rc-accuracy hit grid readback', size: grid.cells.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    try {
+        const encoder = device.createCommandEncoder();
+        encoder.copyBufferToBuffer(grid.cells, 0, readback, 0, grid.cells.size);
+        device.queue.submit([encoder.finish()]);
+        await readback.mapAsync(GPUMapMode.READ);
+        const words = new Uint32Array(readback.getMappedRange());
+        const floats = new Float32Array(words.buffer);
+        const held: number[] = [];
+        const ages: number[] = [];
+        for (let cell = 0; cell < grid.settings.cells; cell++) {
+            const base = HIT_GRID_HEADER_WORDS + cell * HIT_GRID_CELL_WORDS;
+            if (words[base + HIT_GRID_CELL_WORD.checksum] === 0) continue;
+            held.push(floats[base + HIT_GRID_CELL_WORD.heldSamples]);
+            ages.push(solver.frame - words[base + HIT_GRID_CELL_WORD.lastSampled]);
+        }
+        const quantile = (values: number[], share: number) => (values.length > 0 ? [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(share * values.length))] : 0);
+        const cap = grid.settings.maxSamples;
+        return {
+            live: held.length,
+            cap,
+            belowCapShare: round(held.filter((value) => value < cap).length / Math.max(1, held.length)),
+            heldSamples: { p10: quantile(held, 0.1), p50: quantile(held, 0.5), p90: quantile(held, 0.9) },
+            framesSinceSample: { p50: quantile(ages, 0.5), p90: quantile(ages, 0.9) },
+        };
+    } finally {
+        readback.destroy();
+    }
 }
 
 interface TechniqueResult {
@@ -457,13 +509,19 @@ try {
                 if (splitRun.viewer.failed) failures.push(`${label}: Split RC failed: ${splitRun.viewer.failed}`);
                 const splitSettings = splitRun.viewer.describeSettings();
                 const splitSurfaceLight = splitRc ? await surfaceLightCounts(core, splitRc) : null;
-                // Both hash grid choices are the solver's 'world-cache'; the network is its own source with no cache under it.
+                const splitGridCells = splitRc ? await hitGridCells(core.device, splitRc) : null;
+                // Both hash grid choices are the solver's 'world-cache'; the network and the hit grid are its own sources with no cache under them.
                 const askedSource = SPLIT_RC_SETTINGS.secondBounce ? solverBounceSource(SPLIT_RC_SETTINGS.bounceSource) : 'cascades';
-                if (askedSource === 'world-cache' && !splitSurfaceLight) {
-                    failures.push(`${label}: the link asks for the bounce from the radiance cache, and Split RC runs '${splitRc?.bounceSource}'`);
+                if ((askedSource === 'world-cache' || askedSource === 'hit-grid') && !splitSurfaceLight) {
+                    failures.push(`${label}: the link asks for the bounce from '${askedSource}', and Split RC runs '${splitRc?.bounceSource}'`);
                 }
                 if (askedSource === 'network' && splitRc?.bounceSource !== 'network') {
                     failures.push(`${label}: the link asks for the bounce from the network, and Split RC runs '${splitRc?.bounceSource}'`);
+                }
+                // The training rays from hits (`splithits`), traced only with the network and the hit grid.
+                const askedHitSamples = askedSource === 'network' || askedSource === 'hit-grid' ? SPLIT_RC_SETTINGS.hitSamples : 0;
+                if (splitRc?.solver && splitRc.solver.rays.hitSamples !== askedHitSamples) {
+                    failures.push(`${label}: the link asks for ${askedHitSamples} training rays from hits a frame, and Split RC traces ${splitRc.solver.rays.hitSamples}`);
                 }
 
                 // 4. The reference.
@@ -516,6 +574,7 @@ try {
                 const result = {
                     scene: manifest.id,
                     view: bookmark.name,
+                    hitGridCells: splitGridCells,
                     grid: { ...grid, samples: sampleCount, blockPixels: blockPixels(grid) },
                     match: {
                         skyShare: round(shares.sky),
