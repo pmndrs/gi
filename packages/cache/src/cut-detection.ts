@@ -29,12 +29,12 @@
  * first frame does. Ghosting for two frames against ghosting until the
  * per-pixel tests catch up (Dennis: ghosting is bad, latency is acceptable).
  *
- * **Depth formats only.** `FrameScreen.depth` may be a depth format or a
- * one-channel float colour format. The package's pass declares its depth as
- * `texture_depth_2d`, which a float colour texture can't be bound to
- * (0.1.0; an ask upstream is to read `texture_2d<f32>`, which takes both).
- * A host with a float colour depth gets no detection, said once: the frames
- * run as with the setting off. three's scene pass gives a depth format.
+ * **Any depth `FrameScreen` allows.** `FrameScreen.depth` may be a depth
+ * format or a one-channel float colour format (`r32float`, `r16float`). Since
+ * 0.1.1 the package reads its depth as `texture_2d<f32>`, which takes both
+ * (motion-vectors#17, asked for by gi): the same depth values give the same
+ * motion bit for bit in either kind. three's scene pass gives a depth format;
+ * the GPU pages' screens give `r32float`.
  *
  * Engine-free: the package's `/webgpu` entry needs no three.
  */
@@ -53,13 +53,6 @@ export interface CutDetectionCounts {
     readonly cuts: number;
     /** The latest verdict's share of surface pixels with no matching previous depth (0 before any). */
     readonly lastInconsistentShare: number;
-    /** Frames skipped because the host's depth is a float colour texture, which the package can't read. */
-    readonly framesSkipped: number;
-}
-
-/** Whether the package's passes can read this depth texture: a depth format (see the file comment). */
-export function cutDetectionReadsDepth(format: GPUTextureFormat): boolean {
-    return format.startsWith('depth');
 }
 
 /**
@@ -99,24 +92,21 @@ export class ScreenCutDetection {
     private verdicts = 0;
     private cuts = 0;
     private lastInconsistentShare = 0;
-    private framesSkipped = 0;
-    private readonly warn: (message: string) => void;
 
-    private constructor(device: GPUDevice, warn: (message: string) => void) {
-        this.warn = warn;
+    private constructor(device: GPUDevice) {
         this.fromDepth = new MotionFromDepth(device);
         this.detector = new CutDetector(device);
     }
 
     /** Makes the detector and compiles its pipelines. */
-    static async create(device: GPUDevice, warn: (message: string) => void = (message) => console.warn(message)): Promise<ScreenCutDetection> {
-        const detection = new ScreenCutDetection(device, warn);
+    static async create(device: GPUDevice): Promise<ScreenCutDetection> {
+        const detection = new ScreenCutDetection(device);
         await Promise.all([detection.fromDepth.init(), detection.detector.init()]);
         return detection;
     }
 
     get counts(): CutDetectionCounts {
-        return { frames: this.frames, verdicts: this.verdicts, cuts: this.cuts, lastInconsistentShare: this.lastInconsistentShare, framesSkipped: this.framesSkipped };
+        return { frames: this.frames, verdicts: this.verdicts, cuts: this.cuts, lastInconsistentShare: this.lastInconsistentShare };
     }
 
     /**
@@ -139,15 +129,6 @@ export class ScreenCutDetection {
      */
     encode(encoder: GPUCommandEncoder, screen: Pick<FrameScreen, 'depth' | 'velocity' | 'width' | 'height' | 'reversedDepth'>, camera: Pick<FrameCamera, 'view' | 'projection' | 'jitter'>): void {
         if (this.disposed) return;
-        if (!cutDetectionReadsDepth(screen.depth.format)) {
-            if (this.framesSkipped === 0) {
-                this.warn(
-                    `@pmndrs/gi: the radiance cache's cutDetection needs the screen's depth in a depth format, and this host gives '${screen.depth.format}', so camera cuts are not detected (call resetHistory() at a cut)`,
-                );
-            }
-            this.framesSkipped++;
-            return;
-        }
         if (screen.width !== this.width || screen.height !== this.height) {
             // New textures, and no previous frame to compare with: a resize is not a cut
             // (the histories restart on a resize by themselves).

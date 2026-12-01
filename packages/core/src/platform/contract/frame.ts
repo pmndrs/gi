@@ -88,14 +88,35 @@ export interface FrameScreen {
     readonly height: number;
     /**
      * Depth: a depth format (`depth24plus`, `depth32float`; read it as
-     * `texture_depth_2d`) or a one-channel float colour format. Hardware
+     * `texture_depth_2d`) or a one-channel float colour format (`r32float`,
+     * `r16float`; read it as `texture_2d<f32>`). Hardware
      * depth, 0 = near unless `reversedDepth`.
      */
     readonly depth: GPUTexture;
     /** World-space normals in rgb, 0..1 encoded or signed float. */
     readonly normal: GPUTexture;
     readonly normalEncoding: 'unorm' | 'snorm-float';
-    /** Screen-space motion in rg (NDC delta, current − previous). Only when a technique asks for it (`TechniqueRequirements.screen`). */
+    /**
+     * Screen-space motion in rg, by `@pmndrs/motion-vectors`' contract (its
+     * CONTRACT.md; DECISIONS 2026-11-27): for each pixel, where the surface
+     * point under it was on screen in the previous frame.
+     * - **Units and sign:** NDC delta, current − previous, y up (three's
+     *   `velocity` convention). The previous texel is at
+     *   `uv − velocity × (0.5, −0.5)`.
+     * - **Jitter-free:** both ends use the unjittered projection, also when
+     *   the screen was drawn under {@link FrameCamera.jitter}.
+     * - **First frame:** zero on a first frame and after a reset, never garbage.
+     * - **Previous frame:** the frame before this one, not the previous render
+     *   (shadow maps or a second view in one frame don't advance it).
+     *
+     * gi reads rg only; the package's `.z` (trust flag) and `.w` (previous
+     * linear depth) are ignored where a producer writes them. Any float colour
+     * format with at least two channels (three's adapter gives three's own
+     * `velocity` in half float). three's `velocity` meets the contract for
+     * camera and rigid motion; the package's audit lists where it doesn't
+     * (deformation, several renders a frame). Only when a technique asks for
+     * it (`TechniqueRequirements.screen`).
+     */
     readonly velocity?: GPUTexture;
     /**
      * Diffuse albedo in rgb, linear: base colour × (1 − metalness), the

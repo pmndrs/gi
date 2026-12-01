@@ -1,0 +1,4 @@
+{
+    "description": "pmndrs/gi#100 (sibling migration step F): the oracle audit of three's velocity as gi's three adapter hands it to techniques (FrameScreen.velocity from screenInputs), by @pmndrs/motion-vectors' MotionOracle and MotionAnalyzer.encodeCompare. Two-room at 1280x720 with two rigidly moving boxes (one parented to a turning group): still, camera motion, object motion, both. Gate, the package's conformance bar for camera and rigid motion: three's mean endpoint error against the oracle at most 0.01 render pixels on every object in every segment, and something must move where a segment says it does. Reported, not gated: share of pixels over 0.25 and 1 px, and camera motion from depth (MotionFromDepth on the pass's depth) against the same oracle.",
+    "timeoutMs": 600000
+}

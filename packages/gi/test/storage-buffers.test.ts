@@ -412,8 +412,8 @@ const DEPENDENCY_PIPELINES: Readonly<Record<string, RegExp>> = {
     '@pmndrs/bvh@0.1.1 (SceneTrees: GpuMergedIdentity)': /merged identity/,
     'denoiser@2.1.0 (Gi1Denoiser)': /^gi1 /,
     // The cache's camera-cut detection (`cutDetection`, pmndrs/gi#100): camera motion from depth, and the cut count.
-    '@pmndrs/motion-vectors@0.1.0 (MotionFromDepth)': /^motion-camera$/,
-    '@pmndrs/motion-vectors@0.1.0 (CutDetector)': /^motion-cut-(count|resolve)$/,
+    '@pmndrs/motion-vectors@0.1.1 (MotionFromDepth)': /^motion-camera$/,
+    '@pmndrs/motion-vectors@0.1.1 (CutDetector)': /^motion-cut-(count|resolve)$/,
     '@pmndrs/raytracer (RtIntervalTracer)': /^RC interval /,
     ...(mlp ? { '@pathtracer/mlp (the neural tail)': /^nn / } : {}),
 };
