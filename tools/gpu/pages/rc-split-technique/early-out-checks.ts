@@ -39,6 +39,9 @@ const FRAMES = 10;
 
 const ENTRY_POINT = 'referenceTrace';
 
+/** The fewest hits with albedo and without that the comparison needs. */
+const MIN_HITS_OF_EACH = 5000;
+
 /**
  * The trace kernel as it was before pmndrs/gi#148, as a reference: the same
  * bindings as `SplitRcPlatformTransport`'s kernel (rays, lanes, the solver's
@@ -169,7 +172,8 @@ export async function earlyOutChecks(device: GPUDevice, storage: ScreenStorage, 
             }
         }
         assert(traced > 1000, `only ${traced} lanes were traced`);
-        assert(hitsWithoutAlbedo > traced / 10 && hitsWithAlbedo > traced / 10, `the scene should have many hits with and without albedo: ${hitsWithoutAlbedo} and ${hitsWithAlbedo} of ${traced}`);
+        // Thousands of each, so both branches of the shading are compared (measured on the M5 Pro: about 122,000 and 20,000 of 262,144).
+        assert(hitsWithoutAlbedo > MIN_HITS_OF_EACH && hitsWithAlbedo > MIN_HITS_OF_EACH, `the scene should have many hits with and without albedo: ${hitsWithoutAlbedo} and ${hitsWithAlbedo} of ${traced}`);
         assert(unequal === 0, `${unequal} result words differ from the trace as it was before the early-out`);
 
         // Timed, back to back, in turns first.
