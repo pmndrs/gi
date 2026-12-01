@@ -109,6 +109,7 @@ import {
     startTwoTechniqueRun,
 } from './run.ts';
 import { checkDownPositions, checkShadingModule, perspectiveChecks, shadingModuleByHand } from './screen-checks.ts';
+import { earlyOutChecks } from './early-out-checks.ts';
 import { downPageView, type DownView, type ScreenStorage, type Vector } from './screen.ts';
 
 // ---------------------------------------------------------------------------
@@ -759,6 +760,15 @@ try {
     await drainDevice(device);
     const lightStorageTiming = await timeLightStorage(device);
     await drainDevice(device);
+    // The trace's early-out for hits with no albedo against the trace as it was, bit for bit, and timed (pmndrs/gi#148).
+    const earlyOut = await earlyOutChecks(
+        device,
+        FIRST_STORAGE,
+        { ...SETTINGS, maxProbes: 4096, secondBounce: true },
+        { centre: [0.03, 0, 0.02], height: 0.4, pitch: 3 / TIMING_SIDE, side: TIMING_SIDE },
+        describeTimingScene,
+    );
+    await drainDevice(device);
     assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
     reportGpuTest({
         status: 'pass',
@@ -776,6 +786,7 @@ try {
             frameTiming,
             frameTimingPaperProbes,
             lightStorageTiming,
+            earlyOut,
             side: SIDE,
             tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE, positionMetres: 'per pixel, from f32 rounding (screen-checks.ts, positionTolerance)' },
         },
