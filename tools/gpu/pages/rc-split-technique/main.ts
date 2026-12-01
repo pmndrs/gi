@@ -106,6 +106,7 @@ import {
     soupMesh,
     startPairRun,
     startRun,
+    startTwoTechniqueRun,
 } from './run.ts';
 import { checkDownPositions, checkShadingModule, perspectiveChecks, shadingModuleByHand } from './screen-checks.ts';
 import { downPageView, type DownView, type ScreenStorage, type Vector } from './screen.ts';
@@ -461,6 +462,87 @@ async function timeFrames(device: GPUDevice, settings: SplitRcOptions = { ...SET
     }
 }
 
+/**
+ * Whole solver frames with the merged light and the maps in 32-bit and in
+ * 16-bit floats (`lightStorage`, pmndrs/gi#148), timed pass by pass as
+ * `timeFrames` times the two paths: both techniques on one platform and
+ * screen, on the path the device picks, the paper's probe count, the second
+ * bounce on, back to back in each round and in turns first. The passes that
+ * read or write the light are the merge, the shading and the trace (whose
+ * bounce reads last frame's merged light); the probe tables, the history
+ * and the rays are the control. It measures and never fails on a time.
+ */
+async function timeLightStorage(device: GPUDevice) {
+    if (!device.features.has('timestamp-query')) return { skipped: 'the device has no timestamp-query' };
+    const view = downPageView({ centre: [0.03, 0, 0.02], height: 0.4, pitch: 3 / TIMING_SIDE, side: TIMING_SIDE });
+    const settings: SplitRcOptions = { ...PAPER_PROBES, secondBounce: true };
+    const run = await startTwoTechniqueRun(
+        device,
+        FIRST_STORAGE,
+        'light storage timing',
+        [
+            { ...settings, lightStorage: 'float32' },
+            { ...settings, lightStorage: 'float16' },
+        ],
+        TIMING_SIDE,
+        describeTimingScene,
+    );
+    const timer = new GpuTimer(device);
+    try {
+        await timer.ready;
+        if (!timer.enabled) return { skipped: 'the GPU timer is not available' };
+        await run.settle(view);
+        await run.frameThroughPlatform(view);
+        const arms = { float32: new DrivenSolver(run.first, run.screen), float16: new DrivenSolver(run.second, run.screen) } as const;
+        assert(run.first.tracePath === run.second.tracePath, `the two techniques took the ${run.first.tracePath} and ${run.second.tracePath} paths`);
+        const camera = view.frameCamera(FIRST_STORAGE.reversedDepth);
+        for (let frame = 0; frame < FRAMES; frame++) {
+            const encoder = device.createCommandEncoder({ label: 'rc-split-technique light storage timing, filling' });
+            arms.float32.encode(encoder, camera);
+            arms.float16.encode(encoder, camera);
+            device.queue.submit([encoder.finish()]);
+        }
+        await device.queue.onSubmittedWorkDone();
+        const scoped = (prefix: string): GpuTimerScope => ({ computePass: (name) => timer.computePass(prefix + name) });
+        for (let round = 0; round < TIMING_WARM_ROUNDS + TIMING_ROUNDS; round++) {
+            await timer.waitForFreeSlot();
+            timer.beginFrame(round);
+            const encoder = device.createCommandEncoder({ label: 'rc-split-technique light storage timing' });
+            const order = round % 2 === 0 ? (['float32', 'float16'] as const) : (['float16', 'float32'] as const);
+            for (const which of order) arms[which].encode(encoder, camera, { timer: scoped(`${which}/`) });
+            timer.resolve(encoder);
+            device.queue.submit([encoder.finish()]);
+            timer.readback();
+        }
+        await timer.drain();
+        const samples = timer.takeSamples().filter((sample) => sample.frame >= TIMING_WARM_ROUNDS);
+        assert(samples.length >= TIMING_ROUNDS / 2, `only ${samples.length} of ${TIMING_ROUNDS} timing rounds came back`);
+        const byName = timesByPass(samples);
+        const passesOf = (arm: 'float32' | 'float16') => {
+            const prefix = `${arm}/split-rc/`;
+            const passes: Record<string, number> = {};
+            for (const [name, times] of byName) if (name.startsWith(prefix)) passes[name.slice(prefix.length)] = median(times.map((time) => time ?? 0));
+            return passes;
+        };
+        const total = (arm: 'float32' | 'float16') => median(samples.map((sample) => sample.passes.filter(({ name }) => name.startsWith(`${arm}/`)).reduce((sum, { gpuMs }) => sum + gpuMs, 0)));
+        const memory = (technique: SplitRcTechnique) => {
+            const parts = technique.solver!.memory;
+            return { merged: parts.merged / 2 ** 20, irradiance: parts.irradiance / 2 ** 20, total: parts.total / 2 ** 20 };
+        };
+        return {
+            path: run.first.tracePath,
+            probesAlive: (await run.first.solver!.readStats()).cascades.map((cascade) => cascade.probes),
+            rounds: samples.length,
+            medianMsByPass: { float32: passesOf('float32'), float16: passesOf('float16') },
+            wholeFrameMedianMs: { float32: total('float32'), float16: total('float16') },
+            memoryMegabytes: { float32: memory(run.first), float16: memory(run.second) },
+        };
+    } finally {
+        timer.dispose();
+        run.dispose();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // A device with WebGPU's default limits
 // ---------------------------------------------------------------------------
@@ -643,6 +725,8 @@ try {
     // The same at the paper's probe count: the history at 157 MiB, in one binding on this device.
     const frameTimingPaperProbes = await timeFrames(device, { ...PAPER_PROBES, secondBounce: true });
     await drainDevice(device);
+    const lightStorageTiming = await timeLightStorage(device);
+    await drainDevice(device);
     assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
     reportGpuTest({
         status: 'pass',
@@ -659,6 +743,7 @@ try {
             timing,
             frameTiming,
             frameTimingPaperProbes,
+            lightStorageTiming,
             side: SIDE,
             tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE, positionMetres: 'per pixel, from f32 rounding (screen-checks.ts, positionTolerance)' },
         },

@@ -188,15 +188,15 @@ export async function startRun(device: GPUDevice, storage: ScreenStorage, settin
 // ---------------------------------------------------------------------------
 
 /**
- * One platform with two techniques of the same settings, one forced onto
- * each path, and one screen: both read the same depth and normals from the
- * same tracer. Their frames are driven by the page (`DrivenSolver`), after a
- * first frame through the platform has made each one's world positions.
+ * One platform with two techniques and one screen: both read the same depth
+ * and normals from the same tracer. Their frames are driven by the page
+ * (`DrivenSolver`), after a first frame through the platform has made each
+ * one's world positions.
  */
-export interface PairRun {
+export interface TwoTechniqueRun {
     readonly platform: GIPlatformImpl;
-    readonly separate: SplitRcTechnique;
-    readonly fused: SplitRcTechnique;
+    readonly first: SplitRcTechnique;
+    readonly second: SplitRcTechnique;
     readonly screen: PageScreen;
     /** One frame of the platform, the page's screen and both techniques: afterwards each holds the view's world positions. */
     frameThroughPlatform(view: PageView): Promise<void>;
@@ -204,25 +204,48 @@ export interface PairRun {
     dispose(): void;
 }
 
+/** {@link TwoTechniqueRun} with the same settings, one technique forced onto each path. */
+export interface PairRun extends TwoTechniqueRun {
+    readonly separate: SplitRcTechnique;
+    readonly fused: SplitRcTechnique;
+}
+
 export async function startPairRun(device: GPUDevice, storage: ScreenStorage, settings: SplitRcOptions, side: number, describe: (scene: SceneApi) => void): Promise<PairRun> {
-    const platform = new GIPlatformImpl(device, { label: `rc-split-technique both paths, ${storage.name}` });
-    const separate = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, lightStorage: pageLightStorage(), ...settings, fusedTrace: false }));
-    const fused = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, lightStorage: pageLightStorage(), ...settings, fusedTrace: true }));
-    platform.setOutput(separate);
-    await platform.prepare();
+    const run = await startTwoTechniqueRun(device, storage, `both paths, ${storage.name}`, [{ ...settings, fusedTrace: false }, { ...settings, fusedTrace: true }], side, describe);
+    const [separate, fused] = [run.first, run.second];
     assert(separate.tracePath === 'separate' && fused.tracePath === 'fused', `the two techniques took the ${separate.tracePath} and ${fused.tracePath} paths`);
+    return { ...run, separate, fused };
+}
+
+/**
+ * Two techniques of the given settings on one platform and screen, the
+ * first one's irradiance the platform's output. Both default to the second
+ * bounce off and the page's light storage, as `startRun` does.
+ */
+export async function startTwoTechniqueRun(
+    device: GPUDevice,
+    storage: ScreenStorage,
+    label: string,
+    settings: readonly [SplitRcOptions, SplitRcOptions],
+    side: number,
+    describe: (scene: SceneApi) => void,
+): Promise<TwoTechniqueRun> {
+    const platform = new GIPlatformImpl(device, { label: `rc-split-technique ${label}` });
+    const [first, second] = settings.map((own) => platform.addTechnique(new SplitRcTechnique({ secondBounce: false, lightStorage: pageLightStorage(), ...own })));
+    platform.setOutput(first);
+    await platform.prepare();
     describe(platform.scene);
     const screen = await PageScreen.create(platform, device, storage, side);
     const reversed = storage.reversedDepth;
     const input = (camera: FrameCamera): FrameInput => ({ deltaTime: 1 / 60, budget: { units: 0 }, camera });
     return {
         platform,
-        separate,
-        fused,
+        first,
+        second,
         screen,
         async frameThroughPlatform(view) {
             const camera = view.frameCamera(reversed);
-            const encoder = device.createCommandEncoder({ label: 'rc-split-technique frame of both paths' });
+            const encoder = device.createCommandEncoder({ label: 'rc-split-technique frame of both techniques' });
             platform.encode(encoder, input(camera));
             screen.encode(encoder, camera, view.rays);
             platform.encodeScreen(encoder, screen.screen);
