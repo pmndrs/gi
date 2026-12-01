@@ -189,7 +189,8 @@ function checkFrame(
         const scale = Math.max(1, ...expectedOrigin.map(Math.abs));
         wrong.expect(largestDifference(origin, expectedOrigin) / scale < 1e-6, () => `lane ${lane} starts at [${origin}], expected [${expectedOrigin}]`);
         wrong.expect(rays.rays[base + RAY_FLOAT.tMin] === 0 && rays.rays[base + RAY_FLOAT.tMax] === Math.fround(RAY_UNBOUNDED), () => `lane ${lane} runs from ${rays.rays[base + RAY_FLOAT.tMin]} to ${rays.rays[base + RAY_FLOAT.tMax]}`);
-        wrong.expect(Math.abs(Math.hypot(...direction) - 1) < 1e-5, () => `lane ${lane}'s direction has length ${Math.hypot(...direction)}`);
+        // 5e-5: Intel's D3D12 shaders give lengths up to 2.6e-5 from 1 (DECISIONS 2026-12-01, #138).
+        wrong.expect(Math.abs(Math.hypot(...direction) - 1) < 5e-5, () => `lane ${lane}'s direction has length ${Math.hypot(...direction)}`);
         wrong.expect(dot(direction, surface.normal) > -1e-6, () => `lane ${lane}'s ray points into its surface`);
         const ray = { surface, level, direction };
         checked.push(ray);
@@ -261,7 +262,8 @@ function checkFrame(
                 if (taken.has(index)) return false;
                 // A line at a right angle to the normal may be flipped either way.
                 const flips = Math.abs(dot(line, normal)) < 1e-4 ? [line, [-line[0], -line[1], -line[2]] as Vec3] : [faceForward(line, normal)];
-                return flips.some((expected) => largestDifference(ray.direction, expected) < 2e-5);
+                // 5e-5, as rc-split-math's limit on a direction's component (DECISIONS 2026-12-01, #138).
+                return flips.some((expected) => largestDifference(ray.direction, expected) < 5e-5);
             });
             wrong.expect(place >= 0, () => `lane ${lane}'s direction [${ray.direction}] is not a free place of its probe's run (slot ${slot}, from ${offset}, ${slotRays.length} rays)`);
             taken.add(place);

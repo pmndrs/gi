@@ -2,7 +2,7 @@
 
 ## Where we are (2026-11-30)
 
-**In short:** phase 1 is built and checked on the Mac. Phase 2 is under way: Split RC runs on the GI platform as a technique, has its own package, and is on main since [PR 123](https://github.com/pmndrs/gi/pull/123) merged on 2026-11-29; six more steps landed with [PR 137](https://github.com/pmndrs/gi/pull/137) on 2026-11-30. Phase 3 has two CPU studies and nothing on the GPU yet. Nothing from the rebuild has run on Windows.
+**In short:** phase 1 is built and checked on the Mac. Phase 2 is under way: Split RC runs on the GI platform as a technique, has its own package, and is on main since [PR 123](https://github.com/pmndrs/gi/pull/123) merged on 2026-11-29; six more steps landed with [PR 137](https://github.com/pmndrs/gi/pull/137) on 2026-11-30. Phase 3 has two CPU studies and nothing on the GPU yet. Phase 1 passed on Windows (RTX 3060 and Intel) on 2026-12-01 and is done; phase 2 has not run there.
 
 How we got here: the first native solver passed its five original phases, but the [audit](divergence.md) found it was not the paper's algorithm: a dense 0.5 m grid with three levels, with twelve of sixteen parts differing from the paper for no recorded reason. Dennis's call (DECISIONS 2026-11-27): rebuild it the paper's way first, then adapt it to our system, then improve on it. The rebuilt solver is in `packages/radiance-cascades/src/`, and the dense one was removed in step 1.9. Its code, its pages and the polished scenes' reflections are in the repository's history, last at commit `c1ce9b7`.
 
@@ -10,7 +10,7 @@ Three phases. A phase is done when its checks pass on a real GPU and the reviewe
 
 | Phase | Goal | Done when | Status (2026-11-30) |
 | --- | --- | --- | --- |
-| 1. The paper's structure (SRC.4) | Probes, cascades, directions, rays, merge and shading as the paper and Chandra have them. Memory and speed are recorded, not limited. | The native gallery looks like the Three.js arm at the same settings, and the analytic checks pass. | Built, all nine steps checked on the Mac. Targets confirmed by Dennis, 2026-11-30. Owed: a Windows run. |
+| 1. The paper's structure (SRC.4) | Probes, cascades, directions, rays, merge and shading as the paper and Chandra have them. Memory and speed are recorded, not limited. | The native gallery looks like the Three.js arm at the same settings, and the analytic checks pass. | Done 2026-12-01: all nine steps checked on the Mac, targets confirmed by Dennis 2026-11-30, every page passes on Windows (RTX 3060 and Intel, #138). |
 | 2. Fit our system (SRC.5) | Run on the GI platform like DDGI and the radiance cache. Handle moving and added geometry. Work within browser and device limits. | It runs in the viewer on the shared test scenes, and each change from phase 1 has a reason and a measurement in DECISIONS. | Under way. On the platform, in its own package, in the viewer on five scenes. On real scenes it takes 7 to 18 ms at the viewer's default against DDGI's 2 (SRC.5d). Moving geometry not started. |
 | 3. Better than the paper (SRC.6) | Experiments that improve quality or speed past the source. | Each experiment is kept or dropped on measured results. | Two CPU studies done. No experiment built on the GPU. |
 
@@ -43,7 +43,7 @@ One row for each piece of work. "Mac" means checked on the Apple M5 Pro's GPU. T
 
 | Phase | Work | Task | Status | Left to do |
 | --- | --- | --- | --- | --- |
-| 1 | Steps 1.1 to 1.9: layout, sparse probes, rays, deposit, merge, shading, gallery, second bounce, dense solver removed | SRC.4 | Built, Mac. Targets confirmed (Dennis, 2026-11-30) | Windows run. |
+| 1 | Steps 1.1 to 1.9: layout, sparse probes, rays, deposit, merge, shading, gallery, second bounce, dense solver removed | SRC.4 | Done 2026-12-01: Mac, and Windows on both adapters (#138) | Nothing. |
 | 2 | Split RC as a technique on the platform | SRC.5b | Built and reviewed, Mac | Windows run. |
 | 2 | In the viewer on the shared scenes | SRC.5d | In progress: selectable, runs on five scenes, pass times in the stats box, one ray per 4 × 4 pixels by default (7 to 18 ms on Sponza and Bistro) | The accuracy page, motion. |
 | 2 | Speed: the deposit's retries removed | SRC.5 | Done: 2.0 to 1.05 ms, bounce off (the port: 0.72) | Nothing. |
