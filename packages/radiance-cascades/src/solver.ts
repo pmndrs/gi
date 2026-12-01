@@ -23,7 +23,9 @@
  * host hands each frame adds the light after the trace (`SplitRcSurfaceLight`
  * in `transport.ts`). With `bounceSource: 'network'` (pmndrs/gi#152) the
  * pass the host hands is a small neural network's answer instead, on the same
- * seam (`platform-network-bounce.ts`).
+ * seam (`platform-network-bounce.ts`); with `networkHitSamples` the rays'
+ * buffers hold that many training rays more, from last frame's hits, which
+ * are traced with the frame's and never deposited (`wgsl/hit-samples.ts`).
  *
  * The host gives it the screen's world positions and normals, the camera's
  * position, a transport, and a texture to write the irradiance to.
@@ -95,6 +97,17 @@ export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitR
      *   irradiance the solver itself shades (`platform-network-bounce.ts`).
      */
     bounceSource?: SplitRcBounceSource;
+    /**
+     * With `bounceSource: 'network'` (ignored with any other source): rays a
+     * frame that teach the network surfaces the camera does not see
+     * (pmndrs/gi#152, an experiment). Each starts at a hit of last frame's
+     * rays, in a cosine-distributed direction about its normal, and is traced
+     * with the frame's rays in lanes behind theirs; the network trains on
+     * what it brings back as well as on the screen's pixels
+     * (`wgsl/hit-samples.ts`). It is never deposited. 0, the default, traces
+     * none: the network learns from the screen alone, as before.
+     */
+    networkHitSamples?: number;
     /**
      * Whether the frames will be traced by a fused trace
      * (`SplitRcFusedTrace`) rather than a transport. Off by default. On, each
@@ -261,7 +274,18 @@ export class SplitRadianceCascades {
      * settings need).
      */
     static async create(device: GPUDevice, options: SplitRcOptions = {}): Promise<SplitRadianceCascades> {
-        const { rayStride, decay, heldRays, changeKeptRays, secondBounce = false, bounceSource: requestedSource = 'cascades', fusedTrace = false, skipRepeatedRequests = true, ...settings } = options;
+        const {
+            rayStride,
+            decay,
+            heldRays,
+            changeKeptRays,
+            secondBounce = false,
+            bounceSource: requestedSource = 'cascades',
+            networkHitSamples = 0,
+            fusedTrace = false,
+            skipRepeatedRequests = true,
+            ...settings
+        } = options;
         const bounceSource = secondBounce ? requestedSource : null;
         if (bounceSource !== null && bounceSource !== 'cascades' && !isHostPassBounceSource(bounceSource)) {
             throw new RangeError(`Split RC bounceSource is 'cascades', 'world-cache' or 'network', got ${String(bounceSource)}`);
@@ -279,7 +303,9 @@ export class SplitRadianceCascades {
         };
         try {
             const probes = keep(await SplitRcProbes.create(device, definedOnly(settings), { skipRepeatedRequests, surfaceLightCounts: bounceSource === 'world-cache' }));
-            const rays = keep(await SplitRcRays.create(device, probes, { rayStride, placement: fusedTrace ? 'in-lanes' : 'own-buffer' }));
+            // The network's training rays only with the network: no other source reads them.
+            const hitSamples = bounceSource === 'network' ? networkHitSamples : 0;
+            const rays = keep(await SplitRcRays.create(device, probes, { rayStride, placement: fusedTrace ? 'in-lanes' : 'own-buffer', hitSamples }));
             const deposits = keep(await SplitRcDeposits.create(device, probes, rays, definedOnly({ decay, heldRays, changeKeptRays }), { fusedTrace }));
             const merge = keep(await SplitRcMerge.create(device, probes, deposits));
             const shading = keep(await SplitRcShading.create(device, probes, merge));

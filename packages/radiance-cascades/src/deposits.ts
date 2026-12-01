@@ -17,9 +17,10 @@ import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import { rayGrid } from './ray-grid.ts';
 import type { SplitRcRays } from './rays.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
-import type { SplitRcRayJob, SplitRcTransport } from './transport.ts';
+import { laneBytes, type SplitRcRayJob, type SplitRcTransport } from './transport.ts';
 import { AGE_THREADS_PER_PROBE, BIN_SUMS_BYTES, DEPOSIT_GROUP, LIGHT_GROUP_BINDING, splitRcDepositPassesWgsl } from './wgsl/deposits.ts';
 import { GPU_BUFFER_USAGE, GPU_SHADER_STAGE } from './gpu-constants.ts';
+import { RAY_BYTES } from './wgsl/rays.ts';
 
 /**
  * Bytes of the buffer that holds every direction's sums for a layout. It is
@@ -253,6 +254,8 @@ export class SplitRcDeposits {
      * The frame's rays and where their results go, for a transport's
      * `encode`: the rays, and the lanes' records (`SplitRcLane`). Both are
      * the rays' buffers, which are replaced when the screen size changes.
+     * The count is every traced lane: the screen's, and the network's
+     * training rays behind them where there are some (`SplitRcRays.tracedLanes`).
      *
      * @throws Error when no rays were generated yet, or for a solver made
      * for the fused kernel, whose lanes hold their rays and need no transport.
@@ -262,7 +265,7 @@ export class SplitRcDeposits {
         const grid = this.rays.grid;
         if (!rayBuffers || !grid) throw new Error("Split RC has no rays yet: call the rays' generate() first");
         if (!rayBuffers.rays) throw new Error('Split RC was made for the fused trace (its lanes hold their rays): it has no ray job for a transport');
-        return { rays: rayBuffers.rays, results: rayBuffers.lanes, count: grid.lanes };
+        return { rays: rayBuffers.rays, results: rayBuffers.lanes, count: this.rays.tracedLanes };
     }
 
     /**
@@ -327,20 +330,24 @@ export class SplitRcDeposits {
     private forRays(): { pipelines: RayDepositPipelines; group: GPUBindGroup; lanes: number } {
         const pipelines = this.rayDeposits;
         if (!pipelines) throw new Error('Split RC was made for the fused trace, which deposits the rays itself: it has no deposit passes');
-        const { rays, results: lanes, count } = this.rayJob();
+        const { rays, results: lanes } = this.rayJob();
+        // Only the screen's lanes are deposited: the network's training rays behind them are not light
+        // for any probe, and their source word holds a normal, not a pixel (wgsl/hit-samples.ts).
+        const screenLanes = this.rays.grid?.lanes ?? 0;
         if (!this.sized || this.sized.rays !== rays) {
             const group = this.device.createBindGroup({
                 label: 'Split RC deposit',
                 layout: pipelines.groupLayout,
                 entries: [
                     ...binSumsEntries(this.binSums, this.cutBin, { binding: LIGHT_GROUP_BINDING.binSums, highBinding: LIGHT_GROUP_BINDING.binSumsHigh }),
-                    { binding: LIGHT_GROUP_BINDING.rays, resource: { buffer: rays } },
-                    { binding: LIGHT_GROUP_BINDING.lanes, resource: { buffer: lanes } },
+                    // Bound to the screen's lanes exactly: arrayLength() in the deposit passes is their count.
+                    { binding: LIGHT_GROUP_BINDING.rays, resource: { buffer: rays, offset: 0, size: screenLanes * RAY_BYTES } },
+                    { binding: LIGHT_GROUP_BINDING.lanes, resource: { buffer: lanes, offset: 0, size: screenLanes * laneBytes(this.rays.placement) } },
                 ],
             });
             this.sized = { rays, group };
         }
-        return { pipelines, group: this.sized.group, lanes: count };
+        return { pipelines, group: this.sized.group, lanes: screenLanes };
     }
 }
 

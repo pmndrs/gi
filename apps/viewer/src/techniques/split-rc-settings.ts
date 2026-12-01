@@ -76,6 +76,13 @@ export interface SplitRcViewerSettings {
      * Set by a link alone (`splitskip=0` turns it off), for timing one against the other.
      */
     skipRepeatedRequests: boolean;
+    /**
+     * With the bounce from the network: rays a frame from the rays' own hits
+     * that it also trains on, so it learns surfaces the camera does not see
+     * (the solver's `networkHitSamples`, pmndrs/gi#152). Set by a link alone
+     * (`splithits=4096`), for measuring; 0 trains on the screen only.
+     */
+    networkHitSamples: number;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -101,6 +108,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     heldRays: DEFAULT_SPLIT_RC_HISTORY.heldRays,
     // On, as the solver's default is since it was timed (DECISIONS 2026-12-01).
     skipRepeatedRequests: true,
+    // The solver's own: the network trains on the screen alone unless a link asks.
+    networkHitSamples: 0,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -120,6 +129,8 @@ export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
 export const SPLIT_RC_DECAY_CHOICES = [0.9, 0.94, 0.97, 0.985, 0.99] as const;
 /** Rays at or below which a direction is not faded: 0 fades every direction; 2 is Chandra's. */
 export const SPLIT_RC_HELD_RAYS_CHOICES = [0, 1, 2, 4, 8] as const;
+/** The network's training rays from hits a frame a link can ask for (`splithits`): 4,096 is #152's experiment. */
+export const SPLIT_RC_NETWORK_HIT_SAMPLES_CHOICES = [0, 1024, 4096, 16384] as const;
 
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
@@ -135,7 +146,8 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.changeKeptRays === b.changeKeptRays &&
         a.decay === b.decay &&
         a.heldRays === b.heldRays &&
-        a.skipRepeatedRequests === b.skipRepeatedRequests
+        a.skipRepeatedRequests === b.skipRepeatedRequests &&
+        a.networkHitSamples === b.networkHitSamples
     );
 }
 
@@ -153,7 +165,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -184,6 +196,7 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     const skip = params.get('splitskip');
     if (skip === '1') settings.skipRepeatedRequests = true;
     if (skip === '0') settings.skipRepeatedRequests = false;
+    settings.networkHitSamples = pick('splithits', SPLIT_RC_NETWORK_HIT_SAMPLES_CHOICES) ?? settings.networkHitSamples;
     return settings;
 }
 
@@ -202,6 +215,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.decay !== defaults.decay) params.set('splitdecay', String(settings.decay));
     if (settings.heldRays !== defaults.heldRays) params.set('splitheld', String(settings.heldRays));
     if (settings.skipRepeatedRequests !== defaults.skipRepeatedRequests) params.set('splitskip', settings.skipRepeatedRequests ? '1' : '0');
+    if (settings.networkHitSamples !== defaults.networkHitSamples) params.set('splithits', String(settings.networkHitSamples));
 }
 
 /**

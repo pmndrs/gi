@@ -41,7 +41,26 @@ export const RAY_GROUP_BINDING = { grid: 0, probeRays: 1, runCursor: 2, rays: 3,
 
 /** Bytes of the ray grid constants (`SplitRcRayGrid`), and the byte offsets of its fields. */
 export const RAY_GRID_BYTES = 16;
-export const RAY_GRID_OFFSET = { stride: 0, columns: 4, lanes: 8 } as const;
+export const RAY_GRID_OFFSET = { stride: 0, columns: 4, lanes: 8, tracedLanes: 12 } as const;
+
+/**
+ * The ray grid's constants in WGSL (RAY_GRID_BYTES, RAY_GRID_OFFSET), for the ray passes and the
+ * network's training rays (`wgsl/hit-samples.ts`).
+ */
+export const SPLIT_RC_RAY_GRID_WGSL = /* wgsl */ `
+// Which pixels trace: the screen in blocks of stride x stride pixels, one ray lane a block.
+struct SplitRcRayGrid {
+    // Pixels along each side of a block. 1 is the paper's one ray a pixel.
+    stride: u32,
+    // Blocks across the screen.
+    columns: u32,
+    // Blocks in all: the screen's ray lanes, the ones deposited.
+    lanes: u32,
+    // The lanes traced: the screen's, then the network's training rays from hits behind them
+    // (bounceSource 'network' with networkHitSamples, wgsl/hit-samples.ts). Equal to lanes without.
+    tracedLanes: u32,
+}
+`;
 
 /** Bytes of a probe's ray record (`SplitRcProbeRays`), and the word offsets of its fields. */
 export const PROBE_RAYS_BYTES = 12;
@@ -186,15 +205,7 @@ ${splitRcScreenWgsl(RAY_GROUP.screen)}
 ${SPLIT_RC_RAY_WGSL}
 ${SPLIT_RC_RESULT_WGSL}
 
-// Which pixels trace: the screen in blocks of stride x stride pixels, one ray lane a block.
-struct SplitRcRayGrid {
-    // Pixels along each side of a block. 1 is the paper's one ray a pixel.
-    stride: u32,
-    // Blocks across the screen.
-    columns: u32,
-    // Blocks in all.
-    lanes: u32,
-}
+${SPLIT_RC_RAY_GRID_WGSL}
 
 // What the frame's rays mean for one probe, of any cascade.
 struct SplitRcProbeRays {

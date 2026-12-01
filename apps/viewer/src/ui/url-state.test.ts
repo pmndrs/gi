@@ -25,7 +25,7 @@ describe('url state', () => {
         const state = parseUrlState('?technique=split-rc&wipe=split-rc,ddgi&splitspacing=0.125&splitprobes=8192&splitreach=8&splitlevels=12&splitstride=2&splitbounce=1&splitchanges=1&splitkept=2&splitdecay=0.94&splitheld=0');
         expect(state.technique).toBe('split-rc');
         expect(state.wipe).toEqual(['split-rc', 'ddgi']);
-        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true });
+        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true, networkHitSamples: 0 });
         expect(state.sceneSettings).toEqual({});
         expect(parseUrlState(`?${serializeUrlState(state)}`)).toEqual(state);
         // The defaults write nothing; values outside the panel's choices fall back to them.
@@ -75,6 +75,15 @@ describe('url state', () => {
         const network = parseUrlState('?technique=split-rc&splitsource=network');
         expect(network.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, bounceSource: 'network' });
         expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, bounceSource: 'network' } })).toBe('splitsource=network');
+    });
+
+    it("reads and writes the network's training rays from hits (splithits), none by default", () => {
+        expect(DEFAULT_URL_STATE.splitRc.networkHitSamples).toBe(0);
+        const hits = parseUrlState('?technique=split-rc&splitsource=network&splithits=4096');
+        expect(hits.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, bounceSource: 'network', networkHitSamples: 4096 });
+        expect(serializeUrlState(hits)).toBe('technique=split-rc&splitsource=network&splithits=4096');
+        // A count outside the choices falls back to none.
+        expect(parseUrlState('?splithits=1000').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
     });
 
     it("offers four bounce sources, and each survives a link's round trip", () => {

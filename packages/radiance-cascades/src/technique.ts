@@ -101,6 +101,7 @@ import {
 import { SplitRcShadingModule } from './technique-shading.ts';
 import type { SplitRcChanges } from './history.ts';
 import { SPLIT_RC_MAX_CHANGE_BOXES } from './wgsl/probes.ts';
+import { checkNetworkHitSamples } from './wgsl/hit-samples.ts';
 import { prefixedTimer, SPLIT_RC_TIMER_PREFIX } from './timing.ts';
 import { SHADED_FORMAT } from './wgsl/shading.ts';
 import { GPU_TEXTURE_USAGE } from './gpu-constants.ts';
@@ -272,6 +273,8 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         const device = context.device;
 
         const secondBounce = this.settings.secondBounce ?? false;
+        // Checked before the network is compiled for it: a count it can't take is the host's mistake, not a reason to fall back.
+        checkNetworkHitSamples(this.settings.networkHitSamples ?? 0);
         // The source's lookup as its own prepare left it: the platform prepares a surface light source first.
         const lookup = context.surfaceLight;
         // The network is made first, so a missing package or a device that can't hold it falls back to
@@ -353,7 +356,8 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     private async networkEngine(context: TechniqueContext): Promise<SplitRcNetworkEngine | null> {
         try {
             const mlp = await loadMlp();
-            return await createSplitRcNetworkEngine(context.device, mlp, splitRcNetworkBox(this.settings.networkBounds));
+            // The training hooks read the solver's training rays, so they are compiled for their count.
+            return await createSplitRcNetworkEngine(context.device, mlp, splitRcNetworkBox(this.settings.networkBounds), undefined, this.settings.networkHitSamples ?? 0);
         } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             this.warnOnce(
@@ -609,8 +613,9 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         const grid = solver.rays.grid;
         if (grid) {
             // One lane a pixel block; with the cascades' own bounce, as many lanes again from last frame's
-            // hits. The bounce from another technique traces none of its own.
-            counters['rays a frame at most'] = grid.lanes * (solver.bounce ? 2 : 1);
+            // hits. The bounce from another technique traces none of its own; the network's training rays
+            // from hits (`networkHitSamples`) are traced with the screen's.
+            counters['rays a frame at most'] = grid.lanes * (solver.bounce ? 2 : 1) + solver.rays.hitSamples;
         }
         const network = this.prepared?.network;
         if (network) {

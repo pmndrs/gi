@@ -28,7 +28,9 @@ import { splitRcLayout } from './layout.ts';
 import { resolveSplitRcSettings } from './settings.ts';
 import { loadMlp, type MlpModule } from './mlp-loader.ts';
 import { SPLIT_RC_NETWORK_SETTINGS } from './platform-network-bounce.ts';
-import { RAY_GRID_OFFSET } from './wgsl/rays.ts';
+import { RAY_BYTES, RAY_GRID_OFFSET } from './wgsl/rays.ts';
+import { LANE_BYTES } from './transport.ts';
+import { LIGHT_GROUP_BINDING } from './wgsl/deposits.ts';
 
 vi.mock('./mlp-loader.ts', () => ({ loadMlp: vi.fn() }));
 
@@ -37,8 +39,18 @@ function labelled(descriptor?: { label?: string }): { label: string } {
     return { label: descriptor?.label ?? '' };
 }
 
+/** What the recording device made that the tests look into: its bind groups' descriptors and its dispatches. */
+interface DeviceRecord {
+    bindGroups: GPUBindGroupDescriptor[];
+    dispatches: { pipeline: string; workgroups: number[] }[];
+}
+
+/** The record of a device made by {@link recordingDevice}. */
+const deviceRecords = new WeakMap<GPUDevice, DeviceRecord>();
+
 /** A device whose objects carry nothing but labels and sizes, enough for the solver and the technique to make and encode. */
 function recordingDevice(limits: Partial<GPUSupportedLimits> = {}): GPUDevice {
+    const record: DeviceRecord = { bindGroups: [], dispatches: [] };
     const buffer = (descriptor: GPUBufferDescriptor) => ({
         ...labelled(descriptor),
         size: descriptor.size,
@@ -51,9 +63,17 @@ function recordingDevice(limits: Partial<GPUSupportedLimits> = {}): GPUDevice {
         const [width, height] = descriptor.size as [number, number];
         return { ...labelled(descriptor), width, height, format: descriptor.format, usage: descriptor.usage, createView: () => labelled(), destroy: () => {} };
     };
-    const pass = { setPipeline: () => {}, setBindGroup: () => {}, dispatchWorkgroups: () => {}, end: () => {} };
+    let pipeline = '';
+    const pass = {
+        setPipeline: (set: { label: string }) => {
+            pipeline = set.label;
+        },
+        setBindGroup: () => {},
+        dispatchWorkgroups: (...workgroups: number[]) => record.dispatches.push({ pipeline, workgroups }),
+        end: () => {},
+    };
     const encoder = { beginComputePass: () => pass, clearBuffer: () => {}, copyBufferToBuffer: () => {}, finish: () => labelled() };
-    return {
+    const device = {
         features: new Set<string>(),
         limits: {
             maxComputeWorkgroupStorageSize: 32768,
@@ -67,13 +87,18 @@ function recordingDevice(limits: Partial<GPUSupportedLimits> = {}): GPUDevice {
         createBuffer: buffer,
         createTexture: texture,
         createBindGroupLayout: labelled,
-        createBindGroup: labelled,
+        createBindGroup: (descriptor: GPUBindGroupDescriptor) => {
+            record.bindGroups.push(descriptor);
+            return labelled(descriptor);
+        },
         createPipelineLayout: labelled,
         createShaderModule: labelled,
         createComputePipelineAsync: (descriptor: GPUComputePipelineDescriptor) => Promise.resolve(labelled(descriptor)),
         createCommandEncoder: () => encoder,
         queue: { writeBuffer: () => {}, submit: () => {} },
     } as unknown as GPUDevice;
+    deviceRecords.set(device, record);
+    return device;
 }
 
 /** A lookup of the contract's shape, with one storage buffer and a large binding. */
@@ -156,7 +181,7 @@ async function preparedTechnique(settings: SplitRcOptions, lookup: { current: Su
         technique.encodeScreen(device.createCommandEncoder(), screenFrame(device, frame));
         return [...recorded.passes];
     };
-    return { technique, recorded, runFrame };
+    return { technique, recorded, runFrame, device: deviceRecords.get(device)! };
 }
 
 describe('Split RC bounce source', () => {
@@ -367,7 +392,10 @@ describe('Split RC bounce source: the network (pmndrs/gi#152)', () => {
         expect(calls.infer).toHaveLength(1);
         expect(calls.infer[0].counts.label).toBe('Split RC ray grid');
         expect(calls.infer[0].counts.usage & 0x80).toBe(0x80);
-        expect(calls.infer[0].countWord).toBe(RAY_GRID_OFFSET.lanes / 4);
+        // The traced lanes' word: the screen's lanes, with no training rays behind them by default.
+        expect(calls.infer[0].countWord).toBe(RAY_GRID_OFFSET.tracedLanes / 4);
+        expect(technique.solver!.rays.hitSamples).toBe(0);
+        expect(technique.solver!.rays.tracedLanes).toBe(technique.solver!.rays.grid!.lanes);
         expect(technique.memoryBytes).toBeGreaterThan(1234);
 
         // A reset starts the network over: first weights again, the gate closed.
@@ -393,6 +421,52 @@ describe('Split RC bounce source: the network (pmndrs/gi#152)', () => {
         expect(bindings(infer).sort()).toEqual(['lanes', 'rays']);
         expect(bindings(train).sort()).toEqual(['splitRcFrame', 'splitRcNetworkShaded', 'splitRcWorldNormal', 'splitRcWorldPosition']);
         expect(train).not.toMatch(/var<storage/);
+    });
+
+    it("traces the training rays from hits behind the screen's lanes, answers and trains on them, and never deposits them", async () => {
+        const hitSamples = 4096;
+        const { technique, recorded, runFrame, device } = await preparedTechnique({ bounceSource: 'network', networkHitSamples: hitSamples }, { current: null });
+        expect(technique.bounceSource).toBe('network');
+        expect(recorded.warnings).toEqual([]);
+        const solver = technique.solver!;
+        expect(solver.rays.hitSamples).toBe(hitSamples);
+        // The training hooks were compiled for the same count.
+        expect(calls.options!.trainHooks).toContain(`const SPLIT_RC_NETWORK_HIT_SAMPLES = ${hitSamples}u;`);
+        for (let frame = 1; frame <= warmupFrames + 1; frame++) runFrame();
+        const lanes = solver.rays.grid!.lanes;
+        const buffers = solver.rays.buffers!;
+        // No buffer of their own: the rays' and lanes' buffers hold the tail behind the screen's lanes.
+        expect(solver.rays.tracedLanes).toBe(lanes + hitSamples);
+        expect(buffers.rays!.size).toBe((lanes + hitSamples) * RAY_BYTES);
+        expect(buffers.lanes.size).toBe((lanes + hitSamples) * LANE_BYTES);
+        expect(technique.counters['rays a frame at most']).toBe(lanes + hitSamples);
+        // One trace over every lane; the deposit bound to the screen's lanes alone.
+        expect(solver.deposits.rayJob().count).toBe(lanes + hitSamples);
+        const depositGroup = device.bindGroups.filter((group) => group.label === 'Split RC deposit').at(-1)!;
+        const bound = (binding: number) => (depositGroup.entries as GPUBindGroupEntry[]).find((entry) => entry.binding === binding)!.resource as GPUBufferBinding;
+        expect(bound(LIGHT_GROUP_BINDING.rays).size).toBe(lanes * RAY_BYTES);
+        expect(bound(LIGHT_GROUP_BINDING.lanes).size).toBe(lanes * LANE_BYTES);
+        // The rays are made before the screen's in the ray pass, one thread a training ray.
+        device.dispatches.length = 0;
+        const passes = runFrame();
+        const rayDispatches = device.dispatches.map((dispatch) => dispatch.pipeline);
+        expect(rayDispatches.indexOf('Split RC generateHitSampleRays')).toBeGreaterThanOrEqual(0);
+        expect(rayDispatches.indexOf('Split RC generateHitSampleRays')).toBeLessThan(rayDispatches.indexOf('Split RC generateRays'));
+        expect(device.dispatches.find((dispatch) => dispatch.pipeline === 'Split RC generateHitSampleRays')!.workgroups).toEqual([hitSamples / 64, 1]);
+        expect(passes.filter((name) => name.endsWith('/trace'))).toEqual(['split-rc/trace']);
+        // The inference and the training both count every traced lane.
+        expect(calls.infer.at(-1)!.countWord).toBe(RAY_GRID_OFFSET.tracedLanes / 4);
+        // The training hooks' group binds the same two buffers, and nothing new.
+        const trainGroup = device.bindGroups.filter((group) => group.label === 'split-rc/network train hooks').at(-1)!;
+        const trainBuffers = (trainGroup.entries as GPUBindGroupEntry[]).filter((entry) => 'buffer' in (entry.resource as object)).map((entry) => (entry.resource as GPUBufferBinding).buffer);
+        expect(trainBuffers).toEqual([solver.probes.buffers.frame, buffers.rays, buffers.lanes]);
+    });
+
+    it('ignores the training rays with any other bounce source, and refuses a count that is not whole', async () => {
+        const { technique } = await preparedTechnique({ bounceSource: 'cascades', networkHitSamples: 4096, fusedTrace: false }, { current: null });
+        expect(technique.solver!.rays.hitSamples).toBe(0);
+        await expect(preparedTechnique({ bounceSource: 'network', networkHitSamples: -5 }, { current: null })).rejects.toThrow(RangeError);
+        await expect(SplitRadianceCascades.create(recordingDevice(), { secondBounce: true, bounceSource: 'network', networkHitSamples: 2.5 })).rejects.toThrow(RangeError);
     });
 
     it('says once, in plain words, that the package is missing, and runs its own bounce', async () => {

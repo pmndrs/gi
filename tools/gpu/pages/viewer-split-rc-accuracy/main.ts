@@ -465,6 +465,11 @@ try {
                 if (askedSource === 'network' && splitRc?.bounceSource !== 'network') {
                     failures.push(`${label}: the link asks for the bounce from the network, and Split RC runs '${splitRc?.bounceSource}'`);
                 }
+                // The network's training rays from hits (`splithits`), traced only with the network.
+                const askedHitSamples = askedSource === 'network' ? SPLIT_RC_SETTINGS.networkHitSamples : 0;
+                if (splitRc?.solver && splitRc.solver.rays.hitSamples !== askedHitSamples) {
+                    failures.push(`${label}: the link asks for ${askedHitSamples} training rays from hits a frame, and Split RC traces ${splitRc.solver.rays.hitSamples}`);
+                }
 
                 // 4. The reference.
                 const traceStarted = performance.now();
