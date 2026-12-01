@@ -18,7 +18,7 @@
  * The light a hit gets this frame is in next frame's targets, so bounces add
  * up over frames, as the cascades' own do.
  *
- * With `networkHitSamples` the solver also traces that many rays a frame from
+ * With `hitSamples` the solver also traces that many rays a frame from
  * last frame's hits, in a tail of its own ray lanes (`wgsl/hit-samples.ts`):
  * the inference covers them too, and each training step's last records are
  * those rays, so the network also learns surfaces the camera does not see.
@@ -81,7 +81,7 @@ export interface SplitRcNetworkSettings {
      * Records per training step at most: the engine's capacity, which sizes
      * its training scratch (the memory's lever). A step takes the smaller of
      * this and the traced ray lanes (the screen's, and the training rays from
-     * hits with `networkHitSamples`; `networkTrainingBatch`).
+     * hits with `hitSamples`; `networkTrainingBatch`).
      */
     readonly batch: number;
     /** Training steps a frame once the gate is open. */
@@ -150,7 +150,7 @@ export interface SplitRcNetworkEngine {
     readonly engine: SplitRcMlpEngine;
     readonly weights: Float32Array;
     readonly settings: SplitRcNetworkSettings;
-    /** The training rays from hits a frame its training hooks were compiled for (`networkHitSamples`); the solver must trace as many. */
+    /** The training rays from hits a frame its training hooks were compiled for (`hitSamples`); the solver must trace as many. */
     readonly hitSamples: number;
 }
 

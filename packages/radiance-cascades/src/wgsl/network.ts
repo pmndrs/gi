@@ -51,7 +51,7 @@
  * or where no probe has light yet) is the same all-zero input with a zero
  * target: zero loss and zero gradient, so it only thins the batch's mean.
  *
- * **Training on the rays' own hits** (`networkHitSamples`, `wgsl/hit-samples.ts`):
+ * **Training on the rays' own hits** (`hitSamples`, `wgsl/hit-samples.ts`):
  * the last records of a step are then training rays, one each, from the tail
  * of the ray lanes behind the screen's: the ray's origin and the normal
  * packed in its lane's source word in, `π ×` the light it brought back as
@@ -151,7 +151,7 @@ export interface NetworkHookOptions {
     /** The box the position input spans. */
     box: NetworkBox;
     /**
-     * The training rays from hits a frame (`networkHitSamples`): the tail of
+     * The training rays from hits a frame (`hitSamples`): the tail of
      * the lanes a step's last records read. 0 or left out for none, and then
      * the training hooks are as they were before training rays existed.
      */

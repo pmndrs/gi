@@ -63,8 +63,9 @@
  * error of blocks of 8 × 8 samples (8 × STRIDE pixels on screen; tools/compare's
  * definitions, as every accuracy page takes them); the share of samples that
  * read no light in some frame. With Split RC's bounce from the radiance
- * cache (`splitsource=world-cache` or `world-cache-feedback`), the hits the
- * cache knew and the hits it did not, summed over `STATS_FRAMES` frames after
+ * cache (`splitsource=world-cache` or `world-cache-feedback`) or from its
+ * own hit grid (`splitsource=hit-grid`), the hits the
+ * source knew and the hits it did not, summed over `STATS_FRAMES` frames after
  * the measured ones (`readStats().surfaceLight`). Per material (GI's material at the hit, named
  * by its three name), with `MIN_MATERIAL_SAMPLES` samples or more: the mean
  * luminance of the reference's and each technique's E, and each technique's
@@ -290,7 +291,8 @@ interface SurfaceLightCounts {
  * follows its frame's submit, as `readStats` asks.
  */
 async function surfaceLightCounts(core: ViewerCore, splitRc: NonNullable<SplitRcViewerTechnique['splitRc']>): Promise<SurfaceLightCounts | null> {
-    if (splitRc.bounceSource !== 'world-cache') return null;
+    // The two sources that count what they knew: the radiance cache's grid and Split RC's own.
+    if (splitRc.bounceSource !== 'world-cache' && splitRc.bounceSource !== 'hit-grid') return null;
     let answered = 0;
     let missed = 0;
     for (let frame = 0; frame < STATS_FRAMES; frame++) {
@@ -457,16 +459,16 @@ try {
                 if (splitRun.viewer.failed) failures.push(`${label}: Split RC failed: ${splitRun.viewer.failed}`);
                 const splitSettings = splitRun.viewer.describeSettings();
                 const splitSurfaceLight = splitRc ? await surfaceLightCounts(core, splitRc) : null;
-                // Both hash grid choices are the solver's 'world-cache'; the network is its own source with no cache under it.
+                // Both hash grid choices are the solver's 'world-cache'; the network and the hit grid are its own sources with no cache under them.
                 const askedSource = SPLIT_RC_SETTINGS.secondBounce ? solverBounceSource(SPLIT_RC_SETTINGS.bounceSource) : 'cascades';
-                if (askedSource === 'world-cache' && !splitSurfaceLight) {
-                    failures.push(`${label}: the link asks for the bounce from the radiance cache, and Split RC runs '${splitRc?.bounceSource}'`);
+                if ((askedSource === 'world-cache' || askedSource === 'hit-grid') && !splitSurfaceLight) {
+                    failures.push(`${label}: the link asks for the bounce from '${askedSource}', and Split RC runs '${splitRc?.bounceSource}'`);
                 }
                 if (askedSource === 'network' && splitRc?.bounceSource !== 'network') {
                     failures.push(`${label}: the link asks for the bounce from the network, and Split RC runs '${splitRc?.bounceSource}'`);
                 }
-                // The network's training rays from hits (`splithits`), traced only with the network.
-                const askedHitSamples = askedSource === 'network' ? SPLIT_RC_SETTINGS.networkHitSamples : 0;
+                // The training rays from hits (`splithits`), traced only with the network and the hit grid.
+                const askedHitSamples = askedSource === 'network' || askedSource === 'hit-grid' ? SPLIT_RC_SETTINGS.hitSamples : 0;
                 if (splitRc?.solver && splitRc.solver.rays.hitSamples !== askedHitSamples) {
                     failures.push(`${label}: the link asks for ${askedHitSamples} training rays from hits a frame, and Split RC traces ${splitRc.solver.rays.hitSamples}`);
                 }

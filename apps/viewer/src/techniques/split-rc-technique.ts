@@ -80,6 +80,13 @@
  * It needs the private `@pathtracer/mlp`; without it Split RC warns once and
  * uses its own probes.
  *
+ * **Bounce from Split RC's own hit grid** (link `splitsource=hit-grid`, an
+ * experiment): a hash grid of surface irradiance Split RC fills from its
+ * own samples, nothing beside it and nothing to load.
+ *
+ * With either of those two, `splithits` adds that many rays a frame from
+ * the rays' own hits whose light they learn from too.
+ *
  * Not yet: debug views.
  *
  * The stats box shows the GPU time of each pass from the platform's timer,
@@ -419,7 +426,7 @@ export class SplitRcViewerTechnique implements GiTechnique {
             decay: this.settings.decay,
             held_rays: this.settings.heldRays,
             skip_repeated_requests: this.settings.skipRepeatedRequests ? 1 : 0,
-            network_hit_samples: this.settings.networkHitSamples,
+            hit_samples: this.settings.hitSamples,
         };
     }
 
@@ -491,6 +498,7 @@ const BOUNCE_SOURCE_WORDS: Record<SplitRcViewerBounceSource, string> = {
     'world-cache-feedback': ", second bounce from the radiance cache's hash grid, every bounce (cache feedback)",
     // Until its warm-up gate opens (some seconds) the network adds nothing; the stats say when ("network bounce on").
     network: ', second bounce from a small neural network (an experiment; it adds nothing while it learns the scene)',
+    'hit-grid': ", second bounce from Split RC's own hash grid of surface light (an experiment)",
 };
 
 /**
@@ -518,6 +526,6 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
         decay: settings.decay,
         heldRays: settings.heldRays,
         skipRepeatedRequests: settings.skipRepeatedRequests,
-        networkHitSamples: settings.networkHitSamples,
+        hitSamples: settings.hitSamples,
     };
 }

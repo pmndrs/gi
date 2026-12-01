@@ -8,11 +8,12 @@
  * A solver made for the fused kernel keeps each lane's ray in its record too
  * (`SplitRcRayPlacement` 'in-lanes'), and then there is no ray buffer.
  *
- * With the network bounce's training rays (`hitSamples`, pmndrs/gi#152) both
- * buffers hold that many lanes more, behind the screen's: the tail
- * (`wgsl/hit-samples.ts`). The transport and the network's inference cover
- * every lane (`tracedLanes`); the deposit and the other passes that run a
- * thread a screen lane stop at `grid.lanes`.
+ * With training rays from hits (`hitSamples`, for the network bounce,
+ * pmndrs/gi#152, and the hit grid) both buffers hold that many lanes more,
+ * behind the screen's: the tail (`wgsl/hit-samples.ts`). The transport and
+ * the source's pass that adds the bounce cover every lane (`tracedLanes`);
+ * the deposit and the other passes that run a thread a screen lane stop at
+ * `grid.lanes`.
  */
 
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
@@ -21,7 +22,7 @@ import { rayGrid, type RayGrid } from './ray-grid.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
 import { laneBytes, type SplitRcRayPlacement } from './transport.ts';
 import { linearDispatch } from './dispatch.ts';
-import { checkNetworkHitSamples, splitRcHitSampleRaysWgsl } from './wgsl/hit-samples.ts';
+import { checkHitSamples, splitRcHitSampleRaysWgsl } from './wgsl/hit-samples.ts';
 import {
     LANE_WORKGROUP_SIDE,
     PROBE_RAYS_BYTES,
@@ -48,8 +49,8 @@ export interface SplitRcRayOptions {
      */
     placement?: SplitRcRayPlacement;
     /**
-     * Training rays for the network bounce a frame, from last frame's hits
-     * (`networkHitSamples`, `wgsl/hit-samples.ts`): lanes behind the
+     * Training rays a frame from last frame's hits, for the network bounce
+     * or the hit grid (`hitSamples`, `wgsl/hit-samples.ts`): lanes behind the
      * screen's, traced with them and never deposited. 0, the default, adds
      * none. Only on the 'own-buffer' placement.
      */
@@ -102,7 +103,7 @@ export class SplitRcRays {
         readonly rayStride: number,
         /** Where each lane's ray is kept: its own buffer, or the lane's record. */
         readonly placement: SplitRcRayPlacement,
-        /** The network's training rays a frame, in the tail behind the screen's lanes (0 for none). */
+        /** The training rays from hits a frame, in the tail behind the screen's lanes (0 for none). */
         readonly hitSamples: number,
         /** `SplitRcRayGrid`: the blocks of the current screen size. */
         private readonly gridConstants: GPUBuffer,
@@ -121,8 +122,8 @@ export class SplitRcRays {
         const hitSamples = options.hitSamples ?? 0;
         // Checks the stride and the training rays before anything is created.
         rayGrid(1, 1, rayStride);
-        checkNetworkHitSamples(hitSamples);
-        if (hitSamples > 0 && placement !== 'own-buffer') throw new Error("Split RC: the network's training rays run on the separate passes only, where the rays are a buffer of their own");
+        checkHitSamples(hitSamples);
+        if (hitSamples > 0 && placement !== 'own-buffer') throw new Error('Split RC: the training rays from hits run on the separate passes only, where the rays are a buffer of their own');
 
         const storage = GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC;
         // Also bound as storage, read only, by the network bounce (pmndrs/gi#152): `@pathtracer/mlp`
@@ -192,6 +193,15 @@ export class SplitRcRays {
      */
     get tracedLaneCount(): { readonly buffer: GPUBuffer; readonly word: number } {
         return { buffer: this.gridConstants, word: RAY_GRID_OFFSET.tracedLanes / 4 };
+    }
+
+    /**
+     * The ray grid's constants (`SplitRcRayGrid` in `wgsl/rays.ts`): the
+     * screen's lanes and the traced lanes, for a pass that binds them as a
+     * uniform (the hit grid's, `hit-grid.ts`).
+     */
+    get gridBuffer(): GPUBuffer {
+        return this.gridConstants;
     }
 
     /** The blocks of the screen size last passed to {@link generate}, or null before the first call. */

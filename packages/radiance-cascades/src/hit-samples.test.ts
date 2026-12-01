@@ -1,5 +1,5 @@
 /**
- * The network's training rays from hits (pmndrs/gi#152, `networkHitSamples`)
+ * The training rays from hits (pmndrs/gi#152, `hitSamples`)
  * on the CPU: the normal packed into a lane's source word, the
  * cosine-distributed directions, the factor that turns one ray's light into
  * an irradiance target, and how a training step's records split between the
@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import type { Vec3 } from './directions.ts';
 import { packAlbedo, unpackAlbedo } from './transport.ts';
 import {
-    checkNetworkHitSamples,
+    checkHitSamples,
     cosineDirection,
     hitSampleIrradiance,
     NORMAL_STEPS,
@@ -124,11 +124,11 @@ describe("the network's training rays from hits", () => {
     });
 
     it('takes only whole counts of 0 or more', () => {
-        expect(() => checkNetworkHitSamples(0)).not.toThrow();
-        expect(() => checkNetworkHitSamples(4096)).not.toThrow();
-        expect(() => checkNetworkHitSamples(-1)).toThrow(RangeError);
-        expect(() => checkNetworkHitSamples(1.5)).toThrow(RangeError);
-        expect(() => checkNetworkHitSamples(Number.NaN)).toThrow(RangeError);
+        expect(() => checkHitSamples(0)).not.toThrow();
+        expect(() => checkHitSamples(4096)).not.toThrow();
+        expect(() => checkHitSamples(-1)).toThrow(RangeError);
+        expect(() => checkHitSamples(1.5)).toThrow(RangeError);
+        expect(() => checkHitSamples(Number.NaN)).toThrow(RangeError);
     });
 
     it('leaves the training hooks as they were without rays, and binds the rays read only with them', () => {

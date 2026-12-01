@@ -16,8 +16,8 @@ import type { SplitRcBounceSource } from '../../../../packages/radiance-cascades
 
 /**
  * Where the viewer can take Split RC's second bounce from: the solver's
- * three sources (its own cascades, the radiance cache's hash grid, a small
- * neural network), and the hash grid again with the radiance cache's
+ * four sources (its own cascades, the radiance cache's hash grid, a small
+ * neural network, Split RC's own hit grid), and the hash grid again with the radiance cache's
  * `cacheFeedback` on (`'world-cache-feedback'`). Without feedback the grid holds two bounces
  * (GI-1.2's): a cell's bounced light is what its second rays found lit
  * directly by the lamps and the sky. With it, a second ray's cell also hands
@@ -55,7 +55,8 @@ export interface SplitRcViewerSettings {
      * Where that light comes from (the solver's `bounceSource`, pmndrs/gi#151
      * and #152): Split RC's own cascades, the radiance cache's hash grid, which
      * the viewer then runs beside it, with or without the cache's
-     * `cacheFeedback`, or a small neural network that learns the scene
+     * `cacheFeedback`, a small neural network that learns the scene, or a
+     * hash grid Split RC fills itself (`'hit-grid'`)
      * ({@link SplitRcViewerBounceSource}). An experiment, off by default.
      */
     bounceSource: SplitRcViewerBounceSource;
@@ -77,12 +78,13 @@ export interface SplitRcViewerSettings {
      */
     skipRepeatedRequests: boolean;
     /**
-     * With the bounce from the network: rays a frame from the rays' own hits
-     * that it also trains on, so it learns surfaces the camera does not see
-     * (the solver's `networkHitSamples`, pmndrs/gi#152). Set by a link alone
-     * (`splithits=4096`), for measuring; 0 trains on the screen only.
+     * With the bounce from the network or the hit grid: rays a frame from the
+     * rays' own hits whose light they also learn from, so they learn surfaces
+     * the camera does not see (the solver's `hitSamples`, pmndrs/gi#152).
+     * Set by a link alone (`splithits=4096`), for measuring; 0 learns from
+     * the screen only.
      */
-    networkHitSamples: number;
+    hitSamples: number;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -108,8 +110,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     heldRays: DEFAULT_SPLIT_RC_HISTORY.heldRays,
     // On, as the solver's default is since it was timed (DECISIONS 2026-12-01).
     skipRepeatedRequests: true,
-    // The solver's own: the network trains on the screen alone unless a link asks.
-    networkHitSamples: 0,
+    // The solver's own: the network and the hit grid learn from the screen alone unless a link asks.
+    hitSamples: 0,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -119,7 +121,7 @@ export const SPLIT_RC_LEVEL_DISTANCE_CHOICES = [1, 2, 4, 8, 16] as const;
 export const SPLIT_RC_LEVEL_CHOICES = [4, 8, 12, 16] as const;
 export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4, 6, 8] as const;
 /** Where the second bounce can come from, as the link writes them (`splitsource`). */
-export const SPLIT_RC_BOUNCE_SOURCE_CHOICES: readonly SplitRcViewerBounceSource[] = ['cascades', 'world-cache', 'world-cache-feedback', 'network'];
+export const SPLIT_RC_BOUNCE_SOURCE_CHOICES: readonly SplitRcViewerBounceSource[] = ['cascades', 'world-cache', 'world-cache-feedback', 'network', 'hit-grid'];
 /** Rays' worth of history kept after a change: the values the design measures. */
 export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
 /**
@@ -129,8 +131,8 @@ export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
 export const SPLIT_RC_DECAY_CHOICES = [0.9, 0.94, 0.97, 0.985, 0.99] as const;
 /** Rays at or below which a direction is not faded: 0 fades every direction; 2 is Chandra's. */
 export const SPLIT_RC_HELD_RAYS_CHOICES = [0, 1, 2, 4, 8] as const;
-/** The network's training rays from hits a frame a link can ask for (`splithits`): 4,096 is #152's experiment. */
-export const SPLIT_RC_NETWORK_HIT_SAMPLES_CHOICES = [0, 1024, 4096, 16384] as const;
+/** The training rays from hits a frame a link can ask for (`splithits`), for the network and the hit grid: 4,096 is #152's experiment. */
+export const SPLIT_RC_HIT_SAMPLES_CHOICES = [0, 1024, 4096, 16384] as const;
 
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
@@ -147,7 +149,7 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.decay === b.decay &&
         a.heldRays === b.heldRays &&
         a.skipRepeatedRequests === b.skipRepeatedRequests &&
-        a.networkHitSamples === b.networkHitSamples
+        a.hitSamples === b.hitSamples
     );
 }
 
@@ -196,7 +198,7 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     const skip = params.get('splitskip');
     if (skip === '1') settings.skipRepeatedRequests = true;
     if (skip === '0') settings.skipRepeatedRequests = false;
-    settings.networkHitSamples = pick('splithits', SPLIT_RC_NETWORK_HIT_SAMPLES_CHOICES) ?? settings.networkHitSamples;
+    settings.hitSamples = pick('splithits', SPLIT_RC_HIT_SAMPLES_CHOICES) ?? settings.hitSamples;
     return settings;
 }
 
@@ -215,7 +217,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.decay !== defaults.decay) params.set('splitdecay', String(settings.decay));
     if (settings.heldRays !== defaults.heldRays) params.set('splitheld', String(settings.heldRays));
     if (settings.skipRepeatedRequests !== defaults.skipRepeatedRequests) params.set('splitskip', settings.skipRepeatedRequests ? '1' : '0');
-    if (settings.networkHitSamples !== defaults.networkHitSamples) params.set('splithits', String(settings.networkHitSamples));
+    if (settings.hitSamples !== defaults.hitSamples) params.set('splithits', String(settings.hitSamples));
 }
 
 /**

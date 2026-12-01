@@ -41,7 +41,7 @@
  * is on: the faces the camera sees are the ones it trained on, the others
  * are what the experiment bets on.
  *
- * **3. Training on the rays' own hits** (`networkHitSamples`, the arm
+ * **3. Training on the rays' own hits** (`hitSamples`, the arm
  * `network + hits`, 4,096 rays a frame): the same two scenes again. Each
  * frame that many rays start at hits of last frame's rays, in the tail of
  * the ray lanes behind the screen's, and the network also trains on what
@@ -55,7 +55,7 @@
  * irradiance that is not a finite number, a compared pixel with no light
  * known at the end, the network asked for and not used (no `'network'`
  * solver, or a gate that never opened), the network's training rays asked
- * for and not traced, or traced with no rays at all (`networkHitSamples: 0`
+ * for and not traced, or traced with no rays at all (`hitSamples: 0`
  * must leave the lanes as they were), and a training ray whose packed
  * normal is not its start's face's (`HIT_NORMAL_TOLERANCE`). And on the
  * claims (`HIT_CHECKS`), in the closed box:
@@ -373,7 +373,7 @@ async function runScene(device: GPUDevice, failures: string[], page: PageScene, 
     const what = `${page.name}, '${arm.name}'`;
     const platform = new GIPlatformImpl(device, { label: `rc-split-bounce-network ${what}` });
     try {
-        const split = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_SETTINGS, bounceSource, networkHitSamples: hitSamples }));
+        const split = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_SETTINGS, bounceSource, hitSamples }));
         platform.setOutput(split);
         await platform.prepare();
         if (split.bounceSource !== bounceSource) failures.push(`${what}: asked for '${bounceSource}', and Split RC prepared '${split.bounceSource}'`);

@@ -1,13 +1,16 @@
 /**
- * Training rays from the rays' own hits, for the network bounce (bounce
- * source `'network'` with `networkHitSamples`, pmndrs/gi#152).
+ * Training rays from the rays' own hits (`hitSamples`), for the network
+ * bounce (bounce source `'network'`, pmndrs/gi#152) and the hit grid (bounce
+ * source `'hit-grid'`, `hit-grid-rule.ts`): what follows says "the network",
+ * and the hit grid takes the same rays and the same target, `π ×` a ray's
+ * light, as a sample of its start's cell.
  *
  * **Why.** Trained only on screen pixels, the network never sees a surface
  * the camera does not see, yet the rays hit such surfaces and ask it about
  * them: there its answers are 9 to 25% low (NOTES, 2026-12-01). These rays
  * give it samples there.
  *
- * **What.** Each frame, `networkHitSamples` lanes of last frame's rays that
+ * **What.** Each frame, `hitSamples` lanes of last frame's rays that
  * hit a surface are picked (a hash of the sample's number and the frame, a
  * few tries, as the training's pixel picks are). From each hit point X, with
  * normal n, one ray goes out in a cosine-distributed direction about n. The
@@ -58,10 +61,10 @@ export const NORMAL_STEPS = 65534;
 
 /**
  * Throws unless a count of training rays is a whole number, 0 or more: the
- * one check of `networkHitSamples`, made before anything is compiled for it.
+ * one check of `hitSamples`, made before anything is compiled for it.
  */
-export function checkNetworkHitSamples(hitSamples: number): void {
-    if (!Number.isInteger(hitSamples) || hitSamples < 0) throw new RangeError(`Split RC networkHitSamples must be a whole number of rays, 0 or more, got ${hitSamples}`);
+export function checkHitSamples(hitSamples: number): void {
+    if (!Number.isInteger(hitSamples) || hitSamples < 0) throw new RangeError(`Split RC hitSamples must be a whole number of rays, 0 or more, got ${hitSamples}`);
 }
 
 /** The sign of a number, with +1 for 0: the octahedral fold needs one side for the axes. */

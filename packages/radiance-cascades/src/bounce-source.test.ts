@@ -1,6 +1,6 @@
 /**
- * The bounce source setting (pmndrs/gi#151, and #152's `'network'`) without
- * a GPU: what the technique prepares for each source, the fallbacks when no
+ * The bounce source setting (pmndrs/gi#151, #152's `'network'` and the hit
+ * grid's `'hit-grid'`) without a GPU: what the technique prepares for each source, the fallbacks when no
  * source offers a lookup or the network's package is missing, and which
  * passes a frame encodes with each source. The light itself is checked on
  * the GPU (`rc-split-bounce-world-cache`, `rc-split-bounce-network`).
@@ -20,7 +20,8 @@ import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surfa
 import type { TechniqueContext, TechniqueScreenFrame } from '@pmndrs/gi-core/platform/contract/technique';
 import type { ComputeKernelOptions } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { surfaceLightGroups } from './platform-surface-light.ts';
-import { SplitRadianceCascades, type SplitRcOptions } from './solver.ts';
+import { SplitRadianceCascades, splitRcLargestBindingBytes, splitRcLargestBufferBytes, type SplitRcOptions } from './solver.ts';
+import { hitGridBytes } from './hit-grid-rule.ts';
 import { SplitRcTechnique } from './technique.ts';
 import { SPLIT_RC_BOUNCE_LIGHT_WGSL, SPLIT_RC_HIT_WGSL } from './wgsl/bounce.ts';
 import { probeStorageLayout, SURFACE_LIGHT_COUNT_WORDS } from './wgsl/probes.ts';
@@ -39,10 +40,14 @@ function labelled(descriptor?: { label?: string }): { label: string } {
     return { label: descriptor?.label ?? '' };
 }
 
-/** What the recording device made that the tests look into: its bind groups' descriptors and its dispatches. */
+/** What the recording device made that the tests look into: its buffers, shaders, bind groups' descriptors and dispatches. */
 interface DeviceRecord {
     /** Every buffer made, by its label, in order. */
     buffers: string[];
+    /** Every buffer made, as its label, size and usage, in order. */
+    bufferShapes: string[];
+    /** Every shader module made, as its label and code, in order. */
+    shaders: string[];
     bindGroups: GPUBindGroupDescriptor[];
     dispatches: { pipeline: string; workgroups: number[] }[];
 }
@@ -52,9 +57,10 @@ const deviceRecords = new WeakMap<GPUDevice, DeviceRecord>();
 
 /** A device whose objects carry nothing but labels and sizes, enough for the solver and the technique to make and encode. */
 function recordingDevice(limits: Partial<GPUSupportedLimits> = {}): GPUDevice {
-    const record: DeviceRecord = { buffers: [], bindGroups: [], dispatches: [] };
+    const record: DeviceRecord = { buffers: [], bufferShapes: [], shaders: [], bindGroups: [], dispatches: [] };
     const buffer = (descriptor: GPUBufferDescriptor) => {
         record.buffers.push(descriptor.label ?? '');
+        record.bufferShapes.push(`${descriptor.label ?? ''} ${descriptor.size} ${descriptor.usage}`);
         return {
             ...labelled(descriptor),
             size: descriptor.size,
@@ -97,7 +103,10 @@ function recordingDevice(limits: Partial<GPUSupportedLimits> = {}): GPUDevice {
             return labelled(descriptor);
         },
         createPipelineLayout: labelled,
-        createShaderModule: labelled,
+        createShaderModule: (descriptor: GPUShaderModuleDescriptor) => {
+            record.shaders.push(`${descriptor.label ?? ''}\n${descriptor.code}`);
+            return labelled(descriptor);
+        },
         createComputePipelineAsync: (descriptor: GPUComputePipelineDescriptor) => Promise.resolve(labelled(descriptor)),
         createCommandEncoder: () => encoder,
         queue: { writeBuffer: () => {}, submit: () => {} },
@@ -430,7 +439,7 @@ describe('Split RC bounce source: the network (pmndrs/gi#152)', () => {
 
     it("traces the training rays from hits behind the screen's lanes, answers and trains on them, and never deposits them", async () => {
         const hitSamples = 4096;
-        const { technique, recorded, runFrame, device } = await preparedTechnique({ bounceSource: 'network', networkHitSamples: hitSamples }, { current: null });
+        const { technique, recorded, runFrame, device } = await preparedTechnique({ bounceSource: 'network', hitSamples }, { current: null });
         expect(technique.bounceSource).toBe('network');
         expect(recorded.warnings).toEqual([]);
         const solver = technique.solver!;
@@ -468,8 +477,8 @@ describe('Split RC bounce source: the network (pmndrs/gi#152)', () => {
     });
 
     it('makes the same buffers with the training rays as without: only the rays\' and lanes\' grow', async () => {
-        const run = async (networkHitSamples: number) => {
-            const prepared = await preparedTechnique({ bounceSource: 'network', networkHitSamples }, { current: null });
+        const run = async (hitSamples: number) => {
+            const prepared = await preparedTechnique({ bounceSource: 'network', hitSamples }, { current: null });
             for (let frame = 1; frame <= warmupFrames + 2; frame++) prepared.runFrame();
             return prepared.device.buffers;
         };
@@ -477,10 +486,10 @@ describe('Split RC bounce source: the network (pmndrs/gi#152)', () => {
     });
 
     it('ignores the training rays with any other bounce source, and refuses a count that is not whole', async () => {
-        const { technique } = await preparedTechnique({ bounceSource: 'cascades', networkHitSamples: 4096, fusedTrace: false }, { current: null });
+        const { technique } = await preparedTechnique({ bounceSource: 'cascades', hitSamples: 4096, fusedTrace: false }, { current: null });
         expect(technique.solver!.rays.hitSamples).toBe(0);
-        await expect(preparedTechnique({ bounceSource: 'network', networkHitSamples: -5 }, { current: null })).rejects.toThrow(RangeError);
-        await expect(SplitRadianceCascades.create(recordingDevice(), { secondBounce: true, bounceSource: 'network', networkHitSamples: 2.5 })).rejects.toThrow(RangeError);
+        await expect(preparedTechnique({ bounceSource: 'network', hitSamples: -5 }, { current: null })).rejects.toThrow(RangeError);
+        await expect(SplitRadianceCascades.create(recordingDevice(), { secondBounce: true, bounceSource: 'network', hitSamples: 2.5 })).rejects.toThrow(RangeError);
     });
 
     it('says once, in plain words, that the package is missing, and runs its own bounce', async () => {
@@ -496,5 +505,111 @@ describe('Split RC bounce source: the network (pmndrs/gi#152)', () => {
         await technique.prepare();
         expect(recorded.warnings).toHaveLength(1);
         expect(technique.counters['network bounce on']).toBeUndefined();
+    });
+});
+
+describe("Split RC bounce source: its own hit grid ('hit-grid')", () => {
+    beforeEach(() => {
+        vi.mocked(loadMlp).mockReset();
+        vi.mocked(loadMlp).mockResolvedValue(fakeMlp({ options: null, infer: [], trainSteps: 0, uploads: 0 }));
+    });
+
+    it('traces only the screen\'s rays and its training rays, adds its light after the trace, and fills and resolves the grid after the shading', async () => {
+        const hitSamples = 4096;
+        const { technique, recorded, runFrame, device } = await preparedTechnique({ bounceSource: 'hit-grid', hitSamples }, { current: null });
+        expect(technique.bounceSource).toBe('hit-grid');
+        // The device allows the fused kernel's 9 storage buffers, but the hit grid takes the separate passes.
+        expect(technique.tracePath).toBe('separate');
+        expect(recorded.warnings).toEqual([]);
+        const solver = technique.solver!;
+        expect(solver.bounce).toBeNull();
+        expect(solver.hitGrid).not.toBeNull();
+        expect(solver.rays.hitSamples).toBe(hitSamples);
+        for (let frame = 0; frame < 3; frame++) {
+            device.dispatches.length = 0;
+            const passes = runFrame();
+            expect(passes.filter((name) => name.includes('hits/'))).toEqual([]);
+            expect(passes.filter((name) => name.endsWith('/trace'))).toEqual(['split-rc/trace']);
+            const order = ['split-rc/trace', 'split-rc/bounce-light', 'split-rc/deposit', 'split-rc/shading', 'split-rc/hit-grid-fill', 'split-rc/hit-grid-resolve'].map((name) => passes.indexOf(name));
+            expect(order.every((place) => place >= 0)).toBe(true);
+            expect([...order].sort((a, b) => a - b)).toEqual(order);
+            // One thread a traced lane for the look-up, a sample for the fill, a cell for the resolve.
+            const workgroups = (pipeline: string) => device.dispatches.find((dispatch) => dispatch.pipeline === pipeline)!.workgroups;
+            expect(workgroups('Split RC addHitGridLight')).toEqual([Math.ceil(solver.rays.tracedLanes / 64), 1]);
+            expect(workgroups('Split RC fillHitGrid')).toEqual([(solver.hitGrid!.settings.screenSamples + hitSamples) / 64, 1]);
+            expect(workgroups('Split RC resolveHitGrid')).toEqual([solver.hitGrid!.settings.cells / 64, 1]);
+        }
+        expect(technique.counters['rays a frame at most']).toBe(solver.rays.grid!.lanes + hitSamples);
+        expect(technique.counters['hit grid cells']).toBe(2 ** 18);
+        expect(technique.counters['hit grid GPU memory (bytes)']).toBe(hitGridBytes(2 ** 18));
+        expect(solver.memory.hitGrid).toBe(hitGridBytes(2 ** 18));
+        // Its counts are the world cache's two words at the probe storage's end.
+        const layout = splitRcLayout(resolveSplitRcSettings());
+        expect(solver.probes.storageLayout.surfaceLightCounts).toEqual({ start: probeStorageLayout(layout).words, words: SURFACE_LIGHT_COUNT_WORDS });
+        // Its passes bind the ray grid's constants, the rays and the lanes, and its own grid.
+        const lookup = device.bindGroups.filter((group) => group.label === 'Split RC hit grid look-up').at(-1)!;
+        const bound = (lookup.entries as GPUBindGroupEntry[]).map((entry) => (entry.resource as GPUBufferBinding).buffer);
+        expect(bound).toEqual([solver.rays.gridBuffer, solver.rays.buffers!.rays, solver.rays.buffers!.lanes, solver.hitGrid!.cells]);
+    });
+
+    it('makes one buffer more than the cascades\' own bounce, the grid, at the size its settings ask', async () => {
+        const run = async (settings: SplitRcOptions) => {
+            const prepared = await preparedTechnique({ fusedTrace: false, ...settings }, { current: null });
+            for (let frame = 0; frame < 3; frame++) prepared.runFrame();
+            return prepared.device.buffers;
+        };
+        const cascades = await run({});
+        const grid = await run({ bounceSource: 'hit-grid', hitGrid: { cells: 4096 } });
+        expect(grid.filter((label) => !cascades.includes(label))).toEqual(['Split RC hit grid']);
+        expect([...grid].sort()).toEqual([...cascades, 'Split RC hit grid'].sort());
+        const device = recordingDevice();
+        const solver = await SplitRadianceCascades.create(device, { secondBounce: true, bounceSource: 'hit-grid', hitGrid: { cells: 4096 } });
+        expect(solver.hitGrid!.cells.size).toBe(hitGridBytes(4096));
+        expect(solver.hitGrid!.settings.cells).toBe(4096);
+    });
+
+    it("changes nothing for any other source: the same buffers and the same shader texts with the hit grid's settings given as without", async () => {
+        const sources: SplitRcOptions[] = [
+            { secondBounce: false },
+            {},
+            { fusedTrace: false },
+            { bounceSource: 'world-cache' },
+            { bounceSource: 'network' },
+            { bounceSource: 'network', hitSamples: 4096 },
+            { bounceSource: 'hit-grid', secondBounce: false },
+        ];
+        for (const settings of sources) {
+            const run = async (extra: SplitRcOptions) => {
+                const lookup = { current: settings.bounceSource === 'world-cache' ? fakeLookup('cache') : null };
+                const prepared = await preparedTechnique({ ...settings, ...extra }, lookup);
+                for (let frame = 0; frame < 20; frame++) prepared.runFrame();
+                return { buffers: prepared.device.bufferShapes, shaders: prepared.device.shaders, kernels: prepared.recorded.kernels.map((kernel) => kernel.code) };
+            };
+            const without = await run({});
+            const withGridSettings = await run({ hitGrid: { cells: 1024, cellSize: 0.5, maxSamples: 16, maxAge: 30, screenSamples: 100 } });
+            expect(withGridSettings, JSON.stringify(settings)).toEqual(without);
+            expect(without.buffers.some((shape) => shape.startsWith('Split RC hit grid'))).toBe(false);
+            expect(without.shaders.some((code) => code.includes('hitGrid'))).toBe(false);
+        }
+    });
+
+    it('refuses the fused trace in the solver, says once that the technique overrules it, and checks its settings before anything is made', async () => {
+        await expect(SplitRadianceCascades.create(recordingDevice(), { secondBounce: true, bounceSource: 'hit-grid', fusedTrace: true })).rejects.toThrow(/separate passes only/);
+        const { technique, recorded } = await preparedTechnique({ bounceSource: 'hit-grid', fusedTrace: true }, { current: null });
+        expect(technique.tracePath).toBe('separate');
+        expect(recorded.warnings).toHaveLength(1);
+        expect(recorded.warnings[0]).toMatch(/fusedTrace: true is ignored/);
+        const device = recordingDevice();
+        await expect(SplitRadianceCascades.create(device, { secondBounce: true, bounceSource: 'hit-grid', hitGrid: { cells: 1000 } })).rejects.toThrow(RangeError);
+        expect(deviceRecords.get(device)!.buffers).toEqual([]);
+        // Ignored, and so not checked, with any other source.
+        await expect(SplitRadianceCascades.create(recordingDevice(), { secondBounce: true, hitGrid: { cells: 1000 } })).resolves.toBeDefined();
+    });
+
+    it('declares the grid in its largest binding when the grid is the largest buffer', () => {
+        const small = { maxProbes: 1024, secondBounce: true, bounceSource: 'hit-grid', hitGrid: { cells: 2 ** 22 } } as const;
+        expect(splitRcLargestBindingBytes(small)).toBe(hitGridBytes(2 ** 22));
+        expect(splitRcLargestBufferBytes(small)).toBe(hitGridBytes(2 ** 22));
+        expect(splitRcLargestBindingBytes({ ...small, bounceSource: 'cascades' })).toBeLessThan(hitGridBytes(2 ** 22));
     });
 });
