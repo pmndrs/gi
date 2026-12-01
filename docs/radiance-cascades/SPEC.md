@@ -59,6 +59,7 @@ All are optional. The defaults are the paper's (section 7), and Chandra's where 
 | `rayStride` | 1 | Pixels along each side of the block that traces one ray. The viewer's default is 4 (DECISIONS 2026-11-30) |
 | `secondBounce` | false | Whether light that bounced more than once is added. The platform technique (`SplitRcTechnique`) turns it on by default |
 | `changeKeptRays` | null | After a scene change, the rays' worth of old light a direction that looks towards the change keeps; null is no response. The platform technique's default is 1 (DECISIONS 2026-11-30) |
+| `lightStorage` | `'float32'` | How the merged light and the irradiance maps are stored. `'float16'` halves both (four 16-bit floats in the same buffers, no buffer or binding added): light above 65,504 is stored as 65,504, and light below about 6e-5 loses precision (pmndrs/gi#148, `light-storage.ts`). The history stays 32-bit |
 
 ## What the host provides
 
@@ -68,7 +69,7 @@ Inside the package, the solver asks of whatever traces its rays what [`transport
 
 ## Memory
 
-The history is the largest part: five floats for every direction of every probe. At the default settings it is 157 MiB, in one buffer: under the 256 MiB WebGPU lets a buffer be by default, over the 128 MiB a device binds at once unless it was created with a higher `maxStorageBufferBindingSize`. On such a device the passes bind the buffer as two ranges of 79 MiB (`binSumsRanges()`; DECISIONS 2026-11-30). That costs each pass that uses the history one binding, so the fused trace-and-deposit kernel needs 9 storage buffers a stage there (10 with the second bounce), and on a device with the default 8 the technique takes the separate passes. The values are the same either way. The merged light is 43 MiB and the irradiance maps 18 MiB. At the gallery's settings (4,096 probes) the solver holds 32 MiB in all. Reducing this is a phase 2 item.
+The history is the largest part: five floats for every direction of every probe. At the default settings it is 157 MiB, in one buffer: under the 256 MiB WebGPU lets a buffer be by default, over the 128 MiB a device binds at once unless it was created with a higher `maxStorageBufferBindingSize`. On such a device the passes bind the buffer as two ranges of 79 MiB (`binSumsRanges()`; DECISIONS 2026-11-30). That costs each pass that uses the history one binding, so the fused trace-and-deposit kernel needs 9 storage buffers a stage there (10 with the second bounce), and on a device with the default 8 the technique takes the separate passes. The values are the same either way. The merged light is 43 MiB and the irradiance maps 18 MiB, or 22 and 9 MiB with `lightStorage: 'float16'` (pmndrs/gi#148). At the gallery's settings (4,096 probes) the solver holds 32 MiB in all. Everything but the rays scales with `maxProbes`: at 8,192 the history is 39 MiB and the solver about 56 MiB, at 4,096 20 and 28 MiB. The history cannot be stored in 16 bits: a running sum that every ray adds to and every frame shrinks loses percents in 16-bit floats (`light-storage.test.ts`).
 
 ## The gallery
 
