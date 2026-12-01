@@ -26,7 +26,9 @@
  *    a temporal mean, a standard deviation, and the spread around its
  *    least-squares straight line over those frames (see `flicker`).
  * 3. GPU time: each pass's median over those 64 frames, as the stats box
- *    gets them, and their sum.
+ *    gets them, and their sum; beside them, the medians of the platform's
+ *    other timed passes in the same frames (`otherGpuMs`: with "Bounce from"
+ *    the radiance cache, the stacked cache's own passes).
  * 4. Probes alive per cascade after the run, and the technique's counters
  *    (the rays a frame at most among them).
  *
@@ -76,6 +78,8 @@ const SETTLED_TOLERANCE = 0.1;
 const FLICKER_FLOOR = 0.01;
 /** Bytes per texel of the irradiance texture (rgba16float). */
 const IRRADIANCE_TEXEL_BYTES = 8;
+/** What the platform's timer puts before Split RC's pass names (`splitRcPassTimes` reads the same). */
+const SPLIT_RC_PASS_PREFIX = 'split-rc/';
 /** How long the technique gets to start, per stride. */
 const START_TIMEOUT_MS = 600000;
 /** How long the technique gets, once started, to find the platform's mesh trees built and trace its first frame. */
@@ -439,6 +443,13 @@ try {
         const firstTexture = irradianceTexture();
         const temporal = new TemporalLuminance(firstTexture.width * firstTexture.height);
         const passSamples = new Map<string, number[]>();
+        // The platform's other timed passes: with "Bounce from" the radiance cache, the cache's own (pmndrs/gi#151).
+        const otherPassSamples = new Map<string, number[]>();
+        const addSample = (samples: Map<string, number[]>, name: string, ms: number): void => {
+            const list = samples.get(name) ?? [];
+            list.push(ms);
+            samples.set(name, list);
+        };
         let framesTimed = 0;
         for (let frame = 0; frame < FLICKER_FRAMES; frame++) {
             await drawFrames(core, 1);
@@ -446,10 +457,9 @@ try {
             const snapshot = technique.statsSnapshot();
             if (snapshot && snapshot.passes.size > 0) {
                 framesTimed++;
-                for (const [name, ms] of snapshot.passes) {
-                    const list = passSamples.get(name) ?? [];
-                    list.push(ms);
-                    passSamples.set(name, list);
+                for (const [name, ms] of snapshot.passes) addSample(passSamples, name, ms);
+                for (const pass of technique.giPlatform?.stats.passes ?? []) {
+                    if (pass.gpuMs !== undefined && pass.gpuMs >= 0 && !pass.name.startsWith(SPLIT_RC_PASS_PREFIX)) addSample(otherPassSamples, pass.name, pass.gpuMs);
                 }
             }
             const texture = irradianceTexture();
@@ -463,6 +473,12 @@ try {
         for (const [name, list] of passSamples) {
             passes[name] = round(median(list));
             totalMs += median(list);
+        }
+        const otherPasses: Record<string, number> = {};
+        let otherTotalMs = 0;
+        for (const [name, list] of otherPassSamples) {
+            otherPasses[name] = round(median(list));
+            otherTotalMs += median(list);
         }
 
         // 4. Probes and counters after the run.
@@ -505,6 +521,8 @@ try {
                   }
                 : null,
             gpuMs: { total: round(totalMs), passes, framesTimed },
+            // The same frames' other timed passes on Split RC's platform (the stacked radiance cache's, with its bounce from it), by name.
+            otherGpuMs: { total: round(otherTotalMs), passes: otherPasses },
             rays: counters['rays a frame at most'] ?? null,
             probesAlive: stats.cascades.map((cascade) => cascade.probes),
             probesUnassigned: stats.cascades.map((cascade) => cascade.unassigned),
