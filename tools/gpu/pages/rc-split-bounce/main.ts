@@ -241,7 +241,8 @@ function checkHitRays(what: string, rig: Rig, camera: Vec3, last: Left, rebuilt:
         const origin = [0, 1, 2].map((axis) => now.rays[ray + RAY_FLOAT.origin + axis]);
         const direction = [0, 1, 2].map((axis) => now.rays[ray + RAY_FLOAT.direction + axis]);
         wrong.expect(origin.every((value, axis) => closeTo(value, expected.origin[axis], 1e-5)), () => `${what}: lane ${lane} starts at [${origin}], expected [${expected.origin}]`);
-        wrong.expect(direction.every((value, axis) => closeTo(value, expected.direction[axis], 3e-5)), () => `${what}: lane ${lane} points along [${direction}], expected [${expected.direction}]`);
+        // 5e-5: Intel's D3D12 shaders are up to 3.1e-5 off in a component (DECISIONS 2026-12-01, #138).
+        wrong.expect(direction.every((value, axis) => closeTo(value, expected.direction[axis], 5e-5)), () => `${what}: lane ${lane} points along [${direction}], expected [${expected.direction}]`);
         wrong.expect(now.rays[ray + RAY_FLOAT.tMin] === 0 && reach === Math.fround(RAY_UNBOUNDED), () => `${what}: lane ${lane} reaches from ${now.rays[ray + RAY_FLOAT.tMin]} to ${reach}`);
 
         // The same, stated without the CPU version. The probe is two levels of detail coarser than

@@ -2,7 +2,7 @@
 
 ## Where we are (2026-11-30)
 
-**In short:** phase 1 is built and checked on the Mac. Phase 2 is under way: Split RC runs on the GI platform as a technique, has its own package, and is on main since [PR 123](https://github.com/pmndrs/gi/pull/123) merged on 2026-11-29; six more steps landed with [PR 137](https://github.com/pmndrs/gi/pull/137) on 2026-11-30. Phase 3 has two CPU studies and nothing on the GPU yet. Nothing from the rebuild has run on Windows.
+**In short:** phase 1 is built and checked on the Mac. Phase 2 is under way: Split RC runs on the GI platform as a technique, has its own package, and is on main since [PR 123](https://github.com/pmndrs/gi/pull/123) merged on 2026-11-29; six more steps landed with [PR 137](https://github.com/pmndrs/gi/pull/137) on 2026-11-30. Phase 3 has two CPU studies and nothing on the GPU yet. Phase 1 passed on Windows (RTX 3060 and Intel) on 2026-12-01 and is done; phase 2 has not run there.
 
 How we got here: the first native solver passed its five original phases, but the [audit](divergence.md) found it was not the paper's algorithm: a dense 0.5 m grid with three levels, with twelve of sixteen parts differing from the paper for no recorded reason. Dennis's call (DECISIONS 2026-11-27): rebuild it the paper's way first, then adapt it to our system, then improve on it. The rebuilt solver is in `packages/radiance-cascades/src/`, and the dense one was removed in step 1.9. Its code, its pages and the polished scenes' reflections are in the repository's history, last at commit `c1ce9b7`.
 
@@ -10,7 +10,7 @@ Three phases. A phase is done when its checks pass on a real GPU and the reviewe
 
 | Phase | Goal | Done when | Status (2026-11-30) |
 | --- | --- | --- | --- |
-| 1. The paper's structure (SRC.4) | Probes, cascades, directions, rays, merge and shading as the paper and Chandra have them. Memory and speed are recorded, not limited. | The native gallery looks like the Three.js arm at the same settings, and the analytic checks pass. | Built, all nine steps checked on the Mac. Targets confirmed by Dennis, 2026-11-30. Owed: a Windows run. |
+| 1. The paper's structure (SRC.4) | Probes, cascades, directions, rays, merge and shading as the paper and Chandra have them. Memory and speed are recorded, not limited. | The native gallery looks like the Three.js arm at the same settings, and the analytic checks pass. | Done 2026-12-01: all nine steps checked on the Mac, targets confirmed by Dennis 2026-11-30, every page passes on Windows (RTX 3060 and Intel, #138). |
 | 2. Fit our system (SRC.5) | Run on the GI platform like DDGI and the radiance cache. Handle moving and added geometry. Work within browser and device limits. | It runs in the viewer on the shared test scenes, and each change from phase 1 has a reason and a measurement in DECISIONS. | Under way. On the platform, in its own package, in the viewer on five scenes. On real scenes it takes 7 to 18 ms at the viewer's default against DDGI's 2 (SRC.5d). Moving geometry not started. |
 | 3. Better than the paper (SRC.6) | Experiments that improve quality or speed past the source. | Each experiment is kept or dropped on measured results. | Two CPU studies done. No experiment built on the GPU. |
 
@@ -43,7 +43,7 @@ One row for each piece of work. "Mac" means checked on the Apple M5 Pro's GPU. T
 
 | Phase | Work | Task | Status | Left to do |
 | --- | --- | --- | --- | --- |
-| 1 | Steps 1.1 to 1.9: layout, sparse probes, rays, deposit, merge, shading, gallery, second bounce, dense solver removed | SRC.4 | Built, Mac. Targets confirmed (Dennis, 2026-11-30) | Windows run. |
+| 1 | Steps 1.1 to 1.9: layout, sparse probes, rays, deposit, merge, shading, gallery, second bounce, dense solver removed | SRC.4 | Done 2026-12-01: Mac, and Windows on both adapters (#138) | Nothing. |
 | 2 | Split RC as a technique on the platform | SRC.5b | Built and reviewed, Mac | Windows run. |
 | 2 | In the viewer on the shared scenes | SRC.5d | In progress: selectable, runs on five scenes, pass times in the stats box, one ray per 4 × 4 pixels by default (7 to 18 ms on Sponza and Bistro) | The accuracy page, motion. |
 | 2 | Speed: the deposit's retries removed | SRC.5 | Done: 2.0 to 1.05 ms, bounce off (the port: 0.72) | Nothing. |
@@ -204,9 +204,9 @@ Written 2026-12-01 from two read-only surveys of the code. Nothing here is built
 - Cost to state plainly: the whole radiance cache runs (its rays, 0.5 to 1 GiB) to feed the bounce. This is an experiment on what a world-space store buys, not yet a configuration to ship.
 
 **The network (#152).**
-- `@pathtracer/mlp` runs as its own pass, never as a function inside ours, but the WGSL that reads each question and writes each answer is the caller's, with the caller's bind group. So the questions are read straight from the rays' records and the answers added straight to them: no question or answer buffer. The network's own buffers (weights and training state, well under 1 MiB at the compact size) are the only new ones.
+- `@pathtracer/mlp` runs as its own pass, never as a function inside ours, but the WGSL that reads each question and writes each answer is the caller's, with the caller's bind group. So the questions are read straight from the rays' records and the answers added straight to them: no question or answer buffer. The network's own buffers are the only new ones: 18 of them, about 17 MiB at half precision and 33 MiB at full, at the compact size with a training batch of 16,384. Nearly all of that is training scratch that grows with the batch; the weights are a few kilobytes. (Corrected 2026-12-01: this first said "well under 1 MiB", which counted the weights only.)
 - Loaded as an optional import, as the cache does: the package is in a private repository, so this can never be on by default in a public build.
-- Trained on what Split RC itself shows: for a sample of screen pixels, the surface's position, normal and colour, and the indirect light it reflects (colour times the shaded irradiance). The hits it is asked about are mostly off screen, so this bets on the network generalising, as the pathtracer's own cache does. Bounces come from the loop over frames, as today.
+- Trained on what Split RC itself shows: for a sample of screen pixels, the surface's position and normal, and the irradiance Split RC shaded there. At a hit the answer is multiplied by the hit's colour, which the ray's result already carries. (Changed 2026-12-01: the first design also fed the pixel's colour, but Split RC does not read the colour channel and asking for it is one more render target.) The hits it is asked about are mostly off screen, so this bets on the network generalising, as the pathtracer's own cache does. Bounces come from the loop over frames, as today.
 - Built after #151, on the same seam at `addBounceLight` and the same "no second trace" path.
 
 **Measured for each, against `'cascades'`:** the reflecting box (exact answer known), the accuracy page (#139), the rays and GPU time a frame, memory, misses, and the lag after a lamp step (`viewer-split-rc-response`).
