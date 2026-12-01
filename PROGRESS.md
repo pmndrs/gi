@@ -29,7 +29,7 @@ Verified (RTX 3060 Laptop, Chrome 157 headless, every run VALID: 50 C start, 0% 
 - **Merged statics:** Sponza 1.45 / 1.30 closest, 1.36 / 1.23 any; Bistro interior 1.32 / 1.09 closest, 1.27 / 1.53 any. The hot runs' story holds (#168 read 1.49 and 1.28 for surface rays).
 - **Quantized nodes:** half the node bytes; closest hits 3-9% slower (Sponza 0.97 / 0.91, Bistro interior 0.94 / 0.93), any hit 3-5% faster.
 - **Ray masks** and **the walk's finish:** within 1% of off everywhere.
-Rows: `bench/results/trace-levers.csv` (196 new, `timing_valid` 1). Lint, typecheck, `pnpm test` (151 files) pass.
+Rows: `bench/results/trace-levers.csv` (590 new, every run's `timing_valid` 1). Lint, typecheck, `pnpm test` (151 files) pass.
 Not verified: the Mac and Intel. `verify:packed` and `examples:build` not run (tools and a bench page only). DECISIONS not changed.
 
 ## 2026-12-01 · Short Windows timing runs (#110, #169, #15) · implementer (Fable 5.2)
