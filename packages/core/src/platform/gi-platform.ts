@@ -22,6 +22,7 @@
  * host makes a new platform on its new device.
  */
 
+import { GpuMeshRefit } from '@pmndrs/bvh';
 import { GINotReadyError } from './contract/errors.ts';
 import type { InstanceHandle, LightHandle, MaterialHandle, MeshHandle, TextureHandle } from './contract/handles.ts';
 import type { Aabb, Mat4 } from './contract/math.ts';
@@ -55,7 +56,6 @@ import { checkComputeLimits, checkLimitNeeds, mergeLimitNeeds } from './device-r
 import { PlatformHitShading } from './shade/hit-shading.ts';
 import { PlatformTextureStore } from './textures/texture-store.ts';
 import { GpuTimer } from './timing/gpu-timer.ts';
-import { DeformingTrees } from './trace/deforming-trees.ts';
 import { PlatformRayQueries, type MeshTreeOptions } from './trace/ray-queries.ts';
 import { UnitCostMeter, WorkBudget, type BudgetReport, type Calibration, type CalibrationMemory, type UnitCostModel } from './work-budget.ts';
 
@@ -173,7 +173,7 @@ export class GIPlatformImpl implements GIPlatform {
             textureStore: this.textures,
             warn: (message) => this.warnOnce(message),
             // Deforming meshes' trees are refit on the GPU, which needs subgroups; without them they stay in their rest pose.
-            posesTraced: DeformingTrees.isSupported(device),
+            posesTraced: GpuMeshRefit.isSupported(device),
         });
         this.scene = new GuardedScene(this.sceneCopy, () => this.checkUsable());
         this.rays = new PlatformRayQueries(ownDevice, this.sceneCopy, {
@@ -335,7 +335,7 @@ export class GIPlatformImpl implements GIPlatform {
         }
 
         // A deforming mesh's pose goes into the scene copy here, and the tracer refits its tree from it in
-        // the same encoder (trace/deforming-trees.ts): rays see each pose in the frame it is applied, and a
+        // the same encoder (`SceneTrees.setPose`, trace/ray-queries.ts): rays see each pose in the frame it is applied, and a
         // pose never waits for a tree build.
         const upload = this.sceneCopy.encode(encoder, this.timer ?? undefined);
         this.rays.update(encoder, upload, this.timer ?? undefined);

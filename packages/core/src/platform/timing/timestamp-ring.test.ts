@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TimestampRing } from './timestamp-ring';
+import { timestampsToPasses } from './timestamp-results';
+import { DROPPED_PASS, TimestampRing } from './timestamp-ring';
 
 describe('TimestampRing', () => {
     it('rejects sizes that cannot work', () => {
@@ -38,6 +39,26 @@ describe('TimestampRing', () => {
         expect(ring.addPass(slot, 'b')).toEqual({ beginIndex: 2, endIndex: 3 });
         expect(ring.addPass(slot, 'c')).toEqual({ beginIndex: 4, endIndex: 5 });
         expect(slot.passNames).toEqual(['a', 'b', 'c']);
+    });
+
+    it('takes back passes that were not recorded: the last ones free their queries, an earlier one is left out of the results', () => {
+        const ring = new TimestampRing(1, 4);
+        const slot = ring.acquire()!;
+        ring.addPass(slot, 'a');
+        ring.addPass(slot, 'top level');
+        ring.addPass(slot, 'mesh refit');
+        // The last one goes, and its queries are handed out again.
+        ring.dropPass(slot, 2);
+        expect(slot.passNames).toEqual(['a', 'top level']);
+        expect(ring.addPass(slot, 'b')).toEqual({ beginIndex: 4, endIndex: 5 });
+        // One with a pass after it keeps its place, named so the results skip it.
+        ring.dropPass(slot, 1);
+        expect(slot.passNames).toEqual(['a', DROPPED_PASS, 'b']);
+        expect(timestampsToPasses(slot.passNames, [1_000_000n, 2_000_000n, 0n, 0n, 3_000_000n, 5_000_000n]).map((pass) => pass.name)).toEqual(['a', 'b']);
+        // Dropping the last then frees the dropped one before it too.
+        ring.dropPass(slot, 2);
+        expect(slot.passNames).toEqual(['a']);
+        expect(ring.submit(slot)).toBe(2);
     });
 
     it('refuses passes beyond capacity and outside encoding', () => {
