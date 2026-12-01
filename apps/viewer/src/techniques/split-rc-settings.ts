@@ -12,6 +12,7 @@
 // The solver's defaults are not part of the published surface; read by path, as the radiance cache's compare toggles are.
 import { DEFAULT_SPLIT_RC_SETTINGS, MAX_LEVEL_SPAN_CELLS, MAX_LEVELS } from '../../../../packages/radiance-cascades/src/settings.ts';
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history.ts';
+import type { SplitRcBounceSource } from '../../../../packages/radiance-cascades/src/solver.ts';
 
 export interface SplitRcViewerSettings {
     /** Distance between first-cascade probes near the camera, in metres. */
@@ -26,6 +27,12 @@ export interface SplitRcViewerSettings {
     rayStride: number;
     /** Light that bounced more than once; doubles the rays traced. */
     secondBounce: boolean;
+    /**
+     * Where that light comes from (the solver's `bounceSource`, pmndrs/gi#151):
+     * Split RC's own cascades, or the radiance cache's hash grid, which the
+     * viewer then runs beside it. An experiment, off by default.
+     */
+    bounceSource: SplitRcBounceSource;
     /** Whether the history forgets old light where the scene changed (`changeKeptRays` in the solver's history); new, and off by default. */
     reactToChanges: boolean;
     /** With `reactToChanges`, the rays' worth of history a direction crossing a change keeps. */
@@ -56,6 +63,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     rayStride: 4,
     // On, as the technique's default is: scenes lit by emitters need it (DECISIONS 2026-11-28).
     secondBounce: true,
+    // The technique's own default: the hash grid is an experiment (docs/radiance-cascades/PLAN.md, "Another source for the bounce").
+    bounceSource: 'cascades',
     // Off until Dennis picks (DECISIONS 2026-11-30: a change to the history stays behind a setting that is off).
     // On, as the technique's default is (DECISIONS 2026-11-30).
     reactToChanges: true,
@@ -74,6 +83,8 @@ export const SPLIT_RC_PROBE_CHOICES = [4096, 8192, 16384, 32768, 65536, 131072] 
 export const SPLIT_RC_LEVEL_DISTANCE_CHOICES = [1, 2, 4, 8, 16] as const;
 export const SPLIT_RC_LEVEL_CHOICES = [4, 8, 12, 16] as const;
 export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4, 6, 8] as const;
+/** Where the second bounce can come from, as the link writes them (`splitsource`). */
+export const SPLIT_RC_BOUNCE_SOURCE_CHOICES: readonly SplitRcBounceSource[] = ['cascades', 'world-cache'];
 /** Rays' worth of history kept after a change: the values the design measures. */
 export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
 /**
@@ -93,6 +104,7 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.levels === b.levels &&
         a.rayStride === b.rayStride &&
         a.secondBounce === b.secondBounce &&
+        a.bounceSource === b.bounceSource &&
         a.reactToChanges === b.reactToChanges &&
         a.changeKeptRays === b.changeKeptRays &&
         a.decay === b.decay &&
@@ -115,7 +127,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -135,6 +147,8 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     const bounce = params.get('splitbounce');
     if (bounce === '1') settings.secondBounce = true;
     if (bounce === '0') settings.secondBounce = false;
+    const source = params.get('splitsource');
+    settings.bounceSource = SPLIT_RC_BOUNCE_SOURCE_CHOICES.find((choice) => choice === source) ?? settings.bounceSource;
     const changes = params.get('splitchanges');
     if (changes === '1') settings.reactToChanges = true;
     if (changes === '0') settings.reactToChanges = false;
@@ -156,6 +170,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.levels !== defaults.levels) params.set('splitlevels', String(settings.levels));
     if (settings.rayStride !== defaults.rayStride) params.set('splitstride', String(settings.rayStride));
     if (settings.secondBounce !== defaults.secondBounce) params.set('splitbounce', settings.secondBounce ? '1' : '0');
+    if (settings.bounceSource !== defaults.bounceSource) params.set('splitsource', settings.bounceSource);
     if (settings.reactToChanges !== defaults.reactToChanges) params.set('splitchanges', settings.reactToChanges ? '1' : '0');
     if (settings.changeKeptRays !== defaults.changeKeptRays) params.set('splitkept', String(settings.changeKeptRays));
     if (settings.decay !== defaults.decay) params.set('splitdecay', String(settings.decay));

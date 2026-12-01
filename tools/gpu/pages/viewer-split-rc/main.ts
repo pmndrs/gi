@@ -43,7 +43,10 @@
  * `cornell-box,two-room`; Sponza and Bistro need the downloads; one scene a
  * run when the pictures are returned). `VITE_SPLIT_RC_VIEWER_LINK` sets Split RC's settings the way
  * a viewer link does (`splitspacing=0.125&splitbounce=1`, see
- * techniques/split-rc-settings.ts).
+ * techniques/split-rc-settings.ts). With `splitsource=world-cache` each scan
+ * also records the hits the radiance cache knew and did not
+ * (`readStats().surfaceLight`), and a scan whose Split RC does not run that
+ * bounce fails.
  */
 
 import { reportGpuTest, summarizeAdapterInfo } from '../../client.ts';
@@ -267,7 +270,18 @@ try {
             }
             const irradiance = await scanIrradiance(core.device, irradianceTexture);
             const stats = await splitRc.readStats();
-            scans.push({ frame, deviceErrorsSoFar: core.gpuErrors.length - errorsBefore, irradiance, probes: stats.cascades.map((cascade) => ({ alive: cascade.probes, capacity: cascade.capacity, born: cascade.born, unassigned: cascade.unassigned })) });
+            scans.push({
+                frame,
+                deviceErrorsSoFar: core.gpuErrors.length - errorsBefore,
+                irradiance,
+                probes: stats.cascades.map((cascade) => ({ alive: cascade.probes, capacity: cascade.capacity, born: cascade.born, unassigned: cascade.unassigned })),
+                // With "Bounce from" the radiance cache (splitsource=world-cache): the hits the cache knew and did not.
+                bounceSource: splitRc.bounceSource,
+                surfaceLight: stats.surfaceLight,
+            });
+            if (SETTINGS.secondBounce && SETTINGS.bounceSource === 'world-cache' && (splitRc.bounceSource !== 'world-cache' || !stats.surfaceLight)) {
+                failures.push(`${sceneId} frame ${frame}: the link asks for the bounce from the radiance cache, and Split RC runs '${splitRc.bounceSource}'`);
+            }
             if (irradiance.nonFinite > 0 || irradiance.negative > 0) failures.push(`${sceneId} frame ${frame}: the irradiance has ${irradiance.nonFinite} values not finite and ${irradiance.negative} negative`);
             if (frame === SCAN_FRAMES[SCAN_FRAMES.length - 1] && !(irradiance.meanRgb > 0)) failures.push(`${sceneId} frame ${frame}: no irradiance anywhere`);
         }

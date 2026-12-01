@@ -64,6 +64,16 @@
  * technique (`ViewerCore.configureSplitRc`), as the radiance cache's restart
  * toggles do: its history starts over.
  *
+ * **Bounce from the radiance cache** (the setting "Bounce from", link
+ * `splitsource=world-cache`; pmndrs/gi#151, an experiment): a
+ * `RadianceCacheTechnique` with GI-1.2's hash grid runs on the same
+ * platform, named as Split RC's surface light source, and Split RC adds the
+ * cache's light at its rays' hits instead of tracing a second bounce. The
+ * cache is never the output: the platform's `encodeScreen` runs every
+ * attached technique's screen stage, the cache's before Split RC's, and the
+ * cache's need for the screen's motion reaches the screen inputs through
+ * `screenNeeds`. Its cost is the whole cache's (its rays and its memory).
+ *
  * Not yet: debug views.
  *
  * The stats box shows the GPU time of each pass from the platform's timer,
@@ -90,6 +100,8 @@ import {
     type ThreeGIJitter,
 } from '../ddgi/library';
 import { SplitRcTechnique, type SplitRcTechniqueSettings } from '../../../../packages/gi/src/radiance-cascades';
+// `@pmndrs/gi/radiance-cache`, read from source by path as radiance-cache-technique.ts does: only for "Bounce from" the hash grid.
+import { RadianceCacheTechnique } from '../../../../packages/gi/src/radiance-cache';
 import { splitRcPassTimes } from '../stats/split-rc-stats';
 import { applyViewLayers, LAYER_SPLIT_RC, type GiMode } from '../scene/layers';
 import { environmentFor } from './radiance-cache-technique';
@@ -136,6 +148,8 @@ export class SplitRcViewerTechnique implements GiTechnique {
     private upscale: UpscaleSettings | null = null;
     private platform: GIPlatform | null = null;
     private technique: SplitRcTechnique | null = null;
+    /** The radiance cache whose hash grid gives Split RC its bounce, with "Bounce from" set to it; null otherwise. */
+    private bounceCache: RadianceCacheTechnique | null = null;
     private threeGI: ThreeGI | null = null;
     private phase: Phase = 'preparing';
     private failure: string | null = null;
@@ -167,8 +181,17 @@ export class SplitRcViewerTechnique implements GiTechnique {
         if (problem) throw new Error(`these settings don't fit: ${problem}`);
         const platform = createGI(device, { gpuTiming: hasTimestamps, label: `viewer split rc ${loaded.manifest.id}` });
         this.platform = platform;
+        // The bounce from the radiance cache's hash grid (pmndrs/gi#151, an experiment): the cache runs
+        // beside Split RC on the same platform, attached first, and is named as its surface light source,
+        // which also has the platform run the cache's screen stage before Split RC's every frame
+        // (`encodeScreen` runs every attached technique, the output or not). Configured for the one
+        // world cache that offers a lookup: GI-1.2's hash grid with its multibounce (the cache's
+        // `worldCache: 'auto'` picks SHaRC with no DDGI under it, and SHaRC offers none).
+        const cache = this.settings.secondBounce && this.settings.bounceSource === 'world-cache' ? platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', useMultibounce: true })) : null;
+        this.bounceCache = cache;
         const technique = platform.addTechnique(new SplitRcTechnique(techniqueSettings(this.settings)));
         this.technique = technique;
+        if (cache) platform.setSurfaceLightSource(technique, cache);
         platform.setOutput(technique);
         // A GILimitError (the history needs a bigger storage binding than the device has) arrives here.
         const preparing = platform.prepare();
@@ -340,9 +363,11 @@ export class SplitRcViewerTechnique implements GiTechnique {
             case 'ready': {
                 const { spacing, rayStride, maxProbes, secondBounce } = this.settings;
                 const rays = rayStride === 1 ? 'one ray a pixel' : `one ray per ${rayStride} × ${rayStride} pixels`;
-                const bounce = secondBounce ? ', second bounce on' : '';
+                const bounce = secondBounce ? (this.technique?.bounceSource === 'world-cache' ? ", second bounce from the radiance cache's hash grid" : ', second bounce on') : '';
                 const memory = ((this.technique?.memoryBytes ?? 0) / 2 ** 20).toFixed(0);
-                return `Probes where the picture shows a surface, ${formatMetres(spacing)} apart near the camera, up to ${maxProbes.toLocaleString('en')} in the finest cascade; ${rays}${bounce}; ${memory} MiB${this.describeUpscale()}`;
+                // The cache runs whole to feed the bounce: its memory is part of what this costs.
+                const cacheMemory = this.bounceCache ? ` (and ${(this.bounceCache.memoryBytes / 2 ** 20).toFixed(0)} MiB for the radiance cache)` : '';
+                return `Probes where the picture shows a surface, ${formatMetres(spacing)} apart near the camera, up to ${maxProbes.toLocaleString('en')} in the finest cascade; ${rays}${bounce}; ${memory} MiB${cacheMemory}${this.describeUpscale()}`;
             }
         }
     }
@@ -371,6 +396,7 @@ export class SplitRcViewerTechnique implements GiTechnique {
             levels: this.settings.levels,
             ray_stride_px: this.settings.rayStride,
             second_bounce: this.settings.secondBounce ? 1 : 0,
+            bounce_source: this.technique?.bounceSource ?? this.settings.bounceSource,
             react_to_changes: this.settings.reactToChanges ? 1 : 0,
             change_kept_rays: this.settings.changeKeptRays,
             decay: this.settings.decay,
@@ -448,6 +474,7 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
         levels: settings.levels,
         rayStride: settings.rayStride,
         secondBounce: settings.secondBounce,
+        bounceSource: settings.bounceSource,
         // Null is the solver's "no response to changes".
         changeKeptRays: settings.reactToChanges ? settings.changeKeptRays : null,
         decay: settings.decay,
