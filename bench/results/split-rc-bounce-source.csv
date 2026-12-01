@@ -2123,3 +2123,410 @@ date,commit,device,browser,scene,metric,value
 2026-12-01,691f030c,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/sunlit furnace,151-hit-grid/furnace/gridHits/floor_light_over_exact,0.9653
 2026-12-01,691f030c,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/sunlit furnace,151-hit-grid/furnace/gridHits/ceiling_light_over_exact,0.9804
 2026-12-01,691f030c,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/glowing box,151-hit-grid/box/gridHits/hit_grid_bytes,10485776
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/cascades/before,3.029
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/cascades/settled,0.2783
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/cascades/still_to_go_frame_10,0.5299
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/cascades/still_to_go_frame_30,0.3125
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/cascades/still_to_go_frame_100,0.1198
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/cascades/frames_to_90pct,117
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/cascades/before,0.271
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/cascades/settled,3.024
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/cascades/still_to_go_frame_10,0.5289
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/cascades/still_to_go_frame_30,0.3109
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/cascades/still_to_go_frame_100,0.1184
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/cascades/frames_to_90pct,116
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/network-hits/before,3.107
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/network-hits/settled,0.3019
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/network-hits/still_to_go_frame_10,0.5473
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/network-hits/still_to_go_frame_30,0.3241
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/network-hits/still_to_go_frame_100,0.1049
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/network-hits/frames_to_90pct,104
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/network-hits/before,0.2928
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/network-hits/settled,3.089
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/network-hits/still_to_go_frame_10,0.4674
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/network-hits/still_to_go_frame_30,0.3093
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/network-hits/still_to_go_frame_100,0.1209
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/network-hits/frames_to_90pct,118
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits/before,3.095
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits/settled,0.2787
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits/still_to_go_frame_10,0.6897
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits/still_to_go_frame_30,0.5317
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits/still_to_go_frame_100,0.2525
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits/frames_to_90pct,185
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits/before,0.2921
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits/settled,3.119
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits/still_to_go_frame_10,0.6891
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits/still_to_go_frame_30,0.5334
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits/still_to_go_frame_100,0.2536
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits/frames_to_90pct,187
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits-cap-16/before,3.101
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits-cap-16/settled,0.3023
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits-cap-16/still_to_go_frame_10,0.6055
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits-cap-16/still_to_go_frame_30,0.3501
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits-cap-16/still_to_go_frame_100,0.074
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:0,151-hit-grid/light-change/hit-grid-hits-cap-16/frames_to_90pct,86
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits-cap-16/before,0.3008
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits-cap-16/settled,3.099
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits-cap-16/still_to_go_frame_10,0.6093
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits-cap-16/still_to_go_frame_30,0.3495
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits-cap-16/still_to_go_frame_100,0.0747
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/light-step:1,151-hit-grid/light-change/hit-grid-hits-cap-16/frames_to_90pct,86
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_30,0.03309
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_60,0.04349
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_120,0.04988
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_240,0.05195
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_360,0.05115
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_480,0.05197
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_600,0.05219
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/cascades/growth_frames_360_to_600,1.0203
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_30,0.03264
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_60,0.06208
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_120,0.06988
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_240,0.07061
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_360,0.07035
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_480,0.06959
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_600,0.06713
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/network-hits/growth_frames_360_to_600,0.9542
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_30,0.02844
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_60,0.03661
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_120,0.04525
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_240,0.0537
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_360,0.05703
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_480,0.06041
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_600,0.06067
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/hit-grid-hits/growth_frames_360_to_600,1.0638
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/cascades/mean_light_frame_30,0.04928
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/cascades/mean_light_frame_60,0.08891
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/cascades/mean_light_frame_120,0.166
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/cascades/mean_light_frame_240,0.31615
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/cascades/mean_light_frame_360,0.46053
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/cascades/mean_light_frame_480,0.60233
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/cascades/mean_light_frame_600,0.73968
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/cascades/growth_frames_360_to_600,1.6061
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/network-hits/mean_light_frame_30,0.04753
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/network-hits/mean_light_frame_60,0.15422
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/network-hits/mean_light_frame_120,0.34553
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/network-hits/mean_light_frame_240,0.6769
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/network-hits/mean_light_frame_360,1.01126
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/network-hits/mean_light_frame_480,1.33893
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/network-hits/mean_light_frame_600,1.66046
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/network-hits/growth_frames_360_to_600,1.642
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/hit-grid-hits/mean_light_frame_30,0.04003
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/hit-grid-hits/mean_light_frame_60,0.05618
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/hit-grid-hits/mean_light_frame_120,0.08412
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/hit-grid-hits/mean_light_frame_240,0.13298
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/hit-grid-hits/mean_light_frame_360,0.18247
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/hit-grid-hits/mean_light_frame_480,0.23301
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/hit-grid-hits/mean_light_frame_600,0.28229
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 1,151-hit-grid/energy/hit-grid-hits/growth_frames_360_to_600,1.547
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_30,0.61305
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_60,0.8274
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_120,0.96153
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_240,0.99779
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_360,1.00092
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_480,1.0016
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/cascades/mean_light_frame_600,1.00203
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/cascades/growth_frames_360_to_600,1.0011
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_30,0.42557
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_60,0.79164
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_120,0.95601
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_240,0.98787
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_360,1.0031
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_480,1.014
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/network-hits/mean_light_frame_600,1.02002
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/network-hits/growth_frames_360_to_600,1.0169
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_30,0.4461
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_60,0.57007
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_120,0.7218
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_240,0.87646
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_360,0.94407
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_480,0.97522
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/hit-grid-hits/mean_light_frame_600,0.98959
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/hit-grid-hits/growth_frames_360_to_600,1.0482
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/patch, albedo 0.9,151-hit-grid/energy/reference/power_balance_area_average,0.0597
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-energy/glowing room, albedo 0.9,151-hit-grid/energy/reference/exact,1.0029
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/dark-room-cell-0.125-cap-64-warm-2048/bias,-0.0609
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/dark-room-cell-0.125-cap-64-warm-2048/live_cells,7410
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/dark-room-cell-0.125-cap-64-warm-2048/below_cap_share,0.1188
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/dark-room-cell-0.125-cap-64-warm-2048/held_samples_p10,43
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/dark-room-cell-0.125-cap-64-warm-2048/frames_since_sample_p90,26
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/dark-room-cell-0.125-cap-8-warm-2048/bias,-0.0245
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/dark-room-cell-0.125-cap-8-warm-2048/live_cells,7411
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/dark-room-cell-0.125-cap-8-warm-2048/below_cap_share,0.0447
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/dark-room-cell-0.125-cap-8-warm-2048/held_samples_p10,8
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/dark-room-cell-0.125-cap-8-warm-2048/frames_since_sample_p90,26
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/bias,-0.0439
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/live_cells,7528
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/below_cap_share,0.1812
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/held_samples_p10,14
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/frames_since_sample_p90,24
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/bias,-0.0381
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/live_cells,7535
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/below_cap_share,0.1814
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/held_samples_p10,22
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/frames_since_sample_p90,18
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/bias,-0.1413
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/live_cells,7417
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/below_cap_share,0.2001
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/held_samples_p10,12
+2026-12-01,2d8e235b,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.125-cap-64/frames_since_sample_p90,27
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/bias,-0.0232
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/live_cells,7540
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/below_cap_share,0.0538
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/held_samples_p10,8
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/frames_since_sample_p90,25
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/bias,-0.0133
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/live_cells,7535
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/below_cap_share,0.0215
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/held_samples_p10,8
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/frames_since_sample_p90,17
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/bias,-0.0691
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/live_cells,7427
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/below_cap_share,0.0654
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/held_samples_p10,8
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.125-cap-8/frames_since_sample_p90,29
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/bias,-0.0188
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/live_cells,2060
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/below_cap_share,0.1393
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/held_samples_p10,34
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/frames_since_sample_p90,11
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/bias,-0.0122
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/live_cells,2025
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/below_cap_share,0.079
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/held_samples_p10,64
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/frames_since_sample_p90,6
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/bias,-0.0482
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/live_cells,2058
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/below_cap_share,0.1467
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/held_samples_p10,32
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.25-cap-64/frames_since_sample_p90,12
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/bias,-0.0179
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/live_cells,2059
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/below_cap_share,0.0287
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/held_samples_p10,8
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/frames_since_sample_p90,11
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/bias,-0.0069
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/live_cells,2020
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/below_cap_share,0.0094
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/held_samples_p10,8
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/frames_since_sample_p90,6
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/bias,-0.0144
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/live_cells,2052
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/below_cap_share,0.0268
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/held_samples_p10,8
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.25-cap-8/frames_since_sample_p90,11
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/bias,-0.014
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/live_cells,576
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/below_cap_share,0.0642
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/held_samples_p10,64
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/frames_since_sample_p90,3
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/bias,-0.0143
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/live_cells,566
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/below_cap_share,0.0212
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/held_samples_p10,64
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/frames_since_sample_p90,2
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/bias,-0.0084
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/live_cells,567
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/below_cap_share,0.0547
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/held_samples_p10,64
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.5-cap-64/frames_since_sample_p90,4
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/bias,-0.0142
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/live_cells,577
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/below_cap_share,0.0035
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/held_samples_p10,8
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/frames_since_sample_p90,4
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/bias,-0.0077
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/live_cells,566
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/below_cap_share,0
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/held_samples_p10,8
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/frames_since_sample_p90,2
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/bias,-0.0011
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/live_cells,567
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/below_cap_share,0.0053
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/held_samples_p10,8
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/cell-cause/two-room-cell-0.5-cap-8/frames_since_sample_p90,3
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,cornell-box-point/front,151-hit-grid/accuracy/hit-grid-hits-after-fixes/bias,-0.0008
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,cornell-box-point/front,151-hit-grid/accuracy/hit-grid-hits-after-fixes/meanError8,0.1012
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,cornell-box-point/front,151-hit-grid/accuracy/hit-grid-hits-after-fixes/missed_share,0
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,cornell-box/front,151-hit-grid/accuracy/hit-grid-hits-after-fixes/bias,-0.0914
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,cornell-box/front,151-hit-grid/accuracy/hit-grid-hits-after-fixes/meanError8,0.2291
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,cornell-box/front,151-hit-grid/accuracy/hit-grid-hits-after-fixes/missed_share,0
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/accuracy/hit-grid-hits-after-fixes/bias,-0.0242
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/accuracy/hit-grid-hits-after-fixes/meanError8,0.0319
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/accuracy/hit-grid-hits-after-fixes/missed_share,0
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/accuracy/hit-grid-hits-after-fixes/bias,-0.0171
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/accuracy/hit-grid-hits-after-fixes/meanError8,0.0299
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/accuracy/hit-grid-hits-after-fixes/missed_share,0
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/accuracy/hit-grid-hits-after-fixes/bias,-0.0631
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/accuracy/hit-grid-hits-after-fixes/meanError8,0.073
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/accuracy/hit-grid-hits-after-fixes/missed_share,0
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza/colonnade-from-the-floor,151-hit-grid/accuracy/hit-grid-hits-after-fixes/bias,-0.0478
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza/colonnade-from-the-floor,151-hit-grid/accuracy/hit-grid-hits-after-fixes/meanError8,0.0846
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza/colonnade-from-the-floor,151-hit-grid/accuracy/hit-grid-hits-after-fixes/missed_share,0.0032
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza/upper-gallery,151-hit-grid/accuracy/hit-grid-hits-after-fixes/bias,0.0265
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza/upper-gallery,151-hit-grid/accuracy/hit-grid-hits-after-fixes/meanError8,0.0941
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza/upper-gallery,151-hit-grid/accuracy/hit-grid-hits-after-fixes/missed_share,0.0029
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-interior/dining-room,151-hit-grid/accuracy/hit-grid-hits-after-fixes/bias,0.0221
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-interior/dining-room,151-hit-grid/accuracy/hit-grid-hits-after-fixes/meanError8,0.1175
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-interior/dining-room,151-hit-grid/accuracy/hit-grid-hits-after-fixes/missed_share,0.001
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,cornell-box-point/front,151-hit-grid/accuracy/network-hits-after-fixes/bias,-0.0209
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,cornell-box-point/front,151-hit-grid/accuracy/network-hits-after-fixes/meanError8,0.1118
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,cornell-box/front,151-hit-grid/accuracy/network-hits-after-fixes/bias,-0.1229
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,cornell-box/front,151-hit-grid/accuracy/network-hits-after-fixes/meanError8,0.2464
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/accuracy/network-hits-after-fixes/bias,-0.0298
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/lit-room,151-hit-grid/accuracy/network-hits-after-fixes/meanError8,0.0477
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/accuracy/network-hits-after-fixes/bias,-0.0005
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/through-the-doorway,151-hit-grid/accuracy/network-hits-after-fixes/meanError8,0.0279
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/accuracy/network-hits-after-fixes/bias,-0.0867
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room/dark-room-leak-view,151-hit-grid/accuracy/network-hits-after-fixes/meanError8,0.0952
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza/colonnade-from-the-floor,151-hit-grid/accuracy/network-hits-after-fixes/bias,-0.0435
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza/colonnade-from-the-floor,151-hit-grid/accuracy/network-hits-after-fixes/meanError8,0.0829
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza/upper-gallery,151-hit-grid/accuracy/network-hits-after-fixes/bias,0.0282
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza/upper-gallery,151-hit-grid/accuracy/network-hits-after-fixes/meanError8,0.0961
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-interior/dining-room,151-hit-grid/accuracy/network-hits-after-fixes/bias,0.0239
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-interior/dining-room,151-hit-grid/accuracy/network-hits-after-fixes/meanError8,0.1129
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-cap-16/run25077/merge_ms,0.399
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-cap-16/run25077/shading_ms,0.534
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-cap-16/run25077/history_ms,0.497
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-cap-16/run25077/split_rc_gpu_ms,2.589
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-cap-16/run25077/flicker_detrended_per_pixel,0.00213
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-hits/run21827/merge_ms,0.435
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-hits/run21827/shading_ms,0.539
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-hits/run21827/history_ms,0.506
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-hits/run21827/split_rc_gpu_ms,2.727
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-hits/run21827/flicker_detrended_per_pixel,0.00169
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-hits/run27013/merge_ms,0.393
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-hits/run27013/shading_ms,0.534
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-hits/run27013/history_ms,0.537
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-hits/run27013/split_rc_gpu_ms,2.655
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-hits/run27013/flicker_detrended_per_pixel,0.00171
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-no-hits/run8137/merge_ms,0.413
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-no-hits/run8137/shading_ms,0.535
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-no-hits/run8137/history_ms,0.531
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-no-hits/run8137/split_rc_gpu_ms,2.672
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/grid-no-hits/run8137/flicker_detrended_per_pixel,0.00231
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/network-hits/run20029/merge_ms,0.386
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/network-hits/run20029/shading_ms,0.532
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/network-hits/run20029/history_ms,0.485
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/network-hits/run20029/split_rc_gpu_ms,4.018
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/merge-shading-check/network-hits/run20029/flicker_detrended_per_pixel,0.0013
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms,2.733
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/positions,0.041
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/probes,0.226
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/history,0.436
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/rays,0.226
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/trace-deposit,0.903
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/merge,0.402
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/shading,0.498
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/flicker/cascades/round4/detrended_per_pixel,0.00133
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms,2.987
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/positions,0.034
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/probes,0.159
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/history,0.339
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/rays,0.178
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/trace,0.291
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/bounce-light,0.405
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/deposit,0.12
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/merge,0.302
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/shading,0.394
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/network-train,0.763
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/flicker/network-hits/round4/detrended_per_pixel,0.00134
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms,2.702
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/positions,0.046
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/probes,0.218
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/history,0.532
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/rays,0.232
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/trace,0.425
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/bounce-light,0.03
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/deposit,0.175
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/merge,0.406
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/shading,0.535
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/hit-grid-fill,0.032
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/hit-grid-resolve,0.071
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,two-room,151-hit-grid/flicker/hit-grid-hits/round4/detrended_per_pixel,0.00158
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms,6.837
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/positions,0.024
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/probes,0.171
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/history,0.63
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/rays,0.187
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/trace-deposit,4.695
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/merge,0.673
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/cascades/round4/split_rc_gpu_ms/shading,0.458
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/flicker/cascades/round4/detrended_per_pixel,0.01014
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms,4.93
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/positions,0.024
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/probes,0.13
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/history,0.463
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/rays,0.173
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/trace,2.276
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/bounce-light,0.275
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/deposit,0.149
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/merge,0.502
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/shading,0.386
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/network-hits/round4/split_rc_gpu_ms/network-train,0.553
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/flicker/network-hits/round4/detrended_per_pixel,0.01002
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms,4.222
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/positions,0.024
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/probes,0.13
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/history,0.466
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/rays,0.172
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/trace,2.287
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/bounce-light,0.03
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/deposit,0.15
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/merge,0.501
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/shading,0.385
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/hit-grid-fill,0.027
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/timing/hit-grid-hits/round4/split_rc_gpu_ms/hit-grid-resolve,0.049
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,sponza,151-hit-grid/flicker/hit-grid-hits/round4/detrended_per_pixel,0.01045
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@7.9s,151-hit-grid/motion/cascades/mean_error,-0.0007
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@7.9s,151-hit-grid/motion/cascades/pixel_error,0.0419
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@7.9s,151-hit-grid/motion/cascades/newly_shown,0.0001
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@15.8s,151-hit-grid/motion/cascades/mean_error,0.0014
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@15.8s,151-hit-grid/motion/cascades/pixel_error,0.0573
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@15.8s,151-hit-grid/motion/cascades/newly_shown,0.0004
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@23.6s,151-hit-grid/motion/cascades/mean_error,0.0083
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@23.6s,151-hit-grid/motion/cascades/pixel_error,0.0295
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@23.6s,151-hit-grid/motion/cascades/newly_shown,0
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@31.5s,151-hit-grid/motion/cascades/mean_error,0.008
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@31.5s,151-hit-grid/motion/cascades/pixel_error,0.0335
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@31.5s,151-hit-grid/motion/cascades/newly_shown,0.0003
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through,151-hit-grid/motion/cascades/split_rc_gpu_ms,10.516
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@7.9s,151-hit-grid/motion/network-hits/mean_error,0.0185
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@7.9s,151-hit-grid/motion/network-hits/pixel_error,0.0448
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@7.9s,151-hit-grid/motion/network-hits/newly_shown,0.0001
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@15.8s,151-hit-grid/motion/network-hits/mean_error,0.0063
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@15.8s,151-hit-grid/motion/network-hits/pixel_error,0.0569
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@15.8s,151-hit-grid/motion/network-hits/newly_shown,0.0004
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@23.6s,151-hit-grid/motion/network-hits/mean_error,0.0101
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@23.6s,151-hit-grid/motion/network-hits/pixel_error,0.0297
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@23.6s,151-hit-grid/motion/network-hits/newly_shown,0
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@31.5s,151-hit-grid/motion/network-hits/mean_error,0.0049
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@31.5s,151-hit-grid/motion/network-hits/pixel_error,0.033
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@31.5s,151-hit-grid/motion/network-hits/newly_shown,0.0003
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through,151-hit-grid/motion/network-hits/split_rc_gpu_ms,7.018
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@7.9s,151-hit-grid/motion/hit-grid-hits/mean_error,0.0092
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@7.9s,151-hit-grid/motion/hit-grid-hits/pixel_error,0.0402
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@7.9s,151-hit-grid/motion/hit-grid-hits/newly_shown,0.0001
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@15.8s,151-hit-grid/motion/hit-grid-hits/mean_error,-0.0042
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@15.8s,151-hit-grid/motion/hit-grid-hits/pixel_error,0.0586
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@15.8s,151-hit-grid/motion/hit-grid-hits/newly_shown,0.0004
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@23.6s,151-hit-grid/motion/hit-grid-hits/mean_error,0.0054
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@23.6s,151-hit-grid/motion/hit-grid-hits/pixel_error,0.028
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@23.6s,151-hit-grid/motion/hit-grid-hits/newly_shown,0
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@31.5s,151-hit-grid/motion/hit-grid-hits/mean_error,0.0023
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@31.5s,151-hit-grid/motion/hit-grid-hits/pixel_error,0.0327
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through@31.5s,151-hit-grid/motion/hit-grid-hits/newly_shown,0.0003
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,bistro-exterior/fly-through,151-hit-grid/motion/hit-grid-hits/split_rc_gpu_ms,6.253
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/glowing panel,151-hit-grid/panel/gridHits/targets_over_exact,0.9917
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/glowing panel,151-hit-grid/panel/gridHits/uniform_hemisphere_would_give,0.6557
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/glowing panel,151-hit-grid/panel/gridHits/cell_read_error,0.1203
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/glowing panel,151-hit-grid/panel/gridHits/cell_read_over_exact,0.971
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/glowing panel,151-hit-grid/panel/fullTable/targets_over_exact,0.9908
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/glowing panel,151-hit-grid/panel/fullTable/uniform_hemisphere_would_give,0.6547
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/glowing panel,151-hit-grid/panel/fullTable/cell_read_error,0.1211
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/glowing panel,151-hit-grid/panel/fullTable/cell_read_over_exact,0.9385
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-hit-grid/glowing box,151-hit-grid/box/gridHits/light_over_exact_after_fixes,0.9992
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-network/glowing box,151-hit-grid/network-tail/box/targets_over_exact,0.9863
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-network/sunlit furnace,151-hit-grid/network-tail/furnace/targets_over_exact,0.9841
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-network/glowing box,151-hit-grid/network-tail/box/unseen_faces_error,0.0503
+2026-12-01,40cd4d50,Apple M5 Pro,Chrome 158.0.8127.88 headless,rc-split-bounce-network/glowing box,151-hit-grid/network-tail/box/light_over_exact,0.9818
