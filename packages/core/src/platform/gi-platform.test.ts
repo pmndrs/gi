@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GILimitError, GINotReadyError } from './contract/errors.ts';
 import type { FrameCamera, FrameInput } from './contract/frame.ts';
+import type { SurfaceLightLookup } from './contract/surface-light.ts';
 import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueScreenFrame } from './contract/technique.ts';
 import type { WgslModule } from './contract/wgsl.ts';
 import { DEFAULT_UNITS_PER_FRAME, GIPlatformImpl } from './gi-platform.ts';
@@ -156,6 +157,29 @@ class RecordingTechnique implements GITechnique {
     resetHistory(): void {}
     dispose(): void {
         this.disposed = true;
+    }
+}
+
+/** A technique offering a surface light lookup (pmndrs/gi#151): a new one at each prepare, or null when `offers` is off. */
+class SurfaceLightProvider extends RecordingTechnique {
+    surfaceLight: SurfaceLightLookup | null = null;
+    offers = true;
+    override async prepare(): Promise<void> {
+        await super.prepare();
+        this.log.push(`prepare ${this.id}`);
+        this.surfaceLight = this.offers
+            ? { code: (group) => `// lookup in group ${group}`, entries: [], createBindGroup: () => ({}) as GPUBindGroup, limits: {} }
+            : null;
+    }
+}
+
+/** A technique reading a surface light lookup: records what its context gave it in `prepare`. */
+class SurfaceLightConsumer extends RecordingTechnique {
+    lookupAtPrepare: SurfaceLightLookup | null | undefined = undefined;
+    override async prepare(): Promise<void> {
+        await super.prepare();
+        this.log.push(`prepare ${this.id}`);
+        this.lookupAtPrepare = this.context?.surfaceLight;
     }
 }
 
@@ -657,6 +681,59 @@ describe('the platform object', () => {
         expect(below.disposed).toBe(true);
         platform.dispose();
         expect(top.disposed).toBe(true);
+    });
+
+    it('prepares and encodes a surface light source first, and hands its lookup to the technique stacked on it (pmndrs/gi#151)', async () => {
+        const gpu = createPlatformGpu();
+        const platform = new GIPlatformImpl(gpu.device);
+        const log: string[] = [];
+        // Attached before its source, so only the stacking puts the source first.
+        const consumer = platform.addTechnique(new SurfaceLightConsumer('cascades', log));
+        const provider = platform.addTechnique(new SurfaceLightProvider('cache', log));
+        const plain = platform.addTechnique(new RecordingTechnique('ddgi', log));
+        platform.setOutput(consumer);
+
+        // Null with no source named, and with a source that never offers a lookup.
+        expect(consumer.context?.surfaceLight).toBeNull();
+        platform.setSurfaceLightSource(consumer, plain);
+        expect(consumer.context?.surfaceLight).toBeNull();
+        platform.setSurfaceLightSource(consumer, provider);
+        // The provider offers none before its prepare.
+        expect(consumer.context?.surfaceLight).toBeNull();
+
+        // Loops through either kind of stacking are refused.
+        expect(() => platform.setSurfaceLightSource(provider, consumer)).toThrow(/loop/);
+        expect(() => platform.setFallback(provider, consumer)).toThrow(/loop/);
+        expect(() => platform.setSurfaceLightSource(consumer, consumer)).toThrow(/loop/);
+        expect(() => platform.setSurfaceLightSource(consumer, new RecordingTechnique('stray', log))).toThrow(/not attached/);
+
+        await platform.prepare();
+        expect(log).toEqual(['prepare cache', 'prepare cascades']);
+        // The consumer, prepared after the provider, saw the lookup that prepare made.
+        expect(consumer.lookupAtPrepare).toBe(provider.surfaceLight);
+        expect(consumer.lookupAtPrepare).not.toBeNull();
+
+        log.length = 0;
+        encodeFrame(gpu, platform);
+        expect(log.indexOf('cache')).toBeLessThan(log.indexOf('cascades'));
+
+        // A second prepare gives a new lookup, which the consumer sees in its own.
+        const first = provider.surfaceLight;
+        await platform.prepare();
+        expect(provider.surfaceLight).not.toBe(first);
+        expect(consumer.lookupAtPrepare).toBe(provider.surfaceLight);
+
+        // A provider that can't answer in its configuration offers null, and the consumer sees null.
+        provider.offers = false;
+        await platform.prepare();
+        expect(consumer.context?.surfaceLight).toBeNull();
+        expect(consumer.lookupAtPrepare).toBeNull();
+
+        expect(() => platform.removeTechnique(provider)).toThrow(/surface light source/);
+        platform.setSurfaceLightSource(consumer, undefined);
+        expect(consumer.context?.surfaceLight).toBeNull();
+        platform.removeTechnique(provider);
+        platform.dispose();
     });
 
     it("counts hit shading's sky in the scene copy and the total", async () => {

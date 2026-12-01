@@ -15,6 +15,7 @@ import type { SceneChanges, SceneCopy } from './scene-copy';
 import type { BounceSource, HitShading } from './shade';
 import type { ShadingModule } from './shading-module';
 import type { DebugView } from './stats';
+import type { SurfaceLightLookup } from './surface-light';
 import type { GpuTimerScope } from './timing';
 import type { RequiredLimits } from './platform';
 import type { KernelBuilder } from './wgsl';
@@ -87,6 +88,15 @@ export interface TechniqueContext {
     readonly compute: GpuComputeUtilities;
     /** Another technique's output, when the host stacked one under this one. */
     readonly fallback: BounceSource | undefined;
+    /**
+     * The surface light lookup of the technique the host named as this one's
+     * surface light source (`GIPlatform.setSurfaceLightSource`), or null:
+     * none named, or the one named offers none (`GITechnique.surfaceLight`
+     * absent or null; the radiance cache without `useMultibounce`, say).
+     * Read when used: it changes when the host names another source or the
+     * source is prepared again (see {@link SurfaceLightLookup}).
+     */
+    readonly surfaceLight: SurfaceLightLookup | null;
     /** Timestamps for this technique's passes; does nothing without `timestamp-query`. */
     readonly timer: GpuTimerScope;
     /** Warnings meant for the developer (shown once per message). */
@@ -164,6 +174,14 @@ export interface GITechnique<Settings extends object = object> {
 
     /** The technique's output for renderers and for other techniques' bounces. */
     readonly shading: ShadingModule;
+    /**
+     * Optional: the technique's surface light lookup, for a technique the
+     * host stacks on it with `GIPlatform.setSurfaceLightSource` (pmndrs/gi#151;
+     * the radiance cache's hash grid). Null before `prepare`, and whenever
+     * the technique can't answer in its current configuration: never a lookup
+     * that always says weight 0. Absent means the technique never offers one.
+     */
+    readonly surfaceLight?: SurfaceLightLookup | null;
     readonly debugViews: readonly DebugView[];
     /** Counters for the latest frame, plain-language names. */
     readonly counters: Readonly<Record<string, number>>;

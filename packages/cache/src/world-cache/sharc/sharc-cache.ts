@@ -244,6 +244,16 @@ export class SharcCache implements WorldCache {
         };
     }
 
+    /**
+     * No surface light lookup (pmndrs/gi#151): a SHaRC cell holds one
+     * resolved value, the light its update paths carried back (the vertex's
+     * light sample plus what its bounces brought), with no indirect half kept
+     * apart. A consumer that lights its hits directly itself would count the
+     * direct light twice reading it, and nothing here can take it out, so
+     * SHaRC offers none rather than a lookup that answers wrongly.
+     */
+    readonly surfaceLight = null;
+
     readonly lookup: WorldCacheLookup = {
         code: (group: number) => sharcLookupFunctionWgsl(group, this.require().compile),
         entries: SHARC_LOOKUP_GROUP_ENTRIES,
