@@ -140,6 +140,10 @@ The lamp-gallery rail benchmark compares primary ray strides at fixed probe spac
 
 The `initial` rows use 5 cm spacing and six orientation groups. The `tuned` rows use 10 cm spacing and share orientations. Paths ending in `cooled` have one clock verdict per pair. The tuned 960 × 540 cooled rows are the default demo comparison on this branch.
 
+## split-rc-bounce-source.csv
+
+pmndrs/gi#151 (2026-12-01, Apple M5 Pro): Split RC's second bounce from its own cascades against the radiance cache's hash grid, in the viewer's code. Arms: `cascades` (the default), `world-cache` (`splitsource=world-cache`, the grid's two bounces), `world-cache-feedback` (the same with the cache's `cacheFeedback` on), and on the emissive check `bounce-off` (`splitbounce=0`). `151/accuracy/<arm>/*` and `151/emissive-check/<arm>/*` come from `viewer-split-rc-accuracy` (512 warm frames, 64 measured, 256 paths, `scene` is `<scene>/<view>`): `bias`, `meanError8`, `p95Error8` against the 12-ray path tracer (fractions), `bias_vs_reference_<n>_rays` against the same paths cut at n rays, `cache_missed_share` the share of Split RC's hits the grid knew nothing for (8 frames). `151/<set>/reference/mean_irradiance_<n>_rays` is the reference's mean at each cut. `151/timing/<arm>/round<k>/*` come from `viewer-split-rc-budget` (stride 4, the scene's first bookmark, medians over 64 frames), the arms run alternately, round by round: `split_rc_gpu_ms` Split RC's passes, `other_gpu_ms` the stacked radiance cache's (0 for `cascades`).
+
 ## surface-rays-m5.csv and surface-rays.csv
 
 From P6.6 (2026-11-26; the Mac track's RC5.4, re-measured at main): why rays leaving surfaces trace slower than rays from points in the air, from the `trace-bench-surface-<scene>` pages, converted by `tools/gpu/pages/trace-bench/surface-to-csv.ts`. Apple rows go to `surface-rays-m5.csv`, each with a `note` saying a Mac's timing is a hint; other GPUs' rows go to `surface-rays.csv`. Standard columns plus `note`.
