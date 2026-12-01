@@ -22,6 +22,13 @@ Rules:
 
 ---
 
+## 2026-12-01 · #99 (step E, with #53): the trace levers, measured on the RTX · step E implementer (Opus 5.5)
+Did: worktree `gi-sib-e`, branch `sibling-e-levers` from main 76074db8 (no PR). `TraceLevers` (`trace/wgsl.ts`) on `GIPlatformImplOptions.traceLevers`, both off: `quantizedNodes` (trees and walk) and `rayMasks`; the walk's text and trees are unchanged with both off (`wgsl.test`, `mesh-trees.test`). `VITE_GI_TRACE_LEVERS` for `trace-oracle`/`tlas-oracle`; new page `trace-levers` (interleaved A/B, 8 rounds, package counted walk) and `levers-to-csv.ts`. Merged statics and `hitNormal` not wired (bvh 0.1.2 gaps; `mesh-trees.test` pins the merge refusal and no un-merge); measured bench only. DECISIONS 2026-12-01, plan §5 (register there: no platform register exists), NOTES, TASKS, bench README.
+Verified (RTX 3060 Laptop, Chrome 157 headless, bench lock each run, no cool wait for correctness): with quantized nodes `trace-oracle` PASS 85 s and `tlas-oracle` PASS 109 s; with ray masks 88 s and 104 s; 0 mismatches, 0 slipped. lint, typecheck, `pnpm test` (150 files, 2,182 pass, 1 skipped).
+Numbers (`bench/results/trace-levers.csv`; all INVALID timing, hot shared GPU, even from a 59 C start): quantized nodes halve node bytes, closest hits 0.89-0.93 on Bistro interior and Sponza air, any hit 1.02-1.17; masks 0.97-1.01, same steps; merged statics (package direct) 1.17-1.54, surface steps −31% / −24%; skipping the walk's finish 1.00. Detail: DECISIONS 2026-12-01.
+Not verified: any VALID timing; the M5 Pro (owed, it decides) and Intel; deforming meshes or `three-*` pages with a lever on; the full `test:gpu` and radiance-cache pages (not run, by rule).
+Next: the Mac agent runs `trace-levers` and both oracles with each lever; upstream asks for bvh (static marks through an `instanceSource`, un-merge on a move, merge after the first update; a trace-module `hitNormal`, low priority); Dennis picks defaults.
+
 ## 2026-12-01 · #98 (step D): on the published bvh 0.1.2, PR opened · siblings agent (Fable 5.2)
 Did: `@pmndrs/bvh` 0.1.2 is on npm (bvh PRs 11, 12 and 14). Pinned it in the root, `core`, `gi` and `radiance-cascades` manifests; the local tarball override is gone (it was never committed). Merged main 881f0242 (110 commits, no conflicts). No source change.
 Verified (RTX 3060 Laptop, headless Chrome, bench lock `--no-cool-wait`): lint, typecheck, `pnpm test` (149 files, 2,171 pass, 1 skipped), `verify:packed` (PowerShell, `PAGES_BASE=/gi/`). GPU pages, all PASS: `tlas-oracle` (89 s), `trace-oracle` (72 s), `trace-runtime-trees` (301 s), `ddgi-gpu-trees`, `scene-set-transforms`, `scene-deformed-positions`, `three-deforming-gi`.

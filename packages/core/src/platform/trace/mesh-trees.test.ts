@@ -8,7 +8,7 @@
  * GPUs (tools/gpu/pages/trace-oracle).
  */
 
-import { SceneTrees, GpuTreeOutputs, type FirstTreeBuilder, type GpuMeshTreeRange, type GpuTreeBatchResult, type GpuTreeBuilds, type GpuTreeRequest } from '@pmndrs/bvh';
+import { SceneTrees, GpuTreeOutputs, type FirstTreeBuilder, type GpuTopLevelInstanceSource, type GpuMeshTreeRange, type GpuTreeBatchResult, type GpuTreeBuilds, type GpuTreeRequest } from '@pmndrs/bvh';
 import { createBvhWorkerPool } from '@pmndrs/bvh/worker';
 import { describe, expect, it } from 'vitest';
 import { PlatformKernelBuilder } from '../kernel-builder.ts';
@@ -566,7 +566,7 @@ describe("step E: @pmndrs/bvh 0.1.2's merged static instances, and why gi can't 
     async function trees(options: { merge: boolean; instanceSource?: boolean }) {
         const gpu = createGpu();
         // gi's instance source, as ray-queries.ts gives it (only its presence matters here).
-        const instanceSource = options.instanceSource ? { wgsl: '', bindGroupLayouts: [], bindGroups: () => [], snapshot: () => ({ slots: new Uint32Array(0), meshSlots: new Uint32Array(0), objectToWorld: new Float32Array(0), flags: new Uint32Array(0), instanceIndices: new Uint32Array(0) }) } : undefined;
+        const instanceSource: GpuTopLevelInstanceSource | undefined = options.instanceSource ? { wgsl: '', bindGroupLayouts: [], bindGroups: () => [], snapshot: () => ({ slots: new Uint32Array(0), meshSlots: new Uint32Array(0), objectToWorld: new Float64Array(0), flags: new Uint32Array(0), instanceIndices: new Uint32Array(0) }) } : undefined;
         const created = SceneTrees.create(gpu.device, {
             nodeFormat: 'f32',
             refine: false,

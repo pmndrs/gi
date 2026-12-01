@@ -33,7 +33,7 @@ const CSV_HEADER = 'date,commit,device,browser,scene,metric,value,note';
 const RESULTS = resolve(import.meta.dirname, '..', '..', '..', '..', 'bench', 'results');
 const M5_CSV = resolve(RESULTS, 'trace-levers-m5.csv');
 const OTHER_CSV = resolve(RESULTS, 'trace-levers.csv');
-const NOTE = 'trace-levers page (step E); interleaved A/B, ratio on/off of loaded rates per round';
+const NOTE = 'trace-levers page (step E); interleaved A/B; ratio on/off of loaded rates per round';
 const APPLE_NOTE = `Mac GPU timing: a hint not the record; ${NOTE}`;
 
 const COUNT_FIELDS: [string, keyof WalkCounts][] = [
@@ -105,7 +105,11 @@ async function main(): Promise<void> {
             continue;
         }
         const prefix = [summary.startedAt.slice(0, 10), values.commit ?? summary.commit ?? gitCommit(), device, browserFromUserAgent(data.userAgent, data.browserVersion)];
-        const rows: MetricRow[] = [...leversRows(data), ...clockNoteRowsFromOption(values['clock-file'])];
+        // The clock's rows name the run's scenes and comparisons, so several runs in one file stay apart.
+        const runScenes = data.scenes.map((scene) => scene.scene).join('+');
+        const runComparisons = [...new Set(data.scenes.flatMap((scene) => scene.comparisons.map((comparison) => comparison.comparison)))].join('+');
+        const clockRows = clockNoteRowsFromOption(values['clock-file']).map((row) => ({ ...row, scene: runScenes, metric: row.metric.replace(/^note\//, `note/${runComparisons}/`) }));
+        const rows: MetricRow[] = [...leversRows(data), ...clockRows];
         lines.push(...rows.map((row) => [...prefix, row.scene, row.metric, formatValue(row.value), apple ? APPLE_NOTE : NOTE].join(',')));
     }
     if (lines.length === 0) {

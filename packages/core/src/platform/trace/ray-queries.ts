@@ -24,7 +24,9 @@
  *   GPU's H-PLOC tree is final (`refine: false`), tinybvh builds only what the
  *   GPU can't (no subgroups, the builder off or not compiled, a tree refused),
  *   64-byte f32 nodes and 48-byte triangle records (the walk in wgsl.ts is
- *   compiled for those), one GPU batch per update, no merged static instances.
+ *   compiled for those; step E's `quantizedNodes` lever switches both to 32-byte
+ *   quantized nodes), one GPU batch per update, no merged static instances
+ *   (bvh 0.1.2 can't merge with an instance source, DECISIONS 2026-12-01).
  * - **Deforming meshes.** Each pose the scene copy takes is handed on as the
  *   scene copy's vertex buffer at the mesh's offsets (`setPose`); the trees
  *   refit the mesh's tree from it in the same frame and rebuild it when the
@@ -497,8 +499,10 @@ export class PlatformRayQueries implements RayQueries {
 
     /**
      * gi's choices (DECISIONS 2026-11-30): what gi did before step D, option
-     * by option. Measured levers (quantized nodes, merged statics, the
-     * build-peak cap, a bigger pool) are step E's.
+     * by option. Step E's levers (DECISIONS 2026-12-01): the node format
+     * follows `traceLevers.quantizedNodes`; merged statics stay off (the
+     * package refuses them with an instance source); the build-peak cap and
+     * a bigger pool were not measured.
      */
     private treeOptions(): SceneTreesOptions {
         const meshTrees = this.options.meshTrees ?? {};
