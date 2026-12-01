@@ -279,7 +279,7 @@ interface Scenario {
 
 async function startScenario(device: GPUDevice, name: string, kind: SceneKind, lights: readonly LightDescriptor[], settings: Partial<RadianceCacheSettings>): Promise<Scenario> {
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-cell-shading ${name}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique(settings));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
     platform.setOutput(technique);
     await platform.prepare();
     describe(platform, kind);

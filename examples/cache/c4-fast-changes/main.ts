@@ -49,7 +49,8 @@ flashlight.position.set(0.15, -0.15, 0);
 flashlight.target.position.set(0, 0, -1);
 
 const gi = createGI(device);
-const cache = gi.addTechnique(new RadianceCacheTechnique()); // the defaults: change resets on
+// The GI-1.2 grid by name: this page shows its change resets (on by default). With no volume the default world cache is SHaRC.
+const cache = gi.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid' }));
 gi.setOutput(cache);
 const preparing = gi.prepare();
 const threeGI = new ThreeGI(gi, scene, { preparing });

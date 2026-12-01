@@ -34,7 +34,7 @@ showExplainer({
     seeing: [
         'A walled courtyard in the sun, lit by the radiance cache alone. There is no probe box: nothing to place or size.',
         'The light in the shade (the walls facing away from the sun, the ground under the gateway) is GI: sky light, and sunlight bounced off the paving and the walls.',
-        "The page sets `worldCache: 'sharc'` itself. With no DDGI volume that is the world cache to use; making it the default when there is no volume is still to come (TASKS P6.7).",
+        "The page sets nothing: the default, `worldCache: 'auto'`, picks SHaRC when no DDGI volume is stacked under the cache, and the GI-1.2 grid over a volume.",
     ],
     how: [
         'Screen probes. Each frame the cache puts one probe on the visible surface in every 16 × 16 pixel tile. Each probe traces 64 rays and keeps its light from frame to frame.',

@@ -34,7 +34,8 @@ function literalSections(): Set<string> {
     return found;
 }
 
-const DEFAULTS: TimedSettings = { ...DEFAULT_RADIANCE_CACHE_SETTINGS };
+// The page times a named world cache (its default is the grid); the technique's own default picks by the stack.
+const DEFAULTS: TimedSettings = { ...DEFAULT_RADIANCE_CACHE_SETTINGS, worldCache: 'gi1-hash-grid' };
 
 describe('radiance-cache-timing sections', () => {
     it('has a section for every timed pass the technique names in its sources', () => {

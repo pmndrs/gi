@@ -95,7 +95,7 @@ async function runConfiguration(device: GPUDevice, configuration: Configuration)
         warnings.push(args.map(String).join(' '));
     };
     try {
-        const technique = platform.addTechnique(new RadianceCacheTechnique(configuration.settings));
+        const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...configuration.settings }));
         platform.setOutput(technique);
         if (configuration.ddgiBelow) {
             const ddgi = platform.addTechnique(new DDGITechnique({ volume: { center: [0, 2, -1], size: [12, 4, 10], spacing: 1 } }));

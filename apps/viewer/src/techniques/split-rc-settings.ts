@@ -24,6 +24,10 @@ export interface SplitRcViewerSettings {
     rayStride: number;
     /** Light that bounced more than once; doubles the rays traced. */
     secondBounce: boolean;
+    /** Whether the history forgets old light where the scene changed (`changeKeptRays` in the solver's history); new, and off by default. */
+    reactToChanges: boolean;
+    /** With `reactToChanges`, the rays' worth of history a direction crossing a change keeps. */
+    changeKeptRays: number;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -31,9 +35,17 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     maxProbes: DEFAULT_SPLIT_RC_SETTINGS.maxProbes,
     levelDistance: DEFAULT_SPLIT_RC_SETTINGS.levelDistance,
     levels: DEFAULT_SPLIT_RC_SETTINGS.levels,
-    rayStride: 1,
+    // One ray per 4 x 4 pixels, not the paper's one a pixel: at 1280 x 720 that is 7 to 18 ms a frame on
+    // Sponza and Bistro where one a pixel is 69 to 175 ms and lost the device on Bistro's street; the
+    // light is the same within 1% and flickers by about 1% of its value (DECISIONS 2026-11-30).
+    rayStride: 4,
     // On, as the technique's default is: scenes lit by emitters need it (DECISIONS 2026-11-28).
     secondBounce: true,
+    // Off until Dennis picks (DECISIONS 2026-11-30: a change to the history stays behind a setting that is off).
+    // On, as the technique's default is (DECISIONS 2026-11-30).
+    reactToChanges: true,
+    // The design's start (docs/radiance-cascades/PLAN.md, "Reacting to scene changes").
+    changeKeptRays: 1,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -41,7 +53,9 @@ export const SPLIT_RC_SPACING_CHOICES = [0.03125, 0.0625, 0.125, 0.25, 0.5] as c
 export const SPLIT_RC_PROBE_CHOICES = [4096, 8192, 16384, 32768, 65536, 131072] as const;
 export const SPLIT_RC_LEVEL_DISTANCE_CHOICES = [1, 2, 4, 8, 16] as const;
 export const SPLIT_RC_LEVEL_CHOICES = [4, 8, 12, 16] as const;
-export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4] as const;
+export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4, 6, 8] as const;
+/** Rays' worth of history kept after a change: the values the design measures. */
+export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
 
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
@@ -51,7 +65,9 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.levelDistance === b.levelDistance &&
         a.levels === b.levels &&
         a.rayStride === b.rayStride &&
-        a.secondBounce === b.secondBounce
+        a.secondBounce === b.secondBounce &&
+        a.reactToChanges === b.reactToChanges &&
+        a.changeKeptRays === b.changeKeptRays
     );
 }
 
@@ -69,7 +85,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitchanges', 'splitkept'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -89,6 +105,10 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     const bounce = params.get('splitbounce');
     if (bounce === '1') settings.secondBounce = true;
     if (bounce === '0') settings.secondBounce = false;
+    const changes = params.get('splitchanges');
+    if (changes === '1') settings.reactToChanges = true;
+    if (changes === '0') settings.reactToChanges = false;
+    settings.changeKeptRays = pick('splitkept', SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES) ?? settings.changeKeptRays;
     return settings;
 }
 
@@ -101,6 +121,8 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.levels !== defaults.levels) params.set('splitlevels', String(settings.levels));
     if (settings.rayStride !== defaults.rayStride) params.set('splitstride', String(settings.rayStride));
     if (settings.secondBounce !== defaults.secondBounce) params.set('splitbounce', settings.secondBounce ? '1' : '0');
+    if (settings.reactToChanges !== defaults.reactToChanges) params.set('splitchanges', settings.reactToChanges ? '1' : '0');
+    if (settings.changeKeptRays !== defaults.changeKeptRays) params.set('splitkept', String(settings.changeKeptRays));
 }
 
 /** A spacing in centimetres below a metre ("6.25 cm"), else in metres. */

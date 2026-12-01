@@ -8,7 +8,7 @@ The radiance cache is the GI platform's second technique, next to DDGI. It light
 
 It gives indirect diffuse light only. three.js draws direct light, emission and reflections as it always does.
 
-There is no volume to place. In exchange it needs the host's depth, normals and motion every frame, about 1.1 GiB of GPU memory, and a device with more than WebGPU's default limits.
+There is no volume to place. In exchange it needs the host's depth, normals and motion every frame, GPU memory (about 0.2 GiB alone at 1280 × 720, about 1.1 GiB with a DDGI volume stacked under it, when its world cache is the GI-1.2 hash grid), and a device with more than WebGPU's default limits.
 
 It is built from AMD's GI-1.0, as GI-1.2 in [Capsaicin](https://github.com/GPUOpen-LibrariesAndSDKs/Capsaicin) v1.3 ships it (MIT). It isn't a one-to-one port. Capsaicin's errors are fixed, among them:
 
@@ -147,10 +147,11 @@ From the host it asks for rays through the platform's tracer (the scene copy eve
 
 ## Memory
 
-At the default settings the cache holds about **1.1 GiB** of GPU memory at 1280 × 720 (1,124 MiB, of which the world cache is 1,053 MiB). That is Capsaicin's own hash-grid capacity (2^14 buckets × 16 tiles × 85 cells), kept on purpose. The screen probes' share grows with the screen; the world cache's doesn't.
+The default world cache follows the stack (`worldCache: 'auto'`). Over a DDGI volume it is the GI-1.2 hash grid, and the cache holds about **1.1 GiB** of GPU memory at 1280 × 720 (1,124 MiB, of which the world cache is 1,053 MiB). That is Capsaicin's own hash-grid capacity (2^14 buckets × 16 tiles × 85 cells), kept on purpose. With nothing stacked it is SHaRC, 56 MiB in place of the grid. The screen probes' share grows with the screen; the world cache's doesn't.
 
 - `cache.memoryBytes` gives the technique's bytes, and `gi.stats.memory` the platform's total.
-- The world cache's capacity comes from `hashGridCacheNumBuckets`, `hashGridCacheNumTilesPerBucket` and `hashGridCacheTileCellRatio`, read at `prepare`. Only Capsaicin's values are checked.
+- The world cache's capacity comes from `hashGridCacheNumBuckets`, `hashGridCacheNumTilesPerBucket` and `hashGridCacheTileCellRatio`, read at `prepare`. Only Capsaicin's values and the compact size are checked.
+- `hashGridCacheSize: 'compact'` halves the hash grid: 513 MiB instead of 1,025 (131,072 tiles in 2^11 buckets of 64, instead of 262,144 in 2^14 buckets of 16). It holds a 1280 × 720 view; at 1920 × 1080 keep `'capsaicin'` (the numbers are under "Limits" below).
 - `worldCache: 'sharc'` uses 56 MiB instead (below).
 - Each cell's last-reset frame, 32 MiB, is made when `cellChangeReset` (on by default) or `cellShading: 'budgeted'` is first used. The budgeted lists add 5.5 MB at 1280 × 720.
 - `neuralCache: 'tail'` adds 26 MiB at 1280 × 720.
@@ -160,7 +161,7 @@ At the default settings the cache holds about **1.1 GiB** of GPU memory at 1280 
 `new RadianceCacheTechnique(settings)` takes any of the settings below; the rest keep their defaults (`DEFAULT_RADIANCE_CACHE_SETTINGS`). `cache.settings` is the live object:
 
 - Almost every setting is **read every frame**: change it on `cache.settings` and the next frame uses it.
-- Some are **read at `prepare`**: `worldCache`, `ssgi`, `neuralCache` and `neural`, the hash grid's capacity (`hashGridCacheNumBuckets`, `hashGridCacheNumTilesPerBucket`, `hashGridCacheTileCellRatio`) and three of SHaRC's keys. To change one, make the technique again (the viewer does).
+- Some are **read at `prepare`**: `worldCache`, `ssgi`, `neuralCache` and `neural`, the hash grid's capacity (`hashGridCacheSize`, `hashGridCacheNumBuckets`, `hashGridCacheNumTilesPerBucket`, `hashGridCacheTileCellRatio`) and three of SHaRC's keys. To change one, make the technique again (the viewer does).
 - `ssgi` is also fixed at construction, because it decides which screen channels the technique asks for.
 
 ```ts
@@ -179,7 +180,7 @@ Costs below are measured on the RTX 3060 laptop at 1280 × 720, from the design 
 | `secondBounce` | `'auto'` | Where the world cache's second bounce comes from. `'auto'`: from a technique stacked under the cache (`gi.setFallback(cache, ddgi)`) whose shading module answers anywhere in the world, else GI-1.2's own rays. `'gi1-rays'`: always the rays (Capsaicin's way). `'fallback'`: always the stacked technique, with a warning when there is none. With DDGI: every later bounce, about half the world cache's work, faster reaction (register E10). Changing what runs empties the world cache. |
 | `useMultibounce` | `true` | GI-1.2's second bounce. Off: one bounce beyond the probes' hits. The second-bounce buffers (535 MB) stay allocated either way. |
 | `denoiser` | `true` | The image-space GI denoiser (`Gi1Denoiser` from `denoiser`, below). Off shows the raw interpolation, which flickers. |
-| `worldCache` | `'gi1-hash-grid'` | The world cache's backend. `'sharc'` is a variant (below). Read at `prepare`. |
+| `worldCache` | `'auto'` | The world cache's backend. `'auto'` picks at `prepare`: the GI-1.2 grid (`'gi1-hash-grid'`) when a DDGI volume is stacked under the cache (`gi.setFallback(cache, ddgi)`), SHaRC (`'sharc'`, below) when nothing is. Name either one to have it whatever is stacked; the `hashGridCache*`, `cellShading`, `secondBounce`, `cacheFeedback` and `neuralCache` settings are the grid's and do nothing under SHaRC. Stack before `prepare`; a change after it keeps the cache that was made and warns once. `cache.worldCacheInUse` says which runs. Read at `prepare`. |
 | `cellShading` | `'per-hit'` | How cells are lit. `'per-hit'`: every hit draws a light and traces a shadow ray (GI-1.2). `'budgeted'` is a variant (below). |
 | `neuralCache` | `'off'` | `'tail'` is a variant (below). Read at `prepare`. |
 | `ssgi` | `false` | Capsaicin's near-field screen-space GI and bent-normal occlusion. Off because its noise outweighed what it added (Sponza changed 21–27% a frame with one slice). On, the cache also asks for `albedo` and `lighting`, six more screen-sized textures, and `ssgiHistoryFrames` of lag after an occluder moves. Read at `prepare` and fixed at construction. |
@@ -213,6 +214,7 @@ The screen probes' size, rays and spawn rate are fixed: `PROBE_SIZE` (8 × 8 cel
 | `hashGridCacheTileCellRatio` | `8` | Cells across a tile (8 × 8). Read at `prepare`. |
 | `hashGridCacheNumBuckets` | `14` | log2 of the bucket count (16,384). With the next one, sets the capacity and so the memory. Read at `prepare`; only Capsaicin's values are checked. |
 | `hashGridCacheNumTilesPerBucket` | `4` | log2 of the tiles per bucket (16). Read at `prepare`. |
+| `hashGridCacheSize` | `'capsaicin'` | `'capsaicin'`: the capacity the two settings above give (262,144 tiles, about 1 GiB). `'compact'`: 131,072 tiles in 2^11 buckets of 64, about 0.5 GiB, whatever the two settings say. Read at `prepare`. |
 | `hashGridCacheMaxSampleCount` | `16` | A cell's temporal sample cap. Higher is steadier and slower to follow light changes. |
 | `hashGridCacheDiscardMultibounceRayProbability` | `0.7` | The share of first-bounce hits that trace no second-bounce ray. |
 | `hashGridCacheMaxMultibounceSampleCount` | `16` | The second bounce's sample cap with GI-1.2's rays. |
@@ -231,6 +233,7 @@ The screen probes' size, rays and spawn rate are fixed: `PROBE_SIZE` (8 × 8 cel
 | `denoiserHistoryClamp` | `'neighbourhood'` | Clips the long history to a short one (about 4 frames) ± `denoiserHistoryClip` standard errors, so a lighting change shows within a few frames. `'none'` is Capsaicin's unclipped history: 45–160 frames to follow a step change. |
 | `denoiserHistoryClip` | `2` | The clamp's half width. Smaller follows changes sooner and flickers more. |
 | `denoiserChangeReset` | `true` | A short history for 8 frames where the scene changed. |
+| `cutDetection` | `false` | Detects a camera cut from the screen's depth and starts the screen history over (the screen probes, the denoiser, SSGI) one or two frames later; the world cache keeps its light. Without it, call `resetHistory()` at a cut yourself. Needs the depth in a depth format (three's scene pass gives one). Read at `prepare`. |
 
 ### SSGI (with `ssgi: true`)
 
@@ -268,7 +271,7 @@ It also turns off, with a warning, with `worldCache: 'sharc'`, with the second b
 
 ## Variants compared
 
-P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-cache-variants.md](../design/radiance-cache-variants.md); DECISIONS 2026-11-28). The default stays the GI-1.2 hash grid with DDGI's bounces when a volume is stacked: it has the smallest bias on every view (3.1% averaged). Budgeted cells (3.4%), SHaRC (5.9%), the neural tail (11.3%), `cacheFeedback` and `useTemporalFeedback` stay opt-in. Don't stack DDGI under SHaRC: SHaRC ignores it. Planned: SHaRC as the default when no volume is stacked (TASKS P6.7), and a smaller grid (P6.8). `RADIANCE_CACHE_VARIANT_PRESETS` sets every toggle of one variant at once.
+P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-cache-variants.md](../design/radiance-cache-variants.md); DECISIONS 2026-11-28). The default is the GI-1.2 hash grid with DDGI's bounces when a volume is stacked: it has the smallest bias on every view (3.1% averaged). With no volume the default is SHaRC (`worldCache: 'auto'`, DECISIONS 2026-11-30): the grid alone reads 23-59% dark in closed rooms, SHaRC 0-12%. Budgeted cells (3.4%), the neural tail (11.3%), `cacheFeedback` and `useTemporalFeedback` stay opt-in. Don't stack DDGI under SHaRC: SHaRC ignores it. Planned: a smaller grid (P6.8). `RADIANCE_CACHE_VARIANT_PRESETS` sets every toggle of one variant at once.
 
 ## Reading results and debug views
 
@@ -281,6 +284,7 @@ P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-ca
 | `cache.memoryBytes` | GPU bytes the technique holds. |
 | `cache.resetHistory()` | Forgets the world cache and the probes' history at the next frame (a scene swap). |
 | `cache.resetScreenHistory()` | Forgets the probes' history only (a camera cut). The world cache keeps its cells. |
+| `cache.worldCacheInUse` | `'gi1-hash-grid'`, `'sharc'`, or `null` before `prepare`: the world cache that was made, so what `worldCache: 'auto'` picked. |
 | `cache.worldCache`, `cache.worldCacheBackend`, `cache.neuralTail` | The world cache (GI-1.2's grid, or whichever backend fills the slot) and the neural tail once prepared. For tests and pages; their types aren't exported. |
 
 **GPU time:** with `gpuTiming`, `gi.stats.passes` holds the cache's passes, one per Capsaicin section, named `radiance-cache/<section>` (`radiance-cache/ReprojectScreenProbes`, `radiance-cache/SampleScreenProbes` and so on; the world cache, SHaRC and the neural tail name theirs the same way). The cache's work runs in `encodeScreen`, after `encode`, so the platform resolves the frame's timestamps again at the end of the screen stage (since pmndrs/gi#52).
@@ -291,7 +295,8 @@ P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-ca
 - **Textures at hits** are sampled at the hit, as for DDGI's rays: probe-ray hits go through the platform's `giSurfaceAt`, which reads each texture at the mip of the ray's footprint (a ray cone of the platform's default spread). `gi.hitShadingSettings.sampleTextures = false` reads each texture's mean colour instead, for comparisons (platform.md). The pixel itself uses its real texture through `giAlbedo`.
 - **Emissive surfaces aren't lights** for the cache. Their light reaches a probe only when its ray hits them; it doesn't reach the cells near them. DDGI underneath fills this in.
 - **Not under the upscaler yet**, and full resolution only.
-- **About 1.1 GiB of GPU memory** at the default capacity, whatever the scene's size. Integrated and mobile GPUs may not have it; the Intel UHD runs it for correctness only.
+- **About 1.1 GiB of GPU memory** at the default capacity, whatever the scene's size. Integrated and mobile GPUs may not have it; the Intel UHD runs it for correctness only. `hashGridCacheSize: 'compact'` takes about 0.6 GiB at 1280 × 720.
+- **The hash grid can run out of room while the camera moves.** A hit whose bucket is full isn't cached and reads black for that ray that frame. How many tiles a view needs follows the screen's size, not the scene's. Over a full turn and a flight on Sponza and Bistro exterior (RTX 3060): at 1280 × 720, 0.0000-0.0014% of the hits at Capsaicin's size and 0.0006-0.05% at `'compact'`; at 1920 × 1080, 0.08-0.4% at Capsaicin's size and 1.0-2.7% at `'compact'`. With the camera still, at most 0.0007% and 0.035%.
 - **GPU time is not tuned yet.** The world cache alone took about 12 ms on Sponza at 1280 × 720 (RTX 3060 laptop, thermally limited runs); native Capsaicin's whole diffuse GI takes 7.95 ms there with hardware ray tracing.
 - **A degenerate camera throws.** A canvas of 0 × 0 pixels (a hidden iframe) gives three a camera whose projection can't be inverted, and the screen stage throws inside three's render.
 - **Moving objects:** cells and probes near a change forget their history (`cellChangeReset`, `probeChangeReset`, `denoiserChangeReset`), but no cache entry moves with its object yet.
@@ -318,6 +323,7 @@ Every name `@pmndrs/gi/radiance-cache` exports. A unit test (`tools/docs/docs-co
 | `RadianceCacheSettings` | Every setting ("Settings" above). |
 | `DEFAULT_RADIANCE_CACHE_SETTINGS` | Their defaults, frozen. |
 | `WorldCacheKind` | `'gi1-hash-grid' \| 'sharc'`. |
+| `WorldCacheSetting` | `WorldCacheKind \| 'auto'`: what `worldCache` takes. `resolveWorldCache(setting, stacked)` gives the backend a setting means. |
 | `SCREEN_HISTORY_SETTINGS` | The settings whose change starts the probes' history over: `probeBlend`, `emptyCellFill`, `backupFillsAsHistory`. |
 | `PROBE_SIZE`, `PROBE_CELLS`, `PROBE_SPAWN_TILE_SIZE`, `SAMPLING_MODE` | The screen probes' fixed sizes: 8 × 8 cells, 64 rays, one probe per 16 × 16 pixels a frame, `'QuarterSpp'`. |
 | `screenProbeLayout(width, height)`, `ScreenProbeLayout` | The probe counts, atlas size and most rays for a screen. |

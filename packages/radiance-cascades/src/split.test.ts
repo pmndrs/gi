@@ -6,7 +6,13 @@ import {
 } from './cells.ts';
 import { binDirection, binOf, childBins, decodeDirection, encodeDirection, faceForward, parentBin, projectLine, type Vec3 } from './directions.ts';
 import { linearDispatch, LINEAR_WORKGROUP_SIZE } from './dispatch.ts';
-import { ageBin, ageRaysSeen, DEFAULT_SPLIT_RC_HISTORY, resolveSplitRcHistory, type BinSums } from './history.ts';
+import {
+    ageBin, ageRaysSeen, cascadeInterval, coneHalfAngle, DEFAULT_SPLIT_RC_HISTORY, probeOriginSpread, resolveSplitRcHistory, shortenBin, spanCrossesBox,
+    spanCrossesChanges,
+    type BinSums, type DirectionSpan,
+} from './history.ts';
+import { fitChangeBoxes } from './probes.ts';
+import { splitRcHistoryWgsl } from './wgsl/deposits.ts';
 import { cascadeCapacity, IRRADIANCE_SIZE, IRRADIANCE_TEXELS, splitRcLayout } from './layout.ts';
 import {
     averageMerged, binInterval, farLight, mergeCascades, mergeDirection, MIN_FAR_WEIGHT, surroundingCells, type MergeProbe,
@@ -20,6 +26,9 @@ import { splitRcSettingsWgsl, wgslFloat, wgslUintArray } from './wgsl/math.ts';
 import {
     irradianceMap, octahedralDecode, octahedralEncode, octahedralTexel, shade, texelDirection, texelsAround, type IrradianceTexel, type ShadingProbe,
 } from './shading-rule.ts';
+import {
+    CHANGE_BOX_BYTES, CHANGE_BOX_OFFSET, SPLIT_RC_MAX_CHANGE_BOXES,
+} from './wgsl/probes.ts';
 import { COUNTER, COUNTER_KINDS, countersPerFrame, FRAME_BYTES, FRAME_OFFSET, PROBE_BYTES, PROBE_WORD, PROBE_WORDS, probeStorageLayout, splitRcLayoutWgsl } from './wgsl/probes.ts';
 import { LANE_BYTES, LANE_WORD, RESULT_BYTES, RESULT_FLOAT, SPLIT_RC_RESULT_WGSL } from './transport.ts';
 import { RAY_BYTES, RAY_FLOAT } from './wgsl/rays.ts';
@@ -423,9 +432,13 @@ describe('Split RC shader text', () => {
         // A probe record keeps the words of the struct it was: a vec3i and five words, 32 bytes.
         expect(PROBE_WORD).toEqual({ cell: 0, levelAndFrameRays: 3, born: 4, alive: 5, expiry: 6, raysSeen: 7 });
         expect(PROBE_BYTES).toBe(32);
-        // SplitRcFrame: a vec3f, a word in its padding, a vec2f and a word, rounded up to 16 bytes.
-        expect(FRAME_OFFSET).toEqual({ camera: 0, frame: 12, jitter: 16, normalEncoding: 24 });
-        expect(FRAME_BYTES).toBe(32);
+        // SplitRcFrame: a vec3f, a word in its padding, a vec2f and two words; then the change flag,
+        // and the change boxes from the next 16 bytes, each two vec3f aligned to 16.
+        expect(FRAME_OFFSET).toEqual({ camera: 0, frame: 12, jitter: 16, normalEncoding: 24, changeCount: 28, changeEverywhere: 32, changeBoxes: 48 });
+        expect(CHANGE_BOX_OFFSET).toEqual({ min: 0, max: 16 });
+        expect(CHANGE_BOX_BYTES).toBe(32);
+        expect(SPLIT_RC_MAX_CHANGE_BOXES).toBe(8);
+        expect(FRAME_BYTES).toBe(304);
     });
 
     it('lays a ray lane out as a packed ray and a record of its result and its source', () => {
@@ -528,7 +541,18 @@ describe('Split RC history (section 5.2)', () => {
         expect(() => resolveSplitRcHistory({ decay: 1 })).toThrow(RangeError);
         expect(() => resolveSplitRcHistory({ decay: -0.1 })).toThrow(RangeError);
         expect(() => resolveSplitRcHistory({ heldRays: -1 })).toThrow(RangeError);
+        expect(() => resolveSplitRcHistory({ changeKeptRays: -1 })).toThrow(RangeError);
+        expect(() => resolveSplitRcHistory({ changeKeptRays: Infinity })).toThrow(RangeError);
         expect(resolveSplitRcHistory({ decay: 0.94 })).toEqual({ ...history, decay: 0.94 });
+        expect(resolveSplitRcHistory({ changeKeptRays: 0 }).changeKeptRays).toBe(0);
+    });
+
+    it('responds to no scene change unless asked to', () => {
+        expect(history.changeKeptRays).toBeNull();
+        expect(splitRcHistoryWgsl(history)).toContain('SPLIT_RC_CHANGE_RESPONSE = false;');
+        const responding = splitRcHistoryWgsl({ ...history, changeKeptRays: 1 });
+        expect(responding).toContain('SPLIT_RC_CHANGE_RESPONSE = true;');
+        expect(responding).toContain('SPLIT_RC_CHANGE_KEPT_RAYS = 1.0;');
     });
 
     it('starts a new probe from nothing, whatever its slot held', () => {
@@ -566,6 +590,149 @@ describe('Split RC history (section 5.2)', () => {
     it('shrinks a probe\'s rays seen every frame, held or not', () => {
         expect(ageRaysSeen(1, history)).toBeCloseTo(history.decay, 12);
         expect(ageRaysSeen(ageRaysSeen(1, history) + 10, history)).toBeCloseTo((history.decay + 10) * history.decay, 12);
+    });
+});
+
+describe('Split RC history after scene changes', () => {
+    const history = DEFAULT_SPLIT_RC_HISTORY;
+    // A probe at the origin looking along +x with the first cascade's cone, over an interval of 1 to 4 m,
+    // its rays starting at its centre (no spread) unless a case says otherwise.
+    const probe: Vec3 = [0, 0, 0];
+    const halfAngle = coneHalfAngle(32);
+    const span: DirectionSpan = { probe, originSpread: 0, direction: [1, 0, 0], halfAngle, near: 1, far: 4 };
+    /** A cube of side `size` centred at `centre`. */
+    const cube = (centre: Vec3, size: number) => ({
+        min: [centre[0] - size / 2, centre[1] - size / 2, centre[2] - size / 2] as const,
+        max: [centre[0] + size / 2, centre[1] + size / 2, centre[2] + size / 2] as const,
+    });
+
+    it('gives a direction the cone of its solid angle', () => {
+        // 32 directions: 4 pi / 32 steradians, a cone of 20.4 degrees.
+        expect((halfAngle * 180) / Math.PI).toBeCloseTo(20.36, 2);
+        expect(2 * Math.PI * (1 - Math.cos(halfAngle))).toBeCloseTo((4 * Math.PI) / 32, 12);
+        // Two directions are two half spheres.
+        expect(coneHalfAngle(2)).toBeCloseTo(Math.PI / 2, 12);
+    });
+
+    it("takes a cascade's interval from the ends the shader works out", () => {
+        const ends = intervalEnds(settings, 1);
+        expect(cascadeInterval(settings, 1, 0)).toEqual({ near: 0, far: ends[0] });
+        expect(cascadeInterval(settings, 1, 2)).toEqual({ near: ends[1], far: ends[2] });
+        expect(cascadeInterval(settings, 1, settings.cascades - 1)).toEqual({ near: ends[settings.cascades - 2], far: Infinity });
+        expect(cascadeInterval(settings, 1, 1).far / intervalEnd(settings, 1, 1)).toBeCloseTo(1, 6);
+    });
+
+    it('crosses a box straight ahead inside the interval', () => {
+        expect(spanCrossesBox(span, cube([2, 0, 0], 0.2))).toBe(true);
+    });
+
+    it('misses a box behind the probe', () => {
+        expect(spanCrossesBox(span, cube([-2, 0, 0], 0.2))).toBe(false);
+    });
+
+    it('misses a box ahead but beyond the far end, or nearer than the near end', () => {
+        expect(spanCrossesBox(span, cube([5, 0, 0], 0.2))).toBe(false);
+        expect(spanCrossesBox(span, cube([0.5, 0, 0], 0.2))).toBe(false);
+        // A sphere that reaches over an end counts: centre 4.1, radius 0.17.
+        expect(spanCrossesBox(span, cube([4.1, 0, 0], 0.2))).toBe(true);
+    });
+
+    it('crosses every direction of a probe inside the box', () => {
+        const around = cube([0.1, 0, 0], 1);
+        const backwards: DirectionSpan = { ...span, direction: [-1, 0, 0], near: 0 };
+        expect(spanCrossesBox(backwards, around)).toBe(true);
+        expect(spanCrossesBox({ ...backwards, direction: [0, 0, 1] }, around)).toBe(true);
+        // Inside the sphere but the whole sphere nearer than the interval: nothing of it is seen there.
+        expect(spanCrossesBox({ ...span, near: 2 }, around)).toBe(false);
+    });
+
+    it('misses a box off the axis by more than the cone and the box together', () => {
+        // At 2 m the box's sphere spans asin(0.173 / 2) = 5 degrees. The cone is 20.4 degrees wide.
+        const at = (degrees: number): Vec3 => [2 * Math.cos((degrees * Math.PI) / 180), 2 * Math.sin((degrees * Math.PI) / 180), 0];
+        expect(spanCrossesBox(span, cube(at(24), 0.2))).toBe(true);
+        expect(spanCrossesBox(span, cube(at(27), 0.2))).toBe(false);
+        // The test is the sphere's, so a box just outside the cone may still count (at 25.3 degrees the
+        // box's nearest edge is 22 degrees off the axis), never the other way.
+        expect(spanCrossesBox(span, cube(at(25.3), 0.2))).toBe(true);
+    });
+
+    it("spreads a probe's ray origins over its cell and the key's offset behind it", () => {
+        // First cascade of the first level: half the 6.25 cm cell's diagonal and a quarter of its side.
+        expect(probeOriginSpread(settings, 0, 0)).toBeCloseTo(0.0625 * (Math.sqrt(3) / 2 + 0.25), 12);
+        // The cell doubles with the cascade, the offset only with the level.
+        expect(probeOriginSpread(settings, 1, 2)).toBeCloseTo(0.125 * 4 * (Math.sqrt(3) / 2) + 0.125 * 0.25, 12);
+    });
+
+    it('crosses a box that a ray from elsewhere in the cell can reach', () => {
+        // A ray from a corner of a 0.5 m cell, 0.43 m off the centre, along +x passes y = 0.25, z = 0.25 m.
+        const corner: Vec3 = [0.25, 0.25, 0.25];
+        const box = cube([2, 0.25, 0.25], 0.02);
+        // Its own ray meets the box: from the corner the box is straight ahead.
+        expect(spanCrossesBox({ ...span, probe: corner, halfAngle: 0.001 }, box)).toBe(true);
+        // From the centre, with a narrow cone, the box is 10 degrees off the axis: missed without the spread...
+        const narrow: DirectionSpan = { ...span, halfAngle: 0.001 };
+        expect(spanCrossesBox(narrow, box)).toBe(false);
+        // ...and crossed with the spread of a 0.5 m cell.
+        expect(spanCrossesBox({ ...narrow, originSpread: (Math.sqrt(3) / 2) * 0.5 }, box)).toBe(true);
+    });
+
+    it('crosses at any distance ahead in the last cascade, which has no far end', () => {
+        const last: DirectionSpan = { ...span, far: Infinity };
+        for (const distance of [2, 100, 1e6]) expect(spanCrossesBox(last, cube([distance, 0, 0], 0.2))).toBe(true);
+        expect(spanCrossesBox(last, cube([-100, 0, 0], 0.2))).toBe(false);
+    });
+
+    it('crosses a change with no bounds everywhere, and any box of a list', () => {
+        expect(spanCrossesChanges({ ...span, direction: [0, -1, 0] }, { boxes: [], everywhere: true })).toBe(true);
+        expect(spanCrossesChanges(span, { boxes: [], everywhere: false })).toBe(false);
+        expect(spanCrossesChanges(span, { boxes: [cube([-2, 0, 0], 0.2), cube([2, 0, 0], 0.2)], everywhere: false })).toBe(true);
+    });
+
+    it('shortens sums to the kept rays, keeping their mean radiance and transmittance', () => {
+        const long: BinSums = { radiance: [60, 30, 15], passed: 6, rays: 30 };
+        const short = shortenBin(long, 1);
+        expect(short.rays).toBeCloseTo(1, 12);
+        expect(short.radiance.map((channel) => channel / short.rays)).toEqual(long.radiance.map((channel) => channel / long.rays).map((mean) => expect.closeTo(mean, 12)));
+        expect(short.passed / short.rays).toBeCloseTo(long.passed / long.rays, 12);
+        // Fewer rays than kept: untouched.
+        const few: BinSums = { radiance: [1, 1, 1], passed: 0.25, rays: 0.5 };
+        expect(shortenBin(few, 1)).toEqual(few);
+        // None kept: empty.
+        expect(shortenBin(long, 0)).toEqual({ radiance: [0, 0, 0], passed: 0, rays: 0 });
+    });
+
+    it('lets the next rays outweigh the old light at once', () => {
+        // A direction settled on radiance 2 sees radiance 0 from the change on.
+        let sums: BinSums = { radiance: [60, 60, 60], passed: 0, rays: 30 };
+        sums = shortenBin(ageBin(sums, history), 1);
+        sums = { radiance: [sums.radiance[0], sums.radiance[1], sums.radiance[2]], passed: sums.passed, rays: sums.rays + 1 };
+        // One old ray's worth against one new: half the old light, where the decay alone would leave
+        // 58.2 / 30.1 = 1.93 of the old 2.
+        expect(sums.radiance[0] / sums.rays).toBeCloseTo(1, 12);
+    });
+
+    it('shortens a held direction too, after ageing', () => {
+        // 1.5 rays are held (2 or fewer), so ageing leaves them; the change then keeps one.
+        const held: BinSums = { radiance: [3, 3, 3], passed: 0.5, rays: 1.5 };
+        expect(ageBin(held, history)).toEqual(held);
+        const shortened = shortenBin(ageBin(held, history), 1);
+        expect(shortened.rays).toBeCloseTo(1, 12);
+        expect(shortened.radiance[0]).toBeCloseTo(2, 12);
+    });
+
+    it('merges more boxes than the frame holds into that many, dropping none', () => {
+        // Ten unit boxes in a row two metres apart, and one far off: two neighbours merge first.
+        const boxes = Array.from({ length: 10 }, (_, index) => cube([index * 2, 0, 0], 1));
+        boxes.push(cube([0, 100, 0], 1));
+        const fitted = fitChangeBoxes(boxes, SPLIT_RC_MAX_CHANGE_BOXES);
+        expect(fitted).toHaveLength(SPLIT_RC_MAX_CHANGE_BOXES);
+        // Every box is inside one of the fitted ones.
+        const inside = (box: (typeof boxes)[number], outer: (typeof fitted)[number]) => [0, 1, 2].every((axis) => outer.min[axis] <= box.min[axis] && box.max[axis] <= outer.max[axis]);
+        for (const box of boxes) expect(fitted.some((outer) => inside(box, outer))).toBe(true);
+        // The far box stays as it was.
+        expect(fitted).toContainEqual(cube([0, 100, 0], 1));
+        // Few enough: as they are.
+        expect(fitChangeBoxes(boxes.slice(0, 3), SPLIT_RC_MAX_CHANGE_BOXES)).toEqual(boxes.slice(0, 3));
     });
 });
 

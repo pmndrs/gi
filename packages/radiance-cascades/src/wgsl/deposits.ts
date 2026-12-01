@@ -82,15 +82,121 @@ export const MAX_RAY_RADIANCE = 1e30;
  */
 export const AGE_THREADS_PER_PROBE = 64;
 
-/** The history settings as WGSL constants. A change of settings means new shaders. */
+/**
+ * The history settings as WGSL constants. A change of settings means new
+ * shaders. With the response to scene changes off, `SPLIT_RC_CHANGE_RESPONSE`
+ * is false and the ageing pass's change code is dead code the compiler
+ * drops.
+ */
 export function splitRcHistoryWgsl(history: SplitRcHistorySettings): string {
     return /* wgsl */ `
 // Factor a direction's sums, and a probe's rays seen, shrink by each frame.
 const SPLIT_RC_DECAY = ${wgslFloat(history.decay)};
 // A direction's sums do not shrink while they hold this many rays or fewer.
 const SPLIT_RC_HELD_RAYS = ${wgslFloat(history.heldRays)};
+// Whether the history responds to scene changes (changeKeptRays in history.ts), and the rays a
+// direction whose span crosses a change keeps at most (0 when there is no response).
+const SPLIT_RC_CHANGE_RESPONSE = ${history.changeKeptRays !== null};
+const SPLIT_RC_CHANGE_KEPT_RAYS = ${wgslFloat(history.changeKeptRays ?? 0)};
 `;
 }
+
+/**
+ * How the ageing pass tells which directions of a probe cross the frame's
+ * scene changes: `spanCrossesBox()` in `history.ts`, split into what is
+ * worked out once a probe (`splitRcProbeChanges`) and once a direction
+ * (`splitRcCrossesChange`). Needs the store's shader head and the history
+ * constants before it.
+ */
+const SPLIT_RC_CHANGE_TEST_WGSL = /* wgsl */ `
+// Half the square root of 3: a cube's half-diagonal over its side.
+const SPLIT_RC_HALF_SQRT_3 = ${wgslFloat(Math.sqrt(3) / 2)};
+// The frame's changes as one probe sees them.
+struct SplitRcProbeChanges {
+    // Every direction of the probe crosses a change: one with no bounds, or a box the probe is in.
+    all: bool,
+    // The boxes whose bounding sphere reaches the probe's cascade's interval: in xyz the unit axis
+    // from the probe to the sphere's centre, in w the cosine of the widest angle from it at which a
+    // direction's cone still touches the sphere. The first 'count' hold one.
+    count: u32,
+    axes: array<vec4f, SPLIT_RC_MAX_CHANGE_BOXES>,
+}
+
+// Half-angle of the cone a direction of a cascade stands for: the cone of the same solid angle,
+// 4 pi / directions, so acos(1 - 2 / directions) (coneHalfAngle() in history.ts).
+fn splitRcConeHalfAngle(cascade: u32) -> f32 {
+    return acos(1.0 - 2.0 / f32(SPLIT_RC_BINS[cascade]));
+}
+
+// How far from a probe's centre its rays may start (probeOriginSpread() in history.ts): anywhere in
+// its cell, half the cell's diagonal from the centre, and back along the surface's normal by at
+// most the key's offset, a share of the first cascade's spacing (splitRcSurfaceCell).
+fn splitRcOriginSpread(level: i32, cascade: u32) -> f32 {
+    return SPLIT_RC_HALF_SQRT_3 * splitRcProbeSpacing(level, cascade) + SPLIT_RC_KEY_OFFSET * splitRcProbeSpacing(level, 0u);
+}
+
+// What the frame's changes mean for a probe of a cascade at 'position', once for all its
+// directions. Each box is tested by its bounding sphere, widened by how far the probe's rays may
+// start from its centre: centre c, radius R (half its diagonal plus the spread), at distance d
+// from the probe. The sphere must reach the cascade's interval [near, far] (d + R >= near,
+// d - R <= far). Then a probe inside the sphere (d <= R) has every direction crossing it, and
+// otherwise a direction crosses it within the cone's half-angle plus the sphere's angular radius,
+// asin(R / d), of the axis to c. spanCrossesBox() in history.ts says why the widening is enough,
+// and what is still approximate (a bin's corners reach a little past its cone).
+fn splitRcProbeChanges(position: vec3f, level: i32, cascade: u32) -> SplitRcProbeChanges {
+    var changes: SplitRcProbeChanges;
+    changes.all = splitRcFrame.changeEverywhere != 0u;
+    changes.count = 0u;
+    if (changes.all) {
+        return changes;
+    }
+    // The interval's near end is the cascade below's far end; the last cascade has no far end.
+    var near = 0.0;
+    if (cascade > 0u) {
+        near = splitRcIntervalEnd(level, cascade - 1u);
+    }
+    let hasFar = cascade + 1u < SPLIT_RC_CASCADES;
+    var far = 0.0;
+    if (hasFar) {
+        far = splitRcIntervalEnd(level, cascade);
+    }
+    let halfAngle = splitRcConeHalfAngle(cascade);
+    let spread = splitRcOriginSpread(level, cascade);
+    let boxes = min(splitRcFrame.changeCount, SPLIT_RC_MAX_CHANGE_BOXES);
+    for (var index = 0u; index < boxes; index++) {
+        let box = splitRcFrame.changeBoxes[index];
+        let towards = (box.min + box.max) * 0.5 - position;
+        let radius = length(box.max - box.min) * 0.5 + spread;
+        let distance = length(towards);
+        if (distance + radius < near || (hasFar && distance - radius > far)) {
+            continue;
+        }
+        if (distance <= radius) {
+            changes.all = true;
+            return changes;
+        }
+        // Below pi: the half-angle is at most pi / 2 (two directions) and asin(R / d) below it.
+        let widest = min(halfAngle + asin(radius / distance), SPLIT_RC_PI);
+        changes.axes[changes.count] = vec4f(towards / distance, cos(widest));
+        changes.count++;
+    }
+    return changes;
+}
+
+// Whether a direction (its unit centre) of the probe 'changes' was worked out for crosses a change.
+// Within the widest angle of an axis is a cosine at least the widest's.
+fn splitRcCrossesChange(changes: SplitRcProbeChanges, direction: vec3f) -> bool {
+    if (changes.all) {
+        return true;
+    }
+    for (var index = 0u; index < changes.count; index++) {
+        if (dot(direction, changes.axes[index].xyz) >= changes.axes[index].w) {
+            return true;
+        }
+    }
+    return false;
+}
+`;
 
 /**
  * How a pass binds the history. It is one buffer, and normally one binding.
@@ -371,6 +477,7 @@ ${SPLIT_RC_RAY_WGSL}
 ${SPLIT_RC_RESULT_WGSL}
 ${SPLIT_RC_LINEAR_DISPATCH_WGSL}
 ${splitRcHistoryWgsl(history)}
+${SPLIT_RC_CHANGE_TEST_WGSL}
 
 const AGE_THREADS_PER_PROBE = ${AGE_THREADS_PER_PROBE}u;
 
@@ -381,8 +488,9 @@ ${splitRcLaneBindingsWgsl(placement, { group: DEPOSIT_GROUP.light, rays: LIGHT_G
 ${SPLIT_RC_DEPOSIT_WGSL}
 
 // 1, for every cascade, before the frame's rays: ages each living probe's directions and its rays
-// seen (ageBin() and ageRaysSeen() in history.ts). Up to AGE_THREADS_PER_PROBE threads a slot, each
-// with every that-many-th direction. No ray adds while this runs, so plain loads and stores do.
+// seen (ageBin() and ageRaysSeen() in history.ts), and in a frame with scene changes shortens the
+// directions that cross one (shortenBin()). Up to AGE_THREADS_PER_PROBE threads a slot, each with
+// every that-many-th direction. No ray adds while this runs, so plain loads and stores do.
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn ageHistory(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
     let cascade = splitRcPass.cascade;
@@ -399,18 +507,41 @@ fn ageHistory(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups)
     let firstBin = SPLIT_RC_BIN_OFFSET[cascade] + slot * bins;
     let firstOfThread = thread % threadsPerProbe;
 
+    // The response to scene changes, only in a frame that has some: a still frame skips all of it
+    // (the same for every thread). A new probe has no history to shorten. What the changes mean for
+    // the probe is worked out once here, not once a direction.
+    let reacts = SPLIT_RC_CHANGE_RESPONSE && !isNew && splitRcFrameHasChanges();
+    var changes: SplitRcProbeChanges;
+    if (reacts) {
+        let level = splitRcProbeLevel(probe);
+        changes = splitRcProbeChanges(splitRcProbePosition(splitRcProbeCell(probe), level, cascade), level, cascade);
+    }
+
     for (var bin = firstOfThread; bin < bins; bin += threadsPerProbe) {
         let first = (firstBin + bin) * BIN_SUMS_FLOATS;
+        let rays = bitcast<f32>(binSumLoad(first + BIN_RAYS));
         // Sums that hold few rays are held: they stay as they are.
-        let shrinks = bitcast<f32>(binSumLoad(first + BIN_RAYS)) > SPLIT_RC_HELD_RAYS;
-        if (!isNew && !shrinks) {
+        let shrinks = rays > SPLIT_RC_HELD_RAYS;
+        let ageFactor = select(1.0, SPLIT_RC_DECAY, shrinks);
+        // After ageing, a direction whose span crosses a change keeps at most
+        // SPLIT_RC_CHANGE_KEPT_RAYS rays' worth of its sums: held directions too, since holding is
+        // about rays too few to fade, not about light that is out of date.
+        var keptShare = 1.0;
+        if (reacts) {
+            let agedRays = rays * ageFactor;
+            if (agedRays > SPLIT_RC_CHANGE_KEPT_RAYS && splitRcCrossesChange(changes, splitRcBinDirection(bin, splitRcPolarResolution(cascade)))) {
+                keptShare = SPLIT_RC_CHANGE_KEPT_RAYS / agedRays;
+            }
+        }
+        if (!isNew && !shrinks && keptShare == 1.0) {
             continue;
         }
         for (var sum = first; sum < first + BIN_SUMS_FLOATS; sum++) {
             // The bits of 0.0 for a new probe, whatever the slot held.
             var bits = 0u;
             if (!isNew) {
-                bits = bitcast<u32>(bitcast<f32>(binSumLoad(sum)) * SPLIT_RC_DECAY);
+                // Aged first, then shortened, as the CPU's rule does it (a share of 1 changes nothing).
+                bits = bitcast<u32>(bitcast<f32>(binSumLoad(sum)) * ageFactor * keptShare);
             }
             binSumStore(sum, bits);
         }

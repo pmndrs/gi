@@ -6,9 +6,9 @@
  *
  * - The platform is made by hand (`createGI`) with the cache as its output,
  *   and nothing under it.
- * - `worldCache: 'sharc'`: with no DDGI volume, SHaRC carries every bounce
- *   (docs/design/radiance-cache-variants.md). It becomes the default with no
- *   volume in TASKS P6.7; until then the page asks for it.
+ * - The cache's defaults: with no DDGI volume the world cache is SHaRC
+ *   (`worldCache: 'auto'`), which carries every bounce
+ *   (docs/design/radiance-cache-variants.md).
  * - three draws the scene pass with `mrt()`: three's colour, `giAlbedo`, the
  *   normal and the screen inputs the cache reads (depth, normal, velocity).
  * - `screen.encodeBefore` runs the cache's screen work once a frame, then
@@ -40,7 +40,7 @@ if (!sky) throw new Error('The courtyard has a sky.');
 
 // The cache alone: no volume, nothing under it.
 const gi = createGI(device);
-const cache = gi.addTechnique(new RadianceCacheTechnique({ worldCache: 'sharc' }));
+const cache = gi.addTechnique(new RadianceCacheTechnique());
 gi.setOutput(cache);
 const preparing = gi.prepare();
 const threeGI = new ThreeGI(gi, scene, { preparing });

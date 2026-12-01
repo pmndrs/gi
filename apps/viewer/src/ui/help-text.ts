@@ -66,7 +66,7 @@ export const HELP = {
     compareReference:
         'Split the screen: DDGI on the left, the path-traced Cycles picture of this camera view on the right, at the same exposure and tone mapping. The camera moves to the exact spot, field of view and picture shape the reference was rendered with (dark bars fill the rest of the window), so the two sides line up; move the camera and they no longer do. Its materials are plain matte, so shiny spots differ a little.',
     upscaleToggle:
-        'Draws the picture at a lower resolution and rebuilds it to full size with @pmndrs/upscaler, which saves GPU time. Works with No GI and the light probe grid; VXGI has its own anti-aliasing, so this is switched off while VXGI is on screen.',
+        'Draws the picture at a lower resolution and rebuilds it to full size with @pmndrs/upscaler, which saves GPU time. Works with No GI, DDGI, the light probe grid and split radiance cascades (whose GI is then worked out for the smaller picture too, so it traces fewer rays); the radiance cache is not upscaled yet. VXGI has its own anti-aliasing, so this is switched off while VXGI is on screen.',
     upscaleQuality: 'How much smaller the picture is drawn. Quality is a little smaller and looks nearly sharp; Ultra performance is much smaller and softer.',
     statsToggle:
         "Shows the frame time, the GPU time of one frame, and what DDGI is doing (probes updated, its GPU time, memory, the adapter's CPU time). 'What the stats mean', just below, explains each line. GPU times need a GPU that supports timestamps.",
@@ -148,11 +148,15 @@ export const HELP = {
         "How far from the camera the finest probes reach. Beyond it each level of detail has probes twice as far apart. A reach of 4 m (the paper's) keeps the finest probes on what is close; together with the spacing it must stay under 510 probe spacings across.",
     splitRcLevels: 'How many levels of detail there are, each reaching twice as far as the one before. Surfaces beyond the last level get no bounced light.',
     splitRcStride:
-        'How many pixels share one ray each frame. One ray a pixel is the paper\'s and the best; 4 (2 × 2 pixels) traces a quarter of the rays and is much faster, at the cost of more noise and slower settling.',
+        "How many pixels share one ray each frame. Rays are nearly all of what Split RC costs, so this is its main speed setting. One ray a pixel is the paper's: the steadiest light, and far too slow on a large scene (it can stall the GPU). One ray per 4 × 4 pixels, the default here, costs about a tenth of that; the light comes out the same on average and flickers a little more. It settles in the same number of frames at any setting.",
     splitRcBounce:
-        "Adds light that bounced more than once. It traces a second ray for every first one, so it costs about twice as much. Off by default, as in the paper.",
+        "Adds light that bounced more than once. It traces a second ray for every first one, so it costs about twice as much. On by default here: a scene lit only by glowing surfaces is black beyond the first bounce without it. The paper's own setting is off.",
+    splitRcChanges:
+        "On by default. When something in the scene moves, appears, disappears or a light changes, Split RC forgets most of the old light it had gathered in the directions that look towards that place, so the new light shows within a few frames instead of fading in over several seconds. Light that changed because of a shadow falling far from the moved object still fades at the usual pace.",
+    splitRcKept:
+        "With React to scene changes on: how much old light a direction keeps after a change, counted in rays. One (the starting choice) keeps the old light as much as one new ray, so the next frames' rays take over at once while the picture stays calm. None forgets it entirely, which reacts fastest and flickers most for a moment. Two is calmer and a little slower.",
     statsSplitRc:
-        "Split radiance cascades' numbers: the rays it traces a frame at most, how many probes each cascade can hold, and the GPU memory it holds. The GPU time of its passes is not shown yet: they run after the GPU timer has been read.",
+        "Split radiance cascades' numbers: the rays it traces a frame at most, how many probes each cascade can hold, the GPU memory it holds, and the GPU time of its passes: their sum, then each pass with the longest first. With the second bounce on, a pass that runs twice shows both runs as one number.",
 
     // The radiance cache's compare toggles (RC4.5): each toggle's own help is in its registry entry
     // (packages/cache/src/compare-toggles.ts).
@@ -164,6 +168,8 @@ export const HELP = {
         "Switches the whole world cache to one of the variants being compared (P6.5): the GI-1.2 grid alone or over DDGI (what ships), the SHaRC cache alone or over DDGI, budgeted cells, the neural tail, or the GI-1.2 grid with RC3.6's cache or temporal feedback. It sets the toggles below; 'Mixed' means they make no single variant. Changing it starts the radiance cache over.",
     rcCompareReadout:
         "How much the radiance cache's GI changes from one frame to the next, as the mean change per pixel (each pixel against its own brightness), sampled on a sparse grid. With the camera and scene still, this is the flicker; after a toggle it shows how long the picture takes to settle. Frames since the last change of a toggle count up beside it.",
+    rcCompareWorldCacheInUse:
+        'Which world cache is running, and whether a DDGI volume is stacked under the radiance cache. With the "World cache" toggle on "By the stack", the cache picks the GI-1.2 hash grid while a volume is stacked (the volume gives it its later bounces) and the SHaRC-style cache when it runs alone.',
     // Moving things: the M3 scenarios (T3.8).
     scenarioSelect:
         'Pick a scenario to watch GI follow something that moves: a cabinet sliding along a wall, a door shutting between two rooms, a cabinet door opening (and cabinets you add), a tree in the wind, or a flight down a street. It opens the scene at the right camera view and starts the movement; the text below says what to watch for. The stats box (top left) shows the recompile counter, which should stay 0.',

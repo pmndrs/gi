@@ -40,6 +40,16 @@ export interface RcCompareReadout {
     meanChangePercent: number | null;
     /** Frames drawn since a toggle last changed. */
     framesSinceChange: number;
+    /** The world cache that runs, and whether a DDGI volume is stacked under the radiance cache (P6.7). */
+    worldCache: 'gi1-hash-grid' | 'sharc' | null;
+    ddgiStacked: boolean;
+}
+
+/** The readout's words for the world cache that runs. */
+export function worldCacheInUseText(readout: Pick<RcCompareReadout, 'worldCache' | 'ddgiStacked'>): string {
+    if (readout.worldCache === null) return '—';
+    const cache = readout.worldCache === 'sharc' ? 'SHaRC-style cache' : 'GI-1.2 hash grid';
+    return `${cache}, ${readout.ddgiStacked ? 'over a DDGI volume' : 'no DDGI volume'}`;
 }
 
 type Value = boolean | number | string;
@@ -56,6 +66,8 @@ export class RcCompareControls {
 
     private readonly controls: ToggleControl[] = [];
     private readonly readout = h('div', { className: 'value', text: '—' });
+    /** The world cache that runs now (P6.7): what "By the stack" picked, or the one named. */
+    private readonly worldCacheInUse = h('div', { className: 'value', text: '—' });
     /** P6.5's world-cache variants; its value is the preset the toggles make now, or '' (mixed). */
     private readonly variant = h('select');
     private values: CompareValues = {};
@@ -85,7 +97,9 @@ export class RcCompareControls {
             h('div', { className: 'button-row' }, capsaicin, ours),
             withHelp(h('div', {}, h('div', { className: 'label small', text: 'Variant ↺' }), this.variant), 'rcCompareVariant'),
             withHelp(h('div', { className: 'label' }, 'GI change per frame ', this.readout), 'rcCompareReadout'),
+            withHelp(h('div', { className: 'label' }, 'World cache in use ', this.worldCacheInUse), 'rcCompareWorldCacheInUse'),
         );
+        this.worldCacheInUse.dataset.compare = 'world-cache-in-use';
         for (const group of COMPARE_GROUPS) {
             const entries = compareTogglesIn(group);
             if (entries.length === 0) continue;
@@ -111,6 +125,7 @@ export class RcCompareControls {
     }
 
     setReadout(readout: RcCompareReadout | null): void {
+        this.worldCacheInUse.textContent = readout ? worldCacheInUseText(readout) : '—';
         if (!readout) {
             this.readout.textContent = '—';
             return;
