@@ -443,8 +443,11 @@ function difference(a: RailCapture, b: RailCapture) {
     return sum / (a.width * a.height * 3);
 }
 
+/** Each lit arm's last pictures, lit and indirect, by arm name: the first group of a round to run the arm captures it. */
+type RoundImages = Map<string, { lit: RailCapture; indirect: RailCapture }>;
+
 /** One group of a round: its arms open at once, warmed, measured in interleaved blocks, captured, closed. */
-async function runGroup(group: (typeof GROUPS)[number], round: number) {
+async function runGroup(group: (typeof GROUPS)[number], round: number, images: RoundImages) {
     const arms = group.arms.map((name) => {
         const arm = ARMS.find((candidate) => candidate.name === name);
         assert(arm, `group ${group.name} names an arm that does not exist: ${name}`);
@@ -462,10 +465,9 @@ async function runGroup(group: (typeof GROUPS)[number], round: number) {
             for (let turn = 0; turn < opened.length; turn++) await measureBlock(opened[(turn + block) % opened.length]);
         }
         const armRounds: ArmRound[] = [];
-        const images = new Map<string, { lit: RailCapture; indirect: RailCapture }>();
         for (const open of opened) {
             const { arm, control } = open;
-            if (arm.lights !== false && arm.timePasses !== false) {
+            if (arm.lights !== false && arm.timePasses !== false && !images.has(arm.name)) {
                 const capture = { ...pose, frames: 1, advance: false, captureSize: 'display' } as const;
                 const lit = await control.render({ ...capture, view: 'lit' });
                 const indirect = await control.render({ ...capture, view: 'indirect' });
@@ -477,32 +479,36 @@ async function runGroup(group: (typeof GROUPS)[number], round: number) {
             armRounds.push(summarizeArm(open, after));
         }
         armRounds.sort((a, b) => ARMS.findIndex((arm) => arm.name === a.arm) - ARMS.findIndex((arm) => arm.name === b.arm));
-        // Mean absolute difference a colour channel, of 255, at the same tick: the port, grouped and
-        // by kernel, against ours, and the two ways of running the port against each other.
-        const imageDifferences = ['off', 'on'].flatMap((bounce) => {
-            const ours = images.get(`ours, bounce ${bounce}`);
-            const grouped = images.get(`port grouped, bounce ${bounce}`);
-            const byKernel = images.get(`port by kernel, bounce ${bounce}`);
-            if (!ours || !grouped || !byKernel) return [];
-            return {
-                bounce, tick: ours.lit.frame,
-                litGroupedVsOurs: difference(grouped.lit, ours.lit), litByKernelVsOurs: difference(byKernel.lit, ours.lit),
-                litByKernelVsGrouped: difference(byKernel.lit, grouped.lit),
-                indirectGroupedVsOurs: difference(grouped.indirect, ours.indirect), indirectByKernelVsOurs: difference(byKernel.indirect, ours.indirect),
-                indirectByKernelVsGrouped: difference(byKernel.indirect, grouped.indirect),
-            };
-        });
-        return { group: group.name, order: order.map((arm) => arm.name), arms: armRounds, comparisons: compareInGroup(armRounds), imageDifferences };
+        return { group: group.name, order: order.map((arm) => arm.name), arms: armRounds, comparisons: compareInGroup(armRounds) };
     } finally {
         for (const open of opened) await closeArm(open);
     }
 }
 
-/** One round: every group in turn, the order of the groups rotating with the round. */
+/**
+ * One round: every group in turn, the order of the groups rotating with the round. Every arm draws
+ * the same ticks in whichever group, so the pictures of arms from different groups are of the same
+ * moment and are compared after the round.
+ */
 async function runRound(round: number) {
     const groups = [];
-    for (let turn = 0; turn < GROUPS.length; turn++) groups.push(await runGroup(GROUPS[(turn + round) % GROUPS.length], round));
-    return { round, groups };
+    const images: RoundImages = new Map();
+    for (let turn = 0; turn < GROUPS.length; turn++) groups.push(await runGroup(GROUPS[(turn + round) % GROUPS.length], round, images));
+    // Mean absolute difference a colour channel, of 255, at the same tick: the port, grouped and
+    // by kernel, against ours, and the two ways of running the port against each other.
+    const imageDifferences = ['off', 'on'].map((bounce) => {
+        const ours = images.get(`ours, bounce ${bounce}`)!;
+        const grouped = images.get(`port grouped, bounce ${bounce}`)!;
+        const byKernel = images.get(`port by kernel, bounce ${bounce}`)!;
+        return {
+            bounce, tick: ours.lit.frame,
+            litGroupedVsOurs: difference(grouped.lit, ours.lit), litByKernelVsOurs: difference(byKernel.lit, ours.lit),
+            litByKernelVsGrouped: difference(byKernel.lit, grouped.lit),
+            indirectGroupedVsOurs: difference(grouped.indirect, ours.indirect), indirectByKernelVsOurs: difference(byKernel.indirect, ours.indirect),
+            indirectByKernelVsGrouped: difference(byKernel.indirect, grouped.indirect),
+        };
+    });
+    return { round, groups, imageDifferences };
 }
 
 const startTime = performance.now();
