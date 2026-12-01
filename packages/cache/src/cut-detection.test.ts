@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { invertMat4, multiplyMat4 } from './camera.ts';
-import { cutCameraMatrices, cutDetectionReadsDepth } from './cut-detection.ts';
+import { MOTION_DEPTH_FORMATS } from '@pmndrs/motion-vectors/webgpu';
+import { cutCameraMatrices } from './cut-detection.ts';
 
 /** A perspective projection, column-major, depth 0 at the near plane and 1 at the far one (WebGPU's). */
 function perspective(near: number, far: number): number[] {
@@ -19,10 +20,12 @@ function transform(matrix: ArrayLike<number>, point: readonly [number, number, n
     return out;
 }
 
-describe('cutDetectionReadsDepth', () => {
-    it('takes depth formats and refuses the float colour depth FrameScreen also allows', () => {
-        for (const format of ['depth24plus', 'depth32float', 'depth24plus-stencil8', 'depth32float-stencil8', 'depth16unorm'] as const) expect(cutDetectionReadsDepth(format), format).toBe(true);
-        for (const format of ['r32float', 'r16float', 'rgba16float'] as const) expect(cutDetectionReadsDepth(format), format).toBe(false);
+describe('the depth the detection reads', () => {
+    it("is every depth FrameScreen allows: the depth formats and the one-channel float colour ones (the package's list, since 0.1.1)", () => {
+        // cut-detection.ts hands FrameScreen.depth to MotionFromDepth as it is, with no copy and no
+        // skip; a pin of the package that dropped a format from this list would throw at encode.
+        const formats: readonly string[] = MOTION_DEPTH_FORMATS;
+        for (const format of ['depth16unorm', 'depth24plus', 'depth24plus-stencil8', 'depth32float', 'depth32float-stencil8', 'r32float', 'r16float']) expect(formats, format).toContain(format);
     });
 });
 
