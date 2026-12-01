@@ -98,6 +98,8 @@ const startTime = performance.now();
 const logLines: string[] = [];
 const log = (message: string): void => {
     logLines.push(message);
+    // Also to the console, which the runner prints for a page that fails or times out: how far it got.
+    console.info(`${((performance.now() - startTime) / 1000).toFixed(0)} s: ${message}`);
 };
 const consoleErrors: string[] = [];
 const originalError = console.error.bind(console);
@@ -394,6 +396,7 @@ try {
     for (const { arm, rayStride } of runs) {
         const settings: SplitRcViewerSettings = { ...arm.settings, rayStride };
         const what = ARMS.length > 1 ? `'${arm.link}', stride ${rayStride}` : `stride ${rayStride}`;
+        log(`${what}: starting`);
         const errorsBefore = core.gpuErrors.length;
         // Other settings dispose the running technique and make a new one, whose history starts empty.
         core.configureSplitRc(settings);
