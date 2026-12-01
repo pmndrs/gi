@@ -31,7 +31,10 @@
  *
  * 1. `FilterProbeMask` (gi1.comp:248-284), once per mip level of the probe
  *    mask: each texel keeps the first probe of its 2 × 2 children, so any
- *    pixel can find a probe nearby in a few loads (`FindClosestProbe`).
+ *    pixel can find a probe nearby in a few loads (`FindClosestProbe`). Since
+ *    pmndrs/gi#101 the cache runs it on `@pmndrs/downsampler`
+ *    (probe-mask-mips.ts); the port below is kept as the reference the
+ *    `radiance-cache-probe-mask` page compares the package with.
  * 2. `ProjectScreenProbes` (gi1.comp:1445-1512): each probe's 64 cells to L2
  *    SH (nine coefficients), one probe per workgroup.
  * 3. `InterpolateScreenProbes` (gi1.comp:1514-1640): per pixel, up to four
@@ -145,6 +148,9 @@ fn ${functionName}(position: vec2u, ${maskParameter}: texture_2d<u32>) -> u32 {
 const CONSTANTS_ENTRY: GPUBindGroupLayoutEntry = { binding: 1, visibility: COMPUTE, buffer: { type: 'uniform', minBindingSize: SCREEN_PROBES_CONSTANTS_BYTES } };
 
 // ---- FilterProbeMask ----------------------------------------------------------------------------
+// Not run by the cache since pmndrs/gi#101 (probe-mask-mips.ts runs `@pmndrs/downsampler`'s ordered
+// fold instead, texel for texel the same). Kept as the reference the `radiance-cache-probe-mask` GPU
+// page runs beside the package until that change is reviewed; nothing else uses it.
 
 export const FILTER_PROBE_MASK_GROUP: GPUBindGroupLayoutDescriptor = {
     label: 'radiance-cache/FilterProbeMask group 1',

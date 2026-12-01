@@ -60,7 +60,8 @@ function inlineWorkers(): Plugin {
 // -three, -ddgi, -ddgi-three, -cache, -radiance-cascades) are bundled in, and so
 // is Split RC's interval tracer (@pmndrs/raytracer). The npm dependencies stay external:
 // @pmndrs/bvh (the platform's tree builders and workers, and the BVH the
-// raytracer traces), denoiser, and the peer three.
+// raytracer traces), denoiser, @pmndrs/motion-vectors and @pmndrs/downsampler (the radiance
+// cache's), and the peer three.
 //
 // Each module lands in exactly one chunk, so every entry sees the same classes
 // (an `instanceof` across subpaths must hold). The chunks are cut by layer
@@ -112,9 +113,14 @@ export default defineConfig({
         },
         rollupOptions: {
             // three and its addons (the composite uses three's own GTAO) stay the user's copy;
-            // the npm dependencies (the BVH with its workers, the radiance cache's denoiser and its cut
-            // detection, @pmndrs/motion-vectors) are installed with the package.
-            external: [/^@pmndrs\/bvh(\/|$)/, /^@pmndrs\/motion-vectors(\/|$)/, /^denoiser(\/|$)/, /^three(\/|$)/],
+            // the npm dependencies (the BVH with its workers, the radiance cache's denoiser, its cut
+            // detection, @pmndrs/motion-vectors, and its probe-mask mips, @pmndrs/downsampler) are
+            // installed with the package.
+            external: [/^@pmndrs\/bvh(\/|$)/, /^@pmndrs\/downsampler(\/|$)/, /^@pmndrs\/motion-vectors(\/|$)/, /^denoiser(\/|$)/, /^three(\/|$)/],
+            // The bundled raytracer's root also re-exports a mip helper on @pmndrs/downsampler that Split RC
+            // never calls. Rollup keeps an unused external as a bare `import`, which would make
+            // /radiance-cascades load the package for nothing; it declares `"sideEffects": false`, so drop it.
+            treeshake: { moduleSideEffects: (id, external) => !(external && /^@pmndrs\/downsampler(\/|$)/.test(id)) },
             output: {
                 manualChunks: layerChunk,
                 chunkFileNames: 'chunks/[name]-[hash].js',

@@ -3,7 +3,8 @@
  * irradiance per pixel, as Capsaicin runs them after `BlendScreenProbes`
  * (`GI1::render`, gi1.cpp:2561-2636):
  *
- * 1. `FilterProbeMask`, once per mip level of the probe mask (gi1.cpp:2561-2585);
+ * 1. `FilterProbeMask`, once per mip level of the probe mask (gi1.cpp:2561-2585),
+ *    on `@pmndrs/downsampler` since pmndrs/gi#101 (probe-mask-mips.ts);
  * 2. `FilterScreenProbes` twice, across then down (gi1.cpp:2587-2612; RC4.2): the
  *    blended atlas is copied to a scratch atlas first (Capsaicin copies it into
  *    its other probe buffer, gi1.cpp:2540-2541), the first pass writes the
@@ -15,7 +16,7 @@
  *    technique runs SSGI (RC4.2), and then also the lit image next frame's SSGI
  *    reads (register D51).
  *
- * The kernels are in `wgsl/screen-irradiance.ts`. This file makes their
+ * The other kernels are in `wgsl/screen-irradiance.ts`. This file makes their
  * resources (the SH texture, the irradiance image, the filter's scratch atlas
  * and the lit image, per screen size, as Capsaicin's `ensureMemoryIsAllocated`
  * does) and records them. The radiance cache calls it at the end of its
@@ -32,8 +33,6 @@ import {
     BLUR_DIRECTION_BYTES,
     FILTER_GROUP,
     FILTER_WGSL,
-    FILTER_PROBE_MASK_GROUP,
-    FILTER_PROBE_MASK_WGSL,
     INTERPOLATE_GROUP,
     INTERPOLATE_WGSL,
     PROJECT_GROUP,
@@ -44,6 +43,7 @@ import {
     SCREEN_PROBES_CONSTANTS_OFFSETS,
 } from './wgsl/screen-irradiance.ts';
 import { SH_BLOCK_SIZE } from './wgsl/spherical-harmonics.ts';
+import { ProbeMaskMips } from './probe-mask-mips.ts';
 import { beginTimedPass } from './timed-pass.ts';
 
 const BUFFER_USAGE = { uniform: 0x40, copyDst: 0x08 } as const;
@@ -94,7 +94,8 @@ export interface ScreenIrradianceOptions {
 }
 
 interface Kernels {
-    readonly filterProbeMask: ComputeKernel;
+    /** `FilterProbeMask` on `@pmndrs/downsampler` (pmndrs/gi#101): its one pipeline, compiled in `create`. */
+    readonly probeMaskMips: ProbeMaskMips;
     readonly filter: ComputeKernel;
     readonly project: ComputeKernel;
     readonly interpolate: ComputeKernel;
@@ -123,8 +124,6 @@ interface SizedResources {
 interface InputGroups {
     readonly sized: SizedResources;
     readonly inputs: ScreenIrradianceInputs;
-    /** One group per mip level from 1: level − 1 read, level written. */
-    readonly filterLevels: readonly GPUBindGroup[];
     /** FilterScreenProbes across (atlas to scratch), then down (scratch to atlas). */
     readonly filterAcross: GPUBindGroup;
     readonly filterDown: GPUBindGroup;
@@ -163,13 +162,13 @@ export class ScreenIrradiance {
         this.placeholders = makePlaceholders(context.device);
     }
 
-    /** Compiles the three kernels. */
+    /** Compiles the kernels: the downsampler's for the mask's mips, and the three of `wgsl/screen-irradiance.ts`. */
     static async create(context: TechniqueContext): Promise<ScreenIrradiance> {
         const kernel = (label: string, code: string, entryPoint: string, group: GPUBindGroupLayoutDescriptor) =>
             context.kernels.computeKernel({ label: `${TECHNIQUE_ID}/${label}`, modules: [], code, entryPoint, ownGroups: [group] });
         const entry = SCREEN_IRRADIANCE_ENTRY_POINT;
-        const [filterProbeMask, filter, project, interpolate] = await Promise.all([
-            kernel(entry.filterProbeMask, FILTER_PROBE_MASK_WGSL, entry.filterProbeMask, FILTER_PROBE_MASK_GROUP),
+        const [probeMaskMips, filter, project, interpolate] = await Promise.all([
+            ProbeMaskMips.create(context.device),
             kernel(entry.filter, FILTER_WGSL, entry.filter, FILTER_GROUP),
             kernel(entry.project, PROJECT_WGSL, entry.project, PROJECT_GROUP),
             kernel(entry.interpolate, INTERPOLATE_WGSL, entry.interpolate, INTERPOLATE_GROUP),
@@ -184,7 +183,7 @@ export class ScreenIrradiance {
             context.device.queue.writeBuffer(buffer, 0, new Int32Array([x, y, 0, 0]));
             return buffer;
         };
-        return new ScreenIrradiance(context, { filterProbeMask, filter, project, interpolate }, constants, [blurDirection(1, 0), blurDirection(0, 1)]);
+        return new ScreenIrradiance(context, { probeMaskMips, filter, project, interpolate }, constants, [blurDirection(1, 0), blurDirection(0, 1)]);
     }
 
     /** The latest frame's irradiance image (screen-sized), or null before the first {@link encode}. */
@@ -251,14 +250,10 @@ export class ScreenIrradiance {
         const maxPerDimension = this.context.device.limits.maxComputeWorkgroupsPerDimension;
         const tile = SCREEN_IRRADIANCE_WORKGROUP.tile;
 
-        // FilterProbeMask, level by level (gi1.cpp:2572-2584): each dispatch reads the level the previous one wrote.
+        // FilterProbeMask, level by level (gi1.cpp:2572-2584): each dispatch reads the level the previous one
+        // wrote. The downsampler's ordered fold with floor footprints, Capsaicin's rule texel for texel (#101).
         const maskPass = beginTimedPass(encoder, timer, 'FilterProbeMask');
-        kernels.filterProbeMask.bind(maskPass);
-        groups.filterLevels.forEach((group, index) => {
-            const level = index + 1;
-            maskPass.setBindGroup(1, group);
-            maskPass.dispatchWorkgroups(Math.ceil(Math.max(layout.probeCount[0] >> level, 1) / tile), Math.ceil(Math.max(layout.probeCount[1] >> level, 1) / tile));
-        });
+        kernels.probeMaskMips.encodePass(maskPass, inputs.probeMask, layout.probeMaskMipCount);
         maskPass.end();
         // FilterScreenProbes across, then down, over every possible ray (gi1.cpp:2590-2612).
         if (options.probeFilter) {
@@ -381,11 +376,6 @@ export class ScreenIrradiance {
         const { kernels } = this;
         const group = (label: string, kernel: ComputeKernel, resources: GPUBindingResource[]): GPUBindGroup =>
             device.createBindGroup({ label: `${TECHNIQUE_ID}/${label}`, layout: kernel.ownLayouts[0], entries: resources.map((resource, binding) => ({ binding, resource })) });
-        const maskLevel = (level: number): GPUTextureView => inputs.probeMask.createView({ baseMipLevel: level, mipLevelCount: 1 });
-        const filterLevels: GPUBindGroup[] = [];
-        for (let level = 1; level < inputs.layout.probeMaskMipCount; level++) {
-            filterLevels.push(group(`FilterProbeMask level ${level}`, kernels.filterProbeMask, [maskLevel(level - 1), maskLevel(level)]));
-        }
         const uniforms = { buffer: inputs.frameUniforms };
         const normal = screenTextureView(inputs.normal);
         const placeholderImage = this.placeholders.screenImage;
@@ -405,7 +395,6 @@ export class ScreenIrradiance {
         const groups: InputGroups = {
             sized,
             inputs,
-            filterLevels,
             filterAcross: filterPass('across', inputs.probeAtlas, sized.filterScratch, this.blurDirections[0]),
             filterDown: filterPass('down', sized.filterScratch, sized.filteredAtlas, this.blurDirections[1]),
             filterDownIntoAtlas: filterPass('down into the atlas', sized.filterScratch, inputs.probeAtlas, this.blurDirections[1]),
