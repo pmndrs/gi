@@ -126,7 +126,7 @@ const LIMITS = {
      * be at most this much more with the grid than with the cascades. Light reaches the dark half
      * through Split RC's own probes, which span the wall too (the cascades' arm measured 0.125 of the
      * lit half's light at the first frame and 0.06 at the tenth), and the grid then learns it from
-     * the screen; the grid's own leak must not add to that. The grid measured 0.004 to 0.024 less.
+     * the screen; the grid's own leak must not add to that. The grid measured 0.001 to 0.024 less.
      */
     darkOverCascades: 0.01,
 } as const;
