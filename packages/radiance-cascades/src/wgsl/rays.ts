@@ -47,7 +47,11 @@ export const RAY_GRID_OFFSET = { stride: 0, columns: 4, lanes: 8 } as const;
 export const PROBE_RAYS_BYTES = 12;
 export const PROBE_RAYS_WORD = { count: 0, offset: 1, next: 2 } as const;
 
-/** Bytes of a ray (`SplitRcRay`), and the float offsets of its fields. The rays are packed this far apart: the stand-alone transport's tracer reads them so. */
+/**
+ * Bytes of a ray (`SplitRcRay`), and the float offsets of its fields. On the separate passes the
+ * rays are packed this far apart in a buffer of their own (the layout the stand-alone transport's
+ * tracer needed until pmndrs/gi#129), and the platform transport reads them so.
+ */
 export const RAY_BYTES = 32;
 export const RAY_FLOAT = { origin: 0, tMin: 3, direction: 4, tMax: 7 } as const;
 

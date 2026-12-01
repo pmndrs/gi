@@ -50,13 +50,6 @@ const PACKAGES_DIR = fileURLToPath(new URL('./packages/', import.meta.url));
 const CORE_SRC = fileURLToPath(new URL('./packages/core/src/', import.meta.url));
 /** Technique packages under packages/: each builds on the platform contract alone. */
 const TECHNIQUE_PACKAGES = new Set(['ddgi', 'cache', 'radiance-cascades']);
-/**
- * Split RC's stand-alone transport: the part of the technique that runs
- * without the platform, for a host that brings only a GPUDevice. It builds
- * its own trees, so it alone among technique code may import `@pmndrs/bvh`
- * (a dependency of packages/radiance-cascades, as `@pmndrs/raytracer` is).
- */
-const STANDALONE_TRANSPORT_DIR = fileURLToPath(new URL('./packages/radiance-cascades/src/standalone/', import.meta.url));
 /** A bare specifier naming one of this repository's packages: `@pmndrs/gi`, `@pmndrs/gi-*`. */
 const OWN_PACKAGE = /^@pmndrs\/(gi|gi-[\w-]+)(\/|$)/;
 /** The published BVH package (an npm dependency of core since pmndrs/gi#63): the platform's, reached by techniques through the contract's ray queries. */
@@ -65,7 +58,7 @@ const BVH_PACKAGE = /^@pmndrs\/bvh(\/|$)/;
 const BOUNDARY_MESSAGE = (to) => `This reaches into packages/${to}'s files. Import another package by its name (@pmndrs/gi-…), through its package.json exports.`;
 const SRC_SPECIFIER_MESSAGE = 'A package name followed by /src/ reaches into that package\'s files. Import it through its package.json exports (`@pmndrs/gi-core/platform/contract/math`, not `…/src/…`).';
 const THREE_MESSAGE = 'packages/three is the three.js layer every technique shares, so it may not import a technique package (or the published package). Put three.js code only one technique uses in that technique\'s <technique>-three package (DDGI\'s is packages/ddgi-three); describe what three needs from a technique by its shape (ThreeGI\'s volume).';
-const TECHNIQUE_PACKAGE_MESSAGE = 'A technique package may import only the platform contract from the workspace (@pmndrs/gi-core/platform/contract/*) and its own files. Reach platform features through the contract (add to it if something is missing), not through platform internals, the core entry point, the BVH package or another technique. Tests may use internals as fixtures. (Only Split RC\'s stand-alone transport, packages/radiance-cascades/src/standalone, may import @pmndrs/bvh: it runs without the platform.)';
+const TECHNIQUE_PACKAGE_MESSAGE = 'A technique package may import only the platform contract from the workspace (@pmndrs/gi-core/platform/contract/*) and its own files. Reach platform features through the contract (add to it if something is missing), not through platform internals, the core entry point, the BVH package or another technique. Tests may use internals as fixtures.';
 const PLATFORM_IMPORT_MESSAGE = 'The platform may not import the core entry point, which re-exports the whole platform. Import the platform file you need.';
 
 /** The folder under packages/ that `file` is in, or null when it is outside packages/. */
@@ -100,7 +93,6 @@ function threeViolation(importer, specifier) {
 /** A technique package's own code reaches the workspace only through the platform contract. */
 function techniquePackageViolation(importer, specifier) {
     if (!TECHNIQUE_PACKAGES.has(packageOf(importer)) || isTest(importer) || !(OWN_PACKAGE.test(specifier) || BVH_PACKAGE.test(specifier))) return null;
-    if (BVH_PACKAGE.test(specifier) && !path.relative(STANDALONE_TRANSPORT_DIR, importer).startsWith('..')) return null;
     return specifier.startsWith('@pmndrs/gi-core/platform/contract/') ? null : TECHNIQUE_PACKAGE_MESSAGE;
 }
 

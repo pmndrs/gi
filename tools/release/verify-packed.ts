@@ -67,7 +67,6 @@ export const REQUIRED_FILES = [
     'LICENSE',
     'THIRD_PARTY.md',
     'licenses/pathtracer-MIT.txt',
-    'licenses/pbrt-v4-Apache-2.0.txt',
     'licenses/capsaicin-MIT.txt',
     'licenses/rtoy-samples-MIT.txt',
     'licenses/assimp-BSD-3-Clause.txt',
@@ -88,7 +87,7 @@ export const ENTRY_IMPORTS: Record<string, RegExp[]> = {
     three: [...BVH_SPECIFIERS, ...THREE_SPECIFIERS],
     core: BVH_SPECIFIERS,
     ddgi: BVH_SPECIFIERS,
-    // Split RC's interval tracer (@pmndrs/raytracer, bundled) traces over the same @pmndrs/bvh.
+    // Split RC is a technique on the platform, which it loads with it.
     'radiance-cascades': BVH_SPECIFIERS,
     // Its denoiser, an npm dependency. `@pathtracer/mlp` (the optional neural tail) is loaded
     // through an `import()` no scanner sees (packages/gi/vite.config.ts), so it isn't listed.
@@ -190,7 +189,7 @@ new three.GILight(radianceCache.shading);
         // The platform and DDGI on a bare device, as in docs/api/platform.md; the radiance cache the same way.
         source: `import { createGI, requiredLimits } from '@pmndrs/gi/core';
 import { DDGITechnique, ddgiPreset, recommendPreset } from '@pmndrs/gi/ddgi';
-import { SplitRadianceCascades, createRcTransport, type SplitRcTransport, type RcTransportScene } from '@pmndrs/gi/radiance-cascades';
+import { SplitRcTechnique, type SplitRcTechniqueSettings } from '@pmndrs/gi/radiance-cascades';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, RadianceCacheTechnique } from '@pmndrs/gi/radiance-cache';
 
 export async function startRadianceCache(device: GPUDevice) {
@@ -200,10 +199,13 @@ export async function startRadianceCache(device: GPUDevice) {
     return gi;
 }
 
-export async function makeTransport(device: GPUDevice, scene: RcTransportScene): Promise<SplitRcTransport> {
-    return createRcTransport(device, scene);
+export async function startSplitRc(device: GPUDevice, settings: Partial<SplitRcTechniqueSettings> = {}) {
+    const gi = createGI(device);
+    const technique = gi.addTechnique(new SplitRcTechnique(settings));
+    gi.setOutput(technique);
+    await gi.prepare();
+    return { gi, tracePath: technique.tracePath };
 }
-export const createCascades = SplitRadianceCascades.create;
 
 export async function start(adapter: GPUAdapter) {
     const device = await adapter.requestDevice({ requiredLimits: requiredLimits(adapter) });
@@ -248,11 +250,11 @@ export const VITE_APP = {
     source: `import { createGI, requiredLimits } from '@pmndrs/gi/core';
 import { DDGITechnique, ddgiPreset } from '@pmndrs/gi/ddgi';
 import { RadianceCacheTechnique } from '@pmndrs/gi/radiance-cache';
-import { SplitRadianceCascades, SplitRcTechnique, createRcTransport } from '@pmndrs/gi/radiance-cascades';
+import { SplitRcTechnique } from '@pmndrs/gi/radiance-cascades';
 import { createGIRenderer, DDGIVolume } from '@pmndrs/gi/three';
 
 // Published on globalThis so the bundler keeps every subpath's code.
-Object.assign(globalThis, { createGI, requiredLimits, DDGITechnique, ddgiPreset, RadianceCacheTechnique, SplitRadianceCascades, SplitRcTechnique, createRcTransport, createGIRenderer, DDGIVolume });
+Object.assign(globalThis, { createGI, requiredLimits, DDGITechnique, ddgiPreset, RadianceCacheTechnique, SplitRcTechnique, createGIRenderer, DDGIVolume });
 `,
 };
 

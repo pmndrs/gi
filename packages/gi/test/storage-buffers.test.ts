@@ -15,9 +15,9 @@
  *   CACHE_BINDING_AXES, which are crossed;
  * - DDGI the same way; the platform's pipelines made after `prepare` (mesh
  *   packing, ray batches, the SH export);
- * - Split RC with and without its second bounce, three ways: as a technique
- *   on each of its two trace paths (one fused kernel, or separate passes),
- *   and stand-alone with the transport it then traces through. Everything
+ * - Split RC with and without its second bounce, as a technique on each of
+ *   its two trace paths (one fused kernel, or separate passes); since
+ *   pmndrs/gi#129 it has no stand-alone transport to count. Everything
  *   fits WebGPU's default of 8 but the fused kernel with the second bounce,
  *   which binds 9 (DECISIONS 2026-11-29). The technique takes that kernel
  *   only where the device allows it, so it declares no count; what it does
@@ -48,7 +48,6 @@ import { RADIANCE_CACHE_STORAGE_BUFFERS_PER_STAGE, RadianceCacheTechnique } from
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, type RadianceCacheSettings } from '@pmndrs/gi-cache/settings';
 import { SplitRadianceCascades, splitRcHistoryCutBin, splitRcLargestBindingBytes, splitRcLargestBufferBytes } from '@pmndrs/gi-radiance-cascades/solver';
 import { SplitRcTechnique } from '@pmndrs/gi-radiance-cascades/technique';
-import { createRcTransport } from '@pmndrs/gi-radiance-cascades/standalone/transport';
 
 /**
  * WebGPU's flag objects, which a browser defines as globals and Node doesn't. gi's own code never
@@ -313,8 +312,6 @@ async function ddgiPipelines(configuration: DDGIConfiguration, features: readonl
 
 // ---------------------------------------------------------------- Split RC
 
-const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-
 /** What a WebGPU device made with default limits binds of a storage buffer at once, and the largest buffer it makes. */
 const DEFAULT_BINDING_BYTES = 128 * 1024 * 1024;
 const DEFAULT_BUFFER_BYTES = 256 * 1024 * 1024;
@@ -338,25 +335,6 @@ async function splitRcTechniquePipelines(secondBounce: boolean, fusedTrace: bool
         await platform.prepare();
         expect(technique.tracePath).toBe(fusedTrace ? 'fused' : 'separate');
         platform.dispose();
-    });
-}
-
-/**
- * Split RC without the platform: the solver's passes and the stand-alone
- * transport. The transport makes its own kernels, @pmndrs/raytracer's
- * interval tracers and, at its default, @pmndrs/bvh's GPU tree builder.
- */
-async function splitRcStandalonePipelines(secondBounce: boolean, features: readonly string[]): Promise<InventoryPipeline[]> {
-    return inventory(features, async (device) => {
-        const solver = await SplitRadianceCascades.create(device, { ...SPLIT_RC_PROBES, secondBounce });
-        solver.dispose();
-        const transport = await createRcTransport(device, {
-            meshes: [{ positions: Float32Array.of(-1, -1, 0, 0, 1, 0, 1, -1, 0) }],
-            instances: [{ meshIndex: 0, instanceIndex: 0, objectToWorld: IDENTITY }],
-            materials: [{ albedo: [1, 1, 1], emission: [0, 0, 0] }],
-            lights: [{ position: [0, 0, 2], intensity: [1, 1, 1] }],
-        });
-        transport.dispose();
     });
 }
 
@@ -394,7 +372,6 @@ const PIPELINE_SOURCES: Readonly<Record<string, RegExp | 'no storage buffers'>> 
     'radiance-cascades/src/probes.ts': /^Split RC (clearTables|request(Kept|Pixel|Parent)Probes|assignSlots|listFreeSlots)$/,
     'radiance-cascades/src/rays.ts': /^Split RC (clearProbeRays|countRays|sumRaysIntoParents|assignRuns|generateRays)$/,
     'radiance-cascades/src/shading.ts': /^Split RC (projectIrradiance|shadePixels)$/,
-    'radiance-cascades/src/standalone/transport.ts': /^RC transport /,
     'three/src/instance-id-resolve.ts': 'no storage buffers',
 };
 
@@ -410,7 +387,6 @@ const DEPENDENCY_PIPELINES: Readonly<Record<string, RegExp>> = {
     // The cache's camera-cut detection (`cutDetection`, pmndrs/gi#100): camera motion from depth, and the cut count.
     '@pmndrs/motion-vectors@0.1.0 (MotionFromDepth)': /^motion-camera$/,
     '@pmndrs/motion-vectors@0.1.0 (CutDetector)': /^motion-cut-(count|resolve)$/,
-    '@pmndrs/raytracer (RtIntervalTracer)': /^RC interval /,
     ...(mlp ? { '@pathtracer/mlp (the neural tail)': /^nn / } : {}),
 };
 
@@ -503,14 +479,7 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
             for (const secondBounce of [false, true]) {
                 const bounce = secondBounce ? 'second bounce' : 'no second bounce';
 
-                const standalone = await splitRcStandalonePipelines(secondBounce, features);
-                print(`Split RC stand-alone, ${bounce}, ${featureName}`, standalone);
-                const standaloneLabels = standalone.map((pipeline) => pipeline.label).join('\n');
-                expect(standaloneLabels).toMatch(/^Split RC depositRays$/m);
-                expect(standaloneLabels).toMatch(/^RC transport /m);
-                expect(standaloneLabels).toMatch(/^RC interval /m);
-                expect(describeOver(standalone, DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
-
+                // Split RC runs only on the platform since pmndrs/gi#129: its stand-alone transport, and the case that counted it, are gone.
                 const separate = await splitRcTechniquePipelines(secondBounce, false, features);
                 print(`Split RC technique, separate passes, ${bounce}, ${featureName}`, separate);
                 const separateLabels = separate.map((pipeline) => pipeline.label).join('\n');
