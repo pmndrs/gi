@@ -22,6 +22,44 @@ Rules:
 
 ---
 
+
+## 2026-12-02 · #146, #144, bounce sources · timings on a quiet machine · lead (main session, Fable 5.2)
+
+Did: with everything else on the Mac closed (Dennis), ran 37 timing runs one at a time through the bench lock, on main at f8a255ce (branch `split-rc-quiet-timings`). No code changed. Rows: `bench/results/split-rc-quiet-timings.csv`.
+
+Verified (Apple M5 Pro, metal-3, Chrome 158 headless, AC power, macOS reported no thermal or performance warning, the display stayed on): every run passed.
+
+**Fused kernel or separate passes (#146)**, `rc-split-technique`, 262,144 rays, 30 rounds back to back, three runs:
+
+| | fused | separate | fused is |
+| --- | --- | --- | --- |
+| whole solver frame, ms | 1.427 to 1.439 | 1.475 to 1.480 | 2.6 to 3.6% shorter |
+| the same, history in two ranges | 1.739 to 1.753 | 1.805 to 1.818 | 3.5 to 3.7% shorter |
+| only the passes that differ, ms | 0.665 to 0.670 | 0.729 to 0.738 | 8 to 10% shorter |
+
+**A frame with change events (#144)**, `viewer-split-rc-motion`, a lamp gliding through two-room, Split RC's GPU ms, three rounds alternated: response off 2.580 to 2.584; on keeping one ray 2.487 to 2.500; on keeping none 2.471 to 2.553. The response adds no time; the history pass is shorter with it (0.40 to 0.35 ms) because shortened histories age less. The median is over all 2,184 timed frames of a run, of which the lamp moves in 624.
+
+**The three bounce sources**, `viewer-split-rc-budget`, stride 4, 1280 x 720, three rounds, order rotated, GPU ms a frame by round:
+
+| | cascades | network + 4,096 hits | hit grid + 4,096 hits |
+| --- | --- | --- | --- |
+| two-room | 2.92 / 5.22 / 5.42 | 3.74 / 3.37 / 6.36 | 2.68 / 5.16 / 4.83 |
+| Sponza | 6.74 / 8.96 / 8.83 | 4.95 / 7.12 / 7.10 | 4.34 / 6.33 / 6.24 |
+
+The rounds differ by up to 2 times for the same arm: this page draws at the display's rate, where the GPU sits in one of two speed states (NOTES). Within a round, on Sponza the grid is 29 to 36% under the cascades and the network 20 to 27% under, in all three rounds. On two-room the grid is 1 to 11% under (no finding) and the network has no stable order. Flicker (detrended, per pixel): two-room cascades 0.00128 to 0.00143, network 0.00131 to 0.00164, grid 0.00160 to 0.00170; Sponza 0.0100 to 0.0102, 0.0102 to 0.0103, 0.0106 to 0.0113.
+
+**The timing pages #146 names**, the gallery's moving rail:
+
+- `rc-split-timing` (640 x 360, stride 2, 57,600 lanes, back to back, three rounds), solver ms: rebuilt with the bounce 1.65 to 1.67, without 0.94; the Three.js port 1.24 to 1.25 and 0.71; rebuilt on tinybvh's trees 1.93 to 1.95 and 1.05 to 1.08. The rebuilt solver is a third slower than the port on this scene, with or without the bounce. At the display's rate every arm's whole frame is 3.4 to 4.7 ms, which says nothing about the arms.
+- `rc-split-upscale` (960 x 540 display, back to back), solver / whole frame ms with the bounce: native 3.31 / 4.14; ratio 1.5 1.68 / 2.74; ratio 2 1.10 / 2.19; ratio 3 0.94 / 2.12. Without: 1.76 / 2.56; 0.95 / 2.00; 0.64 / 1.52; 0.45 / 1.51.
+- `rc-rail-budget` (the port, stride 2 / stride 1 compute ms, three pairs, run twice): 2.89 / 9.01, 3.69 / 9.00, 2.96 / 15.47; then 3.89 / 11.11, 2.46 / 8.28, 2.44 / 8.42.
+- `rc-port-kernels`, run twice: its medians moved between the runs (ours with the bounce 3.06 then 3.19 ms, the port grouped 2.10 then 2.50, without the bounce 1.04 then 1.93 and 0.79 then 1.68), each arm's low and high about 1.7 times apart. Not usable for an order; the lows (ours 1.83 and 1.96, the port 1.29 and 1.44) agree with `rc-split-timing`.
+- `trace-bench-trees`, closest-hit Mrays a second on the gallery as one mesh / as objects: tinybvh's default trees 230 / 262, our GPU H-PLOC 287 / 275, tinybvh's H-PLOC 321 / 266, three-mesh-bvh's build 259 / 236.
+
+Not verified: Windows. The big scenes on `trace-bench-trees` (it ran the gallery, its default). Whether the rebuilt solver's third against the port is the platform's tree per mesh, its shading, or the solver: `rc-port-kernels` was meant to say and was too noisy.
+
+Next: `rc-port-kernels` needs frames drawn back to back in every arm, or more rounds, before it can split the port's lead by kernel. The bounce sources' frame time should be re-taken back to back too; the viewer page cannot.
+
 ## 2026-12-01 · SRC.6c (#151 follow-up) · review fixes to the training rays, and the hit grid's missing measurements · implementer (Opus 5.5)
 Did, on `split-rc-151-hit-grid` (not pushed): the training samples now sit at the surface: the network's training and the grid's fill take a ray's lift back off its origin (`splitRcHitSampleSurface`, CPU twin `hitSampleSurface`; the network's training hooks get the solver's settings for it). No training ray on the solver's first frame, after a reset too, so none starts at a hit of the scene as it was (a reset did not clear the lanes before). `splithits` offers 8,192 at most, half the network's batch (16,384 trained on rays alone). Comments and TASKS no longer say `networkHitSamples`; NOTES says 7.1% more rays. Pages: `rc-split-bounce-hit-grid` judges the training rays' targets under a glowing panel against Lambert's formula (a uniform half sphere would give 0.655), a 64-cell table where each cell's answer differs, and no thin-wall check can pass on zero hits; `rc-split-bounce-network` judges its tail targets in the box and furnace. New page `rc-split-bounce-energy`. A committed SHA-256 fingerprint of the other sources' shaders, kernels, hooks and buffers (`bounce-source.test.ts`). Links `splitgridcap`; the accuracy page reads the grid's cells back.
 Verified (Apple M5 Pro, metal-3, Chrome 158 headless, bench lock): lint, typecheck, `pnpm test` (159 files, 2,282); all 13 `rc-split-*` pages pass (`rc-split-technique` first time); the energy, response, motion, budget and accuracy pages pass for every arm.
