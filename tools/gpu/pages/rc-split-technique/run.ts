@@ -10,28 +10,18 @@ import type { InstanceHandle, MaterialHandle } from '../../../../packages/core/s
 import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
 import type { GpuTimerScope } from '../../../../packages/core/src/platform/contract/timing.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
+import type { MeshTreeOptions } from '../../../../packages/core/src/platform/trace/ray-queries.ts';
 import type { SplitRcScreen } from '../../../../packages/radiance-cascades/src/probes.ts';
 import { splitRcHistoryCutBin, type SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { SplitRcTechnique, type SplitRcTracePath } from '../../../../packages/radiance-cascades/src/technique.ts';
 import type { SplitRcFusedTrace } from '../../../../packages/radiance-cascades/src/transport.ts';
-import type { RcRGB } from '../../../../packages/radiance-cascades/src/standalone/transport.ts';
 import { assert } from '../../client.ts';
+import { IDENTITY, rectangle, soupMesh } from '../rc-split-shared/platform.ts';
 import { halves, readTexture } from '../radiance-cache-probes/readback.ts';
 import { downPageView, PageScreen, pixelPoint, type DownView, type PageView, type ScreenStorage, type Vector } from './screen.ts';
 
-export const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-
-/** Two triangles for a rectangle given by a corner and its two edges, as a triangle soup. */
-export function rectangle(corner: Vector, edgeA: Vector, edgeB: Vector): number[] {
-    const at = (a: number, b: number) => [corner[0] + edgeA[0] * a + edgeB[0] * b, corner[1] + edgeA[1] * a + edgeB[1] * b, corner[2] + edgeA[2] * a + edgeB[2] * b];
-    return [...at(0, 0), ...at(1, 0), ...at(1, 1), ...at(0, 0), ...at(1, 1), ...at(0, 1)];
-}
-
-/** A mesh of the platform from a triangle soup: every corner its own vertex. */
-export function soupMesh(scene: SceneApi, positions: number[], label: string) {
-    const vertices = positions.length / 3;
-    return scene.createMesh({ positions: Float32Array.from(positions), indices: Uint32Array.from({ length: vertices }, (_, index) => index), label });
-}
+// The triangle soups are shared with the solver pages that trace on the platform (rc-split-shared/platform.ts).
+export { IDENTITY, rectangle, soupMesh };
 
 // ---------------------------------------------------------------------------
 // rc-split-solver's limits (see that page for why each is what it is)
@@ -49,8 +39,8 @@ export const CEILING_FRAMES = 60;
 // rc-split-solver's floor under the sky, half covered by a glowing ceiling
 // ---------------------------------------------------------------------------
 
-export const SKY: RcRGB = [0.1, 0.3, 0.6];
-export const CEILING: RcRGB = [0.9, 0.5, 0.2];
+export const SKY: Vector = [0.1, 0.3, 0.6];
+export const CEILING: Vector = [0.9, 0.5, 0.2];
 export const CEILING_HEIGHT = 1;
 
 /** The floor, 400 m wide, and a ceiling as wide that starts at x = 0 and covers x > 0. */
@@ -120,8 +110,14 @@ export interface Run {
     dispose(): void;
 }
 
-export async function startRun(device: GPUDevice, storage: ScreenStorage, settings: SplitRcOptions, side: number, describe: (scene: SceneApi) => void): Promise<Run> {
-    const platform = new GIPlatformImpl(device, { label: `rc-split-technique ${storage.name}` });
+/**
+ * @param meshTrees How the platform builds the scene's trees: left out, as a
+ * host's platform does (the GPU's H-PLOC where the device has subgroups,
+ * tinybvh where it does not); `{ gpuFirst: false }` for tinybvh's trees on
+ * any device, to show an answer does not depend on the tree.
+ */
+export async function startRun(device: GPUDevice, storage: ScreenStorage, settings: SplitRcOptions, side: number, describe: (scene: SceneApi) => void, meshTrees?: MeshTreeOptions): Promise<Run> {
+    const platform = new GIPlatformImpl(device, { label: `rc-split-technique ${storage.name}`, meshTrees });
     // The page's known answers are without the second bounce unless a check asks for it; the technique's own default is on.
     const techniqueSettings: SplitRcOptions = { secondBounce: false, ...settings };
     const technique = platform.addTechnique(new SplitRcTechnique(techniqueSettings));

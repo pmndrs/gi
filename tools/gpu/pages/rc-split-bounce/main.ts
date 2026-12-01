@@ -44,6 +44,15 @@
  *    reports how far that is from the light summed exactly (16 to 19%
  *    low: the method's coarseness in direction, not the bounce's).
  *
+ * The real ray tracer of 4 and 5 is the GI platform's, through a
+ * `SplitRcTechnique` on a platform of the page's own
+ * (`rc-split-shared/platform.ts`), in whichever of its two paths the device
+ * allows; the page writes the screen and runs the solver's frames itself.
+ * Until pmndrs/gi#129 they traced with the stand-alone transport, which is
+ * gone. The albedo the bounce uses is the one the platform packs into a
+ * ray's result, 0.5 as 512 / 1023, so the box settles at 2.002 times the
+ * glow, inside the limit.
+ *
  * Correctness only, nothing timed.
  * `pnpm test:gpu --filter rc-split-bounce`
  */
@@ -59,26 +68,32 @@ import type { Merged } from '../../../../packages/radiance-cascades/src/merge-ru
 import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
 import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
 import { polarResolution, probeSpacing } from '../../../../packages/radiance-cascades/src/settings.ts';
-import { SplitRadianceCascades } from '../../../../packages/radiance-cascades/src/solver.ts';
+import type { SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/radiance-cascades/src/transport.ts';
 import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT, MAX_RAY_RADIANCE, SECONDARY_PROBE_FRAMES } from '../../../../packages/radiance-cascades/src/wgsl/deposits.ts';
 import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/merge.ts';
 import { NO_RAY, RAY_BYTES, RAY_FLOAT, RAY_UNBOUNDED } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
-import { createRcTransport, type RcRGB } from '../../../../packages/radiance-cascades/src/standalone/transport.ts';
+import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
 import { assert, runGpuTest } from '../../client.ts';
 import { candidateBins } from '../rc-split-shared/bins.ts';
 import { FixtureTransport, type FixtureRule } from '../rc-split-shared/fixture.ts';
+import { IDENTITY, PlatformSolver, rectangle, soupMesh } from '../rc-split-shared/platform.ts';
 import { asFloats, countWhere, pixelProbes, readState, seenFrom, slotsByKey, TestScreen, toInteger, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
 import { ShadedScreen } from '../rc-split-shared/shaded.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
 import { Mismatches, readBuffer } from '../rc-split-shared/util.ts';
 
-const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+/** A colour as the platform takes it: linear RGB. */
+type RGB = [number, number, number];
 
-/** Two triangles for a rectangle given by a corner and its two edges. */
-function rectangle(corner: Vec3, edgeA: Vec3, edgeB: Vec3): number[] {
-    const at = (a: number, b: number) => [corner[0] + edgeA[0] * a + edgeB[0] * b, corner[1] + edgeA[1] * a + edgeB[1] * b, corner[2] + edgeA[2] * a + edgeB[2] * b];
-    return [...at(0, 0), ...at(1, 0), ...at(1, 1), ...at(0, 0), ...at(1, 1), ...at(0, 1)];
+/**
+ * One instance of a triangle soup with a material of its own, double-sided
+ * as the scenes' answers assume, under a black sky: these boxes are closed.
+ */
+function addSurface(scene: SceneApi, positions: number[], material: { albedo: RGB; emissive: RGB }, label: string): void {
+    const handle = scene.createMaterial({ albedo: material.albedo, emissive: material.emissive, emissiveIntensity: 1, doubleSided: true, label });
+    scene.createInstance({ mesh: soupMesh(scene, positions, label), materials: [handle], transform: IDENTITY, label });
+    scene.setEnvironment({ type: 'color', color: [0, 0, 0], intensity: 1 });
 }
 
 // ---------------------------------------------------------------------------
@@ -675,16 +690,14 @@ const BOUNCE_TOLERANCE = 0.005;
 const FLAT_TOLERANCE = 2e-3;
 
 async function boxChecks(device: GPUDevice, secondBounce: boolean) {
-    const glow: RcRGB = [0.4, 0.2, 0.1];
+    const glow: RGB = [0.4, 0.2, 0.1];
     const albedo = 0.5;
-    const transport = await createRcTransport(device, {
-        meshes: [{ positions: Float32Array.from(FACES.flatMap(({ corner, edgeA, edgeB }) => rectangle(corner, edgeA, edgeB))) }],
-        instances: [{ meshIndex: 0, instanceIndex: 0, objectToWorld: identity }],
-        materials: [{ albedo: [albedo, albedo, albedo], emission: glow, side: 'double' }],
-        lights: [],
-    });
     // A short history, so each bounce settles within a few frames.
-    const solver = await SplitRadianceCascades.create(device, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 8192, decay: 0.7, secondBounce });
+    const settings: SplitRcOptions = { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 8192, decay: 0.7, secondBounce };
+    const rig = await PlatformSolver.create(device, settings, (scene) => {
+        addSurface(scene, FACES.flatMap(({ corner, edgeA, edgeB }) => rectangle(corner, edgeA, edgeB)), { albedo: [albedo, albedo, albedo], emissive: glow }, 'box');
+    });
+    const solver = rig.solver;
     const screen = new ShadedScreen(device, 48, 48);
     try {
         const pixels = boxPixels();
@@ -708,7 +721,7 @@ async function boxChecks(device: GPUDevice, secondBounce: boolean) {
         const history: number[] = [];
         const encodeFrame = () => {
             const encoder = device.createCommandEncoder();
-            solver.encode(encoder, { screen: screen.inputs.screen, camera, transport, shaded: screen.view });
+            rig.encode(encoder, { screen: screen.inputs.screen, camera, shaded: screen.view });
             device.queue.submit([encoder.finish()]);
         };
         const probeCounts = async () => (await solver.readStats()).cascades.map(({ probes }) => probes);
@@ -753,7 +766,7 @@ async function boxChecks(device: GPUDevice, secondBounce: boolean) {
             device.pushErrorScope('validation');
             for (let frame = 0; frame < 40; frame++) {
                 const encoder = device.createCommandEncoder();
-                solver.encode(encoder, { screen: smaller.inputs.screen, camera, transport, shaded: smaller.view });
+                rig.encode(encoder, { screen: smaller.inputs.screen, camera, shaded: smaller.view });
                 device.queue.submit([encoder.finish()]);
             }
             const shadedSmaller = await smaller.read();
@@ -765,11 +778,10 @@ async function boxChecks(device: GPUDevice, secondBounce: boolean) {
         } finally {
             smaller.destroy();
         }
-        return { settledAt: settled, ...result, meanEvery20Frames: history, probes, screenProbes, unassigned: stats.cascades.map(({ unassigned }) => unassigned) };
+        return { tracePath: rig.tracePath, settledAt: settled, ...result, meanEvery20Frames: history, probes, screenProbes, unassigned: stats.cascades.map(({ unassigned }) => unassigned) };
     } finally {
         screen.destroy();
-        solver.dispose();
-        transport.dispose();
+        rig.dispose();
     }
 }
 
@@ -778,7 +790,7 @@ async function boxChecks(device: GPUDevice, secondBounce: boolean) {
 // ---------------------------------------------------------------------------
 
 /** The ceiling's glow, the floor's albedo, and the frames the light is given to settle. */
-const CEILING_GLOW: RcRGB = [0.9, 0.6, 0.3];
+const CEILING_GLOW: RGB = [0.9, 0.6, 0.3];
 const FLOOR_ALBEDO = 0.75;
 const CEILING_FRAMES = 200;
 /**
@@ -919,18 +931,14 @@ function ceilingAnswerOfTheMethod(points: readonly Vec3[], theta: number): numbe
  */
 async function ceilingChecks(device: GPUDevice, secondBounce: boolean) {
     const [floor, ceiling, ...walls] = FACES;
-    const mesh = (faces: typeof FACES) => ({ positions: Float32Array.from(faces.flatMap(({ corner, edgeA, edgeB }) => rectangle(corner, edgeA, edgeB))) });
-    const transport = await createRcTransport(device, {
-        meshes: [mesh([floor]), mesh([ceiling]), mesh(walls)],
-        instances: [0, 1, 2].map((index) => ({ meshIndex: index, instanceIndex: index, objectToWorld: identity, material: index })),
-        materials: [
-            { albedo: [FLOOR_ALBEDO, FLOOR_ALBEDO, FLOOR_ALBEDO], emission: [0, 0, 0], side: 'double' },
-            { albedo: [0, 0, 0], emission: CEILING_GLOW, side: 'double' },
-            { albedo: [0, 0, 0], emission: [0, 0, 0], side: 'double' },
-        ],
-        lights: [],
+    const soup = (faces: typeof FACES) => faces.flatMap(({ corner, edgeA, edgeB }) => rectangle(corner, edgeA, edgeB));
+    const settings: SplitRcOptions = { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 8192, decay: 0.9, secondBounce };
+    const rig = await PlatformSolver.create(device, settings, (scene) => {
+        addSurface(scene, soup([floor]), { albedo: [FLOOR_ALBEDO, FLOOR_ALBEDO, FLOOR_ALBEDO], emissive: [0, 0, 0] }, 'floor');
+        addSurface(scene, soup([ceiling]), { albedo: [0, 0, 0], emissive: CEILING_GLOW }, 'ceiling');
+        addSurface(scene, soup(walls), { albedo: [0, 0, 0], emissive: [0, 0, 0] }, 'walls');
     });
-    const solver = await SplitRadianceCascades.create(device, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 8192, decay: 0.9, secondBounce });
+    const solver = rig.solver;
     const screen = new ShadedScreen(device, 48, 48);
     try {
         // The middle 1.44 m of the ceiling, a pixel every 3 cm, seen from the middle of the box.
@@ -944,7 +952,7 @@ async function ceilingChecks(device: GPUDevice, secondBounce: boolean) {
         screen.inputs.write(pixels);
         for (let frame = 0; frame < CEILING_FRAMES; frame++) {
             const encoder = device.createCommandEncoder();
-            solver.encode(encoder, { screen: screen.inputs.screen, camera, transport, shaded: screen.view });
+            rig.encode(encoder, { screen: screen.inputs.screen, camera, shaded: screen.view });
             device.queue.submit([encoder.finish()]);
         }
         const shaded = await screen.read();
@@ -990,19 +998,22 @@ async function ceilingChecks(device: GPUDevice, secondBounce: boolean) {
         assert(expected[0] < expected[middle] * 0.95, `the answer should fall off towards the patch's corner: ${JSON.stringify(numbers)}`);
         assert(largest < CEILING_TOLERANCE, `the ceiling's pixels are up to ${(largest * 100).toFixed(1)}% from the method's answer: ${JSON.stringify(numbers)}`);
         assert(numbers.meanError < CEILING_MEAN_TOLERANCE, `the ceiling's pixels are ${(numbers.meanError * 100).toFixed(1)}% from the method's answer on average: ${JSON.stringify(numbers)}`);
-        return numbers;
+        return { tracePath: rig.tracePath, ...numbers };
     } finally {
         screen.destroy();
-        solver.dispose();
-        transport.dispose();
+        rig.dispose();
     }
 }
 
-await runGpuTest(async ({ device }) => {
-    const passes = await passChecks(device);
-    const smallPool = await smallPoolChecks(device);
-    const bounceOff = await boxChecks(device, false);
-    const bounceOn = await boxChecks(device, true);
-    const ceiling = { bounceOff: await ceilingChecks(device, false), bounceOn: await ceilingChecks(device, true), frames: CEILING_FRAMES };
-    return { passes, smallPool, box: { bounceOff, bounceOn, frames: FRAMES }, ceiling, tolerances: { bounce: BOUNCE_TOLERANCE, flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE } };
-});
+await runGpuTest(
+    async ({ device }) => {
+        const passes = await passChecks(device);
+        const smallPool = await smallPoolChecks(device);
+        const bounceOff = await boxChecks(device, false);
+        const bounceOn = await boxChecks(device, true);
+        const ceiling = { bounceOff: await ceilingChecks(device, false), bounceOn: await ceilingChecks(device, true), frames: CEILING_FRAMES };
+        return { passes, smallPool, box: { bounceOff, bounceOn, frames: FRAMES }, ceiling, tolerances: { bounce: BOUNCE_TOLERANCE, flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE } };
+    },
+    // Subgroups when the adapter has them, so the platform builds its trees on the GPU as a host's does.
+    { optionalFeatures: ['subgroups' as GPUFeatureName] },
+);
