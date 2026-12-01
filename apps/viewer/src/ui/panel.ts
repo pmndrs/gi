@@ -28,6 +28,7 @@ import {
 } from '../techniques/split-rc-settings';
 import { h } from './dom';
 import { DEFAULT_HELP, HELP, type HelpKey } from './help-text';
+import { installSideHelp, setHelp } from './side-help';
 import {
     ATLAS_EV_STEP,
     CHANGE_FULL_SCALE_PERCENTS,
@@ -230,9 +231,7 @@ const BUDGET_STEP_MS = 0.25;
 
 
 export function withHelp<T extends HTMLElement>(element: T, key: HelpKey): T {
-    element.dataset.help = HELP[key];
-    element.title = HELP[key];
-    return element;
+    return setHelp(element, HELP[key]);
 }
 
 function formatEv(ev: number): string {
@@ -321,7 +320,10 @@ export class Panel {
     private readonly upscaleToggle = h('input', { type: 'checkbox' });
     private readonly upscaleQuality = h('select');
     private readonly statsToggle = h('input', { type: 'checkbox' });
-    private readonly helpBox = h('div', { className: 'help-box', text: DEFAULT_HELP });
+    /** Floats beside the panel, level with the control it explains (see `side-help.ts`). */
+    private readonly helpBox = h('div', { className: 'help-box', role: 'tooltip' });
+    /** Stays at the panel's foot and says the help exists. */
+    private readonly helpHint = h('div', { className: 'help-hint', text: DEFAULT_HELP });
 
     private sceneExposureEv = 0;
 
@@ -378,7 +380,7 @@ export class Panel {
             this.compareSection(),
             this.upscalerSection(),
             this.displaySection(),
-            this.helpBox,
+            this.helpHint,
         );
         this.wireEvents();
         this.installHelp();
@@ -719,19 +721,15 @@ export class Panel {
     }
 
     private installHelp(): void {
-        this.element.addEventListener('mouseover', (event) => {
-            const target = (event.target as HTMLElement).closest<HTMLElement>('[data-help]');
-            this.helpBox.textContent = target?.dataset.help ?? DEFAULT_HELP;
-        });
-        this.element.addEventListener('mouseleave', () => {
-            this.helpBox.textContent = DEFAULT_HELP;
-        });
+        installSideHelp(this.element, this.helpBox);
     }
 
     // -- updating from the app ---------------------------------------------
 
     setHidden(hidden: boolean): void {
         this.element.classList.toggle('hidden', hidden);
+        // The help box lives outside the panel, so it would stay behind a hidden one.
+        if (hidden) this.helpBox.hidden = true;
     }
 
     get hidden(): boolean {
