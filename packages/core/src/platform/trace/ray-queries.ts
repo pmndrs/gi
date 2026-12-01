@@ -24,7 +24,9 @@
  *   GPU's H-PLOC tree is final (`refine: false`), tinybvh builds only what the
  *   GPU can't (no subgroups, the builder off or not compiled, a tree refused),
  *   64-byte f32 nodes and 48-byte triangle records (the walk in wgsl.ts is
- *   compiled for those), one GPU batch per update, no merged static instances.
+ *   compiled for those; step E's `quantizedNodes` lever switches both to 32-byte
+ *   quantized nodes), one GPU batch per update, no merged static instances
+ *   (bvh 0.1.2 can't merge with an instance source, DECISIONS 2026-12-01).
  * - **Deforming meshes.** Each pose the scene copy takes is handed on as the
  *   scene copy's vertex buffer at the mesh's offsets (`setPose`); the trees
  *   refit the mesh's tree from it in the same frame and rebuild it when the
@@ -73,7 +75,7 @@ import type { GpuTimer } from '../timing/gpu-timer.ts';
 import { createMaterialTestModule, MATERIAL_TEST_UNIFORM_BYTES } from './material-test-wgsl.ts';
 import { RAY_BYTES } from './trace-gpu.ts';
 import { TriangleFlagsKernels, type MeshTriangleRange } from './triangle-flags.ts';
-import { BATCH_WORKGROUP_SIZE, batchEntryWgsl, HIT_RECORD_BYTES, TRACE_MODULE_ENTRIES, traceModuleWgsl } from './wgsl.ts';
+import { BATCH_WORKGROUP_SIZE, batchEntryWgsl, HIT_RECORD_BYTES, TRACE_MODULE_ENTRIES, traceModuleWgsl, type TraceLevers } from './wgsl.ts';
 
 export interface PlatformRayQueriesOptions {
     /** Prefix for GPU object labels. */
@@ -90,6 +92,12 @@ export interface PlatformRayQueriesOptions {
     readonly warn?: (message: string) => void;
     /** How mesh trees are made (T2.12); the defaults are what hosts get. */
     readonly meshTrees?: MeshTreeOptions;
+    /**
+     * Step E's measured levers (wgsl.ts, {@link TraceLevers}), each off by
+     * default. Read here, once: they set the trees' node format and the
+     * walk's text for the backend's life.
+     */
+    readonly traceLevers?: TraceLevers;
 }
 
 /**
@@ -219,6 +227,9 @@ export class PlatformRayQueries implements RayQueries {
     /** `gpu-refit` on a device with subgroups; `cpu` otherwise. Fixed for the backend's life. */
     readonly topLevelPath: TopLevelPath;
 
+    /** Step E's levers this backend was made with (all off unless a tool asked). Fixed for the backend's life. */
+    readonly traceLevers: Readonly<TraceLevers>;
+
     private readonly device: GPUDevice;
     private readonly scene: PlatformScene;
     private readonly label: string;
@@ -277,6 +288,8 @@ export class PlatformRayQueries implements RayQueries {
         this.label = options.label ?? 'gi';
         this.warn = options.warn ?? ((message) => console.warn(message));
         this.topLevelPath = GpuTopLevel.isSupported(device) ? 'gpu-refit' : 'cpu';
+        this.traceLevers = { quantizedNodes: options.traceLevers?.quantizedNodes === true, rayMasks: options.traceLevers?.rayMasks === true };
+        const traceLevers = this.traceLevers;
         this.refitsPoses = GpuMeshRefit.isSupported(device);
         // One worker, kept for the platform's life, as gi's tinybvh builder was (levers are step E).
         this.pool = createBvhWorkerPool({ size: 1, worker: options.buildIn === 'main' ? 'never' : 'auto' });
@@ -308,7 +321,8 @@ export class PlatformRayQueries implements RayQueries {
         this.module = {
             name: 'gi-trace',
             dependencies: [materialTest],
-            code: (slot: BindingSlot) => traceModuleWgsl(slot),
+            // The walk's text follows the levers (the trees' node format with it, treeOptions).
+            code: (slot: BindingSlot) => traceModuleWgsl(slot, traceLevers),
             entries: TRACE_MODULE_ENTRIES,
             resources: () => {
                 // Kernels bind only after prepare, which makes the trees.
@@ -485,8 +499,10 @@ export class PlatformRayQueries implements RayQueries {
 
     /**
      * gi's choices (DECISIONS 2026-11-30): what gi did before step D, option
-     * by option. Measured levers (quantized nodes, merged statics, the
-     * build-peak cap, a bigger pool) are step E's.
+     * by option. Step E's levers (DECISIONS 2026-12-01): the node format
+     * follows `traceLevers.quantizedNodes`; merged statics stay off (the
+     * package refuses them with an instance source); the build-peak cap and
+     * a bigger pool were not measured.
      */
     private treeOptions(): SceneTreesOptions {
         const meshTrees = this.options.meshTrees ?? {};
@@ -495,8 +511,9 @@ export class PlatformRayQueries implements RayQueries {
             label: this.label,
             warn: this.warn,
             diagnostics: this.options.diagnostics ?? false,
-            // The walk (wgsl.ts, TRACE_WALK_OPTIONS) reads 64-byte f32 nodes and 48-byte triangle records.
-            nodeFormat: 'f32',
+            // The walk (wgsl.ts, TRACE_WALK_OPTIONS) reads 64-byte f32 nodes and 48-byte triangle records;
+            // with the quantizedNodes lever (step E), 32-byte quantized nodes, compiled into the walk too.
+            nodeFormat: this.traceLevers.quantizedNodes ? 'quantized' : 'f32',
             triangleLeaves: 'records',
             // The GPU's tree is final; tinybvh builds only what the GPU can't (DECISIONS 2026-11-28).
             refine: false,
