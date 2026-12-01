@@ -645,6 +645,32 @@ const FINGERPRINTS: Record<string, string> = {
     'network with 4,096 training rays': 'b9d8627a34ea28d1ca4255078e893bd365c91ef4336a22bdf06fc7dde12286e9',
 };
 
+describe('Split RC with the 16-bit light storage (pmndrs/gi#148)', () => {
+    it('makes the same buffers, the merged light and the maps at half the bytes, on both paths', async () => {
+        for (const fusedTrace of [true, false]) {
+            const shapes = async (lightStorage: 'float32' | 'float16') => {
+                const prepared = await preparedTechnique({ fusedTrace, lightStorage }, { current: null });
+                for (let frame = 0; frame < 3; frame++) prepared.runFrame();
+                // Each shape is the label, the size and the usage, split by spaces; labels hold spaces too.
+                return prepared.device.bufferShapes.map((shape) => {
+                    const words = shape.split(' ');
+                    const usage = Number(words.pop());
+                    const size = Number(words.pop());
+                    return { label: words.join(' '), size, usage };
+                });
+            };
+            const full = await shapes('float32');
+            const half = await shapes('float16');
+            expect(half.map(({ label, usage }) => `${label} ${usage}`)).toEqual(full.map(({ label, usage }) => `${label} ${usage}`));
+            half.forEach(({ label, size }, index) => {
+                const halved = label === 'Split RC merged light' || label === 'Split RC irradiance maps';
+                expect(size, label).toBe(halved ? full[index].size / 2 : full[index].size);
+            });
+            expect(half.some(({ label }) => label === 'Split RC merged light')).toBe(true);
+        }
+    });
+});
+
 describe("Split RC bounce source: the other sources' shaders and buffers, fingerprinted", () => {
     const configurations: Record<string, SplitRcOptions> = {
         'second bounce off': { secondBounce: false },

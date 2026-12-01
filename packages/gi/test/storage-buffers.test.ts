@@ -331,10 +331,10 @@ const SPLIT_RC_FUSED_WITH_BOUNCE = 9;
 const SPLIT_RC_PROBES = { maxProbes: 4096 };
 
 /** Split RC as a technique on the platform: the solver's passes and the platform's tracer, on the trace path asked for. */
-async function splitRcTechniquePipelines(secondBounce: boolean, fusedTrace: boolean, features: readonly string[]): Promise<InventoryPipeline[]> {
+async function splitRcTechniquePipelines(secondBounce: boolean, fusedTrace: boolean, features: readonly string[], lightStorage: 'float32' | 'float16' = 'float32'): Promise<InventoryPipeline[]> {
     return inventory(features, async (device) => {
         const platform = new GIPlatformImpl(device);
-        const technique = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_RC_PROBES, secondBounce, fusedTrace }));
+        const technique = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_RC_PROBES, secondBounce, fusedTrace, lightStorage }));
         await platform.prepare();
         expect(technique.tracePath).toBe(fusedTrace ? 'fused' : 'separate');
         platform.dispose();
@@ -520,6 +520,15 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
                 expect(describeOver(fused.filter((pipeline) => pipeline !== kernel[0]), DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
                 expect(describeOver(fused, APPLE_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
             }
+        }
+    });
+
+    it('Split RC with the 16-bit light storage binds what it binds with 32-bit floats, pipeline by pipeline (pmndrs/gi#148)', async () => {
+        const { features } = FEATURE_SETS[0];
+        for (const fusedTrace of [false, true]) {
+            const counts = async (lightStorage: 'float32' | 'float16') =>
+                (await splitRcTechniquePipelines(true, fusedTrace, features, lightStorage)).map((pipeline) => `${pipeline.label}: ${pipeline.storageBuffers}`);
+            expect(await counts('float16')).toEqual(await counts('float32'));
         }
     });
 
