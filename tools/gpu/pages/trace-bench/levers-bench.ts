@@ -499,8 +499,8 @@ function nodeMemory(memory: { nodes: number; nodesInUse: number }): { nodes: num
     return { nodes: memory.nodes, nodesInUse: memory.nodesInUse };
 }
 
-/** Every comparison asked for, on one scene. */
-async function runScene(context: MeasureContext, comparisons: readonly LeverComparison[]): Promise<LeversSceneResult> {
+/** Every comparison asked for, on one scene, over the ray sets of the modes asked for. */
+async function runScene(context: MeasureContext, comparisons: readonly LeverComparison[], modes: readonly RaySet['mode'][]): Promise<LeversSceneResult> {
     const { device, progress, sceneId } = context;
     progress(`${sceneId}: loading geometry`);
     const scene = await loadBenchScene(sceneId, 'manifest');
@@ -508,8 +508,9 @@ async function runScene(context: MeasureContext, comparisons: readonly LeverComp
     const owned: GPUBuffer[] = [];
     const off = await openPlatform(device, scene, {}, `levers ${sceneId} off`);
     try {
-        const { sets, probes, camera } = await makeRaySets(device, scene, sceneId, off, owned);
-        progress(`${sceneId}: ${probes} screen probes from camera "${camera}"; ${sets[0].count} surface rays, ${sets[2].count} air rays`);
+        const { sets: allSets, probes, camera } = await makeRaySets(device, scene, sceneId, off, owned);
+        progress(`${sceneId}: ${probes} screen probes from camera "${camera}"; ${allSets[0].count} surface rays, ${allSets[2].count} air rays`);
+        const sets = allSets.filter((set) => modes.includes(set.mode));
         const results: LeverComparisonResult[] = [];
         const offCount = (production: ArrayBuffer, set: RaySet) => countWalk(device, off.buffers, false, set, production);
 
@@ -583,8 +584,11 @@ function countMergedGroups(open: OpenTrees): number {
     return groups.size;
 }
 
-/** The page: every comparison on every scene, then the report. Fails only on a broken comparison (agreement under {@link MIN_AGREEMENT}). */
-export async function runLeversPage(sceneIds: readonly string[], comparisons: readonly LeverComparison[]): Promise<void> {
+/**
+ * The page: every comparison on every scene, then the report. Fails only on a broken comparison (agreement under {@link MIN_AGREEMENT}).
+ * `modes` narrows the ray sets (default both): half the sets is half the load, which a laptop GPU needs to stay inside the clock rule.
+ */
+export async function runLeversPage(sceneIds: readonly string[], comparisons: readonly LeverComparison[], modes: readonly RaySet['mode'][] = ['closest', 'any']): Promise<void> {
     const startTime = performance.now();
     const lines: string[] = [];
     const progress = (message: string): void => {
@@ -604,7 +608,7 @@ export async function runLeversPage(sceneIds: readonly string[], comparisons: re
         const timer = await createDispatchTimer(device);
         const scenes: LeversSceneResult[] = [];
         try {
-            for (const sceneId of sceneIds) scenes.push(await runScene({ device, timer, progress, sceneId }, comparisons));
+            for (const sceneId of sceneIds) scenes.push(await runScene({ device, timer, progress, sceneId }, comparisons, modes));
         } finally {
             timer.dispose();
         }
