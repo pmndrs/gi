@@ -472,6 +472,8 @@ describe("Split RC's hit grid: seeding a new probe", () => {
         const code = splitRcHitGridSeedWgsl({ grid: { ...grid, newProbeSeedRays: 2 }, seedRays: 2, cutBin: null });
         expect(code).toContain('const HIT_GRID_SEED_RAYS = 2.0;');
         expect(code).toContain('fn seedNewProbes(');
+        // Every function it calls from the shared WGSL is included (one thread a slot needs the dispatch's numbering).
+        expect(code).toContain('fn splitRcThreadNumber(');
         expect(code).toContain('var<storage, read> hitGridWords: array<u32>;');
         expect(code).toContain('const HIT_GRID_SEED_STEPS = array<f32, HIT_GRID_SEED_TRIES>(0.0, -0.5, 0.5);');
         // With the history in two ranges, both bound.

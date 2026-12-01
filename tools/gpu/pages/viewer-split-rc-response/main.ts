@@ -596,9 +596,6 @@ try {
         const beforeSpread = Math.sqrt(mean(beforeWindow.wholeMeans.map((value) => (value - wholeBefore) ** 2)));
         const passes: Record<string, number | null> = {};
         for (const [name, list] of passSamples) passes[name] = round(median(list));
-        // The slowest frame of each pass: the step's or the turn's own frame shows here (a turn seeds every new probe in one frame).
-        const slowest: Record<string, number | null> = {};
-        for (const [name, list] of passSamples) slowest[name] = round(Math.max(...list));
 
         // The target back as the scene had it (a model's nodes may outlive the scene in a loader's cache), and any prop let go.
         restore();
@@ -638,7 +635,7 @@ try {
                 eligiblePixels: region.eligible,
                 smallestChange: significant(region.smallestChange),
             },
-            gpuMs: { medianTotal: round(median(totalsMs)), passes, slowest, framesTimed: totalsMs.length },
+            gpuMs: { medianTotal: round(median(totalsMs)), passes, framesTimed: totalsMs.length },
             jumpFrameDeviceErrors,
             deviceErrors: newErrors.length,
             badValues: bad,

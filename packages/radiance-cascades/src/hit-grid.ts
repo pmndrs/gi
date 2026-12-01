@@ -19,7 +19,7 @@
  */
 
 import { binSumsEntries, binSumsLayoutEntries } from './deposits.ts';
-import { LINEAR_WORKGROUP_SIZE, linearDispatch } from './dispatch.ts';
+import { linearDispatch } from './dispatch.ts';
 import { GPU_BUFFER_USAGE, GPU_MAP_MODE, GPU_SHADER_STAGE } from './gpu-constants.ts';
 import { HIT_GRID_HEADER, HIT_GRID_HEADER_WORDS, hitGridBytes, resolveHitGridSettings, type SplitRcHitGridSettings } from './hit-grid-rule.ts';
 import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
@@ -298,8 +298,8 @@ export class SplitRcHitGrid {
         const limit = this.device.limits.maxComputeWorkgroupsPerDimension;
         for (const [index, cascade] of this.probes.layout.cascades.entries()) {
             pass.setBindGroup(HIT_GRID_SEED_GROUP.pass, this.probes.passGroups[index]);
-            // One workgroup a probe slot.
-            pass.dispatchWorkgroups(...linearDispatch(cascade.capacity * LINEAR_WORKGROUP_SIZE, limit));
+            // One thread a probe slot.
+            pass.dispatchWorkgroups(...linearDispatch(cascade.capacity, limit));
         }
         pass.end();
     }

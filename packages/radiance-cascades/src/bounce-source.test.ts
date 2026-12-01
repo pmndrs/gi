@@ -586,10 +586,10 @@ describe("Split RC bounce source: its own hit grid ('hit-grid')", () => {
             expect(order.every((place) => place >= 0)).toBe(true);
             expect([...order].sort((a, b) => a - b)).toEqual(order);
         }
-        // One workgroup a probe slot of each cascade.
+        // One thread a probe slot of each cascade, in workgroups of 64.
         const solver = both.prepared.technique.solver!;
         const seedDispatches = both.prepared.device.dispatches.filter((dispatch) => dispatch.pipeline === 'Split RC seedNewProbes').slice(-solver.probes.layout.cascades.length);
-        expect(seedDispatches.map((dispatch) => dispatch.workgroups[0] * dispatch.workgroups[1])).toEqual(solver.probes.layout.cascades.map((cascade) => cascade.capacity));
+        expect(seedDispatches.map((dispatch) => dispatch.workgroups[0] * dispatch.workgroups[1])).toEqual(solver.probes.layout.cascades.map((cascade) => Math.ceil(cascade.capacity / 64)));
         expect(solver.respondsToChanges).toBe(true);
         expect(solver.hitGrid!.seedsNewProbes).toBe(true);
         // The seed writes into the deposits' history, bound as the ageing binds it.
