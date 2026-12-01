@@ -462,6 +462,11 @@ async function timeFrames(device: GPUDevice, settings: SplitRcOptions = { ...SET
     }
 }
 
+/** Times the light storage timing runs, the two techniques' places swapped each time. */
+const LIGHT_STORAGE_TIMING_RUNS = 4;
+
+type LightStorageArm = 'float32' | 'float16';
+
 /**
  * Whole solver frames with the merged light and the maps in 32-bit and in
  * 16-bit floats (`lightStorage`, pmndrs/gi#148), timed pass by pass as
@@ -470,10 +475,36 @@ async function timeFrames(device: GPUDevice, settings: SplitRcOptions = { ...SET
  * bounce on, back to back in each round and in turns first. The passes that
  * read or write the light are the merge, the shading and the trace (whose
  * bounce reads last frame's merged light); the probe tables, the history
- * and the rays are the control. It measures and never fails on a time.
+ * and the rays are the control.
+ *
+ * Two techniques on one platform do not time alike even where they do the
+ * same work (the control passes of `timeFrames` differ by a third between
+ * its two techniques), so this runs `LIGHT_STORAGE_TIMING_RUNS` times with
+ * the two storages' places swapped each time, and reports each run's
+ * medians. It measures and never fails on a time.
  */
 async function timeLightStorage(device: GPUDevice) {
     if (!device.features.has('timestamp-query')) return { skipped: 'the device has no timestamp-query' };
+    const runs: ({ firstOnThePlatform: LightStorageArm } & Awaited<ReturnType<typeof timeLightStorageOnce>>)[] = [];
+    for (let index = 0; index < LIGHT_STORAGE_TIMING_RUNS; index++) {
+        const order: readonly [LightStorageArm, LightStorageArm] = index % 2 === 0 ? ['float32', 'float16'] : ['float16', 'float32'];
+        runs.push({ firstOnThePlatform: order[0], ...(await timeLightStorageOnce(device, order)) });
+        await drainDevice(device);
+    }
+    const passNames = Object.keys(runs[0].medianMsByPass.float32);
+    const acrossRuns = (arm: LightStorageArm) => Object.fromEntries(passNames.map((name) => [name, median(runs.map((run) => run.medianMsByPass[arm][name] ?? 0))]));
+    return {
+        path: runs[0].path,
+        probesAlive: runs[0].probesAlive,
+        memoryMegabytes: runs[0].memoryMegabytes,
+        medianOfRunsMsByPass: { float32: acrossRuns('float32'), float16: acrossRuns('float16') },
+        wholeFrameMedianOfRunsMs: { float32: median(runs.map((run) => run.wholeFrameMedianMs.float32)), float16: median(runs.map((run) => run.wholeFrameMedianMs.float16)) },
+        runs: runs.map(({ firstOnThePlatform, rounds, medianMsByPass, wholeFrameMedianMs }) => ({ firstOnThePlatform, rounds, medianMsByPass, wholeFrameMedianMs })),
+    };
+}
+
+/** One timing run of {@link timeLightStorage}, the techniques made in `order`. */
+async function timeLightStorageOnce(device: GPUDevice, order: readonly [LightStorageArm, LightStorageArm]) {
     const view = downPageView({ centre: [0.03, 0, 0.02], height: 0.4, pitch: 3 / TIMING_SIDE, side: TIMING_SIDE });
     const settings: SplitRcOptions = { ...PAPER_PROBES, secondBounce: true };
     const run = await startTwoTechniqueRun(
@@ -481,8 +512,8 @@ async function timeLightStorage(device: GPUDevice) {
         FIRST_STORAGE,
         'light storage timing',
         [
-            { ...settings, lightStorage: 'float32' },
-            { ...settings, lightStorage: 'float16' },
+            { ...settings, lightStorage: order[0] },
+            { ...settings, lightStorage: order[1] },
         ],
         TIMING_SIDE,
         describeTimingScene,
@@ -490,11 +521,12 @@ async function timeLightStorage(device: GPUDevice) {
     const timer = new GpuTimer(device);
     try {
         await timer.ready;
-        if (!timer.enabled) return { skipped: 'the GPU timer is not available' };
+        assert(timer.enabled, 'the GPU timer is not available');
         await run.settle(view);
         await run.frameThroughPlatform(view);
-        const arms = { float32: new DrivenSolver(run.first, run.screen), float16: new DrivenSolver(run.second, run.screen) } as const;
         assert(run.first.tracePath === run.second.tracePath, `the two techniques took the ${run.first.tracePath} and ${run.second.tracePath} paths`);
+        const techniques = { [order[0]]: run.first, [order[1]]: run.second } as Record<LightStorageArm, SplitRcTechnique>;
+        const arms = { float32: new DrivenSolver(techniques.float32, run.screen), float16: new DrivenSolver(techniques.float16, run.screen) } as const;
         const camera = view.frameCamera(FIRST_STORAGE.reversedDepth);
         for (let frame = 0; frame < FRAMES; frame++) {
             const encoder = device.createCommandEncoder({ label: 'rc-split-technique light storage timing, filling' });
@@ -508,8 +540,8 @@ async function timeLightStorage(device: GPUDevice) {
             await timer.waitForFreeSlot();
             timer.beginFrame(round);
             const encoder = device.createCommandEncoder({ label: 'rc-split-technique light storage timing' });
-            const order = round % 2 === 0 ? (['float32', 'float16'] as const) : (['float16', 'float32'] as const);
-            for (const which of order) arms[which].encode(encoder, camera, { timer: scoped(`${which}/`) });
+            const turn = round % 2 === 0 ? (['float32', 'float16'] as const) : (['float16', 'float32'] as const);
+            for (const which of turn) arms[which].encode(encoder, camera, { timer: scoped(`${which}/`) });
             timer.resolve(encoder);
             device.queue.submit([encoder.finish()]);
             timer.readback();
@@ -518,24 +550,24 @@ async function timeLightStorage(device: GPUDevice) {
         const samples = timer.takeSamples().filter((sample) => sample.frame >= TIMING_WARM_ROUNDS);
         assert(samples.length >= TIMING_ROUNDS / 2, `only ${samples.length} of ${TIMING_ROUNDS} timing rounds came back`);
         const byName = timesByPass(samples);
-        const passesOf = (arm: 'float32' | 'float16') => {
+        const passesOf = (arm: LightStorageArm) => {
             const prefix = `${arm}/split-rc/`;
             const passes: Record<string, number> = {};
             for (const [name, times] of byName) if (name.startsWith(prefix)) passes[name.slice(prefix.length)] = median(times.map((time) => time ?? 0));
             return passes;
         };
-        const total = (arm: 'float32' | 'float16') => median(samples.map((sample) => sample.passes.filter(({ name }) => name.startsWith(`${arm}/`)).reduce((sum, { gpuMs }) => sum + gpuMs, 0)));
+        const total = (arm: LightStorageArm) => median(samples.map((sample) => sample.passes.filter(({ name }) => name.startsWith(`${arm}/`)).reduce((sum, { gpuMs }) => sum + gpuMs, 0)));
         const memory = (technique: SplitRcTechnique) => {
             const parts = technique.solver!.memory;
             return { merged: parts.merged / 2 ** 20, irradiance: parts.irradiance / 2 ** 20, total: parts.total / 2 ** 20 };
         };
         return {
             path: run.first.tracePath,
-            probesAlive: (await run.first.solver!.readStats()).cascades.map((cascade) => cascade.probes),
+            probesAlive: (await techniques.float32.solver!.readStats()).cascades.map((cascade) => cascade.probes),
             rounds: samples.length,
             medianMsByPass: { float32: passesOf('float32'), float16: passesOf('float16') },
             wholeFrameMedianMs: { float32: total('float32'), float16: total('float16') },
-            memoryMegabytes: { float32: memory(run.first), float16: memory(run.second) },
+            memoryMegabytes: { float32: memory(techniques.float32), float16: memory(techniques.float16) },
         };
     } finally {
         timer.dispose();
