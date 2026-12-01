@@ -1,0 +1,263 @@
+/**
+ * The bounce source setting (pmndrs/gi#151) without a GPU: what the
+ * technique prepares for each source, the fallback when no source offers a
+ * lookup, and which passes a frame encodes with each source. The light
+ * itself is checked on the GPU (`rc-split-bounce-world-cache`).
+ *
+ * A recording device stands in for WebGPU: it makes objects that only carry
+ * their label, and the frame's passes are read from the names the
+ * technique's timer is asked for, the names the platform's timer reports.
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surface-light';
+import type { TechniqueContext, TechniqueScreenFrame } from '@pmndrs/gi-core/platform/contract/technique';
+import type { ComputeKernelOptions } from '@pmndrs/gi-core/platform/contract/wgsl';
+import { surfaceLightGroups } from './platform-surface-light.ts';
+import { SplitRadianceCascades, type SplitRcOptions } from './solver.ts';
+import { SplitRcTechnique } from './technique.ts';
+import { SPLIT_RC_BOUNCE_LIGHT_WGSL, SPLIT_RC_HIT_WGSL } from './wgsl/bounce.ts';
+import { probeStorageLayout, SURFACE_LIGHT_COUNT_WORDS } from './wgsl/probes.ts';
+import { splitRcLayout } from './layout.ts';
+import { resolveSplitRcSettings } from './settings.ts';
+
+/** A WebGPU object that is only its label. */
+function labelled(descriptor?: { label?: string }): { label: string } {
+    return { label: descriptor?.label ?? '' };
+}
+
+/** A device whose objects carry nothing but labels and sizes, enough for the solver and the technique to make and encode. */
+function recordingDevice(limits: Partial<GPUSupportedLimits> = {}): GPUDevice {
+    const buffer = (descriptor: GPUBufferDescriptor) => ({
+        ...labelled(descriptor),
+        size: descriptor.size,
+        usage: descriptor.usage,
+        getMappedRange: () => new ArrayBuffer(descriptor.size),
+        unmap: () => {},
+        destroy: () => {},
+    });
+    const texture = (descriptor: GPUTextureDescriptor) => {
+        const [width, height] = descriptor.size as [number, number];
+        return { ...labelled(descriptor), width, height, format: descriptor.format, usage: descriptor.usage, createView: () => labelled(), destroy: () => {} };
+    };
+    const pass = { setPipeline: () => {}, setBindGroup: () => {}, dispatchWorkgroups: () => {}, end: () => {} };
+    const encoder = { beginComputePass: () => pass, clearBuffer: () => {}, copyBufferToBuffer: () => {}, finish: () => labelled() };
+    return {
+        limits: {
+            maxStorageBufferBindingSize: 2 ** 31 - 4,
+            maxBufferSize: 2 ** 32,
+            maxComputeWorkgroupsPerDimension: 65535,
+            maxStorageBuffersPerShaderStage: 10,
+            minUniformBufferOffsetAlignment: 256,
+            ...limits,
+        },
+        createBuffer: buffer,
+        createTexture: texture,
+        createBindGroupLayout: labelled,
+        createBindGroup: labelled,
+        createPipelineLayout: labelled,
+        createShaderModule: labelled,
+        createComputePipelineAsync: (descriptor: GPUComputePipelineDescriptor) => Promise.resolve(labelled(descriptor)),
+        createCommandEncoder: () => encoder,
+        queue: { writeBuffer: () => {}, submit: () => {} },
+    } as unknown as GPUDevice;
+}
+
+/** A lookup of the contract's shape, with one storage buffer and a large binding. */
+function fakeLookup(name: string): SurfaceLightLookup {
+    return {
+        code: (group) => `@group(${group}) @binding(0) var<storage, read_write> ${name}Cells: array<u32>;\nfn giSurfaceLight(position: vec3f, normal: vec3f, direction: vec3f) -> vec4f { return vec4f(0.0); }\n`,
+        entries: [{ binding: 0, visibility: 4, buffer: { type: 'storage' } }],
+        createBindGroup: () => labelled({ label: `${name} lookup group` }) as unknown as GPUBindGroup,
+        limits: { maxStorageBufferBindingSize: 600 * 2 ** 20 },
+    };
+}
+
+/** What the fake platform recorded: the kernels it was asked for, the warnings, and the timer's pass names a frame. */
+interface Recorded {
+    kernels: ComputeKernelOptions[];
+    warnings: string[];
+    passes: string[];
+}
+
+/** A technique context on the recording device, the surface light lookup settable as the host's naming of a source would set it. */
+function fakeContext(device: GPUDevice, lookup: { current: SurfaceLightLookup | null }): { context: TechniqueContext; recorded: Recorded } {
+    const recorded: Recorded = { kernels: [], warnings: [], passes: [] };
+    // The platform's hit shading module: 5 storage buffers, as the tracer and scene bind (DECISIONS 2026-11-29).
+    const shadeModule = { name: 'shade', dependencies: [], storageBufferCount: 5, entries: [], code: () => '', resources: () => [], version: 0 };
+    const context = {
+        device,
+        shade: { module: shadeModule },
+        queries: { rays: { building: false } },
+        kernels: {
+            computeKernel: (options: ComputeKernelOptions) => {
+                recorded.kernels.push(options);
+                return Promise.resolve({
+                    pipeline: labelled(options),
+                    ownLayouts: (options.ownGroups ?? []).map((group) => labelled(group)),
+                    bind: () => {},
+                });
+            },
+        },
+        timer: {
+            computePass: (name: string) => {
+                recorded.passes.push(name);
+                return undefined;
+            },
+        },
+        warn: (message: string) => recorded.warnings.push(message),
+        get surfaceLight() {
+            return lookup.current;
+        },
+    } as unknown as TechniqueContext;
+    return { context, recorded };
+}
+
+const SIDE = 16;
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+/** A screen frame of the fake textures: its passes record their names, not their work. */
+function screenFrame(device: GPUDevice, frame: number): TechniqueScreenFrame {
+    const textures = (label: string) => device.createTexture({ label, size: [SIDE, SIDE], format: 'rgba16float', usage: 0x04 | 0x08 });
+    return {
+        frame,
+        deltaTime: 1 / 60,
+        camera: { position: [0, 1, 0], view: IDENTITY, projection: IDENTITY, near: 0.1, far: 100 },
+        changes: { regions: [], global: [], receivers: [], lights: [], lightsOverflowed: false },
+        units: 0,
+        screen: { width: SIDE, height: SIDE, depth: textures('depth'), normal: textures('normal') },
+    } as unknown as TechniqueScreenFrame;
+}
+
+/** The technique prepared on the fake platform, and a way to run a frame and read its pass names. */
+async function preparedTechnique(settings: SplitRcOptions, lookup: { current: SurfaceLightLookup | null }) {
+    const device = recordingDevice();
+    const { context, recorded } = fakeContext(device, lookup);
+    const technique = new SplitRcTechnique({ changeKeptRays: null, ...settings });
+    technique.attach(context);
+    await technique.prepare();
+    let frame = 0;
+    const runFrame = (): string[] => {
+        recorded.passes.length = 0;
+        frame += 1;
+        technique.encodeScreen(device.createCommandEncoder(), screenFrame(device, frame));
+        return [...recorded.passes];
+    };
+    return { technique, recorded, runFrame };
+}
+
+describe('Split RC bounce source', () => {
+    it("defaults to the cascades' own bounce", async () => {
+        const { technique } = await preparedTechnique({}, { current: fakeLookup('unused') });
+        expect(technique.settings.bounceSource).toBeUndefined();
+        expect(technique.bounceSource).toBe('cascades');
+    });
+
+    it('is null with the second bounce off, whatever the setting', async () => {
+        const { technique } = await preparedTechnique({ secondBounce: false, bounceSource: 'world-cache' }, { current: fakeLookup('cache') });
+        expect(technique.bounceSource).toBeNull();
+    });
+
+    it('refuses the world cache on the fused trace in the solver, and rejects an unknown source', async () => {
+        const device = recordingDevice();
+        await expect(SplitRadianceCascades.create(device, { secondBounce: true, bounceSource: 'world-cache', fusedTrace: true })).rejects.toThrow(/separate passes only/);
+        await expect(SplitRadianceCascades.create(device, { secondBounce: true, bounceSource: 'network' as never })).rejects.toThrow(RangeError);
+    });
+
+    it('keeps the probe storage word for word without the world cache, and adds its two counts at the end with it', () => {
+        const layout = splitRcLayout(resolveSplitRcSettings());
+        const without = probeStorageLayout(layout);
+        const withCounts = probeStorageLayout(layout, { surfaceLightCounts: true });
+        expect(without.surfaceLightCounts).toBeNull();
+        expect(withCounts.surfaceLightCounts).toEqual({ start: without.words, words: SURFACE_LIGHT_COUNT_WORDS });
+        expect({ ...withCounts, surfaceLightCounts: null, words: without.words }).toEqual(without);
+    });
+
+    it('shares the hit WGSL between the two sources, the cascades\' as it was', () => {
+        expect(SPLIT_RC_BOUNCE_LIGHT_WGSL).toContain(SPLIT_RC_HIT_WGSL);
+        expect(SPLIT_RC_BOUNCE_LIGHT_WGSL).toContain('fn bounceLightOf');
+    });
+
+    it("traces last frame's hits with the cascades' bounce, and their passes run before the frame's own", async () => {
+        const { technique, runFrame } = await preparedTechnique({ fusedTrace: false }, { current: null });
+        expect(technique.tracePath).toBe('separate');
+        // The first frame has no hits to bounce off yet.
+        expect(runFrame().filter((name) => name.includes('hits/'))).toEqual([]);
+        const second = runFrame();
+        expect(second).toEqual(expect.arrayContaining(['split-rc/hits/rays', 'split-rc/hits/trace', 'split-rc/hits/bounce-light', 'split-rc/trace', 'split-rc/bounce-light']));
+        expect(second.filter((name) => name.endsWith('/trace'))).toHaveLength(2);
+        expect(technique.counters['rays a frame at most']).toBe(2 * technique.solver!.rays.grid!.lanes);
+    });
+
+    it('traces only the screen\'s rays with the world cache, and adds its light after the trace, before the deposit', async () => {
+        const lookup = { current: fakeLookup('cache') };
+        const { technique, recorded, runFrame } = await preparedTechnique({ bounceSource: 'world-cache' }, lookup);
+        expect(technique.bounceSource).toBe('world-cache');
+        // The device allows the fused kernel's 9 storage buffers, but the world cache takes the separate passes.
+        expect(technique.tracePath).toBe('separate');
+        expect(recorded.warnings).toEqual([]);
+        for (let frame = 0; frame < 3; frame++) {
+            const passes = runFrame();
+            expect(passes.filter((name) => name.includes('hits/'))).toEqual([]);
+            expect(passes.filter((name) => name.endsWith('/trace'))).toEqual(['split-rc/trace']);
+            const order = ['split-rc/trace', 'split-rc/bounce-light', 'split-rc/deposit'].map((name) => passes.indexOf(name));
+            expect(order.every((place) => place >= 0)).toBe(true);
+            expect([...order].sort((a, b) => a - b)).toEqual(order);
+        }
+        expect(technique.counters['rays a frame at most']).toBe(technique.solver!.rays.grid!.lanes);
+        // No bounce passes of the cascades' own were compiled.
+        expect(technique.solver!.bounce).toBeNull();
+    });
+
+    it("builds the world cache's pass from the lookup as the contract asks, adding its answer as it is", async () => {
+        const lookup = { current: fakeLookup('cache') };
+        const { technique, recorded } = await preparedTechnique({ bounceSource: 'world-cache' }, lookup);
+        const kernel = recorded.kernels.find((options) => options.label === 'split-rc/surface-light');
+        expect(kernel).toBeDefined();
+        expect(kernel!.code).toContain(lookup.current.code(3));
+        expect(kernel!.code).toContain('giSurfaceLight(hit.position, hit.normal, ray.direction)');
+        // The answer already holds the surface's colour: no albedo in the world cache's pass.
+        expect(kernel!.code.slice(kernel!.code.indexOf('fn addSurfaceLight'))).not.toContain('albedo');
+        // The lookup's entries are the kernel's group 3, so the builder counts them: the probes, the rays and the lanes, and the lookup's one.
+        expect(kernel!.ownGroups![2].entries).toBe(lookup.current.entries);
+        const storage = surfaceLightGroups(lookup.current).flatMap((group) => [...group.entries]).filter((entry) => entry.buffer?.type === 'storage' || entry.buffer?.type === 'read-only-storage');
+        expect(storage).toHaveLength(4);
+        // The device must bind the lookup's buffers too.
+        expect(technique.requirements.limits?.maxStorageBufferBindingSize).toBe(600 * 2 ** 20);
+    });
+
+    it('says once that no source offers a lookup, and runs its own bounce', async () => {
+        const { technique, recorded, runFrame } = await preparedTechnique({ bounceSource: 'world-cache' }, { current: null });
+        expect(technique.bounceSource).toBe('cascades');
+        expect(recorded.warnings).toHaveLength(1);
+        expect(recorded.warnings[0]).toMatch(/setSurfaceLightSource/);
+        runFrame();
+        // Last frame's hits traced, on whichever path the device allows (here the fused one).
+        expect(runFrame().some((name) => name.startsWith('split-rc/hits/trace'))).toBe(true);
+        expect(recorded.warnings).toHaveLength(1);
+        // Without a lookup the requirements are Split RC's own.
+        expect(technique.requirements.limits?.maxStorageBufferBindingSize).toBeLessThan(600 * 2 ** 20);
+    });
+
+    it('builds the pass again when the lookup changes between frames, with no bounce until it is ready', async () => {
+        const lookup = { current: fakeLookup('first') as SurfaceLightLookup | null };
+        const { recorded, runFrame } = await preparedTechnique({ bounceSource: 'world-cache' }, lookup);
+        expect(runFrame()).toContain('split-rc/bounce-light');
+        lookup.current = fakeLookup('second');
+        const builds = recorded.kernels.length;
+        expect(runFrame()).not.toContain('split-rc/bounce-light');
+        expect(recorded.warnings.filter((message) => message.includes('changed between frames'))).toHaveLength(1);
+        expect(recorded.kernels).toHaveLength(builds + 1);
+        expect(recorded.kernels[builds].code).toContain('secondCells');
+        // The fake builder's promise resolves at once: the next frame has the new pass.
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(runFrame()).toContain('split-rc/bounce-light');
+        expect(recorded.kernels).toHaveLength(builds + 1);
+        // A source that stops offering a lookup leaves the frames without the bounce, said once.
+        lookup.current = null;
+        expect(runFrame()).not.toContain('split-rc/bounce-light');
+        runFrame();
+        expect(recorded.warnings.filter((message) => message.includes('no longer offers'))).toHaveLength(1);
+    });
+});

@@ -26,12 +26,20 @@
  * which the pass and the platform's fused trace-and-deposit kernel
  * (`platform-fused-trace.ts`) both include: on that path the kernel that
  * traces a ray adds the light, and the pass of step 3 is not compiled.
+ *
+ * That is the bounce source `'cascades'`. With `'world-cache'` (pmndrs/gi#151)
+ * the light a hit reflects comes from another technique instead: its surface
+ * light lookup (`giSurfaceLight`, the platform contract's
+ * `SurfaceLightLookup`), which already holds every later bounce. Steps 1 and
+ * 2 and the second trace are then not needed; step 3 becomes
+ * `addSurfaceLight` (`splitRcSurfaceLightPassWgsl` below).
  */
 
 import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatch.ts';
 import { SPLIT_RC_RESULT_WGSL } from '../transport.ts';
 import { wgslFloat } from './math.ts';
 import type { SplitRcRayPlacement } from '../transport.ts';
+import { SURFACE_LIGHT_COUNT } from './probes.ts';
 import { RAY_ORIGIN_OFFSET, RAY_UNBOUNDED, splitRcLaneBindingsWgsl, SPLIT_RC_RAY_WGSL } from './rays.ts';
 
 /** The bind groups of the bounce passes. Group 0 is the probe storage in every Split RC pass. */
@@ -51,16 +59,13 @@ export const MIN_BOUNCE_WEIGHT = 1e-5;
 export const BOUNCE_DIRECTION_SALT = 173;
 
 /**
- * What a traced ray's hit adds by the bounce, and where a hit's
- * second-bounce probe is: the functions the bounce passes and the fused
- * trace-and-deposit kernel share. Whoever includes it declares, before it:
- * the store's shader head (math, layout, probe storage), `SplitRcRay`
- * (`SPLIT_RC_RAY_WGSL`), `SplitRcResult` (`SPLIT_RC_RESULT_WGSL`), and last
- * frame's merged light as `merged: array<vec4f>`.
+ * The surface a traced ray hit, from the ray and its result: what both
+ * sources of the bounce start from (`SPLIT_RC_BOUNCE_LIGHT_WGSL` below, and
+ * the world cache's pass, `splitRcSurfaceLightPassWgsl`). Whoever includes it
+ * declares, before it: the math (`splitRcAreFinite` comes with
+ * `SPLIT_RC_RESULT_WGSL`), `SplitRcRay` and `SplitRcResult`.
  */
-export const SPLIT_RC_BOUNCE_LIGHT_WGSL = /* wgsl */ `
-const MIN_BOUNCE_WEIGHT = ${wgslFloat(MIN_BOUNCE_WEIGHT)};
-
+export const SPLIT_RC_HIT_WGSL = /* wgsl */ `
 // The surface a lane's ray hit.
 struct Hit {
     // False when the lane has no ray, the ray left the scene, or the transport gave no normal.
@@ -85,7 +90,19 @@ fn hitAt(ray: SplitRcRay, result: SplitRcResult) -> Hit {
     hit.valid = true;
     return hit;
 }
+`;
 
+/**
+ * What a traced ray's hit adds by the bounce, and where a hit's
+ * second-bounce probe is: the functions the bounce passes and the fused
+ * trace-and-deposit kernel share. Whoever includes it declares, before it:
+ * the store's shader head (math, layout, probe storage), `SplitRcRay`
+ * (`SPLIT_RC_RAY_WGSL`), `SplitRcResult` (`SPLIT_RC_RESULT_WGSL`), and last
+ * frame's merged light as `merged: array<vec4f>`.
+ */
+export const SPLIT_RC_BOUNCE_LIGHT_WGSL = /* wgsl */ `
+const MIN_BOUNCE_WEIGHT = ${wgslFloat(MIN_BOUNCE_WEIGHT)};
+${SPLIT_RC_HIT_WGSL}
 // Where a surface point's second-bounce probe is: its level of detail, and its key in the first cascade.
 struct SecondaryProbe {
     // False where the levels of detail end.
@@ -242,6 +259,106 @@ fn addBounceLight(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgro
     }
     let radiance = splitRcVectorOf(lanes[lane].result.radiance) + added;
     lanes[lane].result.radiance = splitRcStoredVector(radiance);
+}
+`;
+}
+
+/**
+ * The groups of the world cache's pass (`addSurfaceLight`), a kernel the
+ * platform's kernel builder compiles: group 0 is the builder's (empty here,
+ * the pass lists no platform module), then the probe storage (only for the
+ * pass's two counts), the frame's rays and their lanes' records, and the
+ * source's lookup.
+ */
+export const SURFACE_LIGHT_GROUP = { probes: 1, rays: 2, lookup: 3 } as const;
+
+/** Bindings of the world cache's pass's group of rays. */
+export const SURFACE_LIGHT_RAYS_BINDING = { rays: 0, lanes: 1 } as const;
+
+/** What the world cache's pass is compiled from. */
+export interface SurfaceLightPassWgslOptions {
+    /** The probe store's shader head with the probe group at `SURFACE_LIGHT_GROUP.probes` (`SplitRcProbes.shaderHeadAt`). */
+    shaderHead: string;
+    /** The source's lookup with its bindings in `SURFACE_LIGHT_GROUP.lookup` (`SurfaceLightLookup.code`). */
+    lookupCode: string;
+    /** Where the rays are kept. The pass runs only on the separate passes, where they are a buffer of their own. */
+    placement: SplitRcRayPlacement;
+    /** The first word of the two counts within the probe storage (`surfaceLightCounts` of `probeStorageLayout()`). */
+    countsStart: number;
+}
+
+/**
+ * The bounce from another technique's surface light (bounce source
+ * `'world-cache'`): after the trace of the frame's rays from the pixels, each
+ * ray that hit a surface gets, on top of what the transport found, the light
+ * that surface reflects as the source knows it. The source's answer already
+ * carries the surface's colour, and every bounce after the first, and none
+ * of the light the hit sends back by itself (its emission and the lamps' and
+ * sky's light, which the transport already added): it is added as it is,
+ * not multiplied by the hit's albedo again.
+ *
+ * It also counts the hits the source knew and those it did not, for the
+ * solver's statistics. The counts are added up in each workgroup first, so
+ * the probe storage takes at most two atomic adds a workgroup rather than one
+ * a ray.
+ */
+export function splitRcSurfaceLightPassWgsl(options: SurfaceLightPassWgslOptions): string {
+    return /* wgsl */ `
+${options.shaderHead}
+${SPLIT_RC_RAY_WGSL}
+${SPLIT_RC_RESULT_WGSL}
+${SPLIT_RC_LINEAR_DISPATCH_WGSL}
+
+// The frame's rays from the pixels and each lane's record: its source and its ray's result.
+${splitRcLaneBindingsWgsl(options.placement, { group: SURFACE_LIGHT_GROUP.rays, rays: SURFACE_LIGHT_RAYS_BINDING.rays, lanes: SURFACE_LIGHT_RAYS_BINDING.lanes, access: 'read_write' })}
+// The source's surface light lookup: giSurfaceLight and its bindings.
+${options.lookupCode}
+${SPLIT_RC_HIT_WGSL}
+
+// This frame's counts within the probe storage (SURFACE_LIGHT_COUNT in wgsl/probes.ts), zeroed
+// before the pass.
+const SURFACE_LIGHT_ANSWERED_WORD = ${options.countsStart + SURFACE_LIGHT_COUNT.answered}u;
+const SURFACE_LIGHT_MISSED_WORD = ${options.countsStart + SURFACE_LIGHT_COUNT.missed}u;
+
+// The workgroup's counts, added to the storage's once at its end. Workgroup memory starts at zero.
+var<workgroup> answeredInWorkgroup: atomic<u32>;
+var<workgroup> missedInWorkgroup: atomic<u32>;
+
+@compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
+fn addSurfaceLight(
+    @builtin(global_invocation_id) id: vec3u,
+    @builtin(num_workgroups) workgroups: vec3u,
+    @builtin(local_invocation_index) local: u32,
+) {
+    let lane = splitRcThreadNumber(id, workgroups);
+    // No early return: every thread of the workgroup must reach the barrier below.
+    if (lane < arrayLength(&lanes) && lanes[lane].source != SPLIT_RC_NO_RAY) {
+        let ray = splitRcLaneRay(lane);
+        let result = splitRcResultOf(lanes[lane].result);
+        let hit = hitAt(ray, result);
+        if (hit.valid) {
+            // The light leaving the hit back along the ray, toward -ray.direction.
+            let answer = giSurfaceLight(hit.position, hit.normal, ray.direction);
+            if (answer.w > 0.0) {
+                atomicAdd(&answeredInWorkgroup, 1u);
+                lanes[lane].result.radiance = splitRcStoredVector(result.radiance + answer.rgb * answer.w);
+            } else {
+                // The source knows nothing of this surface: the ray keeps what it found by itself.
+                atomicAdd(&missedInWorkgroup, 1u);
+            }
+        }
+    }
+    workgroupBarrier();
+    if (local == 0u) {
+        let answered = atomicLoad(&answeredInWorkgroup);
+        let missed = atomicLoad(&missedInWorkgroup);
+        if (answered > 0u) {
+            atomicAdd(&splitRcStorage[SURFACE_LIGHT_ANSWERED_WORD], answered);
+        }
+        if (missed > 0u) {
+            atomicAdd(&splitRcStorage[SURFACE_LIGHT_MISSED_WORD], missed);
+        }
+    }
 }
 `;
 }

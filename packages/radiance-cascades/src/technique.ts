@@ -20,6 +20,15 @@
  * `maxStorageBuffersPerShaderStage` allows it, and the separate passes
  * elsewhere; the setting `fusedTrace` forces either. `tracePath` says which.
  *
+ * The second bounce's light comes from the cascades' own probes at last
+ * frame's hits (`bounceSource: 'cascades'`, the default), or from another
+ * technique's surface light (`'world-cache'`, pmndrs/gi#151): the one the
+ * host names with `gi.setSurfaceLightSource(splitRc, source)`, read through
+ * `TechniqueContext.surfaceLight` (`platform-surface-light.ts`). That needs
+ * no second trace, and runs on the separate passes only. Asked for with no
+ * source offering a lookup, the technique says so once and runs
+ * `'cascades'`; `bounceSource` says which it prepared.
+ *
  * Split RC is a screen-space technique: its probes are where the screen
  * shows a surface, so its whole frame needs this frame's depth and normals.
  * It runs in `encodeScreen`, which the host calls after drawing them, and
@@ -61,13 +70,16 @@
 import { ChangeEventTracker } from '@pmndrs/gi-core/platform/contract/change-events';
 import type { FrameScreen } from '@pmndrs/gi-core/platform/contract/frame';
 import type { Aabb } from '@pmndrs/gi-core/platform/contract/math';
+import type { RequiredLimits } from '@pmndrs/gi-core/platform/contract/platform';
 import type { DebugView } from '@pmndrs/gi-core/platform/contract/stats';
+import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surface-light';
 import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueRequirements, TechniqueScreenFrame } from '@pmndrs/gi-core/platform/contract/technique';
 import { SplitRcPlatformFusedTrace } from './platform-fused-trace.ts';
+import { SplitRcPlatformSurfaceLight } from './platform-surface-light.ts';
 import { SplitRcPlatformTransport } from './platform-transport.ts';
 import { SplitRcPositions } from './positions.ts';
 import type { SplitRcProbeStats } from './probes.ts';
-import { SplitRadianceCascades, splitRcHistoryCutBin, splitRcLargestBindingBytes, splitRcLargestBufferBytes, type SplitRcOptions } from './solver.ts';
+import { SplitRadianceCascades, splitRcHistoryCutBin, splitRcLargestBindingBytes, splitRcLargestBufferBytes, type SplitRcBounceSource, type SplitRcOptions } from './solver.ts';
 import { SplitRcShadingModule } from './technique-shading.ts';
 import type { SplitRcChanges } from './history.ts';
 import { SPLIT_RC_MAX_CHANGE_BOXES } from './wgsl/probes.ts';
@@ -87,9 +99,13 @@ const SHADED_TEXEL_BYTES = 8;
  * `changeKeptRays` is 1 (the history is shortened where the scene changed).
  * `fusedTrace` means something a little different here: left out, the
  * technique picks the path the device allows (see the file's comment); true
- * or false forces the fused kernel or the separate passes.
+ * or false forces the fused kernel or the separate passes, except that the
+ * bounce from another technique (`bounceSource: 'world-cache'`) always takes
+ * the separate passes.
  */
 export type SplitRcTechniqueSettings = SplitRcOptions;
+
+export type { SplitRcBounceSource };
 
 /** How a technique traces its rays: one fused kernel, or the trace kernel and the solver's separate passes. */
 export type SplitRcTracePath = 'fused' | 'separate';
@@ -102,6 +118,12 @@ interface Prepared {
     readonly solver: SplitRadianceCascades;
     readonly tracer: PreparedTracer;
     readonly positions: SplitRcPositions;
+    /**
+     * The pass that adds the surface light source's light, with the bounce
+     * source `'world-cache'`; null otherwise. Replaced when the context's
+     * lookup changes (`surfaceLightFor`).
+     */
+    surfaceLight: SplitRcPlatformSurfaceLight | null;
 }
 
 export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
@@ -123,8 +145,10 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
      */
     get requirements(): TechniqueRequirements {
         // The history is one buffer but may be bound as two ranges, so a binding needs less than the buffer (pmndrs/gi#62).
-        const limits = { maxStorageBufferBindingSize: splitRcLargestBindingBytes(this.settings), maxBufferSize: splitRcLargestBufferBytes(this.settings) };
-        return { queries: ['rays'], screen: true, limits };
+        const own: RequiredLimits = { maxStorageBufferBindingSize: splitRcLargestBindingBytes(this.settings), maxBufferSize: splitRcLargestBufferBytes(this.settings) };
+        // With the bounce from another technique, the pass that reads its lookup binds the lookup's buffers too.
+        const lookup = this.wantsWorldCache ? this.context?.surfaceLight : null;
+        return { queries: ['rays'], screen: true, limits: lookup ? largestOfEach(own, lookup.limits) : own };
     }
     readonly settings: SplitRcTechniqueSettings;
     /** Reads the irradiance texture by screen position. */
@@ -166,6 +190,10 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
      * tracker merges the two whose union grows least.
      */
     private readonly changeEvents = new ChangeEventTracker({ maxEvents: SPLIT_RC_MAX_CHANGE_BOXES });
+    /** The last lookup a rebuild of the surface light pass was started for between frames (`surfaceLightFor`). */
+    private rebuiltFor: SurfaceLightLookup | null = null;
+    /** The warnings given, each said once by this technique whatever the host's `warn` does with repeats. */
+    private readonly warned = new Set<string>();
 
     constructor(settings: Partial<SplitRcTechniqueSettings> = {}) {
         // The second bounce is on unless the host turns it off (DECISIONS 2026-11-28). The solver's
@@ -207,10 +235,17 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         const device = context.device;
 
         const secondBounce = this.settings.secondBounce ?? false;
+        // The source's lookup as its own prepare left it: the platform prepares a surface light source first.
+        const lookup = context.surfaceLight;
+        const bounceSource = this.preparedBounceSource(context, lookup);
         // Where the device binds less than the history's size at once, the fused kernel binds one buffer more.
         const historyCutBin = splitRcHistoryCutBin(this.settings, device.limits.maxStorageBufferBindingSize);
-        const fusedTrace = this.settings.fusedTrace ?? SplitRcPlatformFusedTrace.fits(context, secondBounce, historyCutBin);
-        const solver = await SplitRadianceCascades.create(device, { ...this.settings, fusedTrace });
+        // The bounce from another technique runs on the separate passes only. The fused kernel binds 9
+        // storage buffers already with the cascades' own bounce (10 where the history is two ranges),
+        // and the radiance cache's lookup would add 2 more, past the Mac's 10 (PLAN, "Another source
+        // for the bounce"); the pass that adds the source's light binds 3 of Split RC's and the lookup's.
+        const fusedTrace = bounceSource === 'world-cache' ? false : (this.settings.fusedTrace ?? SplitRcPlatformFusedTrace.fits(context, secondBounce, historyCutBin));
+        const solver = await SplitRadianceCascades.create(device, { ...this.settings, bounceSource, fusedTrace });
         let fused: SplitRcPlatformFusedTrace | null = null;
         try {
             let tracer: PreparedTracer;
@@ -225,9 +260,11 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
                 });
                 tracer = { path: 'separate', transport };
             }
+            const surfaceLight = bounceSource === 'world-cache' && lookup ? await SplitRcPlatformSurfaceLight.create(context, solver, lookup) : null;
             const positions = await SplitRcPositions.create(device);
             this.release();
-            this.prepared = { solver, tracer, positions };
+            this.prepared = { solver, tracer, positions, surfaceLight };
+            this.rebuiltFor = null;
             this.shaded = createShaded(device, 1, 1);
             // A new solver starts its history empty, so it waits for the trees again (`encodeScreen`),
             // and the changes heard so far concern a history that is gone.
@@ -238,6 +275,83 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
             solver.dispose();
             throw error;
         }
+    }
+
+    private warnOnce(context: TechniqueContext, message: string): void {
+        if (this.warned.has(message)) return;
+        this.warned.add(message);
+        context.warn(message);
+    }
+
+    /** Whether the settings ask for the bounce from another technique: the second bounce on, and `bounceSource: 'world-cache'`. */
+    private get wantsWorldCache(): boolean {
+        return (this.settings.secondBounce ?? false) && this.settings.bounceSource === 'world-cache';
+    }
+
+    /**
+     * The bounce source `prepare` makes the solver with: the settings', but
+     * `'cascades'` when they ask for the world cache and no source offers a
+     * lookup, said once in plain words, so the picture never goes without
+     * the bounce unsaid. Also says when `fusedTrace: true` is overruled.
+     */
+    private preparedBounceSource(context: TechniqueContext, lookup: SurfaceLightLookup | null): SplitRcBounceSource {
+        if (!this.wantsWorldCache) return 'cascades';
+        if (!lookup) {
+            this.warnOnce(
+                context,
+                "@pmndrs/gi: Split RC was asked to take its bounce from another technique (bounceSource 'world-cache'), but no technique offers it one: " +
+                    'name a source with gi.setSurfaceLightSource(splitRc, source) before prepare (the radiance cache offers one with its hash grid and useMultibounce on). ' +
+                    "Until then Split RC traces its own bounce (bounceSource 'cascades').",
+            );
+            return 'cascades';
+        }
+        if (this.settings.fusedTrace === true) {
+            this.warnOnce(context, "@pmndrs/gi: Split RC's bounce from another technique (bounceSource 'world-cache') runs on the separate passes only, so fusedTrace: true is ignored");
+        }
+        return 'world-cache';
+    }
+
+    /**
+     * The frame's pass that adds the source's light, for a solver made with
+     * the bounce source `'world-cache'`; undefined for any other.
+     *
+     * The source makes a new lookup at each of its own `prepare`s, and the
+     * host may name another source. Within the platform's `prepare` this
+     * technique is prepared after its source and builds the pass for the new
+     * lookup there; a lookup that changes between frames (another source
+     * named after `prepare`, or the source prepared alone) is found here: the
+     * pass is built again in the background, and until it is ready, or for
+     * good if the context has no lookup any more, the frames get no bounce,
+     * which is said once.
+     */
+    private surfaceLightFor(context: TechniqueContext, prepared: Prepared): SplitRcPlatformSurfaceLight | null | undefined {
+        if (prepared.solver.bounceSource !== 'world-cache') return undefined;
+        const lookup = context.surfaceLight;
+        const current = prepared.surfaceLight;
+        if (current && current.lookup === lookup) return current;
+        if (!lookup) {
+            this.warnOnce(
+                context,
+                "@pmndrs/gi: Split RC's surface light source no longer offers a lookup, so Split RC adds no bounce from now on; " +
+                    "prepare again and it traces its own bounce (bounceSource 'cascades') or reads the new source's.",
+            );
+            return null;
+        }
+        // Once per lookup: a build that failed is not tried again every frame.
+        if (this.rebuiltFor !== lookup) {
+            this.rebuiltFor = lookup;
+            this.warnOnce(context, "@pmndrs/gi: Split RC's surface light source changed between frames: Split RC rebuilds the pass that reads it, and adds no bounce for the frames that takes");
+            SplitRcPlatformSurfaceLight.create(context, prepared.solver, lookup).then(
+                (pass) => {
+                    // Kept only if nothing replaced the solver or the lookup meanwhile.
+                    if (this.prepared === prepared && context.surfaceLight === lookup) prepared.surfaceLight = pass;
+                },
+                (error: unknown) => {
+                    this.warnOnce(context, `@pmndrs/gi: Split RC could not build the pass that reads its new surface light source, so it adds no bounce: ${error instanceof Error ? error.message : String(error)}`);
+                },
+            );
+        }
+        return null;
     }
 
     /**
@@ -291,10 +405,12 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
             timestampWrites: context.timer.computePass(`${SPLIT_RC_TECHNIQUE_ID}/positions`),
         });
         const tracer = prepared.tracer;
+        const surfaceLight = this.surfaceLightFor(context, prepared);
         prepared.solver.encode(encoder, {
             screen: { worldPosition, worldNormal: this.normalView(screen), width: screen.width, height: screen.height, normalEncoding: screen.normalEncoding },
             camera: [camera.position[0], camera.position[1], camera.position[2]],
             ...(tracer.path === 'fused' ? { fusedTrace: tracer.fused } : { transport: tracer.transport }),
+            ...(surfaceLight !== undefined ? { surfaceLight } : {}),
             shaded: shaded.view,
             timer: context.timer,
             changes: this.reactsToChanges ? this.armedChanges(frame.frame) : undefined,
@@ -330,6 +446,16 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         return this.prepared?.solver ?? null;
     }
 
+    /**
+     * Where the prepared solver's second bounce comes from: `'cascades'`,
+     * `'world-cache'`, or null with the second bounce off or before
+     * `prepare`. `'cascades'` where the settings asked for `'world-cache'`
+     * and no source offered a lookup (which `prepare` warned about).
+     */
+    get bounceSource(): SplitRcBounceSource | null {
+        return this.prepared?.solver.bounceSource ?? null;
+    }
+
     /** How `prepare` set the rays to be traced: 'fused' or 'separate' (see the file's comment); null before `prepare`. */
     get tracePath(): SplitRcTracePath | null {
         return this.prepared?.tracer.path ?? null;
@@ -358,8 +484,10 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     }
 
     /**
-     * How full each cascade was in the latest frame. A readback, for tools:
-     * call it after that frame's encoder is submitted.
+     * How full each cascade was in the latest frame and, with the bounce
+     * source `'world-cache'`, how many of its rays' hits the source knew
+     * (`surfaceLight`: answered and missed). A readback, for tools: call it
+     * after that frame's encoder is submitted.
      */
     readStats(): Promise<SplitRcProbeStats> {
         const solver = this.prepared?.solver;
@@ -374,7 +502,8 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         const counters: Record<string, number> = {};
         const grid = solver.rays.grid;
         if (grid) {
-            // One lane a pixel block; with the second bounce, as many lanes again from last frame's hits.
+            // One lane a pixel block; with the cascades' own bounce, as many lanes again from last frame's
+            // hits. The bounce from another technique traces none of its own.
             counters['rays a frame at most'] = grid.lanes * (solver.bounce ? 2 : 1);
         }
         solver.probes.layout.cascades.forEach(({ capacity }, cascade) => {
@@ -447,6 +576,15 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         this.normal = { texture: screen.normal, view };
         return view;
     }
+}
+
+/** Each limit of either, at the larger of the two where both have it. */
+function largestOfEach(a: RequiredLimits, b: RequiredLimits): RequiredLimits {
+    const merged: RequiredLimits = { ...a };
+    for (const [name, value] of Object.entries(b) as [keyof RequiredLimits, number | undefined][]) {
+        if (value !== undefined) merged[name] = Math.max(merged[name] ?? 0, value);
+    }
+    return merged;
 }
 
 /** The irradiance texture: written by the solver, read by the shading module, copied by tests. */

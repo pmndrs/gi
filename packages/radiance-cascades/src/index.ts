@@ -13,6 +13,6 @@
 export * from './technique.ts';
 export type { SplitRcSettings } from './settings.ts';
 export type { SplitRcHistorySettings } from './history.ts';
-export type { SplitRcProbeStats, SplitRcCascadeStats } from './probes.ts';
+export type { SplitRcProbeStats, SplitRcCascadeStats, SplitRcSurfaceLightStats } from './probes.ts';
 export { SHADED_FORMAT } from './wgsl/shading.ts';
 export { SplitRcShadingModule } from './technique-shading.ts';

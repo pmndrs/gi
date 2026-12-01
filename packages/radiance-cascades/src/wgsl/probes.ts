@@ -183,6 +183,7 @@ export interface SplitRcStorageRange {
  * | `probes`     | `slots` × `PROBE_WORDS`        | the probe records of all cascades, fields at `PROBE_WORD` |
  * | `freeList`   | `slots`                        | per cascade, the slots that held no probe last frame |
  * | `counters`   | 2 × `countersPerFrame(layout)` | two frames of `COUNTER`s, swapping like the tables |
+ * | `surfaceLightCounts` | `SURFACE_LIGHT_COUNT_WORDS`, or none | this frame's `SURFACE_LIGHT_COUNT`s; only in a store made for the bounce source `'world-cache'` |
  *
  * Every word is an atomic because the keys, the counters and some record
  * fields are added to by many threads at once. The rest are read and
@@ -195,12 +196,32 @@ export interface SplitRcProbeStorageLayout {
     probes: SplitRcStorageRange;
     freeList: SplitRcStorageRange;
     counters: SplitRcStorageRange;
+    /** Null in a store made without them, so the default storage is word for word what it was. */
+    surfaceLightCounts: SplitRcStorageRange | null;
     /** Words of the whole storage. */
     words: number;
 }
 
+/**
+ * What the world cache's pass counts (`addSurfaceLight` in `wgsl/bounce.ts`),
+ * in words from the start of the storage's `surfaceLightCounts`: the rays'
+ * hits the source knew (weight above 0) and those it did not (weight 0). A
+ * ray that left the scene is neither. Only this frame's are kept: the pass
+ * zeroes them before it counts, and nothing in the solver reads them.
+ */
+export const SURFACE_LIGHT_COUNT = { answered: 0, missed: 1 } as const;
+
+/** Words the surface light's counts take. */
+export const SURFACE_LIGHT_COUNT_WORDS = Object.keys(SURFACE_LIGHT_COUNT).length;
+
+/** Ranges the probe storage holds beyond the ones every store has. */
+export interface SplitRcProbeStorageOptions {
+    /** The counts of the world cache's pass (`SURFACE_LIGHT_COUNT`). Off by default. */
+    surfaceLightCounts?: boolean;
+}
+
 /** The ranges of the probe storage for a layout, one after another in the order of {@link SplitRcProbeStorageLayout}. */
-export function probeStorageLayout(layout: SplitRcLayout): SplitRcProbeStorageLayout {
+export function probeStorageLayout(layout: SplitRcLayout, options: SplitRcProbeStorageOptions = {}): SplitRcProbeStorageLayout {
     let next = 0;
     const range = (words: number): SplitRcStorageRange => {
         const start = next;
@@ -212,7 +233,9 @@ export function probeStorageLayout(layout: SplitRcLayout): SplitRcProbeStorageLa
     const probes = range(layout.slots * PROBE_WORDS);
     const freeList = range(layout.slots);
     const counters = range(countersPerFrame(layout) * 2);
-    return { tableKeys, tableSlots, probes, freeList, counters, words: next };
+    // Last, so every other range starts where it does without them, and so do the shaders' constants.
+    const surfaceLightCounts = options.surfaceLightCounts ? range(SURFACE_LIGHT_COUNT_WORDS) : null;
+    return { tableKeys, tableSlots, probes, freeList, counters, surfaceLightCounts, words: next };
 }
 
 /** The bind groups of the rebuild passes. Group 0 is the probe storage in every Split RC pass. */
