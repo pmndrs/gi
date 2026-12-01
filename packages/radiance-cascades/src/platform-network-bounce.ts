@@ -33,7 +33,7 @@
 
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import type { Aabb } from '@pmndrs/gi-core/platform/contract/math';
-import type { MlpEngine, MlpNetwork, MlpShape } from '@pathtracer/mlp';
+import type { MlpShape } from '@pathtracer/mlp';
 import { GPU_BUFFER_USAGE, GPU_MAP_MODE } from './gpu-constants.ts';
 import type { MlpModule } from './mlp-loader.ts';
 import type { SplitRadianceCascades } from './solver.ts';
@@ -41,10 +41,31 @@ import type { GpuTimerScope } from './timing.ts';
 import type { SplitRcSurfaceLight, SplitRcSurfaceLightJob } from './transport.ts';
 import { NETWORK_INFER_BINDING, NETWORK_TRAIN_BINDING, splitRcNetworkInferHooksWgsl, splitRcNetworkTrainHooksWgsl, type NetworkBox } from './wgsl/network.ts';
 
+/**
+ * The part of `@pathtracer/mlp`'s `MlpEngine` this file uses, as its own
+ * shape: Split RC's public types (`SplitRcTechnique.network`) then name
+ * nothing of the private package, so the published declarations of
+ * `@pmndrs/gi/radiance-cascades` carry none of its types (the package's
+ * `MlpEngine` fits this shape).
+ */
+export interface SplitRcMlpEngine {
+    readonly weightCount: number;
+    readonly precision: 'f16' | 'f32';
+    readonly bufferBytes: number;
+    readonly inferLayout: GPUBindGroupLayout;
+    readonly trainLayout: GPUBindGroupLayout;
+    /** Per-record loss of the last training step (f32 × capacity). */
+    readonly loss: GPUBuffer;
+    uploadWeights(weights: Float32Array): void;
+    encodeTrainStep(encoder: GPUCommandEncoder, counts: GPUBuffer, countWord: number, hooks: GPUBindGroup, timestampWrites?: GPUComputePassTimestampWrites): void;
+    encodeInfer(encoder: GPUCommandEncoder, counts: GPUBuffer, countWord: number, hooks: GPUBindGroup, timestampWrites?: GPUComputePassTimestampWrites): void;
+    destroy(): void;
+}
+
 /** The network's settings: the radiance cache's neural tail's defaults (`DEFAULT_NEURAL_TAIL_SETTINGS`), the ones that apply here. */
 export interface SplitRcNetworkSettings {
-    /** The network's shape (`MLP_SHAPES`): `compact` is 64 → 3 × 32 → 3. */
-    readonly network: MlpNetwork;
+    /** The network's shape (the package's `MLP_SHAPES`): `compact` is 64 → 3 × 32 → 3, `default` 64 → 5 × 64 → 3. */
+    readonly network: 'compact' | 'default';
     /** `auto`: f16 where the device has `shader-f16`, else f32. */
     readonly precision: 'auto' | 'f16' | 'f32';
     /** Triangle-wave bands per position axis (1 to 12; `nrcEncodingWgsl`'s `positionBands`). */
@@ -118,7 +139,7 @@ function freshWeights(mlp: MlpModule, shape: MlpShape, seed: number): Float32Arr
 
 /** The engine with the hooks compiled in, made before the solver so a failure can fall back to the cascades' own bounce. */
 export interface SplitRcNetworkEngine {
-    readonly engine: MlpEngine;
+    readonly engine: SplitRcMlpEngine;
     readonly weights: Float32Array;
     readonly settings: SplitRcNetworkSettings;
 }
