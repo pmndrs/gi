@@ -22,6 +22,15 @@ Rules:
 
 ---
 
+## 2026-12-01 · P6.9: the radiance-cache variants timed VALID on the RTX (#105) · implementer (Fable 5.2)
+Did: no code. `node tools/reference/rc-variants-timing-split.ts` on main (91f4fef3): 46 short runs of `radiance-cache-variants-timing` (ten presets, seven scenes; 40 warm-up frames, a 30 s pause, 30 timed frames), each through the bench lock with a cool wait to 50 C. The queue took one hour.
+Verified (RTX 3060 Laptop, Chrome 157 headless): 46 of 46 runs VALID, each from 48-49 C with 0% of loaded samples throttled, none retried. GPU ms a frame at 1280 × 720, radiance cache + DDGI, Sponza / Bistro interior / Bistro exterior:
+- budgeted 14.9 / 19.7 / 20.7; gi12-ddgi 15.7 / 22.9 / 21.8; sharc 17.7 / 23.5 / 26.8; sharc-ddgi 19.1 / 25.9 / 29.0; gi12-rays 21.6 / 29.5 / 29.4; neural-tail 24.4 / 32.4 / 33.4.
+- The order is the throttled runs' and the M5's. On the three smallest scenes SHaRC is cheapest (2.5-4.4 ms).
+- Sponza's gi12-rays read 26.63 ms in the queue's first run and 21.62 ms in two VALID repeats; the table and CSV have the repeat.
+Rows: `bench/results/radiance-cache-variants-rtx.csv` (560). Table: `docs/design/radiance-cache-variants.md` ("GPU time"). TASKS P6.9 updated.
+Not verified: every cell but that one is a single run of 30 timed frames. DECISIONS not changed (the default is Dennis's pick).
+
 ## 2026-12-01 · Step E's trace levers timed VALID on the RTX, as short runs (#169, #99) · implementer (Fable 5.2)
 Did: `tools/reference/trace-levers-split.ts` runs `trace-levers` as 14 short runs (one scene, one comparison, one ray mode), each through the bench lock with a cool wait to 51 C and its own clock file, a non-VALID run retried once, `--append` writing the VALID runs' rows. The page takes `VITE_TRACE_LEVERS_MODES` (`closest`, `any`; default both, so its default job is unchanged); `runLeversPage` has a `modes` argument.
 Why: the page's default job loads the GPU for 170 s and throttled in 60-80% of its samples on every try. One scene and one comparison a run (about 20 s) was VALID in 4 of 8; one ray mode a run (about 10 s) in 14 of 14, two of them on the retry.
