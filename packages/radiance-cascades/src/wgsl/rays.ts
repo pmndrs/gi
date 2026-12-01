@@ -56,8 +56,8 @@ struct SplitRcRayGrid {
     columns: u32,
     // Blocks in all: the screen's ray lanes, the ones deposited.
     lanes: u32,
-    // The lanes traced: the screen's, then the network's training rays from hits behind them
-    // (bounceSource 'network' with networkHitSamples, wgsl/hit-samples.ts). Equal to lanes without.
+    // The lanes traced: the screen's, then the training rays from hits behind them (hitSamples, for the
+    // bounce sources 'network' and 'hit-grid', wgsl/hit-samples.ts). Equal to lanes without.
     tracedLanes: u32,
 }
 `;

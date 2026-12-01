@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_URL_STATE, parseUrlState, serializeUrlState } from './url-state';
 import { capsaicinCompareValues, RADIANCE_CACHE_COMPARE_TOGGLES } from '../../../../packages/cache/src/compare-toggles';
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history';
-import { bounceCacheFeedback, framesAveraged, solverBounceSource, SPLIT_RC_BOUNCE_SOURCE_CHOICES, SPLIT_RC_DECAY_CHOICES, SPLIT_RC_HELD_RAYS_CHOICES } from '../techniques/split-rc-settings';
+import { SPLIT_RC_NETWORK_SETTINGS } from '../../../../packages/radiance-cascades/src/platform-network-bounce';
+import {
+    bounceCacheFeedback,
+    framesAveraged,
+    solverBounceSource,
+    SPLIT_RC_BOUNCE_SOURCE_CHOICES,
+    SPLIT_RC_DECAY_CHOICES,
+    SPLIT_RC_HELD_RAYS_CHOICES,
+    SPLIT_RC_HIT_SAMPLES_CHOICES,
+} from '../techniques/split-rc-settings';
 
 describe('url state', () => {
     it("keeps each radiance-cache compare toggle (RC4.5) through a link, and doesn't take it for a scene setting", () => {
@@ -82,8 +91,10 @@ describe('url state', () => {
         const hits = parseUrlState('?technique=split-rc&splitsource=network&splithits=4096');
         expect(hits.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, bounceSource: 'network', hitSamples: 4096 });
         expect(serializeUrlState(hits)).toBe('technique=split-rc&splitsource=network&splithits=4096');
-        // A count outside the choices falls back to none.
+        // A count outside the choices falls back to none; the network's whole batch is not a choice (no screen records would be left).
         expect(parseUrlState('?splithits=1000').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+        expect(parseUrlState('?splithits=16384').splitRc.hitSamples).toBe(0);
+        expect(Math.max(...SPLIT_RC_HIT_SAMPLES_CHOICES)).toBeLessThanOrEqual(SPLIT_RC_NETWORK_SETTINGS.batch / 2);
     });
 
     it("offers five bounce sources, and each survives a link's round trip", () => {

@@ -53,7 +53,7 @@ import { splitRcLayout, type SplitRcLayout } from './layout.ts';
 import { SplitRcMerge } from './merge.ts';
 import { SplitRcProbes, type SplitRcProbeStats, type SplitRcScreen } from './probes.ts';
 import { SplitRcRays } from './rays.ts';
-import { resolveSplitRcSettings, type SplitRcSettings } from './settings.ts';
+import { DEFAULT_SPLIT_RC_SETTINGS, resolveSplitRcSettings, type SplitRcSettings } from './settings.ts';
 import { prefixedTimer, SPLIT_RC_TIMER_PREFIX, type GpuTimerScope } from './timing.ts';
 import { SplitRcShading } from './shading.ts';
 import type { SplitRcFusedTrace, SplitRcSurfaceLight, SplitRcTransport } from './transport.ts';
@@ -220,6 +220,12 @@ export interface SplitRcMemory {
     /** The irradiance maps. */
     irradiance: number;
     total: number;
+}
+
+/** The probes' settings of a solver made with these options, defaults filled in (what its shaders' math is compiled from). */
+export function splitRcSettingsOf(options: SplitRcOptions): SplitRcSettings {
+    const picked = Object.fromEntries(Object.keys(DEFAULT_SPLIT_RC_SETTINGS).map((name) => [name, options[name as keyof SplitRcSettings]]));
+    return resolveSplitRcSettings(definedOnly(picked) as Partial<SplitRcSettings>);
 }
 
 /**

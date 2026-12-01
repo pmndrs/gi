@@ -101,6 +101,7 @@ import {
     splitRcHistoryCutBin,
     splitRcLargestBindingBytes,
     splitRcLargestBufferBytes,
+    splitRcSettingsOf,
     type SplitRcBounceSource,
     type SplitRcOptions,
 } from './solver.ts';
@@ -370,7 +371,7 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         try {
             const mlp = await loadMlp();
             // The training hooks read the solver's training rays, so they are compiled for their count.
-            return await createSplitRcNetworkEngine(context.device, mlp, splitRcNetworkBox(this.settings.networkBounds), undefined, this.settings.hitSamples ?? 0);
+            return await createSplitRcNetworkEngine(context.device, mlp, splitRcNetworkBox(this.settings.networkBounds), undefined, this.settings.hitSamples ?? 0, splitRcSettingsOf(this.settings));
         } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             this.warnOnce(

@@ -43,7 +43,7 @@ import {
 } from '../hit-grid-rule.ts';
 import { SPLIT_RC_RESULT_WGSL } from '../transport.ts';
 import { SPLIT_RC_HIT_WGSL } from './bounce.ts';
-import { SPLIT_RC_HIT_NORMAL_WGSL } from './hit-samples.ts';
+import { SPLIT_RC_HIT_NORMAL_WGSL, SPLIT_RC_HIT_SAMPLE_LIFT_WGSL } from './hit-samples.ts';
 import { wgslFloat } from './math.ts';
 import { SCREEN_GROUP_BINDING, SURFACE_LIGHT_COUNT, splitRcScreenWgsl } from './probes.ts';
 import { SPLIT_RC_RAY_GRID_WGSL, SPLIT_RC_RAY_WGSL, splitRcLaneBindingsWgsl } from './rays.ts';
@@ -248,6 +248,7 @@ ${SPLIT_RC_RESULT_WGSL}
 ${SPLIT_RC_LINEAR_DISPATCH_WGSL}
 ${SPLIT_RC_RAY_GRID_WGSL}
 ${SPLIT_RC_HIT_NORMAL_WGSL}
+${SPLIT_RC_HIT_SAMPLE_LIFT_WGSL}
 ${hitGridCommonWgsl(options.grid)}
 ${splitRcScreenWgsl(HIT_GRID_GROUP.screen)}
 
@@ -359,8 +360,9 @@ fn hitGridScreenSample(sample: u32) {
 }
 
 // A training ray's sample: pi times the light it brought back is the one-ray estimate of E at its
-// start (hitSampleIrradiance() in wgsl/hit-samples.ts). Its start is its hit lifted a few
-// millimetres off the surface, its normal packed in the lane's source word.
+// start (hitSampleIrradiance() in wgsl/hit-samples.ts). Filed at the surface point it started from,
+// the lift taken back off its origin, where the look-ups ask; its normal is packed in the lane's
+// source word.
 fn hitGridRaySample(lane: u32) {
     let packedNormal = lanes[lane].source;
     if (packedNormal == SPLIT_RC_NO_RAY) {
@@ -371,7 +373,8 @@ fn hitGridRaySample(lane: u32) {
     if (!hitGridIsFinite(radiance) || !hitGridIsFinite(ray.origin)) {
         return;
     }
-    hitGridAddSample(ray.origin, splitRcUnpackHitNormal(packedNormal), HIT_GRID_PI * max(radiance, vec3f(0.0)), false);
+    let normal = splitRcUnpackHitNormal(packedNormal);
+    hitGridAddSample(splitRcHitSampleSurface(ray.origin, normal), normal, HIT_GRID_PI * max(radiance, vec3f(0.0)), false);
 }
 
 // One thread a sample: the screen's first, then one a training ray of the tail. Counts the samples

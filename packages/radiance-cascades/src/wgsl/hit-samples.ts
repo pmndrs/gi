@@ -27,12 +27,21 @@
  * anyway, and then one trace and one inference cover the screen's rays and
  * the tail together. From this frame's hits the tail would need a second
  * trace and a second inference after the first, each over a range starting
- * past the screen's lanes. A hit a frame old is still a point of the scene;
- * only its ray is new.
+ * past the screen's lanes. A hit a frame old is where a surface was last
+ * frame: on still geometry still a point of a surface, but on geometry that
+ * moved it may now be off its surface or inside another, and its sample is a
+ * frame stale (one frame of the many a cell or the network learns from). On
+ * the solver's first frame after a reset (frame 1) the lanes may hold hits
+ * of what the scene was before, so no training ray is made then.
  *
- * **What the training reads** (`wgsl/network.ts`): the input is X, the tail
- * ray's origin, and n; the target is `π ×` the light the ray brought back
- * (`hitSampleIrradiance`). n has nowhere to go in the ray or the result, so
+ * **What the training reads** (`wgsl/network.ts`, `wgsl/hit-grid.ts`): the
+ * input is X, the surface point the ray started from, and n; the target is
+ * `π ×` the light the ray brought back (`hitSampleIrradiance`). The ray
+ * starts lifted off X along n, by a share of the probe spacing there that
+ * grows with the distance from the camera (3 mm near it at the default
+ * spacing, centimetres far off): the training takes the lift back off
+ * (`hitSampleSurface`), so a sample sits where the look-ups ask, at the
+ * surface. n has nowhere to go in the ray or the result, so
  * it is packed into the tail lane's `source` word, which is free there: a
  * screen lane's source names its pixel for the deposit, and a tail lane is
  * never deposited. The packing never gives `NO_RAY`, which still marks a
@@ -40,7 +49,9 @@
  */
 
 import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatch.ts';
+import { levelOf } from '../cells.ts';
 import type { Vec3 } from '../directions.ts';
+import { probeSpacing, type SplitRcSettings } from '../settings.ts';
 import { SPLIT_RC_RESULT_WGSL } from '../transport.ts';
 import { SPLIT_RC_HIT_WGSL } from './bounce.ts';
 import { wgslFloat } from './math.ts';
@@ -51,6 +62,57 @@ export const HIT_SAMPLE_PICK_TRIES = 4;
 
 /** A third word for the hash that picks a training ray's lane and direction, so it shares nothing with the other rays' hashes. */
 export const HIT_SAMPLE_SALT = 211;
+
+/** The level of detail a point's training ray is lifted by: Split RC's level of it, or the last one beyond the last. */
+function liftLevel(settings: SplitRcSettings, position: Vec3, camera: Vec3): number {
+    const level = levelOf(settings, position, camera);
+    return level < 0 ? settings.levels - 1 : level;
+}
+
+/**
+ * How far a training ray starts off its hit, along the normal: the share
+ * `RAY_ORIGIN_OFFSET` of the first cascade's probe spacing at the hit's
+ * level of detail, as a screen ray there would be lifted
+ * (`splitRcHitSampleLift` in WGSL).
+ */
+export function hitSampleLift(settings: SplitRcSettings, position: Vec3, camera: Vec3): number {
+    return probeSpacing(settings, liftLevel(settings, position, camera), 0) * RAY_ORIGIN_OFFSET;
+}
+
+/**
+ * The surface point a training ray started from, from its origin and its
+ * hit's normal: the origin with the lift taken back off. The lift depends on
+ * the level of detail of the point it was made at, so it is worked out at the
+ * origin first and then again at the point that gives, which is the hit's
+ * level everywhere but within the lift of a level's edge
+ * (`splitRcHitSampleSurface` in WGSL).
+ */
+export function hitSampleSurface(settings: SplitRcSettings, origin: Vec3, normal: Vec3, camera: Vec3): [number, number, number] {
+    const back = (lift: number): [number, number, number] => [origin[0] - normal[0] * lift, origin[1] - normal[1] * lift, origin[2] - normal[2] * lift];
+    return back(hitSampleLift(settings, back(hitSampleLift(settings, origin, camera)), camera));
+}
+
+/**
+ * The lift and its inverse in WGSL (`hitSampleLift`, `hitSampleSurface`).
+ * Needs the math (`splitRcLevelOf`, `splitRcProbeSpacing`) and the frame
+ * constants (`splitRcFrame.camera`) before it.
+ */
+export const SPLIT_RC_HIT_SAMPLE_LIFT_WGSL = /* wgsl */ `
+// How far a training ray starts off its hit along the normal (hitSampleLift() in wgsl/hit-samples.ts):
+// the share a screen ray is lifted by, of the probe spacing at the point's level; beyond the last
+// level, the last level's.
+fn splitRcHitSampleLift(position: vec3f) -> f32 {
+    let level = splitRcLevelOf(position, splitRcFrame.camera, 0.0);
+    return splitRcProbeSpacing(select(level, SPLIT_RC_LEVELS - 1, level < 0), 0u) * ${wgslFloat(RAY_ORIGIN_OFFSET)};
+}
+
+// The surface point a training ray started from: its origin with the lift taken back off, worked out
+// at the origin and then at the point that gives (hitSampleSurface() in wgsl/hit-samples.ts).
+fn splitRcHitSampleSurface(origin: vec3f, normal: vec3f) -> vec3f {
+    let firstGuess = origin - normal * splitRcHitSampleLift(origin);
+    return origin - normal * splitRcHitSampleLift(firstGuess);
+}
+`;
 
 /**
  * Steps of each octahedral coordinate of a packed normal, over [-1, 1]:
@@ -223,8 +285,8 @@ ${SPLIT_RC_RAY_GRID_WGSL}
 ${SPLIT_RC_HIT_WGSL}
 ${SPLIT_RC_HIT_NORMAL_WGSL}
 ${SPLIT_RC_COSINE_DIRECTION_WGSL}
+${SPLIT_RC_HIT_SAMPLE_LIFT_WGSL}
 
-const RAY_ORIGIN_OFFSET = ${wgslFloat(RAY_ORIGIN_OFFSET)};
 const RAY_UNBOUNDED = ${wgslFloat(RAY_UNBOUNDED)};
 const HIT_SAMPLE_PICK_TRIES = ${HIT_SAMPLE_PICK_TRIES}u;
 
@@ -233,7 +295,7 @@ const HIT_SAMPLE_PICK_TRIES = ${HIT_SAMPLE_PICK_TRIES}u;
 ${splitRcLaneBindingsWgsl('own-buffer', { group: RAY_GROUP.rays, rays: RAY_GROUP_BINDING.rays, lanes: RAY_GROUP_BINDING.lanes, access: 'read_write' })}
 
 // The surface last frame's ray of a screen lane hit, valid only where it reflects some light: the
-// hits the network is asked about, so the ones worth teaching it.
+// hits the bounce's source is asked about, so the ones worth learning.
 fn lastFrameHitOf(lane: u32) -> Hit {
     var hit: Hit;
     hit.valid = false;
@@ -246,8 +308,9 @@ fn lastFrameHitOf(lane: u32) -> Hit {
 }
 
 // One training ray a tail lane: from a hit of last frame's screen rays, cosine-distributed about its
-// normal, the normal packed into the lane's source. A lane that finds no hit in its tries (a first
-// frame, a new screen size, a view of the sky) gets no ray and SPLIT_RC_NO_RAY.
+// normal, the normal packed into the lane's source. A lane that finds no hit in its tries (a new
+// screen size, a view of the sky) gets no ray and SPLIT_RC_NO_RAY, and so does every lane on the
+// solver's first frame, after a reset too: the lanes may then hold hits of the scene as it was.
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn generateHitSampleRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
     let sample = splitRcThreadNumber(id, workgroups);
@@ -255,8 +318,9 @@ fn generateHitSampleRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_
     if (lane >= rayGrid.tracedLanes) {
         return;
     }
-    // No screen lanes (a screen of no pixels) leaves nothing to pick from.
-    for (var attempt = 0u; attempt < HIT_SAMPLE_PICK_TRIES && rayGrid.lanes > 0u; attempt++) {
+    // No screen lanes (a screen of no pixels) leaves nothing to pick from, and a first frame nothing of this scene.
+    let hasLastFrame = rayGrid.lanes > 0u && splitRcFrame.frame > 1u;
+    for (var attempt = 0u; attempt < HIT_SAMPLE_PICK_TRIES && hasLastFrame; attempt++) {
         let random = splitRcPcg3d(vec3u(sample * HIT_SAMPLE_PICK_TRIES + attempt, splitRcFrame.frame, ${HIT_SAMPLE_SALT}u));
         let hit = lastFrameHitOf(random.x % rayGrid.lanes);
         if (!hit.valid) {
@@ -265,10 +329,8 @@ fn generateHitSampleRays(@builtin(global_invocation_id) id: vec3u, @builtin(num_
         let normal = normalize(hit.normal);
         let direction = splitRcCosineDirection(normal, splitRcUnitFraction(random.yz));
         // Lifted off the surface as a screen ray there would be (generateHitRays() in wgsl/bounce.ts
-        // does the same); a hit beyond the last level of detail takes the last level's lift.
-        let level = splitRcLevelOf(hit.position, splitRcFrame.camera, 0.0);
-        let lift = splitRcProbeSpacing(select(level, SPLIT_RC_LEVELS - 1, level < 0), 0u) * RAY_ORIGIN_OFFSET;
-        splitRcSetLaneRay(lane, SplitRcRay(hit.position + normal * lift, 0.0, direction, RAY_UNBOUNDED));
+        // does the same); the training takes the lift back off (splitRcHitSampleSurface).
+        splitRcSetLaneRay(lane, SplitRcRay(hit.position + normal * splitRcHitSampleLift(hit.position), 0.0, direction, RAY_UNBOUNDED));
         lanes[lane].source = splitRcPackHitNormal(normal);
         return;
     }

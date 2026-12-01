@@ -14,6 +14,8 @@ import {
     checkHitSamples,
     cosineDirection,
     hitSampleIrradiance,
+    hitSampleLift,
+    hitSampleSurface,
     NORMAL_STEPS,
     networkTrainingBatch,
     packHitNormal,
@@ -21,7 +23,9 @@ import {
     unpackHitNormal,
 } from './wgsl/hit-samples.ts';
 import { NETWORK_TRAIN_BINDING, splitRcNetworkTrainHooksWgsl } from './wgsl/network.ts';
-import { NO_RAY } from './wgsl/rays.ts';
+import { NO_RAY, RAY_ORIGIN_OFFSET } from './wgsl/rays.ts';
+import { resolveSplitRcSettings } from './settings.ts';
+import { splitRcHitSampleRaysWgsl } from './wgsl/hit-samples.ts';
 
 /** Unit normals spread over the sphere (a Fibonacci spiral), and the axes and the octahedron's folds, where packing is easiest to get wrong. */
 function testNormals(): Vec3[] {
@@ -137,7 +141,8 @@ describe("the network's training rays from hits", () => {
         expect(splitRcNetworkTrainHooksWgsl({ ...options, hitSamples: 0 })).toBe(without);
         expect(without).not.toContain('splitRcNetworkHitSample');
         expect(without).not.toMatch(/var<storage/);
-        const withRays = splitRcNetworkTrainHooksWgsl({ ...options, hitSamples: 4096 });
+        expect(() => splitRcNetworkTrainHooksWgsl({ ...options, hitSamples: 4096 })).toThrow(/settings/);
+        const withRays = splitRcNetworkTrainHooksWgsl({ ...options, hitSamples: 4096, splitRc: resolveSplitRcSettings() });
         expect(withRays).toContain('const SPLIT_RC_NETWORK_HIT_SAMPLES = 4096u;');
         expect(withRays).toContain(`@group(1) @binding(${NETWORK_TRAIN_BINDING.rays}) var<storage, read> rays: array<SplitRcRay>;`);
         expect(withRays).toContain(`@group(1) @binding(${NETWORK_TRAIN_BINDING.lanes}) var<storage, read> lanes: array<SplitRcLane>;`);
@@ -145,5 +150,34 @@ describe("the network's training rays from hits", () => {
         // The last records of the step are the rays, by the engine's own record count.
         expect(withRays).toContain('let firstHitRecord = nnState.count - hitRecords;');
         expect(withRays).toContain('return SPLIT_RC_NETWORK_PI * max(radiance, vec3f(0.0));');
+        // The input is the surface point, the ray's lift taken back off, not the lifted origin.
+        expect(withRays).toContain('splitRcNetworkInputs(splitRcHitSampleSurface(ray.origin, normal), normal)');
+    });
+
+    it('takes the lift back off a training ray\'s origin: the surface point it started from, at every distance', () => {
+        const settings = resolveSplitRcSettings();
+        const camera: Vec3 = [0.3, 1.5, -0.2];
+        let worst = 0;
+        for (const distance of [0.5, 3, 7.9, 8.1, 30, 200, 1e5]) {
+            for (const normal of [[0, 1, 0], [-1, 0, 0], [0.6, 0, 0.8]] as Vec3[]) {
+                const hit: Vec3 = [camera[0] + distance, 0.25, camera[2] - 0.4 * distance];
+                const lift = hitSampleLift(settings, hit, camera);
+                const origin: Vec3 = [hit[0] + normal[0] * lift, hit[1] + normal[1] * lift, hit[2] + normal[2] * lift];
+                const back = hitSampleSurface(settings, origin, normal, camera);
+                worst = Math.max(worst, Math.hypot(back[0] - hit[0], back[1] - hit[1], back[2] - hit[2]) / lift);
+            }
+        }
+        // Exact but for rounding: the lift's level is the hit's.
+        expect(worst).toBeLessThan(1e-9);
+        // 3 mm near the camera at the default spacing, growing with each level.
+        expect(hitSampleLift(settings, [camera[0] + 1, 0, camera[2]], camera)).toBeCloseTo(settings.spacing * RAY_ORIGIN_OFFSET, 12);
+        // 40 m off is level 4 at the default reach of 4 m: 16 times the spacing.
+        expect(hitSampleLift(settings, [camera[0] + 40, 0, camera[2]], camera)).toBeCloseTo(16 * settings.spacing * RAY_ORIGIN_OFFSET, 12);
+    });
+
+    it('makes no training ray on the solver\'s first frame, after a reset too, and lifts with the shared function', () => {
+        const code = splitRcHitSampleRaysWgsl();
+        expect(code).toContain('let hasLastFrame = rayGrid.lanes > 0u && splitRcFrame.frame > 1u;');
+        expect(code).toContain('hit.position + normal * splitRcHitSampleLift(hit.position)');
     });
 });

@@ -140,8 +140,12 @@ export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
 export const SPLIT_RC_DECAY_CHOICES = [0.9, 0.94, 0.97, 0.985, 0.99] as const;
 /** Rays at or below which a direction is not faded: 0 fades every direction; 2 is Chandra's. */
 export const SPLIT_RC_HELD_RAYS_CHOICES = [0, 1, 2, 4, 8] as const;
-/** The training rays from hits a frame a link can ask for (`splithits`), for the network and the hit grid: 4,096 is #152's experiment. */
-export const SPLIT_RC_HIT_SAMPLES_CHOICES = [0, 1024, 4096, 16384] as const;
+/**
+ * The training rays from hits a frame a link can ask for (`splithits`), for the network and the hit grid: 4,096 is
+ * #152's experiment. At most half the network's batch (16,384 records a step): a step takes its last records from
+ * the rays, so a count of the whole batch would train it on rays alone and on no pixel of the screen.
+ */
+export const SPLIT_RC_HIT_SAMPLES_CHOICES = [0, 1024, 4096, 8192] as const;
 /** The hit grid's cell sizes near the camera a link can ask for (`splitgridcell`), in metres: powers of two about the default 0.25. */
 export const SPLIT_RC_HIT_GRID_CELL_CHOICES = [0.125, 0.25, 0.5, 1] as const;
 

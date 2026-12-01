@@ -42,6 +42,7 @@ import type { Aabb } from '@pmndrs/gi-core/platform/contract/math';
 import type { MlpShape } from '@pathtracer/mlp';
 import { GPU_BUFFER_USAGE, GPU_MAP_MODE } from './gpu-constants.ts';
 import type { MlpModule } from './mlp-loader.ts';
+import type { SplitRcSettings } from './settings.ts';
 import type { SplitRadianceCascades } from './solver.ts';
 import type { GpuTimerScope } from './timing.ts';
 import type { SplitRcSurfaceLight, SplitRcSurfaceLightJob } from './transport.ts';
@@ -166,6 +167,8 @@ export async function createSplitRcNetworkEngine(
     box: NetworkBox,
     settings: SplitRcNetworkSettings = SPLIT_RC_NETWORK_SETTINGS,
     hitSamples = 0,
+    /** The solver's settings: needed with training rays (the training takes their lift back off). */
+    splitRc?: SplitRcSettings,
 ): Promise<SplitRcNetworkEngine> {
     const shape = mlp.MLP_SHAPES[settings.network];
     const precision = settings.precision === 'auto' ? (device.features.has('shader-f16') ? 'f16' : 'f32') : settings.precision;
@@ -188,7 +191,7 @@ export async function createSplitRcNetworkEngine(
         // The trained weights answer, not an average of them: the tail's choice (the same flicker, less lag).
         useEma: false,
         train: { ...mlp.DEFAULT_TRAIN, learningRate: settings.learningRate },
-        trainHooks: splitRcNetworkTrainHooksWgsl({ encoding, box, hitSamples }),
+        trainHooks: splitRcNetworkTrainHooksWgsl({ encoding, box, hitSamples, splitRc }),
         inferHooks: splitRcNetworkInferHooksWgsl({ encoding, box }),
     });
     const weights = freshWeights(mlp, shape, settings.seed);

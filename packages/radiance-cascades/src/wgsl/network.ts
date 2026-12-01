@@ -68,10 +68,11 @@
 
 import { SPLIT_RC_RESULT_WGSL } from '../transport.ts';
 import { SPLIT_RC_HIT_WGSL } from './bounce.ts';
-import { SPLIT_RC_HIT_NORMAL_WGSL } from './hit-samples.ts';
+import type { SplitRcSettings } from '../settings.ts';
+import { SPLIT_RC_HIT_NORMAL_WGSL, SPLIT_RC_HIT_SAMPLE_LIFT_WGSL } from './hit-samples.ts';
 import { SCREEN_GROUP_BINDING, SPLIT_RC_FRAME_WGSL, splitRcScreenWgsl } from './probes.ts';
 import { splitRcLaneBindingsWgsl, SPLIT_RC_RAY_WGSL } from './rays.ts';
-import { wgslFloat } from './math.ts';
+import { splitRcMathWgsl, wgslFloat } from './math.ts';
 
 /** The engine's group for the caller's hooks (`MlpEngine.trainLayout`, `inferLayout`). */
 export const NETWORK_HOOK_GROUP = 1;
@@ -156,6 +157,12 @@ export interface NetworkHookOptions {
      * the training hooks are as they were before training rays existed.
      */
     hitSamples?: number;
+    /**
+     * The solver's settings, needed with training rays: the training takes a
+     * ray's lift back off its origin, and the lift follows the levels of
+     * detail (`splitRcHitSampleSurface`).
+     */
+    splitRc?: SplitRcSettings;
 }
 
 /**
@@ -183,7 +190,7 @@ fn splitRcNetworkHash(value: u32) -> u32 {
     return (word >> 22u) ^ word;
 }
 
-${hitSamples > 0 ? hitSampleTrainingWgsl(hitSamples) : ''}
+${hitSamples > 0 ? hitSampleTrainingWgsl(hitSamples, options.splitRc) : ''}
 fn nnTrainLoad(r: u32, x: ptr<function, array<f32, NN_IN>>) -> vec3f {${
         hitSamples > 0
             ? `
@@ -222,8 +229,12 @@ fn nnTrainLoad(r: u32, x: ptr<function, array<f32, NN_IN>>) -> vec3f {${
  * inputs of the tail's ray `sample` and returns its target (see the file's
  * comment). Needs the inputs (`splitRcNetworkInputs`) before it.
  */
-function hitSampleTrainingWgsl(hitSamples: number): string {
+function hitSampleTrainingWgsl(hitSamples: number, splitRc: SplitRcSettings | undefined): string {
+    if (!splitRc) throw new Error("Split RC: the network's training hooks need the solver's settings with training rays from hits (splitRc)");
     return /* wgsl */ `
+// The settings and the math, for the levels of detail the rays' lift follows.
+${splitRcMathWgsl(splitRc)}
+${SPLIT_RC_HIT_SAMPLE_LIFT_WGSL}
 ${SPLIT_RC_RAY_WGSL}
 ${SPLIT_RC_RESULT_WGSL}
 ${SPLIT_RC_HIT_NORMAL_WGSL}
@@ -247,8 +258,10 @@ fn splitRcNetworkHitSample(sample: u32, x: ptr<function, array<f32, NN_IN>>) -> 
         *x = array<f32, NN_IN>();
         return vec3f(0.0);
     }
-    // The ray's origin is the hit lifted a few millimetres off its surface: close enough to stand for it.
-    *x = splitRcNetworkInputs(ray.origin, splitRcUnpackHitNormal(packedNormal));
+    // The ray starts lifted off its surface: the input is the surface point, the lift taken back off,
+    // where the inference asks.
+    let normal = splitRcUnpackHitNormal(packedNormal);
+    *x = splitRcNetworkInputs(splitRcHitSampleSurface(ray.origin, normal), normal);
     return SPLIT_RC_NETWORK_PI * max(radiance, vec3f(0.0));
 }
 `;
