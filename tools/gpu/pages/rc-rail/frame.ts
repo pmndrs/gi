@@ -21,8 +21,11 @@ export interface RailCapture {
     backend: 'three' | 'split';
     computeMs: number | null;
     reconstruction: ReconstructionState;
-    /** `treesBuiltBy`: how many of the rebuilt solver's ray tracing trees each builder made; absent for the port. */
-    occupancy?: { peakProbes: number[]; capacities: number[]; probeBytes: number; treesBuiltBy?: Record<string, number> };
+    /**
+     * `treesBuiltBy`: how many of the rebuilt solver's ray tracing trees each builder made; `tracePath`:
+     * which of its technique's paths traces the rays (`fused` or `separate`). Both absent for the port.
+     */
+    occupancy?: { peakProbes: number[]; capacities: number[]; probeBytes: number; treesBuiltBy?: Record<string, number>; tracePath?: 'fused' | 'separate' | null };
     measurement?: {
         frameIntervalsMs: number[];
         gpuComputeMs: number[];
@@ -36,7 +39,10 @@ export interface RailCapture {
         renderHeight: number;
         stride: number;
         probeBytes: number;
+        /** The port's tracer's hit records. 0 for the rebuilt solver: the platform's tracer keeps nothing per ray. */
         hitScratchBytes: number;
+        /** The rebuilt solver's bytes for the current screen's rays (its lanes, their rays and counts); null for the port. */
+        rayBytes: number | null;
     };
 }
 
