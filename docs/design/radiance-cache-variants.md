@@ -217,6 +217,25 @@ On two-room with the GI denoiser off (`VITE_RC_COMPARE=denoiser=false`), the lig
 
 The neural tail and RC3.6's presets weren't reached. The VALID ordering is the INVALID run's: budgeted cells cheapest, then the grid over DDGI, then SHaRC, with the grid alone dearest. DDGI stacked under SHaRC is pure cost (+2.5 ms), as its picture is SHaRC's own.
 
+**All 46 split runs VALID, 2026-12-01 (#105).** The whole split ran in one hour on main (`91f4fef3`), RTX 3060 Laptop, Chrome 157 headless: 46 runs, each started at 48-49 C with thermal throttling in 0% of its loaded samples, none retried. A run is about a minute, and the card was back under 50 C within seconds of each. Sponza's grid alone read 26.63 ms in the very first run and 21.62 ms in two VALID repeats; the table has the repeat. Every other cell is one run of 30 timed frames. Rows: `bench/results/radiance-cache-variants-rtx.csv`.
+
+**GPU ms per frame at 1280×720 on the RTX 3060 Laptop: radiance cache + DDGI (world cache; DDGI). Timing VALID.**
+
+| Variant | cornell-box-point | cornell-box | two-room | furnished-room | sponza | bistro-interior | bistro-exterior |
+|---|---|---|---|---|---|---|---|
+| gi12-rays | 4.23 (2.72; 0.00) | 3.26 (1.78; 0.00) | 8.74 (6.24; 0.00) | 9.73 (6.16; 0.00) | 21.62 (13.87; 0.00) | 29.54 (18.13; 0.00) | 29.35 (17.15; 0.00) |
+| gi12-ddgi | 4.13 (2.13; 0.48) | 3.58 (1.61; 0.43) | 7.44 (4.34; 0.58) | 8.85 (3.80; 1.60) | 15.65 (6.53; 1.37) | 22.86 (9.04; 2.48) | 21.77 (7.17; 2.39) |
+| sharc | 2.55 (1.02; 0.00) | 2.48 (0.94; 0.00) | 4.38 (1.86; 0.00) | 7.34 (3.75; 0.00) | 17.74 (9.79; 0.00) | 23.54 (12.08; 0.00) | 26.79 (14.45; 0.00) |
+| sharc-ddgi | 2.99 (0.99; 0.48) | 2.86 (0.91; 0.42) | 4.94 (1.83; 0.58) | 8.69 (3.73; 1.64) | 19.08 (9.82; 1.37) | 25.88 (12.01; 2.51) | 29.01 (14.35; 2.43) |
+| budgeted | 4.53 (2.54; 0.47) | 4.23 (2.26; 0.42) | 7.75 (4.66; 0.58) | 9.18 (4.22; 1.62) | 14.85 (5.78; 1.35) | 19.70 (5.91; 2.46) | 20.72 (6.19; 2.38) |
+| neural-tail | 5.90 (2.71; 0.00; NRC 1.67) | 4.89 (1.77; 0.00; NRC 1.63) | 9.82 (5.90; 0.00; NRC 1.78) | 12.27 (6.14; 0.00; NRC 2.70) | 24.36 (13.88; 0.00; NRC 2.72) | 32.44 (18.14; 0.00; NRC 2.95) | 33.35 (17.16; 0.00; NRC 3.96) |
+| gi12-rays-feedback | 4.27 (2.73; 0.00) | 3.28 (1.78; 0.00) | 8.73 (6.25; 0.00) | 9.87 (6.25; 0.00) | 21.74 (13.97; 0.00) | 29.49 (18.18; 0.00) | 29.42 (17.12; 0.00) |
+| gi12-rays-temporal | 4.12 (2.58; 0.00) | 3.37 (1.85; 0.00) | 8.55 (6.04; 0.00) | 9.70 (6.07; 0.00) | 22.14 (14.28; 0.00) | 29.38 (18.01; 0.00) | 29.32 (17.03; 0.00) |
+| gi12-rays-feedback-temporal | 4.10 (2.58; 0.00) | 3.38 (1.86; 0.00) | 8.59 (6.07; 0.00) | 9.70 (6.12; 0.00) | 21.64 (13.84; 0.00) | 29.40 (18.06; 0.00) | 29.43 (17.20; 0.00) |
+| gi12-ddgi-temporal | 4.01 (1.99; 0.48) | 3.44 (1.47; 0.43) | 7.30 (4.19; 0.58) | 8.65 (3.64; 1.57) | 16.02 (6.71; 1.35) | 22.78 (8.90; 2.52) | 21.77 (7.13; 2.39) |
+
+The order on the big scenes is the throttled runs' and the M5's: budgeted cells cheapest (15-21 ms), then the grid over DDGI (16-23), then SHaRC (18-27), with the grid alone (22-30) and the neural tail (24-33) dearest. DDGI under SHaRC adds 1.3-2.3 ms for the same picture. RC3.6's presets cost what their base preset does (within 0.4 ms). On the three smallest scenes the order turns: SHaRC is cheapest (2.5-4.4 ms) and the grid's variants cost 3.3-9.8 ms.
+
 **The M5 Pro, 2026-11-29 (#105; no verdict).** The whole page, all ten presets on all seven scenes at the page's own 240 warm-up and 120 timed frames, three runs back to back on the Apple M5 Pro (Chrome 158 headless, AC power, bench lock, commit `d9093ce2`; 633-786 s a run). A Mac gives the bench lock no clock or temperature, so no run can read VALID, and macOS reported no thermal or performance warning before any of them. The third run was faster than the other two on the scenes it timed first (gi12-rays on Sponza: 20.8, 23.2, then 14.1 ms; two-room 5.0, 4.7, 3.2), so single cells move by up to 44% between runs; read the order, not the cell. The order agrees with the RTX's on the big scenes: budgeted cells cheapest (15-19 ms), then the grid over DDGI (18-22), then SHaRC (19-25), with the grid alone (21-28) and the neural tail (23-28) dearest; DDGI under SHaRC adds 2.4-4 ms for the same picture. On the small scenes every variant is 2-9 ms and a stacked DDGI is the larger part of the difference. Rows: `bench/results/radiance-cache-variants-m5.csv`.
 
 **GPU ms per frame at 1280×720 on the M5 Pro: radiance cache + DDGI, median of three runs [lowest-highest] (world cache; DDGI). No verdict.**
@@ -327,6 +346,6 @@ What would change this:
 ## Still open
 
 - **References:** Sponza's `upper-gallery` is not rendered yet. To add it, run the variants page with `VITE_RC_VARIANT_VIEWS=upper-gallery`, then pass every report to the table script.
-- **VALID timing for the rest.** Five of 46 split runs are VALID (Bistro exterior, five presets). The other scenes, the neural tail and RC3.6's presets are relative (INVALID) only. `node tools/reference/rc-variants-timing-split.ts` resumes them when the GPU is free; the 30 s pause keeps each run under the clock rule. The M5 Pro has all ten presets on all seven scenes (2026-11-29, three runs, no verdict: "GPU time" above).
+- **VALID timing: done on the RTX (2026-12-01).** All 46 split runs are VALID ("GPU time" above); `node tools/reference/rc-variants-timing-split.ts` repeats them in about an hour. The M5 Pro has all ten presets on all seven scenes (2026-11-29, three runs, no verdict: "GPU time" above).
 - **The Mac** (M5 Pro, the target GPU): memory (the grid's 1 GiB), the f16 tail, and the timing.
 - **The lag every variant shares.** After the lights double, the picture takes over a second to reach 90%, about the same for every variant. Most of it is in the screen probes and the world cache, not in the choice of world cache. That needs its own look at the change resets, outside this task. *Looked at in P6.5b (radiance-cache.md, "P6.5b: the switch-off lag"):* the screen probes' change reset never reached the three probe tiles in four that are only reprojected each frame, nor the off-screen probe cache; `probeChangeResetAll` and `cellChangeResetIndirect: 'replace'` (on by default since 2026-11-29) bring a light switched off in dark-room from 87 frames to 35 (within 5% of the step).

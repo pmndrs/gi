@@ -22,6 +22,24 @@ Rules:
 
 ---
 
+## 2026-12-01 · DDGI and trace timing pages, cooled and VALID on the RTX (#169, #15) · implementer (Fable 5.2)
+Did: no code. Eleven single-page runs on main (91f4fef3), each through the bench lock with a cool wait to 51 C and its own clock file. The queue took 6.5 minutes. `bench/results/trace.csv` has the three trace benches' rows (405, `note/timing_valid` 1).
+Verified (RTX 3060 Laptop, Chrome 157 headless; every run PASS and VALID: 46-50 C start, 0% throttled):
+- **`ddgi-batch-cost` on Sponza, GPU trees then tinybvh** (`VITE_DDGI_SECTIONS=startup,budget`; the cooled before/after owed from #70): the 2 ms budget holds both ways, update median 2.02 ms at 583 probes (p95 2.26) and 1.94 ms at 625 (p95 2.06). Mesh trees 82 ms against 2,818 ms; first GI shown 2.3 s against 4.8 s from the technique's creation.
+- **`trace-bench-sponza`, `-bistro-interior`, `-bistro-exterior`** (Mrays/s, closest / any hit): ours on tinybvh trees 130 / 228, 60 / 75, 74 / 60; three-mesh-bvh 123 / 194, 82 / 119, 92 / 69. Agreement 100% but 1, 9 and 1 rays' distances.
+- **`ddgi-sponza-lamp-step`** (#15): within 5% of settled 17 frames after the step, no overshoot.
+- **`ddgi-light-grid-cost`** (#15, sponza-candles): 6.4, 7.5 and 8.5 µs a probe at K = 1, 2, 4; the grid build 0.10-0.11 ms.
+- **`ddgi-key-probes-cost`**: update median 1.56 ms in the 60 frames after a sun turn, no frame over budget. **`ddgi-light-groups-cost`**: 4 groups at 512 probes 1.34× (two-room) and 1.04× (Sponza) of groups off. **`ddgi-shading-timing`**: 0.75 and 1.24 ms at 2560 × 1440. **`three-adapter-timing`**: PASS.
+Not verified: one run a page, not three. The full `test:gpu` suite, the 24 radiance-cache pages, the examples site and Intel UHD (#169's other lines). #15's `04-moving-objects` spike and the saved-bake start-up on a big scene. DECISIONS not changed.
+
+## 2026-12-01 · P6.9: the radiance-cache variants timed VALID on the RTX (#105) · implementer (Fable 5.2)
+Did: no code. `node tools/reference/rc-variants-timing-split.ts` on main (91f4fef3): 46 short runs of `radiance-cache-variants-timing` (ten presets, seven scenes; 40 warm-up frames, a 30 s pause, 30 timed frames), each through the bench lock with a cool wait to 50 C. The queue took one hour.
+Verified (RTX 3060 Laptop, Chrome 157 headless): 46 of 46 runs VALID, each from 48-49 C with 0% of loaded samples throttled, none retried. GPU ms a frame at 1280 × 720, radiance cache + DDGI, Sponza / Bistro interior / Bistro exterior:
+- budgeted 14.9 / 19.7 / 20.7; gi12-ddgi 15.7 / 22.9 / 21.8; sharc 17.7 / 23.5 / 26.8; sharc-ddgi 19.1 / 25.9 / 29.0; gi12-rays 21.6 / 29.5 / 29.4; neural-tail 24.4 / 32.4 / 33.4.
+- The order is the throttled runs' and the M5's. On the three smallest scenes SHaRC is cheapest (2.5-4.4 ms).
+- Sponza's gi12-rays read 26.63 ms in the queue's first run and 21.62 ms in two VALID repeats; the table and CSV have the repeat.
+Rows: `bench/results/radiance-cache-variants-rtx.csv` (560). Table: `docs/design/radiance-cache-variants.md` ("GPU time"). TASKS P6.9 updated.
+Not verified: every cell but that one is a single run of 30 timed frames. DECISIONS not changed (the default is Dennis's pick).
 ## 2026-12-01 · SRC.6c (#151 follow-up) · review fixes to the training rays, and the hit grid's missing measurements · implementer (Opus 5.5)
 Did, on `split-rc-151-hit-grid` (not pushed): the training samples now sit at the surface: the network's training and the grid's fill take a ray's lift back off its origin (`splitRcHitSampleSurface`, CPU twin `hitSampleSurface`; the network's training hooks get the solver's settings for it). No training ray on the solver's first frame, after a reset too, so none starts at a hit of the scene as it was (a reset did not clear the lanes before). `splithits` offers 8,192 at most, half the network's batch (16,384 trained on rays alone). Comments and TASKS no longer say `networkHitSamples`; NOTES says 7.1% more rays. Pages: `rc-split-bounce-hit-grid` judges the training rays' targets under a glowing panel against Lambert's formula (a uniform half sphere would give 0.655), a 64-cell table where each cell's answer differs, and no thin-wall check can pass on zero hits; `rc-split-bounce-network` judges its tail targets in the box and furnace. New page `rc-split-bounce-energy`. A committed SHA-256 fingerprint of the other sources' shaders, kernels, hooks and buffers (`bounce-source.test.ts`). Links `splitgridcap`; the accuracy page reads the grid's cells back.
 Verified (Apple M5 Pro, metal-3, Chrome 158 headless, bench lock): lint, typecheck, `pnpm test` (159 files, 2,282); all 13 `rc-split-*` pages pass (`rc-split-technique` first time); the energy, response, motion, budget and accuracy pages pass for every arm.
