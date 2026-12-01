@@ -14,8 +14,8 @@
  * One scene per page; the counts don't depend on the GPU, the rates do.
  */
 
+import { createMeshBvhBuilder } from '@pmndrs/bvh/worker';
 import {
-    createMeshBvhBuilder,
     RAY_FLOATS,
     HIT_RECORD_BYTES,
     HIT_RECORD_WORD,

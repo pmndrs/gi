@@ -2,81 +2,75 @@
  * The `rays` query backend over the platform's scene copy: what techniques
  * get as `context.queries.rays`.
  *
- * It keeps the tracer's GPU buffers in step with the scene:
+ * Since the sibling migration's step D (docs/plans/sibling-migration.md) the
+ * trees are `@pmndrs/bvh`'s `SceneTrees`, driven from the scene copy. This
+ * file keeps gi's side of it:
  *
- * - **Mesh trees come from the GPU** (T2.12, "fast first GI"; T3.2 at
- *   runtime; final since #26). On a device with subgroups, every mesh the
- *   scene uploads is built on the GPU with H-PLOC: the scene as it is first
- *   loaded, and meshes added or replaced (`updateMesh`) while it runs. A
- *   frame's uploads go in one batch (gpu-mesh-trees.ts). Their trees arrive a
- *   few frames later, after a small stats readback, and are copied into the
- *   shared node and triangle buffers at the start of a later `encode`. Until
- *   then rays see the mesh's previous shape, or miss it if it is new
- *   (`building` is true meanwhile). The GPU's tree is the mesh's tree: it
- *   traces as fast as tinybvh's (DECISIONS 2026-11-28), so nothing replaces it.
- * - **tinybvh, the declared fallback** (DECISIONS 2026-11-04 and
- *   2026-11-09). tinybvh (WASM) builds a mesh's tree off the main thread only
- *   when the GPU gives that version of the mesh no usable tree: no subgroups,
- *   the GPU builder off (`gpuFirst: false`) or its kernels failed to compile,
- *   or a GPU tree refused (the builder's checks, too big for the device's
- *   buffers, too deep for the trace stack, a failed batch, or a deforming
- *   mesh whose layout readback failed). The scene's CPU copy of the mesh is
- *   kept until the GPU's answer, so the fallback can start then.
- * - **One tinybvh build per mesh at a time.** A mesh replaced again while
- *   its tinybvh build runs keeps only its newest version waiting behind it.
- *   Why: the worker builds in order, and a host that reshapes a mesh every
- *   few frames would otherwise queue builds faster than the worker clears
- *   them, and the mesh's tree would come later and later.
- * - **Deforming meshes** (T3.3, deforming-trees.ts). A pose doesn't build a
- *   tree: the mesh's placed tree is refit on the GPU in the same frame, from
- *   the positions the scene copy just took, and its top-level box is the
- *   mesh's `deformBounds` box. Their GPU builds read the tree's layout back
- *   (the refit needs its shape), in a batch of their own. A tree whose refit
- *   has drifted for about a second is rebuilt with H-PLOC from the scene
- *   copy's positions and swapped in like any GPU tree.
- * - **The top level** (stage B1a). On a device with subgroups it lives on the
- *   GPU (top-level-gpu.ts): refit every frame something moved, from the
- *   scene copy's transforms, with no CPU work per instance; a new shape is
- *   built in a worker now and then. Without subgroups, the declared fallback
- *   (DECISIONS 2026-11-04): it is rebuilt on the CPU, on this thread, when an
- *   instance, a transform or a tree changed. `topLevelPath` says which.
- *
+ * - **Meshes are the scene copy's mesh slots.** Each upload adds the mesh to
+ *   the trees under its own slot (`addMesh(geometry, { handle: slot })`), or,
+ *   for a slot uploaded again (`updateMesh`), gives it the new geometry
+ *   (`replaceMesh`): rays keep its old tree until the new one is placed.
+ *   Removals go first, since a slot may be removed and reused in one frame.
+ * - **Instances are the scene copy's own table** (`instanceSource`). The GPU
+ *   top level's gather reads each instance straight from the scene module's
+ *   records ({@link INSTANCE_SOURCE_WGSL}), so a moved instance is written
+ *   once, by the scene copy, and costs no CPU work here. The CPU sees the
+ *   instances only when a top-level shape is built or checked
+ *   (`packGiInstances`). `GiHit.instance` is the scene copy's instance slot,
+ *   so a hit reads its surface through the scene module
+ *   (`giInstanceTriangle(hit.instance, hit.triangle)`), and `GiHit.triangle`
+ *   is the triangle's index in the mesh as the host gave it.
+ * - **gi's rules for the trees** (DECISIONS 2026-11-28 and 2026-11-30): the
+ *   GPU's H-PLOC tree is final (`refine: false`), tinybvh builds only what the
+ *   GPU can't (no subgroups, the builder off or not compiled, a tree refused),
+ *   64-byte f32 nodes and 48-byte triangle records (the walk in wgsl.ts is
+ *   compiled for those), one GPU batch per update, no merged static instances.
+ * - **Deforming meshes.** Each pose the scene copy takes is handed on as the
+ *   scene copy's vertex buffer at the mesh's offsets (`setPose`); the trees
+ *   refit the mesh's tree from it in the same frame and rebuild it when the
+ *   refit drifts. Its top-level box is the mesh's `deformBounds` box.
  * - **Materials in the walk** (T4.2). The walk consults a triangle's material
  *   only where the triangle's flag bit 0 says so (material-test-wgsl.ts), and
- *   `gi/triangle-flags` (triangle-flags.ts) keeps that bit right: it runs on
- *   every mesh whose tree is placed (`requestTriangleFlags`, the install hook
- *   every path that writes tree triangles calls), and on the meshes of
- *   instances whose materials changed. So the `rays` module depends on the
- *   scene module, whose material tables the walk reads.
- *
- * `GiHit.instance` is the scene copy's instance slot, so a hit reads its
- * surface straight through the scene module (`giInstanceTriangle(hit.instance,
- * hit.triangle)`), and `GiHit.triangle` is the triangle's index in the mesh as
- * the host gave it.
+ *   `gi/triangle-flags` (triangle-flags.ts) keeps that bit right: on every
+ *   mesh whose triangle records an update wrote (`onTrianglesWritten`, in that
+ *   update's encoder), and on the meshes of instances whose materials changed.
+ *   So the `rays` module depends on the scene module, whose material tables
+ *   the walk reads.
  *
  * Nothing here recompiles: the WGSL is fixed, and buffers that grow bump
  * `module.version` so kernels rebuild their bind group only.
  */
 
-import { GpuBvhRefit } from '@pmndrs/bvh';
+import {
+    GPU_TREE_MAX_DEPTH,
+    GpuFirstTrees,
+    GpuMeshRefit,
+    GpuTopLevel,
+    INSTANCE_FLAG as RECORD_FLAG,
+    INSTANCE_MASK_ALL,
+    INSTANCE_MASK_SHIFT,
+    SceneTrees,
+    type FirstTreeBuilder,
+    type GpuTopLevelInstanceSnapshot,
+    type GpuTreeBatchResult,
+    type GpuTopLevelInstanceSource,
+    type MeshRefitVertices,
+    type SceneTreesOptions,
+    type SceneTreesUpdateResult,
+    type SceneTrianglesWrittenEvent,
+} from '@pmndrs/bvh';
+import { createBvhWorkerPool, type BvhWorkerPool } from '@pmndrs/bvh/worker';
 import { GILimitError, GINotReadyError } from '../contract/errors.ts';
 import type { InstanceHandle } from '../contract/handles.ts';
 import type { RayQueries } from '../contract/queries.ts';
 import type { SceneChanges } from '../contract/scene-copy.ts';
-import type { GpuTimerScope } from '../contract/timing.ts';
 import type { BindingSlot, ComputeKernel, KernelBuilder, WgslModule } from '../contract/wgsl.ts';
 import { SHADER_STAGE_COMPUTE } from '../kernel-builder.ts';
+import type { MeshLayout } from '../scene/mesh-packing.ts';
 import { MATERIAL_FLAG, MATERIAL_WORD, NONE } from '../scene/layout.ts';
-import type { PlatformScene, PosedMesh, SceneUpload, UploadedMesh } from '../scene/platform-scene.ts';
-import { DeformingTrees, type DeformingTreeCounts } from './deforming-trees.ts';
-import { GpuMeshTrees, type FirstTreeBuilder, type GpuBuiltTree, type GpuTreeBatchResult, type GpuTreeOutputs, type GpuTreeRequest } from './gpu-mesh-trees.ts';
-import { GrowableStorage, type ResidentRange } from './growable-storage.ts';
-import { BVH_NODE_BYTES, TOP_LEVEL_HEADER_BYTES, TRACE_STACK_SIZE, TRIANGLE_BYTES } from './layout.ts';
-import type { MeshBvh } from './mesh-bvh.ts';
-import { createMeshBvhBuilder, type MeshBvhBuilder } from './mesh-bvh-async.ts';
+import type { PlatformScene, SceneUpload } from '../scene/platform-scene.ts';
+import type { GpuTimer } from '../timing/gpu-timer.ts';
 import { createMaterialTestModule, MATERIAL_TEST_UNIFORM_BYTES } from './material-test-wgsl.ts';
-import { buildTopLevel, type TraceInstance } from './top-level.ts';
-import { GpuTopLevel } from './top-level-gpu.ts';
 import { RAY_BYTES } from './trace-gpu.ts';
 import { TriangleFlagsKernels, type MeshTriangleRange } from './triangle-flags.ts';
 import { BATCH_WORKGROUP_SIZE, batchEntryWgsl, HIT_RECORD_BYTES, TRACE_MODULE_ENTRIES, traceModuleWgsl } from './wgsl.ts';
@@ -92,7 +86,7 @@ export interface PlatformRayQueriesOptions {
      * on with `gpuTiming`.
      */
     readonly diagnostics?: boolean;
-    /** Where the GPU top level reports a refit it had to repair, and a GPU tree build that failed (once each). Defaults to `console.warn`. */
+    /** Where the trees report a refit they had to repair, and a GPU tree build that failed (once each). Defaults to `console.warn`. */
     readonly warn?: (message: string) => void;
     /** How mesh trees are made (T2.12); the defaults are what hosts get. */
     readonly meshTrees?: MeshTreeOptions;
@@ -109,7 +103,7 @@ export interface MeshTreeOptions {
      * (M1's path), so tools can test it on a device that has subgroups.
      */
     readonly gpuFirst?: boolean;
-    /** GPU trees deeper than this are refused, and the mesh falls back to tinybvh. Default {@link GPU_TREE_MAX_DEPTH}. */
+    /** GPU trees deeper than this are refused, and the mesh falls back to tinybvh. Default `GPU_TREE_MAX_DEPTH` (47, `@pmndrs/bvh`). */
     readonly gpuMaxDepth?: number;
     /**
      * Builds the trees instead of the GPU H-PLOC. For unit tests, which
@@ -118,59 +112,15 @@ export interface MeshTreeOptions {
     readonly firstTreeBuilder?: FirstTreeBuilder;
 }
 
-/**
- * Levels kept free on the trace stack for the top level and the instance
- * marker. The stack (64 entries) is shared by both levels, so a GPU tree
- * deeper than {@link GPU_TREE_MAX_DEPTH} falls back to tinybvh's rather than
- * risk a scene that can't be traced. 16 levels hold a top level over tens of
- * thousands of instances.
- */
-const TOP_LEVEL_STACK_RESERVE = 16;
-export const GPU_TREE_MAX_DEPTH = TRACE_STACK_SIZE - 1 - TOP_LEVEL_STACK_RESERVE;
-
 /** Where the top level is kept up to date: refit on the GPU, or the CPU fallback without subgroups. */
 export type TopLevelPath = 'gpu-refit' | 'cpu';
 
-/** Which builder made a mesh's tree. */
-export type MeshTreeSource = 'gpu' | 'tinybvh';
+/** The timed pass names (`stats.passes`); pages and examples read them. */
+export const TOP_LEVEL_REFIT_PASS = 'platform/top-level refit';
+export const MESH_REFIT_PASS = 'platform/mesh refit';
 
-/** A mesh tree placed in the shared buffers. */
-interface PlacedTree {
-    readonly nodeOffset: number;
-    readonly nodeCount: number;
-    readonly triangleOffset: number;
-    readonly triangleCount: number;
-    readonly maxDepth: number;
-    readonly bounds: Float32Array;
-    readonly source: MeshTreeSource;
-    /** The mesh version the tree was built from. */
-    readonly generation: number;
-}
-
-/** A finished build waiting to be placed at a later `update`: the GPU's, in its batch's buffers, or tinybvh's (the fallback), from the worker. */
-type ArrivedTree =
-    | { readonly source: 'tinybvh'; readonly slot: number; readonly generation: number; readonly bvh: MeshBvh }
-    | {
-          readonly source: 'gpu';
-          readonly slot: number;
-          readonly generation: number;
-          readonly built: GpuBuiltTree;
-          /** A deforming mesh's drift rebuild: it replaces whatever tree the mesh has, tinybvh's too. */
-          readonly rebuild: boolean;
-      };
-
-/**
- * What one version of a mesh (one upload of a slot) has from each builder.
- * `gpu` is `'none'` when the mesh wasn't built on the GPU: no subgroups, the
- * GPU builder off, or its kernels not compiled. tinybvh is `'none'` unless
- * the GPU gave this version no tree (the fallback); its `'building'`
- * includes a build waiting for the slot's previous one to end.
- */
-interface MeshTreeState {
-    readonly generation: number;
-    gpu: 'none' | 'building' | 'built' | 'refused';
-    tinybvh: 'none' | 'building' | 'built' | 'failed';
-}
+/** What `update` needs of the GPU timer: writes for a pass, and taking them back when the pass didn't run. */
+export type RayQueriesTimer = Pick<GpuTimer, 'computePass' | 'dropPass'>;
 
 /** Counts of the mesh trees, for `stats.counters` and the tools. */
 export interface MeshTreeCounts {
@@ -180,11 +130,11 @@ export interface MeshTreeCounts {
     readonly onTinybvhTrees: number;
     /** Meshes with no tree yet, and one to come (rays miss them meanwhile). */
     readonly waitingForFirstTree: number;
-    /** tinybvh builds still running, or waiting for the same mesh's running build to end. */
+    /** tinybvh builds still running. */
     readonly tinybvhBuilding: number;
-    /** GPU trees built and usable, since the platform was made. */
+    /** GPU trees built and usable, since the platform was made (drift rebuilds included). */
     readonly gpuTreesBuilt: number;
-    /** GPU trees refused (the builder's checks, too deep, too big, a failed build, a lost layout), since the platform was made. Each such mesh falls back to tinybvh. */
+    /** GPU trees refused (the builder's checks, too deep, too big, a failed build), since the platform was made. Each such mesh falls back to tinybvh. */
     readonly gpuTreesRefused: number;
     /** Milliseconds from the latest GPU batch's submit to its stats on the CPU; 0 before any. */
     readonly lastGpuBuildMs: number;
@@ -203,74 +153,104 @@ export interface AccelerationMemory {
     readonly gpuBuildOutputs: number;
     /** Deforming meshes' refits: their topology, scratch and stats (the trees are in `nodes` and `triangles`). */
     readonly meshRefits: number;
+    /** The five above. (`SceneTrees.memory.total` also counts batches still building and buffers retired this frame.) */
     readonly total: number;
 }
 
-/** Starting sizes; both buffers double when they fill. */
-const INITIAL_NODES = 1024;
-const INITIAL_TRIANGLES = 2048;
-
 /** Bindings of a batch kernel's own group (group 1): rays in, results out. */
 const BATCH_GROUP = 1;
+
+/** The gather's group for the scene module (group 0 is the gather's own). */
+const SCENE_SOURCE_GROUP = 1;
+
+/**
+ * The GPU top level's instance reads (`GpuTopLevelInstanceSource`): the
+ * scene copy's instance records through the scene module's functions, as
+ * gi's own gather read them before step D. The gather compiles this after
+ * its own declarations (`BvhGatherInstance`, `BvhGatherTransform`,
+ * `BVH_GATHER_*`), with the scene module in group 1 before it.
+ */
+export const INSTANCE_SOURCE_WGSL = /* wgsl */ `
+// Rays see an instance when it is live, visible, contributes to GI and has an
+// invertible transform (giInstanceContributesToGI). Any other slot is not
+// live, which gives it an empty box: the same record as hidden, since the
+// gather writes nothing else for an instance it doesn't trace.
+fn bvhGatherSourceInstance(slot: u32) -> BvhGatherInstance {
+    if (!giInstanceContributesToGI(slot)) {
+        return BvhGatherInstance(0u, slot, 0u, false);
+    }
+    // The scene copy's mirrored bit (a negative determinant) is the walk's: front faces stay on the authored side.
+    let mirrored = (giSceneInstanceFlags(slot) & GI_SCENE_INSTANCE_MIRRORED) != 0u;
+    let flags = BVH_GATHER_FLAG_TRACED | BVH_GATHER_MASK_ALL | select(0u, BVH_GATHER_FLAG_MIRRORED, mirrored);
+    return BvhGatherInstance(giInstanceMesh(slot), slot, flags, true);
+}
+
+fn bvhGatherSourceTransform(slot: u32) -> BvhGatherTransform {
+    // The scene stores object-to-world as three rows; transposing the matrix it
+    // builds from them gives the rows back as columns.
+    let rows = transpose(giInstanceTransform(slot));
+    let translation = vec3f(rows[0].w, rows[1].w, rows[2].w);
+    // The scene also stores the rows of inverse(L), the linear part's inverse,
+    // computed in doubles on the CPU; they are the normal matrix's columns.
+    let inverseRows = giInstanceNormalMatrix(slot);
+    // p_object = inverse(L) * (p_world - t), so the inverse's translation is -inverse(L) * t.
+    let worldToObject0 = vec4f(inverseRows[0], -dot(inverseRows[0], translation));
+    let worldToObject1 = vec4f(inverseRows[1], -dot(inverseRows[1], translation));
+    let worldToObject2 = vec4f(inverseRows[2], -dot(inverseRows[2], translation));
+    return BvhGatherTransform(rows[0], rows[1], rows[2], bitcast<vec4u>(worldToObject0), bitcast<vec4u>(worldToObject1), bitcast<vec4u>(worldToObject2));
+}
+`;
+
+/** The record flags of an instance the snapshot lists: it contributes (packGiInstances lists no other), its visibility, every ray's mask. */
+const SNAPSHOT_CONTRIBUTES = (RECORD_FLAG.contributesToGi | (INSTANCE_MASK_ALL << INSTANCE_MASK_SHIFT)) >>> 0;
+
+/** A pose handed to the trees, kept so it can be handed again when the scene copy's vertex buffer is replaced. */
+interface GivenPose {
+    readonly layout: MeshLayout;
+    readonly vertexOffset: number;
+    buffer: GPUBuffer;
+}
 
 export class PlatformRayQueries implements RayQueries {
     readonly kind = 'rays';
     readonly capabilities = { alphaCutouts: true, perTriangleMaterials: true, backFaceHits: true } as const;
     readonly module: WgslModule;
 
+    /** `gpu-refit` on a device with subgroups; `cpu` otherwise. Fixed for the backend's life. */
+    readonly topLevelPath: TopLevelPath;
+
     private readonly device: GPUDevice;
     private readonly scene: PlatformScene;
     private readonly label: string;
     private readonly warn: (message: string) => void;
-    private readonly builder: MeshBvhBuilder;
+    private readonly options: PlatformRayQueriesOptions;
+    /** The tinybvh pool: one worker, or this thread with `buildIn: 'main'`, as gi's builder was. Ours, so `usesWorker` is known before `prepare`. */
+    private readonly pool: BvhWorkerPool;
+    /** Whether the device can refit deforming meshes' trees (subgroups); the scene copy keeps poses only then (`posesTraced`). */
+    private readonly refitsPoses: boolean;
 
-    private readonly nodes: GrowableStorage;
-    private readonly triangles: GrowableStorage;
-    private topLevelBuffer: GPUBuffer;
-    private retiredTopLevel: GPUBuffer[] = [];
-    private bufferVersion = 0;
+    /** The trees, made in `prepare` (`SceneTrees.create` is async; the platform never encodes before `prepare`). */
+    private trees: SceneTrees | null = null;
+    private creating: Promise<SceneTrees> | null = null;
+    /** Scene uploads that came before the trees existed: handed on at the first update that has them. */
+    private queuedUploads: SceneUpload[] = [];
+    /** Mesh slots the trees hold. */
+    private readonly meshSlots = new Set<number>();
+    /** Mesh slots added as deforming, and the box the top level holds for each. */
+    private readonly deformBoxes = new Map<number, Float32Array>();
+    /** The latest pose handed to the trees, per deforming mesh. */
+    private readonly poses = new Map<number, GivenPose>();
+    /** The scene copy's vertex buffer at the end of the last update (valid until the scene's next encode). */
+    private lastVertexBuffer: GPUBuffer | null = null;
 
-    /** Bumped every time a mesh slot is uploaded or removed, so a late build for an old version is dropped. */
-    private readonly generations = new Map<number, number>();
-    /** Each live mesh slot's current version: what each builder has given it. */
-    private readonly treeStates = new Map<number, MeshTreeState>();
-    private readonly placed = new Map<number, PlacedTree>();
-    private arrived: ArrivedTree[] = [];
-    /** tinybvh builds still running or waiting to start (any version). */
-    private pendingBuilds = 0;
-    /** Mesh slots with a tinybvh build in the worker now. */
-    private readonly tinybvhRunning = new Set<number>();
-    /** The newest upload of a slot whose tinybvh build waits for that slot's running one to end. */
-    private readonly tinybvhWaiting = new Map<number, { readonly mesh: UploadedMesh; readonly generation: number }>();
-    /**
-     * Uploads whose GPU build is still running, kept for the tinybvh fallback
-     * should the GPU refuse them: the scene's CPU copy of the mesh
-     * (`UploadedMesh.geometry`), let go of once the GPU's tree is usable.
-     */
-    private readonly awaitingGpu = new Map<number, { readonly mesh: UploadedMesh; readonly generation: number }>();
-    private buildFailure: Error | null = null;
-    /** Set when the top level no longer matches the instances or the placed trees. */
-    private topLevelStale = false;
-    private builtWaiters: (() => void)[] = [];
-
-    /**
-     * The GPU's mesh trees (T2.12 at load, T3.2 at runtime): null without
-     * subgroups, with `gpuFirst: false`, or when its kernels failed to compile.
-     */
-    private firstTrees: FirstTreeBuilder | null;
-    private firstTreesReady = false;
-    private readonly gpuMaxDepth: number;
-    /** Batch output buffers alive until their trees are copied out (or dropped). */
-    private readonly liveOutputs = new Set<GpuTreeOutputs>();
-    /** Outputs whose trees this frame copied out or dropped: released at the next update, after the host submitted the copies. */
-    private outputsToRelease: GpuTreeOutputs[] = [];
-    private gpuTreesBuilt = 0;
-    private gpuTreesRefused = 0;
-    private lastGpuBuildMs = 0;
+    /** The instance source's bind group layout (the scene module's entries) and its group, made again when the scene's buffers change. */
+    private readonly sceneSourceLayout: GPUBindGroupLayout;
+    private sceneSourceGroup: { readonly version: number; readonly group: GPUBindGroup } | null = null;
+    private readonly instanceSource: GpuTopLevelInstanceSource;
 
     /** `gi/triangle-flags`: keeps triangle flag bit 0 ("consult the material") right (T4.2). */
     private readonly triangleFlags: TriangleFlagsKernels;
-    /** Mesh slots whose triangle flags the next `update` rewrites (`requestTriangleFlags`). */
+    /** Mesh slots whose triangle flags are rewritten at the next chance (an update's `onTrianglesWritten`, or after it). */
     private readonly flagRequests = new Set<number>();
     private flagRewrites = 0;
     /**
@@ -283,50 +263,23 @@ export class PlatformRayQueries implements RayQueries {
     private readonly walkFrameUniform: GPUBuffer;
     private walkFrame = 0;
 
+
     private closestKernel: ComputeKernel | null = null;
     private anyKernel: ComputeKernel | null = null;
     /** A `prepare` has finished, so missing batch kernels mean nobody asked for them. */
     private preparedOnce = false;
     private disposed = false;
 
-    /** `gpu-refit` on a device with subgroups; `cpu` otherwise. Fixed for the backend's life. */
-    readonly topLevelPath: TopLevelPath;
-    /** The GPU top level, on the `gpu-refit` path. */
-    readonly gpuTopLevel: GpuTopLevel | null;
-    /** Instances in the CPU top level (the `cpu` path). */
-    private cpuTopLevelInstanceCount = 0;
-    /** Deforming meshes' refits and drift rebuilds; null without subgroups (they stay in their rest pose then). */
-    private readonly deforming: DeformingTrees | null;
-    /** `update` calls so far: the clock the drift rule counts frames with. */
-    private updates = 0;
-
     constructor(device: GPUDevice, scene: PlatformScene, options: PlatformRayQueriesOptions = {}) {
         this.device = device;
         this.scene = scene;
+        this.options = options;
         this.label = options.label ?? 'gi';
-        this.builder = createMeshBvhBuilder({
-            worker: options.buildIn === 'main' ? 'never' : 'auto',
-            // The inputs are copies made for the build (startBuild), so they move instead of being cloned.
-            transferInput: true,
-        });
-
-        this.nodes = new GrowableStorage(device, `${this.label} trace nodes`, BVH_NODE_BYTES, INITIAL_NODES);
-        this.triangles = new GrowableStorage(device, `${this.label} trace triangles`, TRIANGLE_BYTES, INITIAL_TRIANGLES);
-        // An empty top level: the header says 0 nodes, so every ray misses.
-        this.topLevelBuffer = this.createTopLevelBuffer(TOP_LEVEL_HEADER_BYTES);
-        this.topLevelPath = GpuBvhRefit.isSupported(device) ? 'gpu-refit' : 'cpu';
-        this.gpuTopLevel =
-            this.topLevelPath === 'gpu-refit'
-                ? new GpuTopLevel(device, scene, { label: this.label, buildIn: options.buildIn, diagnostics: options.diagnostics, warn: options.warn })
-                : null;
-
-        const meshTrees = options.meshTrees ?? {};
         this.warn = options.warn ?? ((message) => console.warn(message));
-        this.gpuMaxDepth = meshTrees.gpuMaxDepth ?? GPU_TREE_MAX_DEPTH;
-        if (meshTrees.gpuFirst === false) this.firstTrees = null;
-        else if (meshTrees.firstTreeBuilder) this.firstTrees = meshTrees.firstTreeBuilder;
-        else this.firstTrees = GpuMeshTrees.isSupported(device) ? new GpuMeshTrees(device, { label: this.label }) : null;
-        this.deforming = DeformingTrees.isSupported(device) ? new DeformingTrees(device, { label: this.label }) : null;
+        this.topLevelPath = GpuTopLevel.isSupported(device) ? 'gpu-refit' : 'cpu';
+        this.refitsPoses = GpuMeshRefit.isSupported(device);
+        // One worker, kept for the platform's life, as gi's tinybvh builder was (levers are step E).
+        this.pool = createBvhWorkerPool({ size: 1, worker: options.buildIn === 'main' ? 'never' : 'auto' });
 
         // The walk reads materials from the scene copy (T4.2), through the binding-free material test
         // module, and cutout alpha from the texture store through its sampling module: the same
@@ -339,14 +292,30 @@ export class PlatformRayQueries implements RayQueries {
         const materialTest = createMaterialTestModule(scene.module, scene.textureStore.samplingModule(scene.module), this.walkFrameUniform);
         this.triangleFlags = new TriangleFlagsKernels(device, materialTest, this.label);
 
-        // The GPU top level replaces its buffer when it grows, so its version counts too.
-        const currentVersion = (): number => this.bufferVersion + (this.gpuTopLevel?.version ?? 0);
+        this.sceneSourceLayout = device.createBindGroupLayout({
+            label: `${this.label} top level instance source`,
+            entries: scene.module.entries.map((entry, binding) => ({ ...entry, binding })),
+        });
+        this.instanceSource = {
+            wgsl: `${scene.module.code({ group: SCENE_SOURCE_GROUP, firstBinding: 0 })}\n${INSTANCE_SOURCE_WGSL}`,
+            bindGroupLayouts: [this.sceneSourceLayout],
+            bindGroups: () => [this.sceneSourceBindGroup()],
+            snapshot: () => this.instanceSnapshot(),
+        };
+
+        // `version` must move whenever the trees' does: they replace a buffer when it grows.
+        const currentVersion = (): number => (this.trees ? this.trees.version + 1 : 0);
         this.module = {
             name: 'gi-trace',
             dependencies: [materialTest],
             code: (slot: BindingSlot) => traceModuleWgsl(slot),
             entries: TRACE_MODULE_ENTRIES,
-            resources: () => [{ buffer: this.nodes.buffer }, { buffer: this.triangles.buffer }, { buffer: this.currentTopLevelBuffer }],
+            resources: () => {
+                // Kernels bind only after prepare, which makes the trees.
+                if (!this.trees) throw new GINotReadyError('preparing');
+                const buffers = this.trees.buffers;
+                return [{ buffer: buffers.nodes }, { buffer: buffers.triangles }, { buffer: buffers.topLevel }];
+            },
             get version() {
                 return currentVersion();
             },
@@ -362,25 +331,23 @@ export class PlatformRayQueries implements RayQueries {
      * mesh's drift rebuild doesn't count: the mesh traces on its refit tree.
      */
     get building(): boolean {
-        return this.meshesWaitingForFirstTree() > 0 || (this.gpuTopLevel?.building ?? false);
+        if (!this.trees) return this.queuedUploads.some((upload) => upload.meshesUploaded.length > 0);
+        return this.trees.building;
     }
 
     /** Which builders the meshes' trees come from now, and what the GPU builds gave. */
     get meshTreeCounts(): MeshTreeCounts {
-        let onGpuTrees = 0;
-        let onTinybvhTrees = 0;
-        for (const tree of this.placed.values()) {
-            if (tree.source === 'gpu') onGpuTrees++;
-            else onTinybvhTrees++;
-        }
+        const counts = this.trees?.counts;
+        if (!counts) return { onGpuTrees: 0, onTinybvhTrees: 0, waitingForFirstTree: 0, tinybvhBuilding: 0, gpuTreesBuilt: 0, gpuTreesRefused: 0, lastGpuBuildMs: 0 };
         return {
-            onGpuTrees,
-            onTinybvhTrees,
-            waitingForFirstTree: this.meshesWaitingForFirstTree(),
-            tinybvhBuilding: this.pendingBuilds,
-            gpuTreesBuilt: this.gpuTreesBuilt,
-            gpuTreesRefused: this.gpuTreesRefused,
-            lastGpuBuildMs: this.lastGpuBuildMs,
+            onGpuTrees: counts.onGpuTrees,
+            // gi never places trees of its own (`placeTree`), so `onAppTrees` stays 0.
+            onTinybvhTrees: counts.onTinybvhTrees,
+            waitingForFirstTree: counts.waitingForFirstTree,
+            tinybvhBuilding: counts.tinybvhBuilding,
+            gpuTreesBuilt: counts.gpuTreesBuilt,
+            gpuTreesRefused: counts.gpuTreesRefused,
+            lastGpuBuildMs: counts.lastGpuBuildMs,
         };
     }
 
@@ -399,13 +366,15 @@ export class PlatformRayQueries implements RayQueries {
     }
 
     /** Deforming meshes' refits and drift rebuilds, or null without subgroups. */
-    get deformingTreeCounts(): DeformingTreeCounts | null {
-        return this.deforming?.counts ?? null;
+    get deformingTreeCounts(): { readonly refitting: number; readonly refits: number; readonly driftRebuilds: number } | null {
+        if (!this.refitsPoses) return null;
+        const counts = this.trees?.deformingCounts;
+        return { refitting: counts?.refitting ?? 0, refits: counts?.refits ?? 0, driftRebuilds: counts?.driftRebuilds ?? 0 };
     }
 
     /** `deformingTreeCounts` in plain words, for `stats.counters`; null without subgroups. */
     get deformingTreeCounters(): Readonly<Record<string, number>> | null {
-        const counts = this.deforming?.counts;
+        const counts = this.deformingTreeCounts;
         if (!counts) return null;
         return {
             'deforming meshes refit': counts.refitting,
@@ -414,29 +383,34 @@ export class PlatformRayQueries implements RayQueries {
         };
     }
 
-    /** Instances in the current top level; for stats and tests. */
+    /** Instances in the current top level (with the GPU top level, hidden ones in its shape too); for stats and tests. */
     get topLevelInstanceCount(): number {
-        return this.gpuTopLevel ? this.gpuTopLevel.instanceCount : this.cpuTopLevelInstanceCount;
+        return this.trees?.topLevelInstanceCount ?? 0;
     }
 
     /** The GPU top level's counters in plain words, for `stats.counters`; null on the CPU path. */
     get topLevelCounters(): Readonly<Record<string, number>> | null {
-        const counters = this.gpuTopLevel?.counters;
-        if (!counters) return null;
+        const counters = this.trees?.topLevelCounters;
+        if (this.topLevelPath !== 'gpu-refit') return null;
         return {
-            'refit passes': counters.refits,
-            'shapes built': counters.shapesBuilt,
-            'quality checks': counters.qualityChecks,
-            'quality rebuilds': counters.qualityRebuilds,
-            'last shape build ms (worker)': counters.lastBuildMs,
-            'last snapshot ms (main thread)': counters.lastSnapshotMs,
-            'refit reads that gave up (diagnostics)': counters.refitGaveUp,
-            'refit repairs (diagnostics)': counters.refitRepairs,
+            'refit passes': counters?.refits ?? 0,
+            'shapes built': counters?.shapesBuilt ?? 0,
+            'quality checks': counters?.qualityChecks ?? 0,
+            'quality rebuilds': counters?.qualityRebuilds ?? 0,
+            'last shape build ms (worker)': counters?.lastBuildMs ?? 0,
+            'last snapshot ms (main thread)': counters?.lastSnapshotMs ?? 0,
+            'refit reads that gave up (diagnostics)': counters?.refitGaveUp ?? 0,
+            'refit repairs (diagnostics)': counters?.refitRepairs ?? 0,
         };
     }
 
-    private get currentTopLevelBuffer(): GPUBuffer {
-        return this.gpuTopLevel ? this.gpuTopLevel.buffer : this.topLevelBuffer;
+    /**
+     * The GPU top level's relative SAH cost as last measured (a quality check, or the
+     * diagnostics' readback), for tools; 0 before any; null on the CPU path.
+     */
+    get topLevelRelativeCost(): number | null {
+        if (this.topLevelPath !== 'gpu-refit') return null;
+        return this.trees?.topLevelCounters?.latestRelativeCost ?? 0;
     }
 
     get memoryBytes(): number {
@@ -444,32 +418,23 @@ export class PlatformRayQueries implements RayQueries {
     }
 
     get memory(): AccelerationMemory {
-        const nodes = this.nodes.byteLength;
-        const triangles = this.triangles.byteLength;
-        const topLevel = this.gpuTopLevel ? this.gpuTopLevel.memoryBytes : this.topLevelBuffer.size;
-        let gpuBuildOutputs = 0;
-        for (const outputs of this.liveOutputs) gpuBuildOutputs += outputs.bytes;
-        const meshRefits = this.deforming?.memoryBytes ?? 0;
-        return {
-            nodes,
-            nodesInUse: this.nodes.usedBytes,
-            triangles,
-            trianglesInUse: this.triangles.usedBytes,
-            topLevel,
-            gpuBuildOutputs,
-            meshRefits,
-            total: nodes + triangles + topLevel + gpuBuildOutputs + meshRefits,
-        };
+        const memory = this.trees?.memory;
+        if (!memory) return { nodes: 0, nodesInUse: 0, triangles: 0, trianglesInUse: 0, topLevel: 0, gpuBuildOutputs: 0, meshRefits: 0, total: 0 };
+        const { nodes, nodesInUse, triangles, trianglesInUse, topLevel, gpuBuildOutputs, meshRefits } = memory;
+        return { nodes, nodesInUse, triangles, trianglesInUse, topLevel, gpuBuildOutputs, meshRefits, total: nodes + triangles + topLevel + gpuBuildOutputs + meshRefits };
     }
 
     /** Whether builds run in a worker. */
     get usesWorker(): boolean {
-        return this.builder.usesWorker;
+        return this.pool.usesWorkers;
     }
 
     /** Whether meshes' trees are built on the GPU (a device with subgroups, `gpuFirst` not turned off, and the kernels compiled). */
     get gpuFirstTrees(): boolean {
-        return this.firstTrees !== null;
+        if (this.trees) return this.trees.gpuFirstTrees.enabled;
+        // Before prepare: what the trees will start with (a builder that then fails to compile turns it off).
+        const meshTrees = this.options.meshTrees ?? {};
+        return meshTrees.gpuFirst !== false && (meshTrees.firstTreeBuilder !== undefined || GpuFirstTrees.isSupported(this.device));
     }
 
     /**
@@ -478,8 +443,8 @@ export class PlatformRayQueries implements RayQueries {
      * reach the GPU only at the next `update` (the platform's next `encode`).
      */
     async whenBuilt(): Promise<void> {
-        if (this.meshesWaitingForFirstTree() > 0) await new Promise<void>((resolve) => this.builtWaiters.push(resolve));
-        await this.gpuTopLevel?.whenIdle();
+        // Before the first update with trees, nothing was asked for: as with an empty scene.
+        await this.trees?.whenBuilt();
     }
 
     /** Meshes whose triangle flags `gi/triangle-flags` has rewritten, since the platform was made (a mesh rewritten twice counts twice). */
@@ -488,50 +453,89 @@ export class PlatformRayQueries implements RayQueries {
     }
 
     /**
-     * **The install hook** (T4.2; triangle-flags.ts says why). Every path that
-     * writes a mesh's tree triangles into the shared triangle buffer calls
-     * this with the mesh's slot: the next `update` (this frame's, when called
-     * before it or from inside it) then rewrites the mesh's triangle flags
-     * from the scene copy's materials, after every placement, in the frame's
-     * encoder. A slot with no placed tree by then is skipped: its placement
-     * asks again.
-     */
-    requestTriangleFlags(meshSlot: number): void {
-        this.flagRequests.add(meshSlot);
-    }
-
-    /**
-     * Compiles the first-tree builder's kernels (asked for first: the scene's
-     * first trees wait on them), `gi/triangle-flags`, the GPU top level's, and the batch kernels
+     * Makes the trees (the GPU builder's kernels first, the top level's, the
+     * deforming refit's), compiles `gi/triangle-flags`, and the batch kernels
      * when `batches` is true (a technique asked for `encodeBatch`, or a tool
-     * that calls it itself). Called by the platform's `prepare`. Everything is
-     * asked for at once, so no kernel waits for another to finish compiling.
-     */
-    async prepare(kernels: KernelBuilder, options: { readonly batches: boolean }): Promise<void> {
-        await Promise.all([
-            this.prepareFirstTrees(),
-            this.triangleFlags.prepare(kernels),
-            this.gpuTopLevel?.prepare(kernels),
-            this.deforming?.prepare(),
-            options.batches ? this.prepareBatches(kernels) : undefined,
-        ]);
-        this.preparedOnce = true;
-    }
-
-    /**
-     * The first-tree builder's kernels. If they fail to compile, the meshes
+     * that calls it itself). Called by the platform's `prepare`, maybe more
+     * than once. Everything is asked for at once, so no kernel waits for
+     * another to finish compiling. If the GPU builder fails to compile, meshes
      * wait for tinybvh instead (the fallback always stays, DECISIONS
      * 2026-11-05): GI starts later, but it starts.
      */
-    private async prepareFirstTrees(): Promise<void> {
-        if (!this.firstTrees || this.firstTreesReady) return;
-        try {
-            await this.firstTrees.prepare();
-            this.firstTreesReady = true;
-        } catch (error) {
-            this.firstTrees = null;
-            this.warn(`@pmndrs/gi: the GPU mesh tree builder could not be compiled, so mesh trees come from tinybvh only: ${describe(error)}`);
-        }
+    async prepare(kernels: KernelBuilder, options: { readonly batches: boolean }): Promise<void> {
+        await Promise.all([this.createTrees(), this.triangleFlags.prepare(kernels), options.batches ? this.prepareBatches(kernels) : undefined]);
+        this.preparedOnce = true;
+    }
+
+    private createTrees(): Promise<SceneTrees> {
+        this.creating ??= SceneTrees.create(this.device, this.treeOptions()).then(
+            (trees) => {
+                if (this.disposed) trees.dispose();
+                else this.trees = trees;
+                return trees;
+            },
+            (error: unknown) => {
+                // A later prepare tries again.
+                this.creating = null;
+                throw error;
+            },
+        );
+        return this.creating;
+    }
+
+    /**
+     * gi's choices (DECISIONS 2026-11-30): what gi did before step D, option
+     * by option. Measured levers (quantized nodes, merged statics, the
+     * build-peak cap, a bigger pool) are step E's.
+     */
+    private treeOptions(): SceneTreesOptions {
+        const meshTrees = this.options.meshTrees ?? {};
+        const firstTreeBuilder = this.firstTreeBuilder();
+        return {
+            label: this.label,
+            warn: this.warn,
+            diagnostics: this.options.diagnostics ?? false,
+            // The walk (wgsl.ts, TRACE_WALK_OPTIONS) reads 64-byte f32 nodes and 48-byte triangle records.
+            nodeFormat: 'f32',
+            triangleLeaves: 'records',
+            // The GPU's tree is final; tinybvh builds only what the GPU can't (DECISIONS 2026-11-28).
+            refine: false,
+            // Every instance can move, hide or change: nothing is merged (and the instance source can't merge).
+            mergeStaticInstances: false,
+            // One GPU batch per update, as gi built it; the cap is a step E lever.
+            gpuMaxBatchBytes: Infinity,
+            gpuTreeOutputs: 'copy',
+            // The top level reads the scene copy's own table.
+            instanceSource: this.instanceSource,
+            topLevel: 'auto',
+            gpuFirstTrees: meshTrees.gpuFirst !== false,
+            ...(firstTreeBuilder ? { firstTreeBuilder } : {}),
+            // The trace stack's bound, for every tree; gi's own lower `gpuMaxDepth` is the builder's (gpuTreesNoDeeperThan).
+            gpuMaxDepth: GPU_TREE_MAX_DEPTH,
+            workers: this.pool,
+            // The scene's geometry copies are handed over once (UploadedMesh.geometry): they move into the worker.
+            transferGeometry: true,
+            // A refit's boxes per deforming mesh, and parents in every tree, as gi had them (memory levers, step E).
+            refitBoxes: 'per-mesh',
+            parents: 'always',
+            onTrianglesWritten: (event) => this.trianglesWritten(event),
+        };
+    }
+
+    /**
+     * The GPU builder the trees get: the tests' stand-in, or none (the trees
+     * make H-PLOC's where the device has subgroups). With the tools'
+     * `gpuMaxDepth`, GPU trees deeper than it are refused, so their meshes fall
+     * back to tinybvh: `SceneTrees`' own `gpuMaxDepth` refuses tinybvh's trees
+     * too, so it keeps the trace stack's bound and the lower one is applied
+     * to the GPU's trees here.
+     */
+    private firstTreeBuilder(): FirstTreeBuilder | undefined {
+        const meshTrees = this.options.meshTrees ?? {};
+        if (meshTrees.gpuFirst === false) return undefined;
+        if (meshTrees.gpuMaxDepth === undefined) return meshTrees.firstTreeBuilder;
+        const builder = meshTrees.firstTreeBuilder ?? (GpuFirstTrees.isSupported(this.device) ? new GpuFirstTrees(this.device, { label: this.label }) : undefined);
+        return builder ? gpuTreesNoDeeperThan(builder, meshTrees.gpuMaxDepth) : undefined;
     }
 
     /** Whether `encodeBatch` can run: its kernels were compiled by a `prepare` that asked for them. */
@@ -563,99 +567,65 @@ export class PlatformRayQueries implements RayQueries {
      * Brings the tracer's buffers up to date with this frame's scene upload.
      * Called by the platform right after the scene copy's own `encode`, in the
      * same encoder, before any technique runs. `timer` times the top-level
-     * refit pass (`platform/top-level refit`) when given.
+     * refit pass (`platform/top-level refit`) and the deforming meshes' refit
+     * pass (`platform/mesh refit`), each only in a frame that records it.
+     *
+     * A buffer over a device limit throws a `GILimitError` naming the limit. A mesh the
+     * trees refuse (takeMeshes) is thrown after the update has recorded everything else.
      */
-    update(encoder: GPUCommandEncoder, upload: SceneUpload, timer?: GpuTimerScope): void {
+    update(encoder: GPUCommandEncoder, upload: SceneUpload, timer?: RayQueriesTimer): void {
         this.checkLive();
-        this.updates++;
-        // Stats copied in earlier frames (the host has submitted them since): the drift rule reads them.
-        this.deforming?.pollStats();
-        this.nodes.releaseRetired();
-        this.triangles.releaseRetired();
-        for (const buffer of this.retiredTopLevel) buffer.destroy();
-        this.retiredTopLevel = [];
-        // The host has submitted the frame that copied these GPU trees out (or dropped them).
-        for (const outputs of this.outputsToRelease) this.releaseOutputs(outputs);
-        this.outputsToRelease = [];
-
         // A new frame number for the stochastic hash: rays that repeat exactly get new answers each frame.
         this.walkFrame = (this.walkFrame + 1) >>> 0;
         this.device.queue.writeBuffer(this.walkFrameUniform, 0, new Uint32Array([this.walkFrame, 0, 0, 0]));
-
-        if (upload.instancesChanged) this.topLevelStale = true;
-        // Removals first: a slot may be removed and reused by a new mesh in the same frame.
-        let meshesChanged = upload.meshesRemoved.length > 0;
-        for (const slot of upload.meshesRemoved) {
-            this.bumpGeneration(slot);
-            this.treeStates.delete(slot);
-            this.awaitingGpu.delete(slot);
-            this.dropWaitingTinybvhBuild(slot);
-            this.releaseTree(slot);
-            this.deforming?.meshRemoved(slot);
-            this.topLevelStale = true;
-        }
-        for (const mesh of upload.meshesUploaded) {
-            this.gpuTopLevel?.meshUploaded(mesh.slot, mesh.layout.bounds);
-            this.deforming?.meshUploaded(mesh.slot, mesh.layout, mesh.vertexOffset);
-        }
-        if (this.posesTaken(upload.meshesPosed)) meshesChanged = true;
-        if (upload.meshesUploaded.length > 0) this.startBuilds(upload.meshesUploaded);
-        // A removed mesh may have been the last one waiting.
-        if (upload.meshesRemoved.length > 0) this.notifyWaiters();
-
-        // Placing trees can fail (a buffer over the device's binding limit). The top level
-        // is still brought up to date with what is placed (the CPU path rebuilds it; the
-        // GPU path writes the mesh table, where released trees are marked absent, and
-        // refits), so it never points at a released range, and then the error is thrown.
-        let failure: unknown = null;
-        const arrived = this.takeArrived();
-        if (arrived.length > 0) {
-            const buffersBefore = [this.nodes.buffer, this.triangles.buffer];
-            try {
-                this.placeTrees(encoder, arrived);
-            } catch (error) {
-                failure = error;
-            }
-            if (this.nodes.buffer !== buffersBefore[0] || this.triangles.buffer !== buffersBefore[1]) this.bufferVersion++;
-            this.topLevelStale = true;
-            meshesChanged = true;
-        }
-        // The frame's poses and the trees placed above, refit from the scene copy's positions before anything traces.
-        this.deforming?.encode(encoder, { vertices: this.scene.vertexStorage, nodes: this.nodes.buffer, triangles: this.triangles.buffer }, this.updates, timer);
-        this.startDriftRebuild(upload);
-        // Material changes can flip a mesh's slots between "consult" and not; placed trees
-        // asked already (placeTrees). Then one rewrite for all of them, after every write.
+        // Material changes can flip a mesh's slots between "consult" and not.
         this.requestTriangleFlagsForChanges(upload.changes);
-        this.encodeTriangleFlags(encoder);
-        if (this.gpuTopLevel) {
-            // Refit (and swap in a new shape) on the GPU: moves never rebuild on the CPU here.
-            try {
-                this.gpuTopLevel.update(
-                    encoder,
-                    {
-                        instancesChanged: upload.instancesChanged,
-                        instanceSetChanged: upload.instanceSetChanged,
-                        meshesChanged,
-                        deepestMesh: this.deepestPlacedMesh(),
-                    },
-                    timer,
-                );
-            } catch (error) {
-                // The placement failure, if any, is the one to report first.
-                if (failure === null) failure = error;
-            }
-            this.topLevelStale = false;
-        } else if (this.topLevelStale) {
-            this.rebuildTopLevel();
-            this.topLevelStale = false;
-        }
 
-        if (failure === null && this.buildFailure) {
-            // Reported once; the mesh stays out of the top level (rays miss it) until it is uploaded again.
-            failure = this.buildFailure;
-            this.buildFailure = null;
+        const trees = this.trees;
+        if (!trees) {
+            this.queuedUploads.push(upload);
+            return;
         }
-        if (failure !== null) throw failure;
+        let instancesChanged = upload.instancesChanged;
+        let instanceSetChanged = upload.instanceSetChanged;
+        // Every upload is handed over in full, queued ones first: a mesh the trees refuse is reported after
+        // the update (below), and never stops the meshes behind it.
+        const refused: unknown[] = [];
+        for (const queued of this.queuedUploads.splice(0)) {
+            this.takeMeshes(trees, queued, refused);
+            instancesChanged ||= queued.instancesChanged;
+            instanceSetChanged ||= queued.instanceSetChanged;
+        }
+        this.takeMeshes(trees, upload, refused);
+
+        // Writes for the two passes, reserved in the order the update records them (stats.passes lists
+        // passes in reservation order, and examples/shared/pass-timing.ts shows them in that order);
+        // given back below for a pass the update didn't record.
+        const meshRefitWrites = timer?.computePass(MESH_REFIT_PASS);
+        const topLevelWrites = timer?.computePass(TOP_LEVEL_REFIT_PASS);
+        let recorded: SceneTreesUpdateResult = { topLevelPass: false, meshRefitPass: false };
+        try {
+            recorded = trees.update(encoder, {
+                instancesChanged,
+                instanceSetChanged,
+                ...(topLevelWrites ? { topLevelTimestampWrites: topLevelWrites } : {}),
+                ...(meshRefitWrites ? { meshRefitTimestampWrites: meshRefitWrites } : {}),
+            });
+        } catch (error) {
+            // A mesh the trees refused above is the first thing that went wrong this frame.
+            throw limitError(refused[0] ?? error, this.device);
+        } finally {
+            // The later reservation first, so both come off the end of the frame's passes when neither ran.
+            // An update that throws has recorded the rest of its frame first (the package's rule), but
+            // says nothing of which passes: both are given back, so a frame that fails never reports a
+            // pass that didn't run (one that did goes untimed).
+            if (topLevelWrites && !recorded.topLevelPass) timer?.dropPass(topLevelWrites);
+            if (meshRefitWrites && !recorded.meshRefitPass) timer?.dropPass(meshRefitWrites);
+            this.lastVertexBuffer = this.scene.vertexStorage;
+        }
+        // Flags asked for by material changes alone (no tree placed this update): after every write, before anything traces.
+        this.encodeTriangleFlags(encoder, trees.buffers.triangles);
+        if (refused.length > 0) throw limitError(refused[0], this.device);
     }
 
     /**
@@ -706,394 +676,125 @@ export class PlatformRayQueries implements RayQueries {
     dispose(): void {
         if (this.disposed) return;
         this.disposed = true;
-        this.builder.dispose();
-        this.gpuTopLevel?.dispose();
+        this.trees?.dispose();
+        this.trees = null;
+        this.pool.dispose();
         this.triangleFlags.dispose();
         this.walkFrameUniform.destroy();
-        this.deforming?.dispose();
-        this.nodes.destroy();
-        this.triangles.destroy();
-        for (const buffer of this.retiredTopLevel) buffer.destroy();
-        this.topLevelBuffer.destroy();
-        for (const outputs of this.liveOutputs) outputs.destroy();
-        this.liveOutputs.clear();
-        this.tinybvhWaiting.clear();
-        this.awaitingGpu.clear();
-        for (const resolve of this.builtWaiters.splice(0)) resolve();
+        this.queuedUploads = [];
     }
 
     // -----------------------------------------------------------------------
-    // Mesh trees
+    // Meshes
     // -----------------------------------------------------------------------
 
-    private bumpGeneration(slot: number): number {
-        const generation = (this.generations.get(slot) ?? 0) + 1;
-        this.generations.set(slot, generation);
-        return generation;
-    }
-
     /**
-     * Meshes whose current version has no tree yet and still has one coming:
-     * the GPU's, or tinybvh's after the GPU refused it (one builder at a time,
-     * so never both).
+     * Hands one upload's meshes to the trees: removals first (a slot may be
+     * removed and reused by a new mesh in the same frame), then new and
+     * reshaped meshes, then poses. The trees start the builds in this frame's
+     * `update`.
      */
-    private meshesWaitingForFirstTree(): number {
-        let waiting = 0;
-        for (const state of this.treeStates.values()) {
-            const hasTree = state.gpu === 'built' || state.tinybvh === 'built';
-            const treeComing = state.gpu === 'building' || state.tinybvh === 'building';
-            if (!hasTree && treeComing) waiting++;
-        }
-        return waiting;
-    }
-
-    /** Resolves `whenBuilt` waiters once no mesh waits for its tree. */
-    private notifyWaiters(): void {
-        if (this.meshesWaitingForFirstTree() === 0) for (const resolve of this.builtWaiters.splice(0)) resolve();
-    }
-
-    /** The slot's state, if `generation` is still its current version. */
-    private currentState(slot: number, generation: number): MeshTreeState | undefined {
-        const state = this.treeStates.get(slot);
-        return state && state.generation === generation ? state : undefined;
-    }
-
-    /**
-     * Starts the trees of this frame's uploaded meshes: one GPU build for all
-     * of them (gpu-mesh-trees.ts), whether the scene is loading or running.
-     * Without the GPU builder, tinybvh builds every mesh in the worker (the
-     * fallback); with it, tinybvh builds only the meshes the GPU refuses.
-     */
-    private startBuilds(meshes: readonly UploadedMesh[]): void {
-        const builder = this.firstTreesReady ? this.firstTrees : null;
-        const gpuRequests: GpuTreeRequest[] = [];
-        for (const mesh of meshes) {
-            const generation = this.bumpGeneration(mesh.slot);
-            this.treeStates.set(mesh.slot, { generation, gpu: builder ? 'building' : 'none', tinybvh: 'none' });
-            if (!builder) {
-                this.startTinybvhBuild(mesh, generation);
-                continue;
+    private takeMeshes(trees: SceneTrees, upload: SceneUpload, refused: unknown[]): void {
+        // The scene copy checks each mesh before it uploads it (at least one triangle, finite bounds, a
+        // valid deform box), so the trees should refuse nothing here; a mesh slot past what the top
+        // level's mesh table can bind could still be. Each call stands alone: one that throws is
+        // collected and leaves that mesh as it was (no tree for a new one, the old tree for a reshaped
+        // one, its last pose), and the rest of the upload goes on.
+        const attempt = (call: () => void): boolean => {
+            try {
+                call();
+                return true;
+            } catch (error) {
+                refused.push(error);
+                return false;
             }
-            // The scene's copies of the mesh's positions and indices (UploadedMesh.geometry). The GPU build
-            // writes them into its own buffers (queue.writeBuffer) before build() returns; they are kept
-            // until the GPU's answer, for the fallback (a refusal can come from inside build()).
-            this.awaitingGpu.set(mesh.slot, { mesh, generation });
-            gpuRequests.push({ slot: mesh.slot, generation, geometry: mesh.geometry });
-        }
-        if (builder && gpuRequests.length > 0) {
-            // Deforming meshes' trees are read back too (the refit needs their shape), so they get a batch
-            // of their own: the readback then holds only their trees, never a whole scene's.
-            const deforming = gpuRequests.filter((request) => this.deforming?.has(request.slot));
-            const others = gpuRequests.filter((request) => !this.deforming?.has(request.slot));
-            if (others.length > 0) this.startGpuBuilds(builder, others, { readLayouts: false, rebuild: false });
-            if (deforming.length > 0) this.startGpuBuilds(builder, deforming, { readLayouts: true, rebuild: false });
-        }
-    }
-
-    /**
-     * Starts one GPU build. `rebuild` marks a deforming mesh's drift rebuild:
-     * its mesh already has a tree, so a refused rebuild leaves the mesh as it
-     * is instead of falling back to tinybvh. Returns whether anything started.
-     * Refusals are handled only after `builder.build` returns, so the GPU's
-     * `writeBuffer`s have copied every mesh before a fallback build transfers
-     * (detaches) its arrays to the worker.
-     */
-    private startGpuBuilds(builder: FirstTreeBuilder, requests: readonly GpuTreeRequest[], kind: { readonly readLayouts: boolean; readonly rebuild: boolean }): boolean {
-        const refuse = (slot: number, generation: number): void => {
-            if (kind.rebuild) this.deforming?.rebuildRefused(slot);
-            else this.gpuRefused(slot, generation);
         };
-        let builds;
-        try {
-            builds = builder.build(requests, { readLayouts: kind.readLayouts });
-        } catch (error) {
-            const what = kind.rebuild ? 'the mesh keeps its refit tree' : 'the meshes fall back to tinybvh';
-            this.warn(`@pmndrs/gi: the GPU mesh tree build failed, so ${what}: ${describe(error)}`);
-            for (const { slot, generation } of requests) refuse(slot, generation);
-            return false;
+        for (const slot of upload.meshesRemoved) {
+            if (!this.meshSlots.has(slot) || !attempt(() => trees.removeMesh(slot))) continue;
+            this.meshSlots.delete(slot);
+            this.deformBoxes.delete(slot);
+            this.poses.delete(slot);
         }
-        for (const { slot, generation } of builds.notBuilt) refuse(slot, generation);
-        for (const batch of builds.batches) void batch.then((result) => this.gpuBatchFinished(result, kind.rebuild));
-        return builds.batches.length > 0;
+        for (const mesh of upload.meshesUploaded) {
+            const geometry = { positions: mesh.geometry.positions, indices: mesh.geometry.indices };
+            // Without the GPU refit the scene copy keeps the rest pose (posesTraced), so the mesh is traced as a plain one.
+            const deforming = mesh.layout.deforming && this.refitsPoses;
+            const meshOptions = { deforming: deforming ? { bounds: mesh.layout.bounds } : false };
+            const known = this.meshSlots.has(mesh.slot);
+            // Rays see the old tree until the new geometry's is placed; the old geometry's poses don't apply to it.
+            const taken = known ? attempt(() => trees.replaceMesh(mesh.slot, geometry, meshOptions)) : attempt(() => trees.addMesh(geometry, { ...meshOptions, handle: mesh.slot }));
+            if (!taken) continue;
+            this.meshSlots.add(mesh.slot);
+            this.poses.delete(mesh.slot);
+            if (deforming) this.deformBoxes.set(mesh.slot, Float32Array.from(mesh.layout.bounds));
+            else this.deformBoxes.delete(mesh.slot);
+        }
+        this.takePoses(trees, upload, attempt);
     }
 
     /**
-     * Takes the frame's poses: each deforming mesh's refit is due, and a mesh
-     * whose box grew (a CPU pose that left its `deformBounds`) gets the bigger
-     * box in the top level's mesh table, so rays find the whole pose. Returns
-     * whether a placed tree's box changed.
+     * Hands each pose to the trees as the scene copy's vertex buffer at the
+     * mesh's offsets. The trees keep that buffer, and the scene copy replaces
+     * it when it grows (destroying the old one at its next encode), so every
+     * pose given before is handed again with the buffer that holds it now.
+     *
+     * In a frame whose upload replaced the vertex buffer, poses go out with
+     * the old buffer: it holds this frame's poses too (the scene writes poses
+     * before it grows), and lives until the next encode, while the new one
+     * is empty until the host submits this frame's growth copies. A drift
+     * rebuild that starts in this update reads its positions in a submit of
+     * its own, ahead of the host's (DECISIONS 2026-11-30).
      */
-    private posesTaken(posed: readonly PosedMesh[]): boolean {
-        let boxChanged = false;
-        for (const mesh of posed) {
-            this.deforming?.posed(mesh.slot, mesh.layout, mesh.vertexOffset);
-            const tree = this.placed.get(mesh.slot);
-            if (!tree || sameBox(tree.bounds, mesh.layout.bounds)) continue;
-            const grown: PlacedTree = { ...tree, bounds: Float32Array.from(mesh.layout.bounds) };
-            this.placed.set(mesh.slot, grown);
-            this.gpuTopLevel?.setMeshTree(mesh.slot, grown);
-            this.topLevelStale = true;
-            boxChanged = true;
+    private takePoses(trees: SceneTrees, upload: SceneUpload, attempt: (call: () => void) => boolean): void {
+        if (!this.refitsPoses) return;
+        const buffer = upload.reallocated && this.lastVertexBuffer ? this.lastVertexBuffer : this.scene.vertexStorage;
+        for (const posed of upload.meshesPosed) {
+            const box = this.deformBoxes.get(posed.slot);
+            if (!box || !this.meshSlots.has(posed.slot)) continue;
+            if (!attempt(() => trees.setPose(posed.slot, sceneCopyVertices(buffer, posed.layout, posed.vertexOffset)))) continue;
+            this.poses.set(posed.slot, { layout: posed.layout, vertexOffset: posed.vertexOffset, buffer });
+            // A CPU pose that left the mesh's deformBounds grows its box (it only grows): rays find the whole pose.
+            if (!sameBox(box, posed.layout.bounds) && attempt(() => trees.setDeformBounds(posed.slot, posed.layout.bounds))) {
+                this.deformBoxes.set(posed.slot, Float32Array.from(posed.layout.bounds));
+            }
         }
-        return boxChanged;
+        for (const [slot, pose] of this.poses) {
+            if (pose.buffer === buffer) continue;
+            // The same positions in the buffer that holds them now (the refit runs again, with nothing moved).
+            if (attempt(() => trees.setPose(slot, sceneCopyVertices(buffer, pose.layout, pose.vertexOffset)))) pose.buffer = buffer;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Instances: the scene copy as the top level's instance source
+    // -----------------------------------------------------------------------
+
+    /** The scene module's resources as the gather's group 1, made again when the scene replaced a buffer. */
+    private sceneSourceBindGroup(): GPUBindGroup {
+        const version = this.scene.module.version;
+        if (this.sceneSourceGroup?.version !== version) {
+            const group = this.device.createBindGroup({
+                label: `${this.label} top level instance source`,
+                layout: this.sceneSourceLayout,
+                entries: this.scene.module.resources().map((resource, binding) => ({ binding, resource })),
+            });
+            this.sceneSourceGroup = { version, group };
+        }
+        return this.sceneSourceGroup.group;
     }
 
     /**
-     * Starts the drift rebuild of the deforming mesh whose refit has drifted
-     * longest, once it has held (deforming-trees.ts), with H-PLOC from the
-     * scene copy's positions. Skipped while that mesh still has its tree
-     * coming (from the GPU or the fallback), and in a frame
-     * whose scene upload made a new vertex buffer: the build copies the
-     * positions in its own submit, before the host's, and a new buffer holds
-     * nothing until the host's growth copies run.
+     * Every instance that contributes to GI, hidden ones included (their boxes
+     * are empty while hidden, so hiding and showing need no new shape), for a
+     * top-level shape build or quality check, never per frame. Mirrored
+     * transforms are worked out from the transform by the trees.
      */
-    private startDriftRebuild(upload: SceneUpload): void {
-        const deforming = this.deforming;
-        if (!deforming) return;
-        const slot = deforming.rebuildDue(this.updates);
-        const builder = this.firstTreesReady ? this.firstTrees : null;
-        if (slot === null || !builder || upload.reallocated) return;
-        const state = this.treeStates.get(slot);
-        if (!state || state.gpu === 'building' || state.tinybvh === 'building') return;
-        const geometry = deforming.rebuildGeometry(slot, this.scene.vertexStorage);
-        if (!geometry) return;
-        const started = this.startGpuBuilds(builder, [{ slot, generation: state.generation, geometry }], { readLayouts: true, rebuild: true });
-        deforming.rebuildStarted(slot, started);
-    }
-
-    /** A batch's stats are back: usable trees queue for placement; refused ones fall back to tinybvh (or, rebuilt, keep their refit tree). */
-    private gpuBatchFinished(result: GpuTreeBatchResult, rebuild: boolean): void {
-        this.lastGpuBuildMs = result.buildMs;
-        for (const outputs of new Set(result.built.map((built) => built.outputs))) {
-            if (this.disposed) outputs.destroy();
-            else this.liveOutputs.add(outputs);
-        }
-        if (this.disposed) return;
-        const refuse = (slot: number, generation: number): void => {
-            if (rebuild) this.deforming?.rebuildRefused(slot);
-            else this.gpuRefused(slot, generation);
-        };
-        for (const { slot, generation } of result.refused) refuse(slot, generation);
-        if (result.failure) this.warn(`@pmndrs/gi: ${result.failure}, so ${rebuild ? 'the mesh keeps its refit tree' : 'the meshes fall back to tinybvh'}`);
-        for (const built of result.built) {
-            const state = this.currentState(built.slot, built.generation);
-            // A deforming mesh's refit needs the tree's layout; if its readback failed, the tree can't follow poses.
-            const layoutLost = built.layout === null && (this.deforming?.has(built.slot) ?? false);
-            if (!state || built.tree.maxDepth > this.gpuMaxDepth || layoutLost) {
-                // A mesh removed or replaced meanwhile, a tree too deep for the trace stack, or one the refit can't use.
-                if (state) refuse(built.slot, built.generation);
-                this.outputsToRelease.push(built.outputs);
-                continue;
-            }
-            // A rebuild's mesh already had its first tree: its state stays as the first builds left it.
-            if (!rebuild) {
-                state.gpu = 'built';
-                // The GPU's tree is final: the fallback won't be needed, so let go of the CPU copy.
-                if (this.awaitingGpu.get(built.slot)?.generation === built.generation) this.awaitingGpu.delete(built.slot);
-            }
-            this.gpuTreesBuilt++;
-            this.arrived.push({ source: 'gpu', slot: built.slot, generation: built.generation, built, rebuild });
-        }
-        this.notifyWaiters();
-    }
-
-    /** The GPU gave this version of the mesh no tree: tinybvh builds it from the CPU copy kept for this (the fallback). */
-    private gpuRefused(slot: number, generation: number): void {
-        const state = this.currentState(slot, generation);
-        if (!state) return;
-        state.gpu = 'refused';
-        this.gpuTreesRefused++;
-        const kept = this.awaitingGpu.get(slot);
-        if (kept?.generation !== generation) return;
-        this.awaitingGpu.delete(slot);
-        this.startTinybvhBuild(kept.mesh, generation);
-    }
-
-    /**
-     * Starts tinybvh's build of this upload, or, while the slot's previous
-     * build still runs, leaves it waiting behind that one in place of any
-     * older upload already waiting (see the file comment).
-     */
-    private startTinybvhBuild(mesh: UploadedMesh, generation: number): void {
-        const state = this.currentState(mesh.slot, generation);
-        if (state) state.tinybvh = 'building';
-        if (this.tinybvhRunning.has(mesh.slot)) {
-            // An older upload waiting here is out of date: its build is never started, so it stops counting.
-            if (!this.tinybvhWaiting.has(mesh.slot)) this.pendingBuilds++;
-            this.tinybvhWaiting.set(mesh.slot, { mesh, generation });
-            return;
-        }
-        this.pendingBuilds++;
-        this.runTinybvhBuild(mesh, generation);
-    }
-
-    /** A removed slot's waiting tinybvh build is dropped (its running one ends by itself and is ignored). */
-    private dropWaitingTinybvhBuild(slot: number): void {
-        if (this.tinybvhWaiting.delete(slot)) this.pendingBuilds--;
-    }
-
-    /** Sends one build to the worker; `pendingBuilds` already counts it. */
-    private runTinybvhBuild(mesh: UploadedMesh, generation: number): void {
-        this.tinybvhRunning.add(mesh.slot);
-        // The scene's own copies, handed over once (UploadedMesh.geometry): the worker builder transfers them.
-        const geometry = mesh.geometry;
-        const finished = (bvh: MeshBvh | null): void => {
-            this.pendingBuilds--;
-            this.tinybvhRunning.delete(mesh.slot);
-            const state = this.disposed ? undefined : this.currentState(mesh.slot, generation);
-            if (state) {
-                state.tinybvh = bvh ? 'built' : 'failed';
-                if (bvh) this.arrived.push({ source: 'tinybvh', slot: mesh.slot, generation, bvh });
-            }
-            const next = this.tinybvhWaiting.get(mesh.slot);
-            if (next && !this.disposed) {
-                this.tinybvhWaiting.delete(mesh.slot);
-                this.runTinybvhBuild(next.mesh, next.generation);
-            }
-            this.notifyWaiters();
-        };
-        this.builder.build(geometry).then(finished, (error: unknown) => {
-            if (!this.disposed) this.buildFailure = new Error(`@pmndrs/gi: building a mesh tree failed: ${describe(error)}`);
-            finished(null);
-        });
-    }
-
-    /**
-     * The finished builds to place this frame, for meshes that still exist in
-     * the version they were built from. A version gets one tree, from the GPU
-     * or else from the fallback, so nothing here replaces a tree of the same
-     * version, except a deforming mesh's drift rebuild: it is newer than any
-     * tree its mesh has (it was built from a later pose), tinybvh's too.
-     */
-    private takeArrived(): ArrivedTree[] {
-        const taken: ArrivedTree[] = [];
-        for (const tree of this.arrived) {
-            if (this.currentState(tree.slot, tree.generation)) {
-                taken.push(tree);
-            } else if (tree.source === 'gpu') {
-                this.outputsToRelease.push(tree.built.outputs);
-                if (tree.rebuild) this.deforming?.rebuildRefused(tree.slot);
-            }
-        }
-        this.arrived = [];
-        return taken;
-    }
-
-    private releaseTree(slot: number): void {
-        const tree = this.placed.get(slot);
-        if (!tree) return;
-        this.nodes.release(tree.nodeOffset, tree.nodeCount);
-        this.triangles.release(tree.triangleOffset, tree.triangleCount);
-        this.placed.delete(slot);
-        this.gpuTopLevel?.setMeshTree(slot, null);
-        this.deforming?.treeReleased(slot);
-    }
-
-    /** One tree is done with its batch's outputs; they are freed when no tree needs them any more. */
-    private releaseOutputs(outputs: GpuTreeOutputs): void {
-        outputs.release();
-        if (outputs.isDestroyed) this.liveOutputs.delete(outputs);
-    }
-
-    /**
-     * Places arrived trees into the shared buffers, growing them first if
-     * needed: tinybvh's are written from the CPU, GPU-built ones copied from
-     * their batch's buffers in `encoder`, after any growth copies (the
-     * allocation records those first).
-     */
-    private placeTrees(encoder: GPUCommandEncoder, arrived: readonly ArrivedTree[]): void {
-        // A replaced or rebuilt mesh's new tree takes the place of its old one: free the old one
-        // first so the space can be reused. Queue order makes reuse safe: frames already submitted
-        // read the old tree before any write or copy below runs.
-        for (const tree of arrived) this.releaseTree(tree.slot);
-
-        const sizes = arrived.map(treeSize);
-        const nodeCounts = sizes.map((size) => size.nodeCount);
-        const triangleCounts = sizes.map((size) => size.triangleCount);
-        let nodeOffsets: number[] | null = null;
-        let triangleOffsets: number[];
-        try {
-            nodeOffsets = this.allocateAll(this.nodes, encoder, nodeCounts, (placed) => ({ offset: placed.nodeOffset, count: placed.nodeCount }));
-            triangleOffsets = this.allocateAll(this.triangles, encoder, triangleCounts, (placed) => ({
-                offset: placed.triangleOffset,
-                count: placed.triangleCount,
-            }));
-        } catch (error) {
-            // Nothing was written. Keep the trees queued, so the next frame tries again (and
-            // reports the same error) instead of losing them.
-            nodeOffsets?.forEach((offset, index) => this.nodes.release(offset, nodeCounts[index]));
-            this.arrived.push(...arrived);
-            throw error;
-        }
-
-        arrived.forEach((tree, index) => {
-            const size = sizes[index];
-            if (tree.source === 'tinybvh') {
-                this.nodes.write(nodeOffsets[index], tree.bvh.nodes);
-                this.triangles.write(triangleOffsets[index], tree.bvh.triangles);
-            } else {
-                const { outputs, tree: built } = tree.built;
-                encoder.copyBufferToBuffer(
-                    outputs.nodes,
-                    built.nodeOffset * BVH_NODE_BYTES,
-                    this.nodes.buffer,
-                    nodeOffsets[index] * BVH_NODE_BYTES,
-                    size.nodeCount * BVH_NODE_BYTES,
-                );
-                encoder.copyBufferToBuffer(
-                    outputs.triangles,
-                    built.triangleOffset * TRIANGLE_BYTES,
-                    this.triangles.buffer,
-                    triangleOffsets[index] * TRIANGLE_BYTES,
-                    size.triangleCount * TRIANGLE_BYTES,
-                );
-                // Let go of at the next update, once the host has submitted this frame's copies.
-                this.outputsToRelease.push(outputs);
-            }
-            const placed: PlacedTree = {
-                nodeOffset: nodeOffsets[index],
-                nodeCount: size.nodeCount,
-                triangleOffset: triangleOffsets[index],
-                triangleCount: size.triangleCount,
-                maxDepth: size.maxDepth,
-                // A deforming mesh's box in the top level is the box every pose stays in, not this tree's
-                // (the pose it was built in): then a pose never changes the top level (deforming-trees.ts).
-                bounds: this.deforming?.deformBox(tree.slot) ?? size.bounds,
-                source: tree.source,
-                generation: tree.generation,
-            };
-            this.placed.set(tree.slot, placed);
-            this.gpuTopLevel?.setMeshTree(tree.slot, placed);
-            // Builders leave flag bit 0 clear: the material lookup flags come from the scene copy.
-            this.requestTriangleFlags(tree.slot);
-            // Its refit takes the new shape and refits it this frame, from the positions the scene copy holds now.
-            this.deforming?.treePlaced(tree.slot, placed, tree.source === 'tinybvh' ? tree.bvh : tree.built.layout);
-        });
-    }
-
-    /**
-     * Allocates one range per entry of `counts`. If they don't all fit, the
-     * storage grows once (copying the trees already placed), and they are
-     * allocated again.
-     */
-    private allocateAll(storage: GrowableStorage, encoder: GPUCommandEncoder, counts: readonly number[], rangeOf: (tree: PlacedTree) => ResidentRange): number[] {
-        const offsets: number[] = [];
-        for (const count of counts) {
-            const offset = storage.allocate(count);
-            if (offset === null) {
-                // Undo, grow once for everything, then allocate again.
-                offsets.forEach((placedOffset, index) => storage.release(placedOffset, counts[index]));
-                const total = counts.reduce((sum, value) => sum + value, 0);
-                storage.grow(encoder, total, [...this.placed.values()].map(rangeOf));
-                return counts.map((value) => {
-                    const grown = storage.allocate(value);
-                    if (grown === null) throw new Error('trace buffer allocation failed after growing');
-                    return grown;
-                });
-            }
-            offsets.push(offset);
-        }
-        return offsets;
+    private instanceSnapshot(): GpuTopLevelInstanceSnapshot {
+        const packed = this.scene.packGiInstances();
+        const flags = new Uint32Array(packed.slots.length);
+        for (let index = 0; index < flags.length; index++) flags[index] = (SNAPSHOT_CONTRIBUTES | (packed.visible[index] ? RECORD_FLAG.visible : 0)) >>> 0;
+        // A hit's instance is the scene copy's slot.
+        return { slots: packed.slots, meshSlots: packed.meshSlots, objectToWorld: packed.objectToWorld, flags, instanceIndices: packed.slots };
     }
 
     // -----------------------------------------------------------------------
@@ -1113,14 +814,14 @@ export class PlatformRayQueries implements RayQueries {
      * material, so they never ask. Destroying or hiding an instance can only
      * leave a flag that is no longer needed, which costs an extra lookup until
      * the mesh's next rewrite. Regions merged in a busy frame name no
-     * instance: then every placed mesh is rewritten.
+     * instance: then every mesh is rewritten.
      */
     private requestTriangleFlagsForChanges(changes: SceneChanges): void {
         for (const region of changes.regions) {
             const mayFlipSlots = region.reason === 'material' || (region.reason === 'geometry' && region.moved === undefined);
             if (!mayFlipSlots) continue;
             if (region.source === undefined) {
-                for (const slot of this.placed.keys()) this.requestTriangleFlags(slot);
+                for (const slot of this.meshSlots) this.flagRequests.add(slot);
                 this.walkKeys.clear();
                 return;
             }
@@ -1134,89 +835,37 @@ export class PlatformRayQueries implements RayQueries {
             const key = walkKey(state.meshSlot, state.records);
             if (this.walkKeys.get(handle) === key) continue;
             this.walkKeys.set(handle, key);
-            this.requestTriangleFlags(state.meshSlot);
+            this.flagRequests.add(state.meshSlot);
         }
+    }
+
+    /**
+     * `onTrianglesWritten`: an update wrote these meshes' triangle records
+     * (placed trees), with the flags the builders leave (bit 0 clear). Their
+     * flags come from the scene copy's materials, written in the update's own
+     * encoder after every write of the update and before anything traces,
+     * together with the meshes material changes asked for.
+     */
+    private trianglesWritten(event: SceneTrianglesWrittenEvent): void {
+        for (const range of event.written) if (range.mesh !== null) this.flagRequests.add(range.mesh);
+        this.encodeTriangleFlags(event.encoder, event.triangles);
     }
 
     /** Records `gi/triangle-flags` over the asked-for meshes that have a placed tree. */
-    private encodeTriangleFlags(encoder: GPUCommandEncoder): void {
+    private encodeTriangleFlags(encoder: GPUCommandEncoder, triangles: GPUBuffer): void {
+        const trees = this.trees;
         // Before prepare the kernels don't exist and the requests wait (the platform never encodes before prepare).
-        if (this.flagRequests.size === 0 || !this.triangleFlags.ready) return;
+        if (!trees || this.flagRequests.size === 0 || !this.triangleFlags.ready) return;
         const ranges: MeshTriangleRange[] = [];
         for (const slot of this.flagRequests) {
-            const tree = this.placed.get(slot);
-            if (tree) ranges.push({ meshSlot: slot, triangleOffset: tree.triangleOffset, triangleCount: tree.triangleCount });
+            // A mesh with no tree yet is skipped: its placement asks again.
+            const placement = this.meshSlots.has(slot) ? trees.meshStatus(slot).placement : null;
+            if (placement) ranges.push({ meshSlot: slot, triangleOffset: placement.triangleOffset, triangleCount: placement.triangleCount });
         }
         this.flagRequests.clear();
         if (ranges.length === 0) return;
-        this.triangleFlags.encode(encoder, this.triangles.buffer, ranges, this.scene.counts.instances);
+        this.triangleFlags.encode(encoder, triangles, ranges, this.scene.counts.instances);
         this.flagRewrites += ranges.length;
-    }
-
-    // -----------------------------------------------------------------------
-    // Top level
-    // -----------------------------------------------------------------------
-
-    private deepestPlacedMesh(): number {
-        let deepest = 0;
-        for (const tree of this.placed.values()) deepest = Math.max(deepest, tree.maxDepth);
-        return deepest;
-    }
-
-    /** The CPU fallback: rebuilds the whole top level on this thread. */
-    private rebuildTopLevel(): void {
-        const instances: TraceInstance[] = [];
-        let deepestMesh = 0;
-        for (const instance of this.scene.instanceSnapshot()) {
-            // An instance whose mesh tree hasn't arrived yet is left out until it does.
-            const tree = this.placed.get(instance.meshSlot);
-            if (!tree) continue;
-            if (!instance.visible || !instance.contributesToGi) continue;
-            deepestMesh = Math.max(deepestMesh, tree.maxDepth);
-            instances.push({
-                instanceIndex: instance.slot,
-                nodeOffset: tree.nodeOffset,
-                triangleOffset: tree.triangleOffset,
-                meshBounds: tree.bounds,
-                objectToWorld: instance.objectToWorld,
-            });
-        }
-        const topLevel = buildTopLevel(instances);
-        const requiredStack = topLevel.maxDepth + 1 + deepestMesh;
-        if (requiredStack > TRACE_STACK_SIZE) {
-            throw new Error(
-                `@pmndrs/gi: the trace stack holds ${TRACE_STACK_SIZE} entries, but this scene can need ${requiredStack} ` +
-                    `(top level ${topLevel.maxDepth} + 1 + deepest mesh tree ${deepestMesh}).`,
-            );
-        }
-
-        const bytes = topLevel.buffer.byteLength;
-        if (bytes > this.topLevelBuffer.size) {
-            // One binding and one buffer must both hold it; name whichever limit is the smaller.
-            const limits = this.device.limits;
-            const limitBytes = Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize);
-            if (bytes > limitBytes) {
-                const limit = limits.maxStorageBufferBindingSize <= limits.maxBufferSize ? 'maxStorageBufferBindingSize' : 'maxBufferSize';
-                throw new GILimitError(limit, bytes, limitBytes);
-            }
-            this.retiredTopLevel.push(this.topLevelBuffer);
-            // Room to grow, so a scene that keeps adding instances doesn't reallocate every frame.
-            // The cap is rounded down to whole vec4s, since the buffer size is rounded up to them.
-            const cap = Math.floor(limitBytes / 16) * 16;
-            this.topLevelBuffer = this.createTopLevelBuffer(Math.min(cap, Math.max(bytes, this.topLevelBuffer.size * 2)));
-            this.bufferVersion++;
-        }
-        this.device.queue.writeBuffer(this.topLevelBuffer, 0, topLevel.buffer);
-        this.cpuTopLevelInstanceCount = topLevel.instanceCount;
-    }
-
-    private createTopLevelBuffer(size: number): GPUBuffer {
-        return this.device.createBuffer({
-            label: `${this.label} trace top level`,
-            size: Math.ceil(size / 16) * 16,
-            // COPY_SRC lets tests and debug tools read the tree back.
-            usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
-        });
     }
 
     private checkLive(): void {
@@ -1246,8 +895,37 @@ function walkKey(meshSlot: number, records: readonly Uint32Array[]): string {
     return parts.join(',');
 }
 
-function describe(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+/**
+ * `builder`, with every tree deeper than `maxDepth` turned into a refusal (its
+ * batch's buffers let go of at once, as the trees do for a tree they refuse),
+ * so its mesh falls back to tinybvh. For the tools' `gpuMaxDepth`
+ * (`MeshTreeOptions`), which refuses GPU trees only.
+ */
+function gpuTreesNoDeeperThan(builder: FirstTreeBuilder, maxDepth: number): FirstTreeBuilder {
+    return {
+        prepare: () => builder.prepare(),
+        build: (requests, options) => {
+            const builds = builder.build(requests, options);
+            const batches = builds.batches.map((batch) =>
+                batch.then((result): GpuTreeBatchResult => {
+                    const built = result.built.filter((tree) => tree.tree.maxDepth <= maxDepth);
+                    const tooDeep = result.built.filter((tree) => tree.tree.maxDepth > maxDepth);
+                    for (const tree of tooDeep) tree.outputs.release();
+                    const refused = tooDeep.map(({ slot, generation, tree }) => ({ slot, generation, reason: `the GPU tree is ${tree.maxDepth} levels deep, more than gpuMaxDepth (${maxDepth})` }));
+                    return { ...result, built, refused: [...result.refused, ...refused] };
+                }),
+            );
+            return {
+                notBuilt: builds.notBuilt,
+                batches,
+                // Read again as the batches finish.
+                get buildingBytes() {
+                    return builds.buildingBytes;
+                },
+                ...(builds.readsGeometryLater ? { readsGeometryLater: builds.readsGeometryLater } : {}),
+            };
+        },
+    };
 }
 
 function sameBox(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
@@ -1255,7 +933,42 @@ function sameBox(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
     return true;
 }
 
-/** A tree's counts, depth and box, whichever builder made it. */
-function treeSize(tree: ArrivedTree): { readonly nodeCount: number; readonly triangleCount: number; readonly maxDepth: number; readonly bounds: Float32Array } {
-    return tree.source === 'tinybvh' ? tree.bvh : tree.built.tree;
+/**
+ * A mesh's positions and indices in the scene copy's vertex buffer, as the
+ * refit and the GPU builders take them: positions 3 floats a vertex at
+ * `vertexOffset + offsets.positions` words; indices 16-bit two to a word
+ * (counted in indices, so twice the word offset) or 32-bit.
+ */
+function sceneCopyVertices(vertices: GPUBuffer, layout: MeshLayout, vertexOffset: number): MeshRefitVertices {
+    const indexWord = vertexOffset + layout.offsets.indices;
+    return {
+        positionBuffer: vertices,
+        vertexCount: layout.vertexCount,
+        positionStrideFloats: 3,
+        positionOffsetFloats: vertexOffset + layout.offsets.positions,
+        indexBuffer: vertices,
+        indexFormat: layout.indices16 ? 'uint16' : 'uint32',
+        indexOffset: layout.indices16 ? indexWord * 2 : indexWord,
+    };
+}
+
+/**
+ * gi's contract for a buffer over a device limit is a `GILimitError` naming
+ * the limit (volume start turns it into three's fix). `@pmndrs/bvh` throws
+ * `RangeError`s that say the same: the node or triangle buffer or the GPU
+ * top level ("needs <limit> >= <bytes> bytes, the device allows <bytes>"),
+ * or the CPU top level ("needs <bytes> bytes in one binding, ..."; the
+ * limit is the smaller of the two that bind it). Anything else passes as it is.
+ */
+function limitError(error: unknown, device: GPUDevice): unknown {
+    if (!(error instanceof RangeError)) return error;
+    const named = /needs (maxStorageBufferBindingSize|maxBufferSize) >= (\d+)(?: bytes)?, the device allows (\d+)/.exec(error.message);
+    if (named) return new GILimitError(named[1] as 'maxStorageBufferBindingSize' | 'maxBufferSize', Number(named[2]), Number(named[3]));
+    const oneBinding = /needs (\d+) bytes in one binding, the device allows (\d+)/.exec(error.message);
+    if (oneBinding) {
+        const limits = device.limits;
+        const limit = limits.maxStorageBufferBindingSize <= limits.maxBufferSize ? 'maxStorageBufferBindingSize' : 'maxBufferSize';
+        return new GILimitError(limit, Number(oneBinding[1]), Number(oneBinding[2]));
+    }
+    return error;
 }

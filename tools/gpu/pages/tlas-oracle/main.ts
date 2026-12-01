@@ -29,11 +29,16 @@
  *
  * The platform runs with `gpuTiming`, so the refit's stats are read back:
  * climbs that gave up are counted (and reported here), and the refit pass
- * must show in `stats.passes` and its counters in `stats.counters`.
+ * must show in `stats.passes` and its counters in `stats.counters`, with a
+ * refit quality reported (`rays.topLevelRelativeCost`).
+ *
+ * Since step D this page checks gi's instance source: the top level's gather
+ * reads every instance from the scene copy's own table (ray-queries.ts,
+ * `INSTANCE_SOURCE_WGSL`), so the records' rows, boxes and flags checked here
+ * are what that WGSL gave.
  */
 
-import { GpuBvhRefit } from '@pmndrs/bvh';
-import { PRIMITIVE_BOX_FLOATS, refitOnCpu } from '@pmndrs/bvh';
+import { buildTopLevelShape, GpuBvhRefit, PRIMITIVE_BOX_FLOATS, refitOnCpu, transformBounds } from '@pmndrs/bvh';
 import type { FrameInput } from '../../../../packages/core/src/platform/contract/frame.ts';
 import type { InstanceHandle, MeshHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
@@ -48,8 +53,6 @@ import {
 } from '../../../../packages/core/src/platform/trace/index.ts';
 import { type TracedHit } from '../../../../packages/core/src/platform/trace/oracle-compare.ts';
 import { createRandom, randomAffine, randomRays, randomTriangleSoup, tessellatedQuad, type Random } from '../../../../packages/core/src/platform/trace/oracle-fixtures.ts';
-import { buildTopLevelShape } from '../../../../packages/core/src/platform/trace/top-level-shape.ts';
-import { transformBounds } from '../../../../packages/core/src/platform/trace/top-level.ts';
 import { assert, runGpuTest, watchDevice } from '../../client.ts';
 import { boxMesh, type OracleCase } from '../trace-oracle/cases.ts';
 import { computeReferenceAnswersYielding, evaluateCase, type ReferenceAnswers } from '../trace-oracle/check.ts';
@@ -267,7 +270,7 @@ async function runSequence(device: GPUDevice, plan: SequencePlan, expectedPath: 
             if (frameIndex % 8 === 0) log(`${label} frame ${frameIndex}: ${instances.length} instances, ${evaluated.closest.mismatches + evaluated.any.mismatches} mismatches, ${tree.checked} slots checked`);
         }
 
-        if (platform.rays.gpuTopLevel) {
+        if (platform.rays.topLevelPath === 'gpu-refit') {
             // Let the last stats and timestamps come back, then check what the platform reports.
             for (let extra = 0; extra < 6; extra++) {
                 frame();
@@ -280,7 +283,7 @@ async function runSequence(device: GPUDevice, plan: SequencePlan, expectedPath: 
             if (counters && counters['refit reads that gave up (diagnostics)'] > 0) {
                 log(`${label}: ${counters['refit reads that gave up (diagnostics)']} refit reads gave up and were repaired`);
             }
-            if (!(platform.rays.gpuTopLevel.latestRelativeCost > 0)) result.failures.push(`${label}: no refit quality was reported`);
+            if (!((platform.rays.topLevelRelativeCost ?? 0) > 0)) result.failures.push(`${label}: no refit quality was reported`);
             if (device.features.has('timestamp-query') && !platform.stats.passes.some((pass) => pass.name === REFIT_PASS)) {
                 result.failures.push(`${label}: the refit pass is missing from stats.passes`);
             }

@@ -25,22 +25,18 @@
  *    (`giSceneTriangleMaterialSlot`), and bit 0 of its flags word (word 7)
  *    becomes the mask's bit for that slot. Other flag bits are kept.
  *
- * **The install hook.** Whatever writes a mesh's triangle records into the
- * tracer's shared triangle buffer (a tree placed, a tree replaced, a refit
- * that rewrites whole records) leaves word 7 as the builder wrote it, which
- * is 0. So every install path calls
- *
- *     PlatformRayQueries.requestTriangleFlags(meshSlot: number): void
- *
- * (ray-queries.ts) for the mesh whose records it wrote. The rewrite is
- * recorded once per frame, at the end of `PlatformRayQueries.update`, after
- * every placement, in the same encoder; the GPU then runs it after the
- * frame's tree writes and copies and before any technique traces. A path
- * that writes triangle records *after* `update` in the frame (in a later
- * pass) must either keep word 7 or call {@link TriangleFlagsKernels.encode}
- * itself after its writes. tinybvh's and the GPU's H-PLOC/LBVH trees from
- * T2.12 go through `placeTrees`, which calls the hook; M3's T3.2/T3.3 install
- * paths call the same function (agreed with the M3 lead).
+ * **When it runs.** Whatever writes a mesh's triangle records into the
+ * tracer's shared triangle buffer (a tree placed, a drift rebuild) leaves
+ * word 7 as the builder wrote it, which is 0. Since the sibling migration's
+ * step D the trees are `@pmndrs/bvh`'s `SceneTrees`, which names every mesh
+ * whose records an update wrote, with that update's encoder
+ * (`SceneTreesOptions.onTrianglesWritten`). `PlatformRayQueries`
+ * (ray-queries.ts) records the rewrite there, once per update, so the GPU
+ * runs it after the update's tree writes and copies and before any technique
+ * traces. GPU refits keep each record's flags word, so poses need nothing. A
+ * path that writes triangle records *after* `update` in the frame must either
+ * keep word 7 or call {@link TriangleFlagsKernels.encode} itself after its
+ * writes.
  *
  * The platform also asks for a rewrite when the scene's materials change in
  * a way that can flip a slot: a material edited, an instance given other

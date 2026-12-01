@@ -406,6 +406,10 @@ const DEPENDENCY_PIPELINES: Readonly<Record<string, RegExp>> = {
     '@pmndrs/bvh@0.1.1 (GpuHplocBuilder: its scan)': /mesh trees scan/,
     '@pmndrs/bvh@0.1.1 (GpuMeshRefit)': /^gi mesh refit /,
     '@pmndrs/bvh@0.1.1 (GpuBvhRefit)': /refit bvhRefit/,
+    // Since step D the platform's trees are SceneTrees: its GPU top level's gather (reading the scene copy, its
+    // instance source, in group 1) and its merged-identity pass (made with the GPU builder; gi merges nothing).
+    '@pmndrs/bvh@0.1.1 (SceneTrees: GpuTopLevel gather)': /top level gather/,
+    '@pmndrs/bvh@0.1.1 (SceneTrees: GpuMergedIdentity)': /merged identity/,
     'denoiser@2.1.0 (Gi1Denoiser)': /^gi1 /,
     // The cache's camera-cut detection (`cutDetection`, pmndrs/gi#100): camera motion from depth, and the cut count.
     '@pmndrs/motion-vectors@0.1.1 (MotionFromDepth)': /^motion-camera$/,

@@ -8,7 +8,7 @@
  * `queue.writeBuffer` for the CPU form, with one GPU copy for the GPU forms
  * (gpu-pose-copy.ts). It reports the mesh in `SceneUpload.meshesPosed`, and
  * the tracer refits the mesh's tree from the scene copy's positions on the
- * GPU in the same frame's commands (trace/deforming-trees.ts). The shape of
+ * GPU in the same frame's commands (`SceneTrees.setPose`, trace/ray-queries.ts). The shape of
  * the tree stays; only a drift held for about a second rebuilds it
  * (DECISIONS 2026-11-09).
  */
