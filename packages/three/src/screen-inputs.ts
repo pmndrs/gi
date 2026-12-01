@@ -106,7 +106,17 @@ import {
     type WebGPURenderer,
 } from 'three/webgpu';
 import { diffuseColor, diffuseContribution, instanceIndex, normalWorld, texture, textureLoad, uint, uniform, uv, uvec2, velocity, type vec2, vec3, vec4 } from 'three/tsl';
-import { GILimitError, ScreenInputsView, type FrameScreen, type GIPlatform, type ScreenChannel, type ScreenChannelRequest, type ScreenNeeds } from '@pmndrs/gi-core';
+import {
+    GILimitError,
+    ScreenInputsView,
+    type FrameScreen,
+    type GIPlatform,
+    type OptionalScreenChannel,
+    type ScreenChannel,
+    type ScreenChannelNeed,
+    type ScreenChannelRequest,
+    type ScreenNeeds,
+} from '@pmndrs/gi-core';
 import { wrapGpuTexture } from './external-texture.ts';
 import { InstanceIdResolve, MAX_ENCODED_INSTANCE_ID } from './instance-id-resolve.ts';
 import type { SceneSync } from './scene-sync.ts';
@@ -134,8 +144,9 @@ export interface ScreenInputsSource {
 export interface ScreenInputsOptions {
     /**
      * Channels to render whether or not a technique reads them (a debug view,
-     * a check). The channels the platform's techniques ask for are always
-     * rendered.
+     * a check): `true` or `'preferred'` renders one. The channels the
+     * platform's techniques ask for are always rendered, those they only
+     * prefer included (`ScreenChannelNeed`).
      */
     readonly channels?: ScreenChannelRequest;
 }
@@ -317,13 +328,25 @@ export function colorBytesPerSample(textures: readonly Texture[]): number {
     return bytes;
 }
 
+/** The optional channels a pass renders, each on or off. */
+export type ScreenInputsChannels = { readonly [Channel in OptionalScreenChannel]: boolean };
+
+/**
+ * Rendered: some technique reads the channel, needing it or only preferring it. A preferred
+ * channel is rendered too, so a technique that can do without it (the radiance cache's camera
+ * motion from depth) still gets the real one from three.
+ */
+function wanted(need: ScreenChannelNeed | undefined): boolean {
+    return need === true || need === 'preferred';
+}
+
 /** The channels a pass renders: the platform's techniques' needs plus the host's. */
-function channelsFor(needs: ScreenNeeds, extra: ScreenChannelRequest | undefined): Required<ScreenChannelRequest> {
+export function channelsFor(needs: ScreenNeeds, extra: ScreenChannelRequest | undefined): ScreenInputsChannels {
     return {
-        velocity: needs.velocity || extra?.velocity === true,
-        albedo: needs.albedo || extra?.albedo === true,
-        instance: needs.instance || extra?.instance === true,
-        lighting: needs.lighting || extra?.lighting === true,
+        velocity: wanted(needs.velocity) || wanted(extra?.velocity),
+        albedo: wanted(needs.albedo) || wanted(extra?.albedo),
+        instance: wanted(needs.instance) || wanted(extra?.instance),
+        lighting: wanted(needs.lighting) || wanted(extra?.lighting),
     };
 }
 
@@ -339,7 +362,7 @@ export class ScreenInputsNode extends Node {
 
     readonly source: ScreenInputsSource;
     /** The optional channels this pass renders (fixed when the outputs are made). */
-    readonly channels: Required<ScreenChannelRequest>;
+    readonly channels: ScreenInputsChannels;
     // Node-valued fields start with '_': three treats an own property holding a node as a
     // child to build in the graph the stage joins (Node._getChildren skips '_' names), and
     // the pass and the MRT outputs belong to the scene pass's graph, not the quad's.
@@ -549,9 +572,20 @@ export class ScreenInputsNode extends Node {
         this.encodedAtLastStage = encoded;
     }
 
-    /** The platform's techniques read only channels this pass renders; warns once if not. */
+    /**
+     * The platform's techniques need only channels this pass renders; warns once if not. A
+     * channel they only prefer may be missing: they run without it, said once as well.
+     */
     private covers(needs: ScreenNeeds): boolean {
-        const missing = (['velocity', 'albedo', 'instance', 'lighting'] as const).filter((channel) => needs[channel] && !this.channels[channel]);
+        const channels = ['velocity', 'albedo', 'instance', 'lighting'] as const;
+        const notRendered = (channel: (typeof channels)[number]) => !this.channels[channel];
+        const preferred = channels.filter((channel) => needs[channel] === 'preferred' && notRendered(channel));
+        if (preferred.length > 0) {
+            this.warnOnce(
+                `a GI technique would read the screen's ${preferred.join(', ')}, which this pass doesn't render (screenInputs was made before that technique was added); it runs without it, with something worse in its place. Make the screen inputs again and rebuild the pipeline to hand it over.`,
+            );
+        }
+        const missing = channels.filter((channel) => needs[channel] === true && notRendered(channel));
         if (missing.length === 0) return true;
         this.warnOnce(
             `a GI technique reads the screen's ${missing.join(', ')}, which this pass doesn't render (screenInputs was made before that technique was added): make the screen inputs again and rebuild the pipeline. Screen techniques are skipped until then.`,

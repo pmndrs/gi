@@ -46,7 +46,7 @@ import { mrt, output, pass } from 'three/tsl';
 import { getGPUTexture, MotionOracle, ORACLE_OUTPUT } from '@pmndrs/motion-vectors/three';
 import { COMPARE_OBJECTS, MotionAnalyzer, type CompareObjectStats } from '@pmndrs/motion-vectors/webgpu';
 import type { GITechnique, TechniqueContext, TechniqueScreenFrame } from '../../../../packages/core/src/platform/contract/technique.ts';
-import { cutCameraMatrices } from '../../../../packages/cache/src/cut-detection.ts';
+import { depthMotionCameraMatrices } from '../../../../packages/cache/src/depth-motion.ts';
 import { screenInputs } from '../../../../packages/three/src/screen-inputs.ts';
 import { runThreePage, type ThreePageContext } from '../three-shared/harness.ts';
 import { advanceThreeFrame, loadCompositeScene, type CompositeScene } from '../three-composite-shared/composite-check.ts';
@@ -137,7 +137,7 @@ class OracleAudit implements GITechnique {
             this.size = [screen.width, screen.height];
         }
         analyzer.beginFrame(encoder);
-        analyzer.encodeCameraMotion(encoder, screen.depth, cutCameraMatrices(frame.camera, screen.reversedDepth === true));
+        analyzer.encodeCameraMotion(encoder, screen.depth, depthMotionCameraMatrices(frame.camera, screen.reversedDepth === true));
         if (this.compare && this.oracleTexture) analyzer.encodeCompare(encoder, this.oracleTexture(), [screen.velocity, analyzer.cameraMotion.gpu]);
         analyzer.endFrame();
     }

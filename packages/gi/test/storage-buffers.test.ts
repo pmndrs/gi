@@ -234,8 +234,10 @@ const CACHE_AXES: readonly Axis<CacheConfiguration>[] = [
  * are built without their indirect lines (same bindings, fewer pipelines).
  * `cutDetection` since pmndrs/gi#100: prepared with it, `@pmndrs/motion-vectors`'
  * three pipelines are made too (their own layouts; the cache's are untouched).
+ * `motionFromDepth` and `motionFromDepthAlways` since #100's last piece: prepared
+ * with either, the same `MotionFromDepth` pipeline (shared with `cutDetection`'s).
  */
-const CACHE_BINDING_AXES = ['ssgi', 'worldCache', 'secondBounce', 'neuralCache', 'ddgiBelow', 'useMultibounce', 'cutDetection'];
+const CACHE_BINDING_AXES = ['ssgi', 'worldCache', 'secondBounce', 'neuralCache', 'ddgiBelow', 'useMultibounce', 'cutDetection', 'motionFromDepth', 'motionFromDepthAlways'];
 
 async function cachePipelines(configuration: CacheConfiguration, features: readonly string[]): Promise<InventoryPipeline[]> {
     return inventory(features, async (device) => {

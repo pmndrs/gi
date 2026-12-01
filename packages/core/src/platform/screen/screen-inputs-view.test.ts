@@ -44,4 +44,17 @@ describe('screen needs', () => {
         expect(missingScreenChannels({ screen: true, velocity: true, albedo: true, instance: true, lighting: false }, screen)).toEqual(['velocity', 'instance']);
         expect(missingScreenChannels({ screen: true, velocity: false, albedo: true, instance: false, lighting: false }, screen)).toEqual([]);
     });
+
+    it("keeps a 'preferred' channel wanted, so a host still renders it, and never calls it missing", () => {
+        // Asked for as preferred: the host renders it (the need isn't false), and a screen without it passes.
+        expect(screenNeedsOf({ queries: [], screen: { velocity: 'preferred' } })).toEqual({ screen: true, velocity: 'preferred', albedo: false, instance: false, lighting: false });
+        // One technique needing it outweighs another preferring it; preferring outweighs not reading it.
+        expect(mergeScreenNeeds([{ queries: [], screen: { velocity: 'preferred' } }, { queries: [], screen: { velocity: true } }]).velocity).toBe(true);
+        expect(mergeScreenNeeds([{ queries: [], screen: { velocity: true } }, { queries: [], screen: { velocity: 'preferred' } }]).velocity).toBe(true);
+        expect(mergeScreenNeeds([{ queries: [], screen: { velocity: 'preferred', albedo: false } }, { queries: [] }])).toEqual({ screen: true, velocity: 'preferred', albedo: false, instance: false, lighting: false });
+        const texture = {} as GPUTexture;
+        const screen = { width: 1, height: 1, depth: texture, normal: texture, normalEncoding: 'unorm' as const };
+        expect(missingScreenChannels({ screen: true, velocity: 'preferred', albedo: false, instance: false, lighting: false }, screen)).toEqual([]);
+        expect(missingScreenChannels({ screen: true, velocity: 'preferred', albedo: true, instance: false, lighting: false }, screen)).toEqual(['albedo']);
+    });
 });

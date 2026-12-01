@@ -185,6 +185,27 @@ export interface RadianceCacheSettings {
      */
     cutDetection: boolean;
     /**
+     * Camera motion from depth for a host that gives no velocity (`@pmndrs/motion-vectors`'
+     * `MotionFromDepth`, depth-motion.ts; sibling migration step F, pmndrs/gi#100; DECISIONS
+     * 2026-12-01). On, the cache asks for `FrameScreen.velocity` as `'preferred'`, not needed: a
+     * screen without velocity runs, and the probe reprojection and the GI denoiser read camera
+     * motion made from the host's depth in its place. It knows only the camera, so a moving
+     * object's history is reprojected as if it stood still and **ghosts** until the per-pixel
+     * plane and normal tests reject it; still geometry is exact. A host with velocity always
+     * uses its own, whatever this says. Default false: the cache needs the host's velocity, and
+     * `encodeScreen` throws without it (naming this setting). One compute pass a frame on a
+     * screen without velocity, shared with `cutDetection`'s; no readback. Read when the
+     * technique is made (it decides what the cache asks the host for) and at `prepare`.
+     */
+    motionFromDepth: boolean;
+    /**
+     * Compare only (`rcdepthmotion`, register E14): camera motion from depth even when the host
+     * gives velocity, so the viewer can show on a three scene what a host without velocity
+     * would see (the moving objects' ghosting). Implies `motionFromDepth`. Default false. Read
+     * when the technique is made and at `prepare` (the viewer makes the technique again).
+     */
+    motionFromDepthAlways: boolean;
+    /**
      * `FilterScreenProbes` (gi1.comp:1356-1442; RC4.2): each probe's cells
      * averaged with up to three neighbour probes on each side, across then
      * down, before the SH projection. Capsaicin always runs it (default true);
@@ -410,7 +431,16 @@ export interface RadianceCacheSettings {
 export const SCREEN_HISTORY_SETTINGS: readonly (keyof RadianceCacheSettings)[] = ['probeBlend', 'emptyCellFill', 'backupFillsAsHistory'];
 
 /** Settings read at `prepare` only: changing one makes the technique again (the viewer restarts it; compare-toggles.ts). */
-export const PREPARE_SETTINGS: readonly (keyof RadianceCacheSettings)[] = ['worldCache', 'hashGridCacheSize', 'ssgi', 'neuralCache', 'useTemporalFeedback', 'cutDetection'];
+export const PREPARE_SETTINGS: readonly (keyof RadianceCacheSettings)[] = [
+    'worldCache',
+    'hashGridCacheSize',
+    'ssgi',
+    'neuralCache',
+    'useTemporalFeedback',
+    'cutDetection',
+    'motionFromDepth',
+    'motionFromDepthAlways',
+];
 
 /** Capsaicin's defaults (gi1.h:48-71, and SSGI's, ssgi.h:47-50). */
 export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = Object.freeze({
@@ -436,6 +466,8 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     denoiserHistoryClip: 2,
     denoiserChangeReset: true,
     cutDetection: false,
+    motionFromDepth: false,
+    motionFromDepthAlways: false,
     probeFilter: true,
     probeFilterHistory: false,
     ssgi: false,

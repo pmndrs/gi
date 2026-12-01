@@ -525,6 +525,33 @@ describe('the platform object', () => {
         expect(platform.screenNeeds).toEqual({ screen: true, velocity: true, albedo: true, instance: false, lighting: false });
     });
 
+    it("runs a technique that only prefers a channel on a screen without it, and names the help a technique gives when one it needs is missing", async () => {
+        const gpu = createPlatformGpu();
+        const platform = new GIPlatformImpl(gpu.device);
+        const seen: Array<GPUTexture | undefined> = [];
+        const preferring = new RecordingTechnique('prefers velocity', []);
+        (preferring as { requirements: GITechnique['requirements'] }).requirements = { queries: ['rays'], screen: { velocity: 'preferred' } };
+        (preferring as GITechnique).encodeScreen = (_encoder, frame) => seen.push(frame.screen.velocity);
+        platform.addTechnique(preferring);
+        // The host still hears that velocity is read, so one that can render it keeps doing so.
+        expect(platform.screenNeeds.velocity).toBe('preferred');
+        await platform.prepare();
+
+        const texture = fakeTexture({ size: { width: 4, height: 2 }, format: 'rgba16float', usage: 0 }) as GPUTexture;
+        const screen = { width: 4, height: 2, depth: texture, normal: texture, normalEncoding: 'snorm-float' as const };
+        platform.encodeScreen(gpu.createEncoder(), screen);
+        platform.encodeScreen(gpu.createEncoder(), { ...screen, velocity: texture });
+        expect(seen).toEqual([undefined, texture]);
+
+        const needing = new RecordingTechnique('needs velocity', []);
+        (needing as { requirements: GITechnique['requirements'] }).requirements = { queries: ['rays'], screen: { velocity: true }, missingScreenChannelHelp: 'Turn its fromDepth setting on.' };
+        (needing as GITechnique).encodeScreen = () => undefined;
+        platform.addTechnique(needing);
+        expect(platform.screenNeeds.velocity).toBe(true);
+        await platform.prepare();
+        expect(() => platform.encodeScreen(gpu.createEncoder(), screen)).toThrow(/'needs velocity' reads the screen's velocity, which the host's FrameScreen doesn't have \(see GIPlatform\.screenNeeds\)\. Turn its fromDepth setting on\./);
+    });
+
     it("hands a screen stage the camera, frame and time step of the frame's encode, jitter included (RC2.1, RC2.2)", async () => {
         const gpu = createPlatformGpu();
         const platform = new GIPlatformImpl(gpu.device);

@@ -421,10 +421,14 @@ export class GIPlatformImpl implements GIPlatform {
         if (!this.prepared) throw new GINotReadyError('preparing');
         for (const technique of this.encodeOrder()) {
             if (!technique.encodeScreen) continue;
-            // A technique that asked for a channel would otherwise bind nothing and fail inside WebGPU.
+            // A technique that needs a channel would otherwise bind nothing and fail inside WebGPU.
+            // A channel it only prefers may be missing: the technique checks the screen itself.
             const missing = missingScreenChannels(screenNeedsOf(technique.requirements), screen);
             if (missing.length > 0) {
-                throw new Error(`@pmndrs/gi: technique '${technique.id}' reads the screen's ${missing.join(', ')}, which the host's FrameScreen doesn't have (see GIPlatform.screenNeeds)`);
+                const help = technique.requirements.missingScreenChannelHelp;
+                throw new Error(
+                    `@pmndrs/gi: technique '${technique.id}' reads the screen's ${missing.join(', ')}, which the host's FrameScreen doesn't have (see GIPlatform.screenNeeds)${help ? `. ${help}` : ''}`,
+                );
             }
             technique.encodeScreen(encoder, {
                 frame: this.frame,

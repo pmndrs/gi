@@ -20,10 +20,23 @@ import type { RequiredLimits } from './platform';
 import type { KernelBuilder } from './wgsl';
 
 /**
+ * How much a technique needs one optional screen channel:
+ * - `true`: it reads the channel and can't run without it; `encodeScreen`
+ *   throws when the host's screen lacks it;
+ * - `'preferred'`: it reads the channel when the host's screen has it and
+ *   runs without it otherwise, with something worse in its place (the radiance
+ *   cache's camera motion from depth where there is no velocity). A host that
+ *   can render the channel should, so asking this way never makes a host stop
+ *   drawing it; one that can't leaves it out, and `encodeScreen` doesn't throw;
+ * - `false` (or absent): it doesn't read the channel.
+ */
+export type ScreenChannelNeed = boolean | 'preferred';
+
+/**
  * The screen channels a technique reads beyond depth and normals. Each costs
  * the host an extra render target, so a technique asks only for what it uses.
  */
-export type ScreenChannelRequest = { readonly [Channel in OptionalScreenChannel]?: boolean };
+export type ScreenChannelRequest = { readonly [Channel in OptionalScreenChannel]?: ScreenChannelNeed };
 
 /** What a technique needs from the platform, checked before `prepare`. */
 export interface TechniqueRequirements {
@@ -41,9 +54,16 @@ export interface TechniqueRequirements {
      * Needs {@link FrameScreen} every frame (screen-space techniques): `true`
      * for depth and normals, or the optional channels it reads as well. The
      * host learns the union from `GIPlatform.screenNeeds`, and
-     * `encodeScreen` refuses a screen without a channel a technique asked for.
+     * `encodeScreen` refuses a screen without a channel a technique asked for
+     * with `true` (one asked for with `'preferred'` may be missing).
      */
     readonly screen?: boolean | ScreenChannelRequest;
+    /**
+     * One sentence `encodeScreen`'s error adds when the host's screen lacks a
+     * channel this technique asked for with `true`: what the developer can do
+     * about it, such as a setting that lets the technique run without it.
+     */
+    readonly missingScreenChannelHelp?: string;
     /** Needs another technique as a bounce source or fallback. */
     readonly fallback?: boolean;
     /**
