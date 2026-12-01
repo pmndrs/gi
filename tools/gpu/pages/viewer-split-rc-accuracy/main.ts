@@ -81,7 +81,8 @@
  *
  * Other settings: `VITE_SPLIT_RC_ACCURACY_WARM_FRAMES` (512),
  * `_MEASURE_FRAMES` (64), `_PATHS` (256), `_BOUNCES` (12), `_STRIDE` (4),
- * `_DDGI=0` to leave DDGI out. For hand use under the bench lock.
+ * `_DDGI=0` to leave DDGI out, `_LIGHT_SCALE` (1) a factor on every light and
+ * glowing material (`LIGHT_SCALE`). For hand use under the bench lock.
  */
 
 import { reportGpuTest, summarizeAdapterInfo } from '../../client.ts';
@@ -138,6 +139,16 @@ const STATS_FRAMES = 8;
 /** Pixels between samples, each way: 4 gives 320 × 180 = 57,600 samples. */
 const STRIDE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_STRIDE', 4);
 const WITH_DDGI = textFromEnv('VITE_SPLIT_RC_ACCURACY_DDGI') !== '0';
+/**
+ * A factor on every light's intensity and every glowing material's
+ * (`VITE_SPLIT_RC_ACCURACY_LIGHT_SCALE`, 1 by default), for light far
+ * brighter or dimmer than the scenes' own: how Split RC's 16-bit light
+ * storage (`splitlight=float16`, pmndrs/gi#148) does at its clamp (65,504)
+ * and below its precision floor (about 6e-5). The sky is left as it is. The
+ * reference traces the same scaled scene, so the comparison holds at any
+ * factor.
+ */
+const LIGHT_SCALE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_LIGHT_SCALE', 1);
 /** A material needs this many compared samples for a row of its own: below it the row is mostly the reference's noise. */
 const MIN_MATERIAL_SAMPLES = 100;
 /** Material rows written to the log per view (the data has all of them). */
@@ -422,6 +433,36 @@ async function runDdgi(core: ViewerCore, label: string): Promise<{ platform: GIP
     return { platform, settings: ddgi.describeSettings() };
 }
 
+/**
+ * Multiplies every light's intensity and every material's emissive
+ * intensity in the loaded scene by `factor`, each material once; the GI
+ * platform's copy of the scene follows three's lights and materials. Says
+ * how many of each it changed.
+ */
+function scaleSceneLight(core: ViewerCore, factor: number): { lights: number; glowingMaterials: number } {
+    const scene = core.loaded?.scene;
+    if (!scene) throw new Error('no scene to scale the light of');
+    let lights = 0;
+    const materials = new Set<object>();
+    scene.traverse((object) => {
+        const light = object as { isLight?: boolean; intensity?: number };
+        if (light.isLight && typeof light.intensity === 'number') {
+            light.intensity *= factor;
+            lights++;
+        }
+        const mesh = object as { isMesh?: boolean; material?: unknown };
+        if (!mesh.isMesh) return;
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            const glowing = material as { emissiveIntensity?: number; needsUpdate?: boolean } | undefined;
+            if (!glowing || typeof glowing.emissiveIntensity !== 'number' || materials.has(glowing)) continue;
+            materials.add(glowing);
+            glowing.emissiveIntensity *= factor;
+            glowing.needsUpdate = true;
+        }
+    });
+    return { lights, glowingMaterials: materials.size };
+}
+
 const failures: string[] = [];
 const data: Record<string, unknown> = {
     width: WIDTH,
@@ -470,6 +511,7 @@ try {
     for (const manifest of sceneManifests) {
         core.layout = { left: TECHNIQUE_SPLIT_RC, right: null, giMode: 'on', split: 0.5 };
         await core.loadScene(manifest, () => {});
+        if (LIGHT_SCALE !== 1) data.lightsScaled = { ...(data.lightsScaled as Record<string, unknown>), [manifest.id]: scaleSceneLight(core, LIGHT_SCALE) };
         const bookmarks = pickViews(VIEW_CHOICE, manifest.id, manifest.cameras);
         let reference: SurfaceReference | null = null;
         try {
