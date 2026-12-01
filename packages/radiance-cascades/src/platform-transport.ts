@@ -11,8 +11,7 @@
  * - A hit sends back `emission + albedo / pi × direct`, the direct light of
  *   every light group with its shadow rays (`giDirectIrradiance`): emission
  *   plus the lights' reflected light, no bounce. The solver adds the bounce
- *   itself (`bounce.ts`). A hit whose albedo is zero gets no direct light
- *   worked out at all: it would be multiplied by zero.
+ *   itself (`bounce.ts`).
  * - The result also carries the hit's shading normal, on the ray's side, and
  *   its bounce albedo (`giBounceAlbedo`, capped by the platform's
  *   `bounceAlbedoCap`, which is at most 1), for the second bounce; the cap
@@ -100,16 +99,8 @@ fn splitRcTraceAndShade(stored: SplitRcRay, lane: u32) -> SplitRcResult {
         return SplitRcResult(giSkyRadiance(ray.direction), SPLIT_RC_MISS_DISTANCE, vec3f(0.0), 0u);
     }
     let surface = giSurfaceAtCone(ray, hit, SPLIT_RC_RAY_CONE_SPREAD);
-    var radiance = surface.emission;
-    // A surface that reflects no diffuse light (black, or a metal) sends back only what it emits: its
-    // direct light, the light choice and the shadow rays behind it, would be multiplied by an albedo
-    // of zero, so they are skipped (pmndrs/gi#148). The result is the same number: 0 times a finite
-    // light is 0, and the emission plus 0 is the emission. The second bounce's light is skipped for
-    // such a hit in the same way, by its albedo (wgsl/bounce.ts).
-    if (any(surface.albedo > vec3f(0.0))) {
-        let direct = giDirectIrradiance(surface, SPLIT_RC_ALL_LIGHT_GROUPS, giDirectRandom(lane, splitRcFrame.frame));
-        radiance += surface.albedo * SPLIT_RC_INV_PI * direct;
-    }
+    let direct = giDirectIrradiance(surface, SPLIT_RC_ALL_LIGHT_GROUPS, giDirectRandom(lane, splitRcFrame.frame));
+    let radiance = surface.emission + surface.albedo * SPLIT_RC_INV_PI * direct;
     return SplitRcResult(radiance, hit.t, surface.normal, splitRcPackAlbedo(giBounceAlbedo(surface)));
 }
 `;
