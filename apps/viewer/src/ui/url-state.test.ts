@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_URL_STATE, parseUrlState, serializeUrlState } from './url-state';
 import { capsaicinCompareValues, RADIANCE_CACHE_COMPARE_TOGGLES } from '../../../../packages/cache/src/compare-toggles';
+import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history';
+import { framesAveraged, SPLIT_RC_DECAY_CHOICES, SPLIT_RC_HELD_RAYS_CHOICES } from '../techniques/split-rc-settings';
 
 describe('url state', () => {
     it("keeps each radiance-cache compare toggle (RC4.5) through a link, and doesn't take it for a scene setting", () => {
@@ -20,19 +22,50 @@ describe('url state', () => {
     });
 
     it("keeps Split RC's technique and settings through a link, and doesn't take them for scene settings", () => {
-        const state = parseUrlState('?technique=split-rc&wipe=split-rc,ddgi&splitspacing=0.125&splitprobes=8192&splitreach=8&splitlevels=12&splitstride=2&splitbounce=1&splitchanges=1&splitkept=2');
+        const state = parseUrlState('?technique=split-rc&wipe=split-rc,ddgi&splitspacing=0.125&splitprobes=8192&splitreach=8&splitlevels=12&splitstride=2&splitbounce=1&splitchanges=1&splitkept=2&splitdecay=0.94&splitheld=0');
         expect(state.technique).toBe('split-rc');
         expect(state.wipe).toEqual(['split-rc', 'ddgi']);
-        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, reactToChanges: true, changeKeptRays: 2 });
+        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true });
         expect(state.sceneSettings).toEqual({});
         expect(parseUrlState(`?${serializeUrlState(state)}`)).toEqual(state);
         // The defaults write nothing; values outside the panel's choices fall back to them.
         expect(serializeUrlState({ ...DEFAULT_URL_STATE })).toBe('');
-        expect(parseUrlState('?splitspacing=0.07&splitprobes=-1&splitstride=5&splitbounce=yes&splitchanges=on&splitkept=7').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+        expect(parseUrlState('?splitspacing=0.07&splitprobes=-1&splitstride=5&splitbounce=yes&splitchanges=on&splitkept=7&splitdecay=0.95&splitheld=3').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+        expect(parseUrlState('?splitdecay=1&splitheld=-1').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
         // Reacting to scene changes is on by default, and the link turns it off alone.
         expect(DEFAULT_URL_STATE.splitRc.reactToChanges).toBe(true);
         expect(parseUrlState('?splitchanges=0').splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, reactToChanges: false });
         expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, reactToChanges: false } })).toBe('splitchanges=0');
+        // Skipping a pixel's repeated probe requests is on by default, and the link turns it off alone.
+        expect(DEFAULT_URL_STATE.splitRc.skipRepeatedRequests).toBe(true);
+        expect(parseUrlState('?splitskip=0').splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, skipRepeatedRequests: false });
+        expect(parseUrlState('?splitskip=0').sceneSettings).toEqual({});
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, skipRepeatedRequests: false } })).toBe('splitskip=0');
+    });
+
+    it("keeps Split RC's history settings at the solver's defaults unless the link sets them", () => {
+        // The viewer's defaults are the solver's, so a link without them makes the same solver.
+        expect(DEFAULT_URL_STATE.splitRc.decay).toBe(DEFAULT_SPLIT_RC_HISTORY.decay);
+        expect(DEFAULT_URL_STATE.splitRc.heldRays).toBe(DEFAULT_SPLIT_RC_HISTORY.heldRays);
+        // Every choice survives a round trip, and only the one that differs is written.
+        for (const decay of SPLIT_RC_DECAY_CHOICES) {
+            const state = { ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, decay } };
+            const link = serializeUrlState(state);
+            expect(link).toBe(decay === DEFAULT_SPLIT_RC_HISTORY.decay ? '' : `splitdecay=${decay}`);
+            expect(parseUrlState(`?${link}`).splitRc).toEqual(state.splitRc);
+        }
+        for (const heldRays of SPLIT_RC_HELD_RAYS_CHOICES) {
+            const state = { ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, heldRays } };
+            const link = serializeUrlState(state);
+            expect(link).toBe(heldRays === DEFAULT_SPLIT_RC_HISTORY.heldRays ? '' : `splitheld=${heldRays}`);
+            expect(parseUrlState(`?${link}`).splitRc).toEqual(state.splitRc);
+        }
+        // Neither is taken for a scene setting.
+        expect(parseUrlState('?splitdecay=0.99&splitheld=8').sceneSettings).toEqual({});
+    });
+
+    it('names the frames each Split RC decay averages over', () => {
+        expect(SPLIT_RC_DECAY_CHOICES.map(framesAveraged)).toEqual([10, 17, 33, 67, 100]);
     });
 
     it('reads the documented parameters', () => {

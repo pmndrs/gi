@@ -72,6 +72,14 @@ export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitR
      * technique does where the device allows it (`SplitRcTechnique`).
      */
     fusedTrace?: boolean;
+    /**
+     * Whether a pixel leaves out the probe requests the pixel to its left
+     * makes too, when the probe tables are rebuilt. On by default. The
+     * tables hold the same probes either way; on trades a second read of the
+     * screen a pixel for fewer atomic inserts, and measured faster
+     * (`SplitRcProbeOptions.skipRepeatedRequests` in `probes.ts`).
+     */
+    skipRepeatedRequests?: boolean;
 }
 
 /** What traces a frame's rays: a transport, or for a solver made with `fusedTrace`, a fused trace. */
@@ -203,7 +211,7 @@ export class SplitRadianceCascades {
      * settings need).
      */
     static async create(device: GPUDevice, options: SplitRcOptions = {}): Promise<SplitRadianceCascades> {
-        const { rayStride, decay, heldRays, changeKeptRays, secondBounce = false, fusedTrace = false, ...settings } = options;
+        const { rayStride, decay, heldRays, changeKeptRays, secondBounce = false, fusedTrace = false, skipRepeatedRequests = true, ...settings } = options;
         // A later stage may refuse (most likely a device limit): the earlier stages' buffers must not be left behind.
         const made: { dispose(): void }[] = [];
         const keep = <T extends { dispose(): void }>(stage: T): T => {
@@ -211,7 +219,7 @@ export class SplitRadianceCascades {
             return stage;
         };
         try {
-            const probes = keep(await SplitRcProbes.create(device, definedOnly(settings)));
+            const probes = keep(await SplitRcProbes.create(device, definedOnly(settings), { skipRepeatedRequests }));
             const rays = keep(await SplitRcRays.create(device, probes, { rayStride, placement: fusedTrace ? 'in-lanes' : 'own-buffer' }));
             const deposits = keep(await SplitRcDeposits.create(device, probes, rays, definedOnly({ decay, heldRays, changeKeptRays }), { fusedTrace }));
             const merge = keep(await SplitRcMerge.create(device, probes, deposits));

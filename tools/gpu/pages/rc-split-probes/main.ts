@@ -50,13 +50,27 @@
  *    checked as in section 1, with about 11,000 first-cascade probes, and
  *    slots kept on a second frame.
  *
+ * Sections 1 to 9 run twice: as the store is by default, where a pixel
+ * leaves out the probe requests of the pixel to its left
+ * (`skipRepeatedRequests`, `SplitRcProbeOptions`), and again with it off,
+ * where every pixel inserts as in the paper. Every check above must hold
+ * either way. Then:
+ * 10. **Skipping repeated requests keeps the tables.** Two stores, one with
+ *    the skip and one without, rebuild from the same screens: the room with
+ *    every surface (cell faces and level edges included, keyed by the GPU
+ *    alone), the room from the moved camera, and the dense floor. Every
+ *    cascade's table holds exactly the same keys in both. The CPU model
+ *    (`rowInserts()` in `requests.ts`) gives how many inserts the skip
+ *    leaves out of the room's first screen, as a number, not a check.
+ *
  * Correctness only, nothing timed.
  * `pnpm test:gpu --filter rc-split-probes`
  */
 
 import { decodeKey, EMPTY_KEY, hashKey, levelsOf } from '../../../../packages/radiance-cascades/src/cells.ts';
 import type { Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
-import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
+import { SplitRcProbes, type SplitRcProbeOptions } from '../../../../packages/radiance-cascades/src/probes.ts';
+import { pixelRequests, rowInserts } from '../../../../packages/radiance-cascades/src/requests.ts';
 import type { SplitRcSettings } from '../../../../packages/radiance-cascades/src/settings.ts';
 import { MAX_TABLE_STEPS, NO_SLOT } from '../../../../packages/radiance-cascades/src/wgsl/probes.ts';
 import { assert, runGpuTest } from '../../client.ts';
@@ -298,18 +312,29 @@ fn keep(@builtin(global_invocation_id) id: vec3u) {
 // Sections 1 to 5: a room
 // ---------------------------------------------------------------------------
 
-async function roomChecks(device: GPUDevice) {
-    const store = await SplitRcProbes.create(device, { spacing: 0.125, levelDistance: 1, levels: 5, blendingRadius: 1.25, maxProbes: 4096 });
+/** The room's store settings: five levels of detail within a few metres. */
+const ROOM_SETTINGS: Partial<SplitRcSettings> = { spacing: 0.125, levelDistance: 1, levels: 5, blendingRadius: 1.25, maxProbes: 4096 };
+const ROOM_SCREEN = { width: 96, height: 64 } as const;
+
+/** The room's surfaces, a pixel each, and the two cameras it is seen from. */
+function roomScene() {
+    // Far from the origin, so cell coordinates pass 511 and wrap in the keys.
+    const anchor: Vec3 = [400.3, 0, -212.9];
+    return {
+        surfaces: roomSurfaces(anchor, ROOM_SCREEN.width, ROOM_SCREEN.height),
+        // Cameras as the frame constants' 32-bit floats hold them, like the surfaces.
+        firstCamera: asFloats([anchor[0], 0.9, anchor[2]]),
+        movedCamera: asFloats([anchor[0] + 0.6, 0.9, anchor[2] + 0.35]),
+    };
+}
+
+async function roomChecks(device: GPUDevice, options: SplitRcProbeOptions) {
+    const store = await SplitRcProbes.create(device, ROOM_SETTINGS, options);
     const { settings, layout } = store;
-    const screen = new TestScreen(device, 96, 64);
+    const screen = new TestScreen(device, ROOM_SCREEN.width, ROOM_SCREEN.height);
     const allFound: Expectation = { everyRequestInTable: true, everyKeyAssigned: true };
     try {
-        // Far from the origin, so cell coordinates pass 511 and wrap in the keys.
-        const anchor: Vec3 = [400.3, 0, -212.9];
-        const surfaces = roomSurfaces(anchor, screen.width, screen.height);
-        // Cameras as the frame constants' 32-bit floats hold them, like the surfaces.
-        const firstCamera = asFloats([anchor[0], 0.9, anchor[2]]);
-        const movedCamera = asFloats([anchor[0] + 0.6, 0.9, anchor[2] + 0.35]);
+        const { surfaces, firstCamera, movedCamera } = roomScene();
         const lookUp = await createPixelLookup(device, store);
         const keepSome = await createKeepPass(device, store);
 
@@ -494,9 +519,9 @@ async function roomChecks(device: GPUDevice) {
 // Sections 6 and 7: a pool of 64 probes
 // ---------------------------------------------------------------------------
 
-async function fullPoolChecks(device: GPUDevice) {
+async function fullPoolChecks(device: GPUDevice, options: SplitRcProbeOptions) {
     // A first level wide enough that every cell below is in level 0 alone.
-    const store = await SplitRcProbes.create(device, { spacing: 0.25, levelDistance: 32, levels: 2, maxProbes: 64 });
+    const store = await SplitRcProbes.create(device, { spacing: 0.25, levelDistance: 32, levels: 2, maxProbes: 64 }, options);
     const { settings, layout } = store;
     const screen = new TestScreen(device, 32, 24);
     const capacity = layout.cascades[0].capacity;
@@ -550,7 +575,8 @@ async function fullPoolChecks(device: GPUDevice) {
         const recoveredHeld = checkFrame('7. 40 cells, second frame', store, camera, recovered, fewRequests, { everyRequestInTable: true, everyKeyAssigned: true });
         assert(recoveredHeld[0].size === 40, `7. ${recoveredHeld[0].size} of 40 cells have probes two frames after the flood`);
 
-        // 8. A screen of 65,536 pixels, all in one cell: every thread inserts the same key at once.
+        // 8. A screen of 65,536 pixels, all in one cell: with every pixel inserting, every thread inserts the
+        // same key at once; with skipRepeatedRequests (the default) only each row's first pixel does, 256 threads.
         const wide = new TestScreen(device, 256, 256);
         try {
             const random = seededRandom(11);
@@ -600,19 +626,27 @@ function longestRun(size: number, keys: Iterable<number>): number {
 // Section 9: the default settings
 // ---------------------------------------------------------------------------
 
-async function defaultSizeChecks(device: GPUDevice) {
-    const store = await SplitRcProbes.create(device);
-    const { settings, layout } = store;
-    const screen = new TestScreen(device, 256, 192);
-    try {
-        const camera = asFloats([12.3, 1.6, -4.1]);
-        // A floor under the camera, a pixel every 3 cm: about half the first cascade's spacing, as on a real screen.
-        const surfaces: Pixel[] = [];
-        for (let y = 0; y < screen.height; y++) {
-            for (let x = 0; x < screen.width; x++) {
-                surfaces.push({ position: asFloats([camera[0] + (x - screen.width / 2 + 0.5) * 0.03, 0.004, camera[2] + (y - screen.height / 2 + 0.5) * 0.03]), normal: [0, 1, 0] });
-            }
+const DENSE_FLOOR_SCREEN = { width: 256, height: 192 } as const;
+
+/** A floor under a camera, a pixel every 3 cm: about half the default first cascade's spacing, as on a real screen. */
+function denseFloorScene() {
+    const camera = asFloats([12.3, 1.6, -4.1]);
+    const { width, height } = DENSE_FLOOR_SCREEN;
+    const surfaces: Pixel[] = [];
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            surfaces.push({ position: asFloats([camera[0] + (x - width / 2 + 0.5) * 0.03, 0.004, camera[2] + (y - height / 2 + 0.5) * 0.03]), normal: [0, 1, 0] });
         }
+    }
+    return { camera, surfaces };
+}
+
+async function defaultSizeChecks(device: GPUDevice, options: SplitRcProbeOptions) {
+    const store = await SplitRcProbes.create(device, {}, options);
+    const { settings, layout } = store;
+    const screen = new TestScreen(device, DENSE_FLOOR_SCREEN.width, DENSE_FLOOR_SCREEN.height);
+    try {
+        const { camera, surfaces } = denseFloorScene();
         const pixels = seenFrom(settings, surfaces, camera);
         const requests = pixelProbes(settings, pixels, camera);
         const everything: Expectation = { everyRequestInTable: true, everyKeyAssigned: true };
@@ -638,9 +672,9 @@ async function defaultSizeChecks(device: GPUDevice) {
 }
 
 /** Section 6, second half: every cascade above the first runs out of slots. */
-async function fullUpperCascadeChecks(device: GPUDevice) {
+async function fullUpperCascadeChecks(device: GPUDevice, options: SplitRcProbeOptions) {
     // A first level of detail 63 m wide, so that all 600 cells below are well inside level 0 alone.
-    const store = await SplitRcProbes.create(device, { spacing: 0.25, levelDistance: 63, levels: 2, maxProbes: 1024 });
+    const store = await SplitRcProbes.create(device, { spacing: 0.25, levelDistance: 63, levels: 2, maxProbes: 1024 }, options);
     const { settings, layout } = store;
     const screen = new TestScreen(device, 32, 24);
     try {
@@ -679,9 +713,116 @@ async function fullUpperCascadeChecks(device: GPUDevice) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Section 10: skipping repeated requests keeps the tables
+// ---------------------------------------------------------------------------
+
+/** The keys in each cascade's table, whatever entries they sit at: the order of inserts moves keys between entries. */
+function tableKeys(state: StoreState): Set<number>[] {
+    return state.cascades.map((cascade) => new Set([...cascade.tableKeys].filter((key) => key !== EMPTY_KEY)));
+}
+
+/**
+ * Rebuilds two stores from the same screen, one built with
+ * `skipRepeatedRequests` and one without, and checks that each cascade's
+ * table holds the same keys in both. Returns the keys per cascade.
+ */
+async function compareTables(what: string, device: GPUDevice, stores: { without: SplitRcProbes; withSkip: SplitRcProbes }, screen: TestScreen, pixels: readonly Pixel[], camera: Vec3): Promise<number[]> {
+    const without = await frame(device, stores.without, screen, pixels, camera);
+    const withSkip = await frame(device, stores.withSkip, screen, pixels, camera);
+    const keysWithout = tableKeys(without);
+    const keysWithSkip = tableKeys(withSkip);
+    const wrong = new Mismatches();
+    keysWithout.forEach((keys, cascade) => {
+        const other = keysWithSkip[cascade];
+        const onlyWithout = [...keys].filter((key) => !other.has(key));
+        const onlyWithSkip = [...other].filter((key) => !keys.has(key));
+        wrong.expect(
+            onlyWithout.length === 0 && onlyWithSkip.length === 0,
+            () => `cascade ${cascade}: ${onlyWithout.length} keys only without the skip (${onlyWithout.slice(0, 4)}), ${onlyWithSkip.length} only with it (${onlyWithSkip.slice(0, 4)})`,
+        );
+        // A table that refused inserts may hold different keys for a reason of its own: the comparison would prove nothing.
+        for (const [name, state] of [['without', without], ['with', withSkip]] as const) {
+            wrong.expect(state.cascades[cascade].counters.refused === 0, () => `cascade ${cascade}, ${name} the skip: ${state.cascades[cascade].counters.refused} inserts refused`);
+        }
+    });
+    wrong.assertNone(`10. ${what}`);
+    return keysWithout.map((keys) => keys.size);
+}
+
+/**
+ * The first-cascade inserts of a screen by the CPU model, with and without
+ * the skip: a row of the screen at a time, as the shader compares pixels.
+ * Also checks on the CPU that both insert the keys `pixelProbes()` expects.
+ */
+function modelInserts(settings: SplitRcSettings, pixels: readonly Pixel[], width: number, camera: Vec3) {
+    const requests = pixels.map((pixel) => pixelRequests(settings, pixel, camera));
+    const rows = Array.from({ length: Math.ceil(requests.length / width) }, (_, row) => requests.slice(row * width, (row + 1) * width));
+    const expected = [...pixelProbes(settings, pixels, camera).keys()].sort((a, b) => a - b);
+    const count = (skipRepeatedRequests: boolean) => {
+        const inserted = rows.flatMap((row) => rowInserts(row, skipRepeatedRequests).flat());
+        const keys = [...new Set(inserted)].sort((a, b) => a - b);
+        assert(keys.length === expected.length && keys.every((key, index) => key === expected[index]), `10. the CPU model inserts other keys than pixelProbes() expects (skip ${skipRepeatedRequests ? 'on' : 'off'})`);
+        return inserted.length;
+    };
+    return { without: count(false), withSkip: count(true) };
+}
+
+async function skipKeepsTablesChecks(device: GPUDevice) {
+    const created: SplitRcProbes[] = [];
+    const pair = async (settings: Partial<SplitRcSettings>) => {
+        const without = await SplitRcProbes.create(device, settings, { skipRepeatedRequests: false });
+        created.push(without);
+        const withSkip = await SplitRcProbes.create(device, settings, { skipRepeatedRequests: true });
+        created.push(withSkip);
+        assert(!without.skipRepeatedRequests && withSkip.skipRepeatedRequests, '10. the stores were not made with the skip as asked');
+        return { without, withSkip };
+    };
+    const roomScreen = new TestScreen(device, ROOM_SCREEN.width, ROOM_SCREEN.height);
+    const floorScreen = new TestScreen(device, DENSE_FLOOR_SCREEN.width, DENSE_FLOOR_SCREEN.height);
+    try {
+        const room = await pair(ROOM_SETTINGS);
+        const { surfaces, firstCamera, movedCamera } = roomScene();
+        // Every surface, those on cell faces and level edges too: there the GPU alone says which keys a pixel asks for.
+        const roomKeys = await compareTables('the room, every surface', device, room, roomScreen, surfaces, firstCamera);
+        // A second frame from elsewhere: the tables are rebuilt from the frame's own screen.
+        const movedKeys = await compareTables('the room, the camera moved', device, room, roomScreen, surfaces, movedCamera);
+        const roomInserts = modelInserts(room.without.settings, surfaces, ROOM_SCREEN.width, firstCamera);
+
+        const floor = await pair({});
+        const { camera, surfaces: floorSurfaces } = denseFloorScene();
+        const floorKeys = await compareTables('the dense floor, default settings', device, floor, floorScreen, floorSurfaces, camera);
+        const floorInserts = modelInserts(floor.without.settings, floorSurfaces, DENSE_FLOOR_SCREEN.width, camera);
+        assert(floorInserts.withSkip < floorInserts.without, `10. on the dense floor the skip should leave inserts out: ${JSON.stringify(floorInserts)}`);
+
+        return {
+            keysPerCascade: { room: roomKeys, roomMoved: movedKeys, denseFloor: floorKeys },
+            firstCascadeInsertsByCpuModel: { room: roomInserts, denseFloor: floorInserts },
+        };
+    } finally {
+        roomScreen.destroy();
+        floorScreen.destroy();
+        for (const store of created) store.dispose();
+    }
+}
+
+/** Sections 1 to 9 with the store built one way; a failure names the way. */
+async function storeChecks(device: GPUDevice, options: SplitRcProbeOptions) {
+    const variant = options.skipRepeatedRequests === false ? 'with every pixel inserting' : 'by default (skipRepeatedRequests)';
+    try {
+        const room = await roomChecks(device, options);
+        const fullPool = { ...(await fullPoolChecks(device, options)), upperCascades: await fullUpperCascadeChecks(device, options) };
+        const defaultSize = await defaultSizeChecks(device, options);
+        return { room, fullPool, defaultSize };
+    } catch (error) {
+        throw new Error(`the store ${variant}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+}
+
 await runGpuTest(async ({ device }) => {
-    const room = await roomChecks(device);
-    const fullPool = { ...(await fullPoolChecks(device)), upperCascades: await fullUpperCascadeChecks(device) };
-    const defaultSize = await defaultSizeChecks(device);
-    return { room, fullPool, defaultSize };
+    // The default skips a neighbour's repeated requests; the paper's every pixel inserts is checked beside it.
+    const byDefault = await storeChecks(device, {});
+    const everyPixelInserts = await storeChecks(device, { skipRepeatedRequests: false });
+    const skipKeepsTables = await skipKeepsTablesChecks(device);
+    return { ...byDefault, everyPixelInserts, skipKeepsTables };
 });

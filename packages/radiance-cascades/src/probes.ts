@@ -106,6 +106,29 @@ export interface SplitRcScreen {
     normalEncoding?: 'snorm-float' | 'unorm';
 }
 
+/** How the rebuild passes are compiled. None of it changes what the tables hold. */
+export interface SplitRcProbeOptions {
+    /**
+     * Whether a pixel leaves out the probe requests the pixel to its left
+     * makes too. Off by default.
+     *
+     * Every pixel with a surface puts its probes' keys into the frame's hash
+     * table (the paper's Algorithm 1). Near the camera probes are 6.25 cm
+     * apart at the default spacing, so neighbouring pixels mostly ask for
+     * the same probe, and most
+     * of those inserts find their key already there. An insert of a key that
+     * is in the table changes nothing, so leaving them out leaves the table
+     * as it was: in each row, the first pixel of every run that asks for a
+     * key still inserts it (`keysToInsert()` in `requests.ts`). It costs a
+     * second read of the screen a pixel, the neighbour's surface, to save
+     * those atomic inserts. On by default since it was timed (DECISIONS
+     * 2026-12-01): the probes pass takes 0.27 ms on Sponza where it took
+     * 0.32, and 0.50 on two-room where it took 0.62. False is the paper's
+     * every pixel inserts, kept for comparing.
+     */
+    skipRepeatedRequests?: boolean;
+}
+
 /** What one cascade held in a frame. */
 export interface SplitRcCascadeStats {
     /** Probes alive. */
@@ -174,6 +197,8 @@ export class SplitRcProbes {
     private constructor(
         private readonly device: GPUDevice,
         readonly settings: SplitRcSettings,
+        /** Whether the pixels' requests skip their left neighbour's (`SplitRcProbeOptions.skipRepeatedRequests`). */
+        readonly skipRepeatedRequests: boolean,
         readonly layout: SplitRcLayout,
         readonly buffers: SplitRcProbeBuffers,
         private readonly passConstants: readonly GPUBuffer[],
@@ -195,8 +220,9 @@ export class SplitRcProbes {
      * @throws RangeError for settings the storage can't represent.
      * @throws GILimitError when the settings need more than the device allows.
      */
-    static async create(device: GPUDevice, partialSettings: Partial<SplitRcSettings> = {}): Promise<SplitRcProbes> {
+    static async create(device: GPUDevice, partialSettings: Partial<SplitRcSettings> = {}, options: SplitRcProbeOptions = {}): Promise<SplitRcProbes> {
         const settings = resolveSplitRcSettings(partialSettings);
+        const skipRepeatedRequests = options.skipRepeatedRequests ?? true;
         const layout = splitRcLayout(settings);
         checkLimits(device, layout);
 
@@ -257,7 +283,7 @@ export class SplitRcProbes {
         const shaderHead = splitRcShaderHead(settings, layout, REBUILD_GROUP.probes);
         const module = device.createShaderModule({
             label: 'Split RC probe passes',
-            code: shaderHead + splitRcProbePassesWgsl(layout),
+            code: shaderHead + splitRcProbePassesWgsl(layout, { skipRepeatedRequests }),
         });
         // Only the pixel pass reads the screen, so only its pipeline layout has the screen's group, the last.
         const groupLayouts: GPUBindGroupLayout[] = [];
@@ -287,6 +313,7 @@ export class SplitRcProbes {
         return new SplitRcProbes(
             device,
             settings,
+            skipRepeatedRequests,
             layout,
             buffers,
             passConstants,

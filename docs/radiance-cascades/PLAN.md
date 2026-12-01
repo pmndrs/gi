@@ -32,10 +32,10 @@ In this order (set 2026-11-30, after PRs [132](https://github.com/pmndrs/gi/pull
 2. **A ray budget for real scenes.** Done 2026-11-30: the viewer's default is one ray per 4 × 4 pixels (7 to 18 ms on Sponza and Bistro where one a pixel is 69 to 175; the light the same within 1%, flicker about 1%; DECISIONS). Measured with the new page `viewer-split-rc-budget`.
 3. **The first frame was wrong.** Done 2026-11-30: it was traced before the scene's ray-tracing trees were built, so every ray saw sky. The technique now waits for them; Sponza opens at 0.94 of its settled light where it opened at 6.4 times.
 4. **Bistro's foliage.** Done 2026-11-30, nothing to fix: against a path-traced answer Split RC is within 20% on the foliage, and DDGI is 1.4 to 3 times too bright there. It looks black because foliage is dark and the tone curve stretches the gap.
-5. **Skip a probe request the neighbouring pixel already made.** Small since the measurements of step 2: the whole probes pass is 0.19 ms of 7.2 on Sponza. After step 6. Larger and new from the same measurements: the passes that do not trace (history, merge, shading) take 2 to 3 ms whatever the rays, a third of the frame at the viewer's default.
+5. **Skip a probe request the neighbouring pixel already made.** Done 2026-12-01 (#143, on by default; #142: the shading is 0.1 ms shorter, the merge unchanged). Small since the measurements of step 2: the whole probes pass is 0.19 ms of 7.2 on Sponza. After step 6. Larger and new from the same measurements: the passes that do not trace (history, merge, shading) take 2 to 3 ms whatever the rays, a third of the frame at the viewer's default.
 6. **Moving and added geometry.** Measured 2026-11-30: after a lamp or door step the old light is still 5% of the step 280 to 300 frames later, because the second bounce feeds it back. The response to changes is built behind a setting that is off ("Reacting to scene changes" below): with it on, 12% of a lamp step's old light is left after 100 frames where 36% was. What still limits it is how slowly the second bounce settles. On by default in the technique and the viewer since Dennis's pick (2026-11-30). Open: a moving object (#144).
-7. **Re-measure the three earlier choices.**
-8. **The rest of SRC.5d:** the upscaler in the viewer is done (2026-11-30, #140: Sponza 6.8 ms native, 4.1 at Quality, 3.1 at Performance). Open: the accuracy page (#139), quality in motion (#141).
+7. **Re-measure the three earlier choices.** Done 2026-12-01 (#145): `decay` 0.97 and `heldRays` 2 are kept; rays per block was step 2.
+8. **The rest of SRC.5d:** the upscaler in the viewer is done (2026-11-30, #140: Sponza 6.8 ms native, 4.1 at Quality, 3.1 at Performance). Quality in motion is measured (2026-12-01, #141): a moving camera is within 1% in the mean and 3 to 6% a pixel; a moving light is up to 71% off while it moves and right again within a second or two of stopping. Open: the accuracy page (#139, being built).
 
 ### Tracking
 
@@ -49,13 +49,13 @@ One row for each piece of work. "Mac" means checked on the Apple M5 Pro's GPU. T
 | 2 | Speed: the deposit's retries removed | SRC.5 | Done: 2.0 to 1.05 ms, bounce off (the port: 0.72) | Nothing. |
 | 2 | Speed: probe storage as one buffer, a lane as one record, one kernel that traces, shades and deposits | SRC.5e.1 to SRC.5e.3 | Built, Mac. The gain is about 2% of the solver's frame | Windows run. Whether the fused kernel stays the default. |
 | 2 | Speed: which tree builder | SRC.5e.4 | Done: the stand-alone transport builds on the GPU by default. Ours is 1.31 times the port's time, from 1.49 | Nothing. |
-| 2 | Speed: skip a probe request the neighbouring pixel already made | none yet | Not started | About half the inserts could go. |
+| 2 | Speed: skip a probe request the neighbouring pixel already made | #143 | Built, on by default, Mac: the probes pass 0.32 to 0.27 ms on Sponza | Windows. |
 | 2 | Up to date with main, in its own package (`packages/radiance-cascades`) | SRC.5f | On main ([PR 123](https://github.com/pmndrs/gi/pull/123), merged 2026-11-29), Mac | Timing pages on a quiet machine. Windows run. |
 | 2 | Storage buffers per stage | SRC.5e, SRC.5f | Counted by main's test: every stage binds 8 or fewer, but the fused kernel with the second bounce at 9, which falls back to separate passes on a device that allows 8. Where the history is bound as two ranges (the row below) the fused kernel binds one more, 9 and 10, and falls back the same way | Nothing for desktop. Dennis approved 9 (2026-11-29); the 10 is new with #62 and is never required. |
 | 2 | Other device limits: buffer sizes, memory on phones, packing radiance | none yet | The default settings run on a device with default limits: the 157 MiB history is one buffer bound as two ranges where a device binds less at once (#62, DECISIONS 2026-11-30). The rest is deferred to the low-end device work (Dennis, 2026-11-28) | Memory on phones, packing radiance, smaller pools, when that work starts. |
 | 2 | Upscaler: gallery controls, and what it buys | SRC.5a, SRC.5c | Built and measured, Mac | Quality in motion, and at ratios 1.5 and 3. |
 | 2 | Moving and added geometry | SRC.5g | Measured: 5% of a step's old light is left after 280 to 300 frames with the bounce on (100 with it off). Built, on by default in the technique and the viewer (Dennis, 2026-11-30), Mac: with it on 12% is left after 100 frames where 36% was | A moving object, the time of a frame with events, Windows (#144). |
-| 2 | Re-measure the three earlier "kept" choices | none yet | Not started | Rays per block, plain running average, forgetting unseen directions. |
+| 2 | Re-measure the three earlier "kept" choices | #145 | Done, Mac: one ray per 4 x 4 pixels, `decay` 0.97 and `heldRays` 2 kept (DECISIONS 2026-12-01) | Nothing. |
 | 3 | A better irradiance map | SRC.6a | Studied on the CPU | Two open questions before a GPU build (below). |
 | 3 | Rough reflections by a cone lookup | SRC.6b | Studied on the CPU | A GPU build, and a source for light nearer than the first cascade. |
 | 3 | Another source for the bounce: the radiance cache's hash grid, then the pathtracer's network | SRC.6c, SRC.6d | Not started | After SRC.5d. |
@@ -184,6 +184,32 @@ What they answer (numbers in NOTES and PROGRESS, 2026-11-28): the second bounce 
 - **Reservoirs (ReSTIR)**: lowest priority. The cascades fill directions evenly and are already low in noise; our error on narrow light is the width of a direction, not sampling. Worth a look only for choosing lights at ray hits in a scene with very many lights.
 
 Replacing the cascades themselves with a network is a different technique, not a mix: the network answers what leaves a surface, and the cascades' job is the gather that turns one ray a pixel into smooth light. It would sit beside Split RC on the platform. Two later experiments, outside the active phases (Dennis, 2026-11-28), are written up as issues: a network that answers at the surface with no cascade steps ([#84](https://github.com/pmndrs/gi/issues/84)), and the cascades' steps kept with their contents learned ([#85](https://github.com/pmndrs/gi/issues/85)).
+
+### Another source for the bounce: the design (SRC.6c #151, SRC.6d #152)
+
+Written 2026-12-01 from two read-only surveys of the code. Nothing here is built or measured yet.
+
+**What is being tested.** Today a hit's bounced light is its albedo times last frame's merged light at a second-bounce probe, and those probes are fed by a second trace from last frame's hits: the bounce doubles the rays. With another source the second trace, its probe requests and its probes are not needed. So the question for each source is: is the picture as right as today's, with about half the rays, and what does the source itself cost in time and memory?
+
+**Where it plugs in.** The step that adds the bounce to each ray's result (`addBounceLight` in `wgsl/bounce.ts`), in the path with separate passes. That pass binds two storage buffers plus the source, so there is room. The fused trace-and-deposit kernel is already at 9 storage buffers with today's bounce and would be at 10 with the hash grid, the Mac's maximum, so the experiments run on the separate passes; a source earns a fused form only if it wins.
+
+**A setting, off by default.** `bounceSource: 'cascades' | 'world-cache' | 'network'`, `'cascades'` being today's. With another source the hit-probe requests and hit rays are skipped.
+
+**The hash grid (#151).**
+- Split RC may not import the radiance cache (lint: a technique imports only the platform's contract). The existing hook for one technique reading another's light (`fallback`, a shading module) carries textures and plain values only, and the grid is storage buffers. So the contract gets one new seam: a technique may offer a *surface light lookup*, WGSL plus its bind group entries, answering "the indirect light this surface reflects" at a position and normal, with a weight of 0 for "do not know". It is the shape the cache already uses inside itself (`WorldCacheLookup`), moved to the contract.
+- The cache offers only the indirect half of a cell. Its full lookup includes direct light, which Split RC's hit already has. The indirect half exists only when the cache runs with multibounce, so without it the cache offers nothing and Split RC says so and keeps `'cascades'`.
+- The value is already multiplied by the surface's colour, so Split RC adds it as it is.
+- A miss adds nothing. Cells are filled only where the cache's own rays land; how often Split RC's hits miss is the first number to record.
+- The cache must be attached before Split RC for its cells to be this frame's.
+- Cost to state plainly: the whole radiance cache runs (its rays, 0.5 to 1 GiB) to feed the bounce. This is an experiment on what a world-space store buys, not yet a configuration to ship.
+
+**The network (#152).**
+- `@pathtracer/mlp` runs as its own pass, never as a function inside ours, but the WGSL that reads each question and writes each answer is the caller's, with the caller's bind group. So the questions are read straight from the rays' records and the answers added straight to them: no question or answer buffer. The network's own buffers are the only new ones: 18 of them, about 17 MiB at half precision and 33 MiB at full, at the compact size with a training batch of 16,384. Nearly all of that is training scratch that grows with the batch; the weights are a few kilobytes. (Corrected 2026-12-01: this first said "well under 1 MiB", which counted the weights only.)
+- Loaded as an optional import, as the cache does: the package is in a private repository, so this can never be on by default in a public build.
+- Trained on what Split RC itself shows: for a sample of screen pixels, the surface's position and normal, and the irradiance Split RC shaded there. At a hit the answer is multiplied by the hit's colour, which the ray's result already carries. (Changed 2026-12-01: the first design also fed the pixel's colour, but Split RC does not read the colour channel and asking for it is one more render target.) The hits it is asked about are mostly off screen, so this bets on the network generalising, as the pathtracer's own cache does. Bounces come from the loop over frames, as today.
+- Built after #151, on the same seam at `addBounceLight` and the same "no second trace" path.
+
+**Measured for each, against `'cascades'`:** the reflecting box (exact answer known), the accuracy page (#139), the rays and GPU time a frame, memory, misses, and the lag after a lamp step (`viewer-split-rc-response`).
 
 ## How the work flows
 

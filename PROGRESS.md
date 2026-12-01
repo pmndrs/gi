@@ -56,6 +56,7 @@ Verified:
 - `ddgi-timing` (#15): PASS, NO VERDICT (the page is 8 s and gave no loaded samples). At 1,024 probes a batch: 1.30 µs a probe on cornell-box-point, 1.24 on two-room.
 - `trace-levers` (#169): PASS, INVALID again (80.6% of 780 loaded samples throttled from a 54 C start). Its 170 s of load can't be VALID on this laptop as one run.
 Not verified: Sponza's Performance-preset accuracy line (#110). It was measured against `cycles-untextured-gi.exr` at the HD Sponza camera, and that reference is not on this machine (lost 2026-11-26, not re-rendered). `m4-textured-accuracy --scenes sponza` against the textured reference reads +27.9% mean, FLIP 0.375, which is #10's known excess and a different measure. No CSV rows written; DECISIONS not changed (the 2026-11-06 numbers are Dennis's accepted record).
+
 ## 2026-12-01 · #101: FilterProbeMask on @pmndrs/downsampler · #101 implementer (Opus 5.5)
 Did: worktree `gi-probe-mask`, branch `probe-mask-downsampler` from main 26b47a3a (no PR). Exact pin `@pmndrs/downsampler` 0.1.1 (root, cache, gi; external in vite, allowed in verify-packed). `packages/cache/src/probe-mask-mips.ts`: ordered "first valid" fold, `oddSizes: 'floor'`, one level a dispatch, no tail: one pipeline, async `warmup` in `ScreenIrradiance.create`; recorded by `encodePass` into the timed `FilterProbeMask` pass. CPU twin `probeMaskMipChain` (capsaicin-math.ts). New page `radiance-cache-probe-mask`. Hi-Z half not built (no reader). Docs: DECISIONS, NOTES, register text, plan §3/§4.
 Verified (RTX 3060 Laptop, Chrome headless, bench lock, no cool wait): `radiance-cache-probe-mask` PASS 14.6 s: 0 of 375,773 texels differ from gi's kernel (real masks 160x90 and 171x97, 4 frames each; 13 adversarial masks at 173 grids, sides 1-33 and screen grids); no sync downsampler pipeline; `encodeScreen` 0 submits, 0 maps. `radiance-cache-image` PASS 14.9 s. lint, typecheck, `pnpm test` (152 files, 2,180 pass, 13 skipped, 110 s; `probe-mask-mips.test` checks the twin against the package's oracle on over a million texels), `verify:packed` (PowerShell, `PAGES_BASE=/gi/`) PASS 35 s.
@@ -104,6 +105,47 @@ Verified (RTX 3060, Chrome, bench lock, free each time): lint; typecheck; `pnpm 
 Numbers: `radiance-cache-cut` on r32float: cut read at 91.6% inconsistent, acted on at frame 2; denoised error on / off at frame 3: 0.27 / 0.68, 8: 0.21 / 0.56, 32: 0.083 / 0.126. `three-velocity-oracle` (1280 × 720, 3 to 6.6 px a frame of motion): three's velocity 0 px against the oracle on every object in every segment (bar 0.01 px), no pixel over 0.25 px; motion from depth 0 px on static geometry, off by the whole motion on moving boxes.
 Not verified: the Mac; the other radiance-cache pages (not touched); jitter, deformation and several renders a frame in the audit.
 Next: camera motion from depth as the no-velocity fallback, not built: it needs an optional screen channel in the platform contract and a non-default setting judged by ghosting (DECISIONS 2026-12-01 lists what it takes). The lead or Dennis decides whether to do it now.
+
+
+## 2026-12-01 · #141 to #145 · run on the GPU: timings, motion, the history's two settings · lead (main session, Fable 5.2)
+Did: ran everything the entry below owed, on branch `split-rc-phase-2c`. From the timings: the shading's weight table is kept, the merge's thread change is dropped (merge is main's again), and skipping repeated probe requests is the default (`skipRepeatedRequests`, technique and viewer; `splitskip=0` turns it off). `decay` 0.97 and `heldRays` 2 are kept (DECISIONS).
+Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): typecheck, lint, `pnpm test`; on the final state `rc-split-merge`, `-shade`, `-probes`, `-solver`, `-bounce`, `-technique`, `-deposit`, `-rays`, `viewer-split-rc`, `viewer-split-rc-upscale` pass; `viewer-split-rc-motion` passes in all nine runs; the history script's 36 runs pass.
+Not verified: Windows. The timings were taken while other agents used the machine, so each is main and new alternated on the same page, and a difference under about 10% is not a finding. Each motion and history number is one run.
+Numbers, #142 and #143 (median GPU ms of the pass, main → new, viewer defaults, 1280 x 720):
+| Pass | Sponza | Bistro interior | two-room |
+| --- | --- | --- | --- |
+| Shading, weights as a table | 0.563 → 0.458 | 0.478 → 0.399 | 0.624 → 0.554 |
+| Merge, lookups once a thread of 16 | 0.692 → 0.677 | 0.542 → 0.570 | 0.501 → 0.447 |
+| Merge, the same at 32 | 0.695 → 0.765 | | |
+| Probes, repeated requests skipped | 0.323 → 0.267 | 0.373 → 0.448 (runs 0.34 to 0.55: noise) | 0.623 → 0.504 |
+Settled light and flicker were equal in both arms.
+Numbers, #141 and #144 (`viewer-split-rc-motion`; error of the picture's mean against the settled picture for the same pose, at the sample times):
+| Lamp swept through two-room (10.4 s) | 3.5 s | 5.2 s | 6.9 s | 8.7 s | end |
+| --- | --- | --- | --- | --- | --- |
+| Change response off | +188% | +238% | -14% | -34% | -11% |
+| On, keeping 1 ray (the default) | +71% | +13% | -25% | -1% | 0% |
+| On, keeping none | +35% | +2% | -18% | 0% | 0% |
+| Default, 1 ray per 2 x 2 pixels | +43% | +7% | -19% | 0% | 0% |
+| Default, 1 ray per 8 x 8 pixels | +135% | +68% | -32% | -12% | -1% |
+A door swung shut and open again (closed-door, mean light 0.20 open, about 0.004 shut): just shut it reads 0.030 with the response and 0.057 without; 1.7 s later 0.012 and 0.023; just reopened it is 36% low with and 54% low without. Camera flying down Bistro's street (31.5 s, four samples): the mean within 1% and pixels 3 to 6% off at the default (10.97 ms); at the upscaler's Quality 6 to 11% off against a still floor of 4% (6.29 ms); at 1 ray per 8 x 8, 8 to 15% (4.91 ms). Newly shown pixels with no light: 0.2% at most. A still picture's floor is 0.1 to 0.5%.
+Numbers, #145 (`split-rc-history-remeasure.ts`; flicker is detrended, per pixel; "left" is the share of a lamp step still to go after 100 frames, change response on):
+| decay, heldRays 2 | two-room flicker | two-room left | Sponza flicker | Sponza left |
+| --- | --- | --- | --- | --- |
+| 0.94 | 0.0024 | 6% | 0.018 | 4% |
+| 0.97 | 0.0014 | 12% | 0.010 | 7% |
+| 0.99 | 0.0005 | 17% | 0.004 | 8% |
+`heldRays` 0 / 2 / 8 at 0.97: two-room flicker 0.0014 / 0.0014 / 0.0011, left 11 / 12 / 14%; Sponza flicker 0.011 / 0.010 / 0.008, left 2 / 7 / 8%. At 0.99 two-room's mean reads 2.5% low at the page's last frame: not yet settled. Reports: `bench/results/incoming/split-rc-motion/` and `split-rc-history/` (not in git).
+Next: Dennis picks whether the change response keeps no ray instead of one (the lamp says none; DECISIONS). The door is still far off while it moves: what limits it is the bounce feeding old light back, which is #151's question. #144's cost of a frame with events is not measured.
+
+## 2026-11-30 · #141 to #145 · prepared without the GPU; nothing here has run on one · four implementer agents and a scout, gathered and unit-checked by the lead
+Did: Dennis could not give the GPU, so the next five issues were prepared as far as code, unit tests and pages go, on branch `split-rc-phase-2c` (not pushed, no pull request: it must run on a GPU first).
+- **#142, the passes that do not trace.** A read of the code found two pieces of repeated work, and both are removed without changing what is stored. Merge: each probe's 8 neighbour lookups were done by every one of its 32 to 64 threads; now a thread takes 16 directions and looks up once (threads a probe 2 / 8 / 32 / 64 where they were 32 / 32 / 64 / 64; by arithmetic 1.68 million lookups a frame on Sponza where there were 11.8 million). Shading: the 36 × 32 cosine weights of the irradiance map were recomputed for every probe every frame (37.7 million direction decodes); they are a constant table built with the shader now (`irradianceWeight` in `shading-rule.ts`; up to 2,047 entries, WGSL's limit for one array, so more than 5 polar directions keeps the computed path). The table's weights are rounded from doubles, so they may differ from the GPU-computed ones in the last bits.
+- **#143, skipping repeated probe requests.** A pixel leaves out a request the pixel to its left makes (`skipRepeatedRequests`, off by default; `splitskip=1` in a viewer link). CPU model and tests in `requests.ts`; `rc-split-probes` runs its checks both ways and compares the two tables key for key.
+- **#145, the history's two settings.** `decay` and `heldRays` can be set in the viewer's panel and by link (`splitdecay`, `splitheld`); `tools/reference/split-rc-history-remeasure.ts` runs the 36 measurements (two scenes, three decays, three holds, the budget and the response page) through the bench lock.
+- **#141 and #144's moving object.** New manual page `viewer-split-rc-motion`: plays a scene's motion (a door, a lamp, the camera) at a fixed time step and compares the picture at sample times with the settled picture for the same pose.
+Verified: typecheck, lint, `pnpm test` (2,190) on the gathered branch; the measurement script's dry run prints its 36 commands. **No GPU.** The new WGSL has never been compiled.
+Not verified, and owed before any of this is a pull request (Mac, through the bench lock): `rc-split-merge`, `rc-split-shade`, `rc-split-probes`, `rc-split-solver`, `rc-split-bounce`, `rc-split-technique`, `rc-split-deposit`, `viewer-split-rc`, `viewer-split-rc-upscale`; then the timings, back to back against main: `merge`, `shading` and `probes` pass times with `viewer-split-rc-budget` on two-room and Sponza (main: merge 0.66, shading 0.55, probes 0.19 ms on Sponza), `splitskip=1` against 0, and 32 directions a merge thread against 16; then `viewer-split-rc-motion` (its author lists what it assumes: camera motions posed from the page, the upscaler's irradiance size, pass times read without waiting), and the history script.
+Next: those runs when the GPU is free. Each default that changes is a DECISIONS entry.
 
 ## 2026-11-30 · SRC.5g (#144) · the change response is on by default · lead (main session, Fable 5.2)
 Did: on Dennis's word (he watched two-room's lamp step in the viewer with it on and off), `SplitRcTechnique` defaults to `changeKeptRays: 1` and the viewer's "React to scene changes" to on (`packages/radiance-cascades/src/technique.ts`, `apps/viewer/src/techniques/split-rc-settings.ts`, the help text, the link's tests, SPEC's settings table, DECISIONS). The solver's own default stays without a response. A link turns it off with `splitchanges=0`.

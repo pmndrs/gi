@@ -16,7 +16,7 @@ import {
     SHADED_FORMAT,
     SHADING_GROUP,
     SHADING_GROUP_BINDING,
-    SPLIT_RC_SHADING_PASSES_WGSL,
+    splitRcShadingPassesWgsl,
 } from './wgsl/shading.ts';
 import { GPU_BUFFER_USAGE, GPU_SHADER_STAGE } from './gpu-constants.ts';
 
@@ -93,7 +93,7 @@ export class SplitRcShading {
         const projectGroups = shadeGroups.slice(0, SHADING_GROUP.screen);
         projectGroups[SHADING_GROUP.light] = projectGroupLayout;
 
-        const module = device.createShaderModule({ label: 'Split RC shading passes', code: probes.shaderHead + SPLIT_RC_SHADING_PASSES_WGSL });
+        const module = device.createShaderModule({ label: 'Split RC shading passes', code: probes.shaderHead + splitRcShadingPassesWgsl(probes.settings) });
         const [projectIrradiance, shadePixels] = await Promise.all([
             device.createComputePipelineAsync({
                 label: 'Split RC projectIrradiance',

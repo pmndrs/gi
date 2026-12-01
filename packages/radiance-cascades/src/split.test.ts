@@ -24,7 +24,7 @@ import {
 } from './settings.ts';
 import { splitRcSettingsWgsl, wgslFloat, wgslUintArray } from './wgsl/math.ts';
 import {
-    irradianceMap, octahedralDecode, octahedralEncode, octahedralTexel, shade, texelDirection, texelsAround, type IrradianceTexel, type ShadingProbe,
+    irradianceMap, irradianceWeight, octahedralDecode, octahedralEncode, octahedralTexel, shade, texelDirection, texelsAround, type IrradianceTexel, type ShadingProbe,
 } from './shading-rule.ts';
 import {
     CHANGE_BOX_BYTES, CHANGE_BOX_OFFSET, SPLIT_RC_MAX_CHANGE_BOXES,
@@ -32,6 +32,7 @@ import {
 import { COUNTER, COUNTER_KINDS, countersPerFrame, FRAME_BYTES, FRAME_OFFSET, PROBE_BYTES, PROBE_WORD, PROBE_WORDS, probeStorageLayout, splitRcLayoutWgsl } from './wgsl/probes.ts';
 import { LANE_BYTES, LANE_WORD, RESULT_BYTES, RESULT_FLOAT, SPLIT_RC_RESULT_WGSL } from './transport.ts';
 import { RAY_BYTES, RAY_FLOAT } from './wgsl/rays.ts';
+import { irradianceWeightTable, MAX_IRRADIANCE_WEIGHT_TABLE, splitRcShadingPassesWgsl } from './wgsl/shading.ts';
 
 const settings = resolveSplitRcSettings();
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -854,6 +855,7 @@ describe('Split RC merge (Eq. 6 and 7)', () => {
         expect(merged[0].get(key)![0]).toEqual([3, 3, 3]);
         expect(merged[0].get(key)![1]).toEqual([0, 0, 0]);
     });
+
 });
 
 describe('Split RC shading (section 6)', () => {
@@ -1023,6 +1025,63 @@ describe('Split RC shading (section 6)', () => {
         const finerOnly = shade(settings, surface, up, camera, (_, level) => (level === finer.level ? light(level) : undefined));
         expect(finerOnly.irradiance[0] / Math.PI).toBeCloseTo(2, 9);
         expect(finerOnly.known).toBe(true);
+    });
+
+    /** The weights the shader's table holds, read back from its text. */
+    function weightsInShader(shader: string): { length: number; literals: string[] } | null {
+        const table = /const IRRADIANCE_WEIGHTS = array<f32, (\d+)>\(([^)]*)\);/.exec(shader);
+        return table ? { length: Number(table[1]), literals: table[2].split(', ') } : null;
+    }
+
+    it('gives the shader a table of the weights the irradiance maps use, the CPU rule\'s rounded to 32 bits', () => {
+        // The default settings and one other with a table.
+        for (const directions of [settings.directions, 5]) {
+            const ofSettings = resolveSplitRcSettings({ directions });
+            const theta = polarResolution(ofSettings, 0);
+            const bins = splitRcLayout(ofSettings).cascades[0].bins;
+            const table = weightsInShader(splitRcShadingPassesWgsl(ofSettings));
+            expect(table, `${directions} directions`).not.toBeNull();
+            // One weight for each texel and each first-cascade direction.
+            expect(table!.length).toBe(IRRADIANCE_TEXELS * bins);
+            expect(table!.literals).toHaveLength(IRRADIANCE_TEXELS * bins);
+            for (let bin = 0; bin < bins; bin++) {
+                for (let texel = 0; texel < IRRADIANCE_TEXELS; texel++) {
+                    const literal = Number(table!.literals[bin * IRRADIANCE_TEXELS + texel]);
+                    // Exactly a 32-bit float, so no compiler rounds it, and the one nearest the CPU's weight.
+                    expect(Math.fround(literal)).toBe(literal);
+                    expect(literal).toBe(Math.fround(irradianceWeight(texel, bin, theta)));
+                }
+            }
+        }
+        expect(IRRADIANCE_TEXELS * directionCount(settings, 0)).toBe(1152);
+    });
+
+    it('weights a direction in a texel by the same number the CPU\'s irradiance map does', () => {
+        const theta = polarResolution(settings, 0);
+        const bins = directionCount(settings, 0);
+        for (const bin of [0, 5, bins - 1]) {
+            // One direction with light 1: each texel's sums are that direction's weight.
+            const texels = irradianceMap(Array.from({ length: bins }, (_, other) => (other === bin ? [1, 1, 1] : null)), theta);
+            texels.forEach((texel, index) => {
+                expect(texel.weight).toBe(irradianceWeight(index, bin, theta));
+                expect(texel.light).toEqual([texel.weight, texel.weight, texel.weight]);
+            });
+        }
+    });
+
+    it('works the weights out in the shader where a table would be too large for WGSL', () => {
+        for (let directions = 1; directions <= 16; directions++) {
+            const ofSettings = resolveSplitRcSettings({ directions });
+            const weights = IRRADIANCE_TEXELS * directionCount(ofSettings, 0);
+            const shader = splitRcShadingPassesWgsl(ofSettings);
+            const fits = weights <= MAX_IRRADIANCE_WEIGHT_TABLE;
+            expect(irradianceWeightTable(ofSettings)?.length ?? null, `${directions} directions`).toBe(fits ? weights : null);
+            expect(weightsInShader(shader) !== null, `${directions} directions`).toBe(fits);
+            expect(shader.includes('splitRcBinDirection(bin, weights.theta)'), `${directions} directions`).toBe(!fits);
+        }
+        // The largest that fits: 5 directions along the polar axis, 50 in all.
+        expect(irradianceWeightTable(resolveSplitRcSettings({ directions: 5 }))).toHaveLength(1800);
+        expect(irradianceWeightTable(resolveSplitRcSettings({ directions: 6 }))).toBeNull();
     });
 });
 

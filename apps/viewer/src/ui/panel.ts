@@ -13,7 +13,10 @@ import { TECHNIQUE_LABELS, type GiTechniqueId, type TechniqueId, type UpscaleQua
 import type { DDGIPresetName } from '../../../../packages/ddgi/src/presets';
 import {
     formatMetres,
+    framesAveraged,
     SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES,
+    SPLIT_RC_DECAY_CHOICES,
+    SPLIT_RC_HELD_RAYS_CHOICES,
     SPLIT_RC_LEVEL_CHOICES,
     SPLIT_RC_LEVEL_DISTANCE_CHOICES,
     SPLIT_RC_PROBE_CHOICES,
@@ -200,6 +203,17 @@ function rayStrideLabel(stride: number): string {
     return stride === 1 ? '1 (one ray a pixel, the paper)' : `${stride * stride} (one ray per ${stride} × ${stride} pixels)`;
 }
 
+/** Split RC's history decay, as the frames it roughly averages over: a count reads more plainly than the factor. */
+function decayLabel(decay: number): string {
+    return `about ${framesAveraged(decay)} frames (${decay})`;
+}
+
+/** Split RC's held rays: a direction with this many rays or fewer is not faded. */
+function heldRaysLabel(heldRays: number): string {
+    if (heldRays === 0) return 'off (every direction fades)';
+    return heldRays === 1 ? 'with 1 ray or fewer' : `with ${heldRays} rays or fewer`;
+}
+
 /** The budget slider's step, in milliseconds. */
 const BUDGET_STEP_MS = 0.25;
 
@@ -272,6 +286,10 @@ export class Panel {
     private readonly splitRcBounce = h('input', { type: 'checkbox' });
     private readonly splitRcChanges = h('input', { type: 'checkbox' });
     private readonly splitRcKept = h('select');
+    private readonly splitRcDecay = h('select');
+    private readonly splitRcHeld = h('select');
+    /** Split RC's `skipRepeatedRequests`: set by a link alone, with no control, and kept when a control changes. */
+    private splitRcSkipRepeatedRequests = false;
     private readonly vxgiBounces = h('select');
     private readonly status = h('div', { className: 'status' });
     /** The file picker behind "Load probes from a file" (hidden; the button opens it). */
@@ -322,6 +340,8 @@ export class Panel {
         for (const levels of SPLIT_RC_LEVEL_CHOICES) this.splitRcLevels.append(h('option', { value: levels, text: `${levels}` }));
         for (const stride of SPLIT_RC_RAY_STRIDE_CHOICES) this.splitRcStride.append(h('option', { value: stride, text: rayStrideLabel(stride) }));
         for (const kept of SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES) this.splitRcKept.append(h('option', { value: kept, text: kept === 0 ? 'none (forget)' : `${kept}` }));
+        for (const decay of SPLIT_RC_DECAY_CHOICES) this.splitRcDecay.append(h('option', { value: decay, text: decayLabel(decay) }));
+        for (const held of SPLIT_RC_HELD_RAYS_CHOICES) this.splitRcHeld.append(h('option', { value: held, text: heldRaysLabel(held) }));
         for (const [name, label] of Object.entries(PRESET_LABELS)) this.preset.append(h('option', { value: name, text: label }));
         for (const [choice, label] of Object.entries(PROBE_COLOR_LABELS)) this.probeColor.append(h('option', { value: choice, text: label }));
         for (const [choice, label] of Object.entries(ATLAS_LABELS)) this.atlas.append(h('option', { value: choice, text: label }));
@@ -481,6 +501,8 @@ export class Panel {
         withHelp(this.splitRcLevels, 'splitRcLevels');
         withHelp(this.splitRcStride, 'splitRcStride');
         withHelp(this.splitRcKept, 'splitRcKept');
+        withHelp(this.splitRcDecay, 'splitRcDecay');
+        withHelp(this.splitRcHeld, 'splitRcHeld');
         this.splitRcSettings.append(
             withHelp(h('p', { className: 'muted small', text: 'Each change starts Split RC over.' }), 'splitRcRestart'),
             withHelp(h('div', { className: 'label', text: 'Probe spacing near the camera' }), 'splitRcSpacing'),
@@ -494,6 +516,10 @@ export class Panel {
             withHelp(h('div', { className: 'label', text: 'Pixels per ray' }), 'splitRcStride'),
             this.splitRcStride,
             withHelp(h('label', { className: 'inline' }, this.splitRcBounce, ' Second bounce'), 'splitRcBounce'),
+            withHelp(h('div', { className: 'label', text: 'How long light is remembered' }), 'splitRcDecay'),
+            this.splitRcDecay,
+            withHelp(h('div', { className: 'label', text: 'Keep rarely seen directions' }), 'splitRcHeld'),
+            this.splitRcHeld,
             withHelp(h('label', { className: 'inline' }, this.splitRcChanges, ' React to scene changes'), 'splitRcChanges'),
             withHelp(h('div', { className: 'label', text: 'Rays of history kept after a change' }), 'splitRcKept'),
             this.splitRcKept,
@@ -644,9 +670,12 @@ export class Panel {
                 secondBounce: this.splitRcBounce.checked,
                 reactToChanges: this.splitRcChanges.checked,
                 changeKeptRays: Number(this.splitRcKept.value),
+                decay: Number(this.splitRcDecay.value),
+                heldRays: Number(this.splitRcHeld.value),
+                skipRepeatedRequests: this.splitRcSkipRepeatedRequests,
             });
         };
-        for (const control of [this.splitRcSpacing, this.splitRcProbes, this.splitRcReach, this.splitRcLevels, this.splitRcStride, this.splitRcBounce, this.splitRcChanges, this.splitRcKept]) {
+        for (const control of [this.splitRcSpacing, this.splitRcProbes, this.splitRcReach, this.splitRcLevels, this.splitRcStride, this.splitRcBounce, this.splitRcChanges, this.splitRcKept, this.splitRcDecay, this.splitRcHeld]) {
             control.addEventListener('change', splitRcChanged);
         }
         const wipeChanged = () =>
@@ -772,6 +801,9 @@ export class Panel {
         this.splitRcBounce.checked = state.splitRc.secondBounce;
         this.splitRcChanges.checked = state.splitRc.reactToChanges;
         this.splitRcKept.value = String(state.splitRc.changeKeptRays);
+        this.splitRcDecay.value = String(state.splitRc.decay);
+        this.splitRcHeld.value = String(state.splitRc.heldRays);
+        this.splitRcSkipRepeatedRequests = state.splitRc.skipRepeatedRequests;
         // The rays kept mean something only while Split RC reacts to changes.
         this.splitRcKept.disabled = !state.splitRc.reactToChanges;
         this.wipeToggle.checked = state.wipe !== null;
