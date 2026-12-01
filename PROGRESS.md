@@ -22,6 +22,16 @@ Rules:
 
 ---
 
+## 2026-12-01 · Step E's trace levers timed VALID on the RTX, as short runs (#169, #99) · implementer (Fable 5.2)
+Did: `tools/reference/trace-levers-split.ts` runs `trace-levers` as 14 short runs (one scene, one comparison, one ray mode), each through the bench lock with a cool wait to 51 C and its own clock file, a non-VALID run retried once, `--append` writing the VALID runs' rows. The page takes `VITE_TRACE_LEVERS_MODES` (`closest`, `any`; default both, so its default job is unchanged); `runLeversPage` has a `modes` argument.
+Why: the page's default job loads the GPU for 170 s and throttled in 60-80% of its samples on every try. One scene and one comparison a run (about 20 s) was VALID in 4 of 8; one ray mode a run (about 10 s) in 14 of 14, two of them on the retry.
+Verified (RTX 3060 Laptop, Chrome 157 headless, every run VALID: 50 C start, 0% throttled). On over off, median of 8 rounds, surface / air rays, closest then any hit:
+- **Merged statics:** Sponza 1.45 / 1.30 closest, 1.36 / 1.23 any; Bistro interior 1.32 / 1.09 closest, 1.27 / 1.53 any. The hot runs' story holds (#168 read 1.49 and 1.28 for surface rays).
+- **Quantized nodes:** half the node bytes; closest hits 3-9% slower (Sponza 0.97 / 0.91, Bistro interior 0.94 / 0.93), any hit 3-5% faster.
+- **Ray masks** and **the walk's finish:** within 1% of off everywhere.
+Rows: `bench/results/trace-levers.csv` (196 new, `timing_valid` 1). Lint, typecheck, `pnpm test` (151 files) pass.
+Not verified: the Mac and Intel. `verify:packed` and `examples:build` not run (tools and a bench page only). DECISIONS not changed.
+
 ## 2026-12-01 · Short Windows timing runs (#110, #169, #15) · implementer (Fable 5.2)
 Did: no code. Six short runs on main (26b47a3a) under the bench lock with its cool wait (`--cool-below 55`, the retry 51), RTX 3060 Laptop, Chrome 157 headless. The whole queue took 14 minutes, 9 of them cool waits.
 Verified:
