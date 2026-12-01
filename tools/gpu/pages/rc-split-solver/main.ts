@@ -1,12 +1,18 @@
 /**
  * SRC.4 step 1.7: the whole Split RC solver with the real ray tracer
- * (`packages/radiance-cascades/src/solver.ts` and
- * `../transport.ts`), on scenes whose irradiance is known exactly.
+ * (`packages/radiance-cascades/src/solver.ts`), on scenes whose irradiance
+ * is known exactly.
  *
  * The earlier `rc-split-*` pages check each stage against its CPU version
  * with a stand-in for the tracer. This page has no CPU version: it builds
  * real triangles, lets the tracer find the hits, and compares the shaded
  * pixels with the answer worked out by hand.
+ *
+ * The tracer is the GI platform's, through a `SplitRcTechnique` on a
+ * platform of the page's own (`rc-split-shared/platform.ts`), in whichever
+ * of its two paths the device allows; the page writes the screen and runs
+ * the solver's frames itself. Until pmndrs/gi#129 it traced with the
+ * stand-alone transport, which is gone.
  *
  * 1. **A closed box that glows the same everywhere.** Whatever a ray hits,
  *    and in whichever cascade's interval, it brings the same light, so every
@@ -26,23 +32,26 @@
  * `pnpm test:gpu --filter rc-split-solver`
  */
 
+import type { InstanceHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
+import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
 import { cascadeOfDistance } from '../../../../packages/radiance-cascades/src/cells.ts';
 import type { Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
-import { SplitRadianceCascades, type SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
+import type { SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/radiance-cascades/src/transport.ts';
 import { NO_RAY } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
-import { createRcTransport, type RcRGB, type RcTransport } from '../../../../packages/radiance-cascades/src/standalone/transport.ts';
 import { assert, runGpuTest } from '../../client.ts';
+import { IDENTITY, PlatformSolver, rectangle, soupMesh } from '../rc-split-shared/platform.ts';
 import { asFloats, type Pixel } from '../rc-split-shared/probes.ts';
 import { ShadedScreen } from '../rc-split-shared/shaded.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
 
-const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+/** A colour as the platform takes it: linear RGB. */
+type RGB = [number, number, number];
 
-/** Two triangles for a rectangle given by a corner and its two edges. */
-function rectangle(corner: Vec3, edgeA: Vec3, edgeB: Vec3): number[] {
-    const at = (a: number, b: number) => [corner[0] + edgeA[0] * a + edgeB[0] * b, corner[1] + edgeA[1] * a + edgeB[1] * b, corner[2] + edgeA[2] * a + edgeB[2] * b];
-    return [...at(0, 0), ...at(1, 0), ...at(1, 1), ...at(0, 0), ...at(1, 1), ...at(0, 1)];
+/** One instance of a triangle soup with a material of its own; double-sided, as the scenes' answers assume. */
+function addSurface(scene: SceneApi, positions: number[], material: { albedo: RGB; emissive?: RGB }, label: string): InstanceHandle {
+    const handle = scene.createMaterial({ albedo: material.albedo, emissive: material.emissive ?? [0, 0, 0], emissiveIntensity: 1, doubleSided: true, label });
+    return scene.createInstance({ mesh: soupMesh(scene, positions, label), materials: [handle], transform: IDENTITY, label });
 }
 
 /** Frames of rays before the answers are checked, so every direction of every cascade has light. */
@@ -82,11 +91,11 @@ function floorPixels(side: number, pitch: number, centre: Vec3): Pixel[] {
     return pixels;
 }
 
-async function runFrames(device: GPUDevice, solver: SplitRadianceCascades, transport: RcTransport, screen: ShadedScreen, pixels: readonly Pixel[], camera: Vec3, frames: number): Promise<Float32Array> {
+async function runFrames(device: GPUDevice, rig: PlatformSolver, screen: ShadedScreen, pixels: readonly Pixel[], camera: Vec3, frames: number): Promise<Float32Array> {
     screen.inputs.write(pixels);
     for (let frame = 0; frame < frames; frame++) {
         const encoder = device.createCommandEncoder();
-        solver.encode(encoder, { screen: screen.inputs.screen, camera, transport, shaded: screen.view });
+        rig.encode(encoder, { screen: screen.inputs.screen, camera, shaded: screen.view });
         device.queue.submit([encoder.finish()]);
     }
     return screen.read();
@@ -119,13 +128,13 @@ const SETTINGS: SplitRcOptions = { spacing: 0.0625, levelDistance: 4, levels: 4,
 // ---------------------------------------------------------------------------
 
 async function furnaceChecks(device: GPUDevice) {
-    const glow: RcRGB = [0.4, 0.2, 0.1];
+    const glow: RGB = [0.4, 0.2, 0.1];
     const low: Vec3 = [-1.5, 0, -1.5];
     // Three boxes 3 m wide, of different heights, so that hits land in every cascade. The first
     // cascade's interval ends 0.1 m from a ray's start, the next two at 0.4 m and 1.6 m. Under a
     // ceiling 5 cm up most hits are in the first; under one 25 cm up, in the second; in a room
     // 2 m high, in the third and the last.
-    const results: Record<string, { largestError: number; hitsPerCascade: number[]; probes: number[] }> = {};
+    const results: Record<string, { tracePath: string; largestError: number; hitsPerCascade: number[]; probes: number[] }> = {};
     for (const [height, expectedCascades] of [[0.05, [0]], [0.25, [1]], [2, [2, 3]]] as const) {
         const size: Vec3 = [3, height, 3];
         const positions = [
@@ -136,18 +145,17 @@ async function furnaceChecks(device: GPUDevice) {
             ...rectangle(low, [0, 0, size[2]], [0, size[1], 0]),
             ...rectangle([low[0] + size[0], 0, low[2]], [0, 0, size[2]], [0, size[1], 0]),
         ];
-        const transport = await createRcTransport(device, {
-            meshes: [{ positions: Float32Array.from(positions) }],
-            instances: [{ meshIndex: 0, instanceIndex: 0, objectToWorld: identity }],
-            materials: [{ albedo: [0, 0, 0], emission: glow, side: 'double' }],
-            lights: [],
+        // A closed box under a black sky: no ray leaves it.
+        const rig = await PlatformSolver.create(device, SETTINGS, (scene) => {
+            addSurface(scene, positions, { albedo: [0, 0, 0], emissive: glow }, `box ${height} m`);
+            scene.setEnvironment({ type: 'color', color: [0, 0, 0], intensity: 1 });
         });
-        const solver = await SplitRadianceCascades.create(device, SETTINGS);
+        const solver = rig.solver;
         const screen = new ShadedScreen(device, 48, 48);
         try {
             const what = `a glowing box ${height} m high`;
             const pixels = floorPixels(48, 0.0156, [0.03, 0, 0.02]);
-            const shaded = await runFrames(device, solver, transport, screen, pixels, asFloats([0.03, 0.4, 0.02]), FRAMES);
+            const shaded = await runFrames(device, rig, screen, pixels, asFloats([0.03, 0.4, 0.02]), FRAMES);
             const result = errors(what, shaded, pixels, () => glow, Math.max(...glow));
             assert(result.largest < FLAT_TOLERANCE, `${what}: a pixel is ${(result.largest * 100).toFixed(2)}% off the box's light`);
 
@@ -168,11 +176,10 @@ async function furnaceChecks(device: GPUDevice) {
             }
             const stats = await solver.readStats();
             assert(stats.cascades.every(({ probes }) => probes > 0), `every cascade should have probes: ${stats.cascades.map(({ probes }) => probes)}`);
-            results[`${height} m high`] = { largestError: result.largest, hitsPerCascade, probes: stats.cascades.map(({ probes }) => probes) };
+            results[`${height} m high`] = { tracePath: rig.tracePath, largestError: result.largest, hitsPerCascade, probes: stats.cascades.map(({ probes }) => probes) };
         } finally {
             screen.destroy();
-            solver.dispose();
-            transport.dispose();
+            rig.dispose();
         }
     }
     return results;
@@ -183,27 +190,20 @@ async function furnaceChecks(device: GPUDevice) {
 // ---------------------------------------------------------------------------
 
 async function skyChecks(device: GPUDevice) {
-    const sky: RcRGB = [0.1, 0.3, 0.6];
-    const ceiling: RcRGB = [0.9, 0.5, 0.2];
+    const sky: RGB = [0.1, 0.3, 0.6];
+    const ceiling: RGB = [0.9, 0.5, 0.2];
     const height = 1;
     // The floor, and a ceiling 400 m long and wide that starts at x = 0 and covers x > 0. The
     // ceiling is its own mesh, so the open sky needs only its instance moved away.
     const floor = rectangle([-200, 0, -200], [400, 0, 0], [0, 0, 400]);
     const cover = rectangle([0, height, -200], [400, 0, 0], [0, 0, 400]);
-    const transport = await createRcTransport(device, {
-        meshes: [{ positions: Float32Array.from(floor) }, { positions: Float32Array.from(cover) }],
-        instances: [
-            { meshIndex: 0, instanceIndex: 0, objectToWorld: identity },
-            { meshIndex: 1, instanceIndex: 1, objectToWorld: identity, material: 1 },
-        ],
-        materials: [
-            { albedo: [0.5, 0.5, 0.5], emission: [0, 0, 0], side: 'double' },
-            { albedo: [0, 0, 0], emission: ceiling, side: 'double' },
-        ],
-        lights: [],
-        sky,
+    let ceilingInstance: InstanceHandle | null = null;
+    const rig = await PlatformSolver.create(device, { ...SETTINGS, maxProbes: 4096 }, (scene) => {
+        addSurface(scene, floor, { albedo: [0.5, 0.5, 0.5] }, 'floor');
+        ceilingInstance = addSurface(scene, cover, { albedo: [0, 0, 0], emissive: ceiling }, 'ceiling');
+        scene.setEnvironment({ type: 'color', color: sky, intensity: 1 });
     });
-    const solver = await SplitRadianceCascades.create(device, { ...SETTINGS, maxProbes: 4096 });
+    const solver = rig.solver;
     const screen = new ShadedScreen(device, 48, 48);
     try {
         // A patch of floor 3 m wide across the ceiling's edge, a pixel a first-cascade cell. It is
@@ -213,7 +213,7 @@ async function skyChecks(device: GPUDevice) {
         const pixels = floorPixels(48, 0.0625, [0.03, 0, 0.02]);
         const camera = asFloats([0.03, 0.4, 0.02]);
 
-        const covered = await runFrames(device, solver, transport, screen, pixels, camera, CEILING_FRAMES);
+        const covered = await runFrames(device, rig, screen, pixels, camera, CEILING_FRAMES);
         const shareOfCeiling = (x: number) => (1 - -x / Math.hypot(x, height)) / 2;
         const halfCovered = errors(
             'a half-covered sky',
@@ -235,14 +235,16 @@ async function skyChecks(device: GPUDevice) {
         assert(farRight - farLeft > 0.5, `the ceiling's light should grow across the patch: ${farLeft} at one side, ${farRight} at the other`);
 
         // The ceiling moved 1 km away: an open sky. The probes are reset, as they hold the ceiling's light.
-        const away = [...identity];
+        const away = [...IDENTITY];
         away[12] = 1000;
-        transport.setTransform(1, away);
+        assert(ceilingInstance, 'the scene should have a ceiling');
+        rig.scene.setTransform(ceilingInstance, away);
+        await rig.settle();
         solver.reset();
         // After one frame most directions still lack light, so pixels are darker than the sky. But
         // what light there is must be this frame's: the sky's colour, with none of the ceiling's
         // orange left over from before the reset in a probe's slot.
-        const first = await runFrames(device, solver, transport, screen, pixels, camera, 1);
+        const first = await runFrames(device, rig, screen, pixels, camera, 1);
         let lit = 0;
         for (let pixel = 0; pixel < pixels.length; pixel++) {
             if (first[pixel * 4 + 3] === 0) continue;
@@ -254,17 +256,17 @@ async function skyChecks(device: GPUDevice) {
             }
         }
         assert(lit > pixels.length / 2, `the first frame after a reset lit only ${lit} pixels`);
-        const open = await runFrames(device, solver, transport, screen, pixels, camera, CEILING_FRAMES - 1);
+        const open = await runFrames(device, rig, screen, pixels, camera, CEILING_FRAMES - 1);
         const openSky = errors('an open sky', open, pixels, () => sky, Math.max(...sky));
         assert(openSky.largest < FLAT_TOLERANCE, `an open sky: a pixel is ${(openSky.largest * 100).toFixed(2)}% off the sky`);
         return {
+            tracePath: rig.tracePath,
             halfCovered: { ...halfCovered, shareOfCeilingAtTheSides: [shareOfCeiling(-1.44), shareOfCeiling(1.5)], redAtTheSides: [farLeft, farRight], frames: CEILING_FRAMES },
             openSky,
         };
     } finally {
         screen.destroy();
-        solver.dispose();
-        transport.dispose();
+        rig.dispose();
     }
 }
 
@@ -273,15 +275,12 @@ async function skyChecks(device: GPUDevice) {
 // ---------------------------------------------------------------------------
 
 async function lifeChecks(device: GPUDevice) {
-    const sky: RcRGB = [0.25, 0.5, 0.125];
-    const transport = await createRcTransport(device, {
-        meshes: [{ positions: Float32Array.from(rectangle([-50, 0, -50], [100, 0, 0], [0, 0, 100])) }],
-        instances: [{ meshIndex: 0, instanceIndex: 0, objectToWorld: identity }],
-        materials: [{ albedo: [0.5, 0.5, 0.5], emission: [0, 0, 0], side: 'double' }],
-        lights: [],
-        sky,
+    const sky: RGB = [0.25, 0.5, 0.125];
+    const rig = await PlatformSolver.create(device, { ...SETTINGS, rayStride: 2, decay: 0.94 }, (scene) => {
+        addSurface(scene, rectangle([-50, 0, -50], [100, 0, 0], [0, 0, 100]), { albedo: [0.5, 0.5, 0.5] }, 'floor');
+        scene.setEnvironment({ type: 'color', color: sky, intensity: 1 });
     });
-    const solver = await SplitRadianceCascades.create(device, { ...SETTINGS, rayStride: 2, decay: 0.94 });
+    const solver = rig.solver;
     try {
         assert(solver.history.decay === 0.94 && solver.history.heldRays === 2, `the history settings are ${JSON.stringify(solver.history)}`);
         assert(solver.settings.spacing === SETTINGS.spacing && solver.settings.cascades === 4, `the settings are ${JSON.stringify(solver.settings)}`);
@@ -293,13 +292,14 @@ async function lifeChecks(device: GPUDevice) {
             const screen = new ShadedScreen(device, side, side);
             try {
                 const pixels = floorPixels(side, 0.75 / side, [0.03, 0, 0.02]);
-                const shaded = await runFrames(device, solver, transport, screen, pixels, camera, FRAMES);
+                const shaded = await runFrames(device, rig, screen, pixels, camera, FRAMES);
                 const result = errors(`a ${side} x ${side} screen`, shaded, pixels, () => sky, Math.max(...sky));
                 assert(result.largest < FLAT_TOLERANCE, `a ${side} x ${side} screen: a pixel is ${(result.largest * 100).toFixed(2)}% off the sky`);
                 const lanes = Math.ceil(side / 2) ** 2;
                 const { rays, total, ...parts } = solver.memory;
                 assert(solver.rays.grid?.stride === 2 && solver.rays.grid.lanes === lanes, `${side} x ${side}: the ray grid is ${JSON.stringify(solver.rays.grid)}, expected ${lanes} lanes`);
                 // 32 bytes a ray, and its lane's record: 4 for its pixel and 32 for its result; then 12 bytes of ray counts a probe slot, the run cursor and the grid constants.
+                // The same on either path: the fused kernel's lanes hold their ray in the record (68 bytes) where the separate passes keep it in a buffer of its own.
                 const expectedRays = lanes * (32 + 4 + RESULT_BYTES) + solver.probes.layout.slots * 12 + 4 + 16;
                 assert(rays === expectedRays, `${side} x ${side}: the rays hold ${rays} bytes for ${lanes} lanes, expected ${expectedRays}`);
                 assert(total === rays + Object.values(parts).reduce((sum, bytes) => sum + bytes, 0), 'the memory total is not the sum of its parts');
@@ -311,16 +311,19 @@ async function lifeChecks(device: GPUDevice) {
         const framesBefore = solver.frame;
         solver.reset();
         assert(framesBefore === 3 * FRAMES && solver.frame === 0, `the solver counted ${framesBefore} frames, and ${solver.frame} after a reset`);
-        return { megabytes: memory.map((bytes) => bytes / 2 ** 20), memory: solver.memory };
+        return { tracePath: rig.tracePath, megabytes: memory.map((bytes) => bytes / 2 ** 20), memory: solver.memory };
     } finally {
-        solver.dispose();
-        transport.dispose();
+        rig.dispose();
     }
 }
 
-await runGpuTest(async ({ device }) => {
-    const furnace = await furnaceChecks(device);
-    const sky = await skyChecks(device);
-    const life = await lifeChecks(device);
-    return { furnace, sky, life, frames: FRAMES, tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE } };
-});
+await runGpuTest(
+    async ({ device }) => {
+        const furnace = await furnaceChecks(device);
+        const sky = await skyChecks(device);
+        const life = await lifeChecks(device);
+        return { furnace, sky, life, frames: FRAMES, tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE } };
+    },
+    // Subgroups when the adapter has them, so the platform builds its trees on the GPU as a host's does.
+    { optionalFeatures: ['subgroups' as GPUFeatureName] },
+);

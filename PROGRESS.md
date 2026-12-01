@@ -22,6 +22,23 @@ Rules:
 
 ---
 
+## 2026-12-01 · #129 · main merged in, pages re-run · lead (main session, Fable 5.2)
+
+Did: merged `split-rc-phase-2c` (with main to PR 173) into `split-rc-129-platform-only`. Lint, typecheck and the unit tests pass.
+
+Verified: the nine `rc-split-*` pages on the Apple M5 Pro (Metal, Chrome headless). Eight pass. `rc-split-technique` failed once in four runs: "a half-covered sky at 64 x 64 after a resize: a pixel is 8.5% of the ceiling's light off", against a limit of 8%. It passed the three runs after.
+
+Not verified: Windows.
+
+Next: that check is noisy at its limit. Whether to give it more frames or a wider limit is a decision; it is not changed here.
+
+## 2026-12-01 · #129 · Split RC runs only on the platform · implementer agent, merged and re-run by the lead (Fable 5.2)
+Did: the stand-alone transport is removed (`packages/radiance-cascades/src/standalone/`, the package's `@pmndrs/bvh` and `@pmndrs/raytracer` dependencies, the lint exception, the raytracer and pbrt-v4 licence rows, the bundler's workaround for the bundled raytracer). `rc-split-solver` and `rc-split-bounce` keep their hand-written screens and trace through a technique on a platform of their own (`rc-split-shared/platform.ts`); the gallery's Split RC arm is a `SplitRcTechnique` behind `ThreeGI`. Pages `rc-transport` and `rc-trace-compare` are retired: the first's ray-by-ray checks moved into `rc-split-technique`, the second's subject is gone (`trace-oracle` checks the platform's tracer). `/radiance-cascades` exports only the technique, its settings and stats types and its shading module; the solver class and its helpers stay inside the package.
+Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock), on this branch with main and `split-rc-phase-2c` merged in: typecheck, lint, `pnpm test` (2,196 pass, 12 skipped); `rc-split-merge`, `-shade`, `-probes`, `-deposit`, `-rays`, `-solver`, `-bounce`, `-technique`, `viewer-split-rc`, `viewer-split-rc-upscale` pass. Before the merge the agent also ran `rc-rail`, `rc-split-gallery` (brightness against the port 1.024, 1.021, 0.986, 1.003), `rc-backends`, `rc-reconstruction`, `rc-door-response`, `examples-site`, `test:release`, `examples:build`.
+Not verified: Windows. `rc-split-timing`, `rc-split-upscale`, `rc-port-kernels`, `rc-rail-budget` (timing pages) and `rc-chandra` (needs the Windows captures). `pnpm verify:packed` stops at its npm install step ("no matching version" for a just-published sibling package); its own checks of the package's contents pass before that.
+Changed checks, for the reviewer: `rc-rail` no longer checks that the tracer keeps its larger hit allocation after a resize (the platform's tracer keeps nothing per ray; it checks the solver's ray bytes and the light after a resize); `rc-split-timing` lost its "a tree per mesh" arm (the platform has no merged-tree form to compare).
+Next: the gallery's timings against the port, re-taken on a quiet machine (earlier ones do not compare: the platform holds a tree per mesh geometry). The separate passes could hold each ray inside its lane record as the fused path does, one GPU buffer fewer.
+
 ## 2026-12-01 · SRC.4 (#138): the direction limits for Intel, phase 1 done · Windows run (Fable 5.2)
 Did: on Dennis's yes (DECISIONS 2026-12-01), four direction checks are 5e-5: `rc-split-math` (`TOLERANCE.direction`, was 2e-5), `rc-split-rays` (length, was 1e-5; a ray against its place of the run, was 2e-5) and `rc-split-bounce` (was 3e-5). The fourth was hidden behind the length check and showed once that passed; it is the same quantity. SRC.4 is `done`; docs/radiance-cascades/PLAN.md says so.
 Verified (Intel UHD gen-12lp and RTX 3060 Laptop, Chrome headless, bench lock, no cool wait): `rc-split-math`, `rc-split-rays`, `rc-split-bounce` PASS on both. With the entry below, all 18 pages pass on both adapters. lint, typecheck.

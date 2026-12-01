@@ -57,10 +57,9 @@ function inlineWorkers(): Plugin {
 // platform), `/ddgi` (the DDGI technique), `/radiance-cache` (the radiance
 // cache), `/radiance-cascades` (Split RC), `/three` (the three.js adapter) and
 // `.` (the same as `/three`). The private workspace packages (@pmndrs/gi-core,
-// -three, -ddgi, -ddgi-three, -cache, -radiance-cascades) are bundled in, and so
-// is Split RC's interval tracer (@pmndrs/raytracer). The npm dependencies stay external:
-// @pmndrs/bvh (the platform's tree builders and workers, and the BVH the
-// raytracer traces), denoiser, @pmndrs/motion-vectors and @pmndrs/downsampler (the radiance
+// -three, -ddgi, -ddgi-three, -cache, -radiance-cascades) are bundled in. The npm
+// dependencies stay external: @pmndrs/bvh (the platform's tree builders and
+// workers), denoiser, @pmndrs/motion-vectors and @pmndrs/downsampler (the radiance
 // cache's), and the peer three.
 //
 // Each module lands in exactly one chunk, so every entry sees the same classes
@@ -117,10 +116,6 @@ export default defineConfig({
             // detection, @pmndrs/motion-vectors, and its probe-mask mips, @pmndrs/downsampler) are
             // installed with the package.
             external: [/^@pmndrs\/bvh(\/|$)/, /^@pmndrs\/downsampler(\/|$)/, /^@pmndrs\/motion-vectors(\/|$)/, /^denoiser(\/|$)/, /^three(\/|$)/],
-            // The bundled raytracer's root also re-exports a mip helper on @pmndrs/downsampler that Split RC
-            // never calls. Rollup keeps an unused external as a bare `import`, which would make
-            // /radiance-cascades load the package for nothing; it declares `"sideEffects": false`, so drop it.
-            treeshake: { moduleSideEffects: (id, external) => !(external && /^@pmndrs\/downsampler(\/|$)/.test(id)) },
             output: {
                 manualChunks: layerChunk,
                 chunkFileNames: 'chunks/[name]-[hash].js',

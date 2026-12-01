@@ -1,22 +1,28 @@
 /**
- * What Split RC asks of the code that traces its rays.
+ * What Split RC's solver asks of the code that traces its rays, inside the
+ * package: the technique hands its solver one of the two below, both on the
+ * GI platform. Split RC runs only as a technique (pmndrs/gi#129), so these
+ * are not part of the published API.
  *
  * The solver makes the rays and stores what they bring back. Tracing them
- * and shading what they hit is the host's: a transport walks its own scene
- * and writes one result a ray. `../transport.ts` is one.
+ * and shading what they hit is a transport's: it writes one result a ray.
+ * `SplitRcPlatformTransport` (`platform-transport.ts`) is the one the
+ * technique's separate passes use, where the device cannot bind the fused
+ * kernel; the GPU pages have a stand-in of their own.
  *
- * The rays are a buffer of their own, packed 32 bytes apart, because the
- * stand-alone transport hands them to `@pmndrs/raytracer`'s interval tracer,
- * which reads only such a buffer. Everything else a ray lane holds is one
- * record, `SplitRcLane`: the ray's result, which the transport writes, and
- * the lane's source, which is the solver's.
+ * On that path the rays are a buffer of their own, packed 32 bytes apart.
+ * That is the layout the stand-alone transport needed until pmndrs/gi#129
+ * (`@pmndrs/raytracer`'s interval tracer read only such a buffer); the
+ * platform transport reads them the same way. Everything else a ray lane
+ * holds is one record, `SplitRcLane`: the ray's result, which the transport
+ * writes, and the lane's source, which is the solver's.
  *
- * On the GI platform a frame can skip the transport: one kernel traces a
- * lane's ray, shades its hit, adds the bounce's light and adds the ray to its
- * probes' history (`SplitRcFusedTrace`, `platform-fused-trace.ts`). Nothing
- * there reads packed rays, so a solver made for it keeps each lane's ray
- * inside the lane's record and has no ray buffer
- * (`SplitRcRayPlacement`, 'in-lanes'). A transport never sees that layout.
+ * The fused path skips the transport: one kernel traces a lane's ray, shades
+ * its hit, adds the bounce's light and adds the ray to its probes' history
+ * (`SplitRcFusedTrace`, `platform-fused-trace.ts`). Nothing there reads
+ * packed rays, so a solver made for it keeps each lane's ray inside the
+ * lane's record and has no ray buffer (`SplitRcRayPlacement`, 'in-lanes'). A
+ * transport never sees that layout.
  */
 
 import type { SplitRcScreen } from './probes.ts';
@@ -45,7 +51,7 @@ export const LANE_WORD = { result: 0, source: 8 } as const;
  * Where a solver keeps each lane's ray:
  * - `'own-buffer'`: in a buffer of their own, packed 32 bytes apart beside
  *   the lanes' records (`SplitRcLane`, `LANE_BYTES`). What a transport
- *   traces; the stand-alone tracer reads rays only so.
+ *   traces: the separate passes' layout.
  * - `'in-lanes'`: inside each lane's record, after its source
  *   (`SplitRcLaneWithRay`, `LANE_WITH_RAY_BYTES`), and no ray buffer. Only
  *   the fused trace-and-deposit kernel reads rays so, on the platform path.

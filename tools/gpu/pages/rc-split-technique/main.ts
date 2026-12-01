@@ -58,11 +58,16 @@
  *   the fused kernel forced with the bounce refused with a `GILimitError`,
  *   and the furnace both ways.
  *
- * Then the one-kernel trace is timed against the stand-alone transport's
- * four passes (nearest hit, shade, shadow rays, add the direct light) on the
- * same rays, back to back, alternating, on the half-covered sky with a
- * point light, at 512 × 512; and whole solver frames on both paths with the
- * bounce on, pass by pass, the same way. The timings measure and never fail.
+ * The platform transport's ray-by-ray checks run three times: on the
+ * platform's default trees, on tinybvh's, and on a third device made
+ * without subgroups, where the platform's default is tinybvh's. They took
+ * over `rc-transport`'s checks when the stand-alone transport was removed
+ * (pmndrs/gi#129).
+ *
+ * Then the separate passes' trace kernel is timed on a settled frame's rays,
+ * on the half-covered sky with a point light, at 512 × 512; and whole
+ * solver frames on both paths with the bounce on, pass by pass, back to
+ * back and alternating. The timings measure and never fail.
  *
  * `pnpm test:gpu --filter rc-split-technique`
  */
@@ -78,7 +83,6 @@ import { splitRcHistoryCutBin, splitRcLargestBufferBytes, type SplitRcOptions } 
 import { SplitRcTechnique } from '../../../../packages/radiance-cascades/src/technique.ts';
 import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/radiance-cascades/src/transport.ts';
 import { NO_RAY } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
-import { createRcTransport, type RcRGB } from '../../../../packages/radiance-cascades/src/standalone/transport.ts';
 import { assert, drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
 import { lifeChecks, treesBuildingChecks } from './life-checks.ts';
@@ -87,7 +91,6 @@ import { pathChecks } from './path-checks.ts';
 import {
     CEILING,
     CEILING_FRAMES,
-    CEILING_HEIGHT,
     CEILING_MEAN_TOLERANCE,
     CEILING_TOLERANCE,
     describeSkyScene,
@@ -146,7 +149,7 @@ const LIFE_STORAGE = STORAGES[5];
 
 /** @param extra Settings on top of the furnace's: the second bounce, or a forced path (`fusedTrace`). */
 async function furnaceChecks(device: GPUDevice, storage: ScreenStorage, extra: SplitRcOptions = {}) {
-    const glow: RcRGB = [0.4, 0.2, 0.1];
+    const glow: Vector = [0.4, 0.2, 0.1];
     const low: Vector = [-1.5, 0, -1.5];
     // rc-split-solver's three boxes, 3 m wide: under a ceiling 5 cm up most hits are in the first
     // cascade, under one 25 cm up in the second, in a room 2 m high in the third and the last.
@@ -288,7 +291,7 @@ async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. The one-kernel trace against the stand-alone transport's four passes
+// 4. The separate passes' trace kernel, timed on the frame's rays
 // ---------------------------------------------------------------------------
 
 const TIMING_SIDE = 512;
@@ -303,25 +306,19 @@ function median(values: readonly number[]): number {
     return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
+/**
+ * The separate passes' trace kernel (`SplitRcPlatformTransport`), which
+ * traces and shades a ray in one kernel, on the rays of a settled frame of
+ * the half-covered sky with a point light, at 512 x 512. Until pmndrs/gi#129
+ * it was timed against the stand-alone transport's four passes on the same
+ * rays; that transport is gone, so this times the kernel alone, for the
+ * record beside `timeFrames`. It measures and never fails on a time.
+ */
 async function timeTraces(device: GPUDevice) {
     if (!device.features.has('timestamp-query')) return { skipped: 'the device has no timestamp-query' };
     const view: DownView = { centre: [0.03, 0, 0.02], height: 0.4, pitch: 3 / TIMING_SIDE, side: TIMING_SIDE };
-    // The separate passes: the platform transport is theirs, and its rays are in their own buffer for the stand-alone transport.
+    // The separate passes: the platform transport is theirs.
     const run = await startRun(device, FIRST_STORAGE, { ...SETTINGS, maxProbes: 4096, fusedTrace: false }, TIMING_SIDE, describeTimingScene);
-    // The same triangles, materials, light and sky for the stand-alone transport.
-    const standAlone = await createRcTransport(device, {
-        meshes: [{ positions: Float32Array.from(rectangle([-200, 0, -200], [0, 0, 400], [400, 0, 0])) }, { positions: Float32Array.from(rectangle([0, CEILING_HEIGHT, -200], [400, 0, 0], [0, 0, 400])) }],
-        instances: [
-            { meshIndex: 0, instanceIndex: 0, objectToWorld: IDENTITY },
-            { meshIndex: 1, instanceIndex: 1, objectToWorld: IDENTITY, material: 1 },
-        ],
-        materials: [
-            { albedo: [0.5, 0.5, 0.5], emission: [0, 0, 0], side: 'double' },
-            { albedo: [0, 0, 0], emission: CEILING, side: 'double' },
-        ],
-        lights: [{ position: LIGHT_POSITION, intensity: [LIGHT_INTENSITY, LIGHT_INTENSITY, LIGHT_INTENSITY], distance: 0, decay: 2 }],
-        sky: SKY,
-    });
     const timer = new GpuTimer(device);
     try {
         await timer.ready;
@@ -332,20 +329,14 @@ async function timeTraces(device: GPUDevice) {
         const solver = run.technique.solver;
         const platformTransport = run.technique.transport;
         assert(solver && platformTransport, 'the technique should be prepared');
-        // The frame's rays as the solver made them; both transports trace exactly these.
+        // The frame's rays as the solver made them.
         const job = solver.deposits.rayJob();
         const scoped = (prefix: string): GpuTimerScope => ({ computePass: (name) => timer.computePass(prefix + name) });
         for (let round = 0; round < TIMING_WARM_ROUNDS + TIMING_ROUNDS; round++) {
             await timer.waitForFreeSlot();
-            standAlone.beginFrame();
             timer.beginFrame(round);
             const encoder = device.createCommandEncoder({ label: 'rc-split-technique trace timing' });
-            // Alternating which goes first, so neither always meets a GPU the other has warmed.
-            const order = round % 2 === 0 ? ['platform', 'stand-alone'] : ['stand-alone', 'platform'];
-            for (const which of order) {
-                if (which === 'platform') platformTransport.encode(encoder, { ...job, timer: scoped('platform/') });
-                else standAlone.encode(encoder, { ...job, timer: scoped('stand-alone/') });
-            }
+            platformTransport.encode(encoder, { ...job, timer: scoped('platform/') });
             timer.resolve(encoder);
             device.queue.submit([encoder.finish()]);
             timer.readback();
@@ -354,7 +345,6 @@ async function timeTraces(device: GPUDevice) {
         const samples = timer.takeSamples().filter((sample) => sample.frame >= TIMING_WARM_ROUNDS);
         const total = (passes: readonly { name: string; gpuMs: number }[], prefix: string) => passes.filter(({ name }) => name.startsWith(prefix)).reduce((sum, { gpuMs }) => sum + gpuMs, 0);
         const platformMs = samples.map((sample) => total(sample.passes, 'platform/'));
-        const standAloneMs = samples.map((sample) => total(sample.passes, 'stand-alone/'));
         assert(samples.length >= TIMING_ROUNDS / 2, `only ${samples.length} of ${TIMING_ROUNDS} timing rounds came back`);
         const passNames = [...new Set(samples.flatMap((sample) => sample.passes.map(({ name }) => name)))];
         return {
@@ -362,13 +352,10 @@ async function timeTraces(device: GPUDevice) {
             rounds: samples.length,
             passes: passNames,
             oneKernelMedianMs: median(platformMs),
-            fourPassMedianMs: median(standAloneMs),
             oneKernelMs: platformMs,
-            fourPassMs: standAloneMs,
         };
     } finally {
         timer.dispose();
-        standAlone.dispose();
         run.dispose();
     }
 }
@@ -544,6 +531,29 @@ async function defaultLimitsChecks() {
     }
 }
 
+/**
+ * The platform transport's ray-by-ray checks on a device made without
+ * subgroups, as a browser without the feature makes one: the platform then
+ * builds every tree with tinybvh and keeps the top level on the CPU, and
+ * the answers must be the same.
+ */
+async function noSubgroupsTransportChecks() {
+    // An adapter makes one device: this device needs an adapter of its own.
+    const adapter = await navigator.gpu.requestAdapter();
+    assert(adapter, 'another adapter should be available for the device without subgroups');
+    const device = await adapter.requestDevice({ requiredLimits: requiredLimits(adapter) });
+    const errorsOnThisDevice = watchDevice(device);
+    try {
+        assert(!device.features.has('subgroups' as GPUFeatureName), 'the device made without features has subgroups');
+        const transport = await transportChecks(device, FIRST_STORAGE);
+        await drainDevice(device);
+        assert(errorsOnThisDevice.length === 0, `GPU errors on the device without subgroups: ${errorsOnThisDevice.join(' | ')}`);
+        return transport;
+    } finally {
+        device.destroy();
+    }
+}
+
 /** The furnace's settings at the paper's 32,768 probes: the history at its default size, 157 MiB. */
 const PAPER_PROBES: SplitRcOptions = { ...SETTINGS, maxProbes: 32768 };
 
@@ -602,6 +612,8 @@ try {
     // Light on the platform, against answers worked out in light-checks.ts.
     const light = {
         transport: await transportChecks(device, FIRST_STORAGE),
+        transportOnTinybvhTrees: await transportChecks(device, FIRST_STORAGE, 'tinybvh'),
+        transportWithoutSubgroups: await noSubgroupsTransportChecks(),
         boxWithBounce: await bounceChecks(device, FIRST_STORAGE, true),
         boxWithoutBounce: await bounceChecks(device, FIRST_STORAGE, false),
         directLight: await directLightChecks(device, FIRST_STORAGE),

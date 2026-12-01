@@ -198,15 +198,9 @@ importers:
 
   packages/radiance-cascades:
     dependencies:
-      '@pmndrs/bvh':
-        specifier: 0.1.2
-        version: 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
       '@pmndrs/gi-core':
         specifier: workspace:*
         version: link:../core
-      '@pmndrs/raytracer':
-        specifier: 0.1.0
-        version: 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
 
   packages/three:
     dependencies:

@@ -443,7 +443,7 @@ describe('Split RC shader text', () => {
     });
 
     it('lays a ray lane out as a packed ray and a record of its result and its source', () => {
-        // The ray stays two vec4f, 32 bytes apart: the stand-alone transport's tracer reads them so.
+        // The ray stays two vec4f, 32 bytes apart: the separate passes' platform transport reads them so.
         expect(RAY_FLOAT).toEqual({ origin: 0, tMin: 3, direction: 4, tMax: 7 });
         expect(RAY_BYTES).toBe(32);
         // The record: the result's eight words (SplitRcStoredResult, all 4-byte fields), then the source.

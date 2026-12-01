@@ -1,3 +1,4 @@
+import { LANE_WITH_RAY_BYTES } from '../../../../packages/radiance-cascades/src/transport.ts';
 import { assert, reportGpuTest, summarizeAdapter } from '../../client.ts';
 import { EXAMPLES_SITE_BASE, type AdapterSummary } from '../../contract.ts';
 import { imageMean, waitForRailControl, type RailCapture } from './frame.ts';
@@ -54,12 +55,14 @@ try {
     assert(amberMean.luma - offMean.luma > 1 / 255, 'the receiver stayed dark after the amber emitters switched on');
     const colourShift = (amberMean.red - amberMean.blue) - (blueMean.red - blueMean.blue);
     assert(colourShift > 2 / 255, `switching blue to amber did not warm the receiver (${colourShift})`);
-    // The tracer's per-ray memory grows with the rays. Odd dimensions also exercise partial cells.
-    // Shrinking should keep the larger allocation and valid lighting. How many bytes a ray takes
-    // is the solver's own business (the gallery's default solver, or the port with backend=three).
+    // The rays grow with the screen; odd dimensions also exercise partial cells. The solver makes its
+    // ray buffers again for each screen size (rc-split-solver checks their bytes exactly), so at each
+    // size they must hold a lane's record and its ray for every ray, and the light must stay valid.
+    // Until pmndrs/gi#129 the gallery traced with the stand-alone transport, whose hit scratch only
+    // ever grew, and this page checked that a smaller screen kept the larger allocation; the
+    // platform's tracer keeps nothing per ray, so there is no such allocation to keep.
     const resizeCases = [[641, 359], [319, 181]] as const;
     const sizes = [];
-    let largest = 0;
     for (const [width, height] of resizeCases) {
         frame.style.width = `${width}px`;
         frame.style.height = `${height}px`;
@@ -67,13 +70,10 @@ try {
         const m = capture.measurement;
         assert(m && m.renderWidth === width && m.renderHeight === height, 'RC canvas missed a viewport resize');
         const rays = Math.ceil(width / m.stride) * Math.ceil(height / m.stride);
-        assert(m.hitScratchBytes >= 32 * rays, `the tracer holds ${m.hitScratchBytes} bytes for ${rays} rays`);
-        assert(m.hitScratchBytes >= largest, `the tracer's memory shrank from ${largest} to ${m.hitScratchBytes} bytes on a smaller screen`);
-        if (largest > 0) assert(m.hitScratchBytes === largest, `a smaller screen changed the tracer's memory from ${largest} to ${m.hitScratchBytes} bytes`);
-        largest = m.hitScratchBytes;
+        assert(m.rayBytes !== null && m.rayBytes >= LANE_WITH_RAY_BYTES * rays, `the solver holds ${m.rayBytes} bytes for the rays of a ${width} x ${height} screen, ${rays} rays`);
         const luma = imageMean(capture, true).luma;
         assert(luma > 2 / 255, 'receiver lost indirect light after resize');
-        sizes.push({ width, height, scratchBytes: m.hitScratchBytes, luma });
+        sizes.push({ width, height, rayBytes: m.rayBytes, luma });
     }
     data.resize = sizes;
     reportGpuTest({ status: 'pass', data, adapter, startTime });
