@@ -22,6 +22,25 @@ Rules:
 
 ---
 
+## 2026-12-01 · SRC.6d (#152) · the network trains on the rays' own hits · implementer (Opus 5.5)
+Did, on branch `split-rc-152-train-on-hits` (from `split-rc-phase-3-bounce`; not pushed): solver setting `networkHitSamples` (default 0, ignored unless `bounceSource: 'network'`), viewer link `splithits` (0, 1024, 4096, 16384). Each frame that many rays start at hits of last frame's rays (picked by hash, 4 tries, albedo > 0), cosine-distributed about the normal, in a tail behind the screen's lanes in the existing ray and lane buffers (`wgsl/hit-samples.ts`, a pass at the start of the `rays` pass). One trace and one inference cover everything (the count is a new word of the ray grid's constants, `tracedLanes`); the deposit is bound to the screen's lanes only. The normal is packed octahedrally into the tail lane's `source` word (never `NO_RAY`); X is the ray's origin. A training step's last `min(4096, records)` records read the tail, target π × the ray's light (it holds the network's bounce at its own hit). Last frame's hits, not this frame's: no second trace or inference, and no offset range for the engine. `rc-split-bounce-network` has a third arm and judges #152's claims in the box; the accuracy page checks the link's count is traced.
+Buffers: none added (unit test: the same buffer list with 0 and 4,096); rays and lanes grow by 4,096 × 68 bytes. Storage bindings: the training kernel 5 → 7 with training rays (the rays and lanes, read only; 5 without), every other pass unchanged; the new pass uses the ray passes' layout.
+Verified (Apple M5 Pro, metal-3, Chrome 158 headless, bench lock): lint, typecheck, `pnpm test` (158 files, 2,252); all 11 `rc-split-*` pages pass (`rc-split-technique` first time); `viewer-split-rc-accuracy` passes for each arm. Box (exact answer known), light over exact at frame 960: cascades 1.000, network 0.935, network + hits 0.996; at hits, unseen faces' error 0.18 → 0.013, seen 0.055 → 0.003; the tail's targets 0.997 of exact (furnace 0.988).
+Numbers (bias against the 12-ray path tracer; rows `152-hits/` in `bench/results/split-rc-bounce-source.csv`):
+| View | cascades | network | network + hits |
+| --- | --- | --- | --- |
+| Cornell, point light | -6.0% | -6.2% | -3.9% |
+| Cornell, glowing panel | -18.9% | -20.4% | -14.8% |
+| two-room, lit room | -5.9% | -7.0% | -2.6% |
+| two-room, doorway | -5.0% | -17.4% | -0.3% |
+| two-room, dark room | -16.3% | -26.8% | -9.4% |
+| Sponza, colonnade | -4.4% | -4.7% | -4.7% |
+| Sponza, upper gallery | +2.8% | +2.7% | +2.8% |
+| Bistro interior, dining room | +2.6% | +3.7% | +3.3% |
+GPU ms a frame (`viewer-split-rc-budget`, stride 4, three rounds, order rotated): two-room cascades 3.9 to 5.2, network 4.7 to 5.2, network + hits 4.7 to 5.8; Sponza 7.8 to 8.3, 6.7 to 6.9, 7.0 to 7.3. With hits Sponza's trace is 3.40 to 3.63 ms (3.16 to 3.28 without), training 0.73 to 0.80, inference 0.41; the rest within noise. Flicker (detrended, per pixel): two-room 0.00124 to 0.00129 without, 0.00128 to 0.00138 with; Sponza 0.0096 to 0.0100 and 0.0100 to 0.0104: under 10%, no finding.
+Not verified: Windows and Intel; a light change; other counts than 4,096; by eye. New page limits for the lead to keep or change (DECISIONS): seen faces may be 0.02 further off, the box within 0.03 of exact, a packed normal within 1e-6 of its face's.
+Next: the network with hits is closer to the reference than the cascades on the five Cornell and two-room views and within a point of them on Sponza and Bistro, at about the network's cost; DECISIONS 2026-12-01 ("revisit when Split RC's own ray hits fill ... the network's training set") is now met for the network, which is the lead's to reopen. Cornell's glowing panel and the dark room stay dark in every arm.
+
 ## 2026-12-01 · #139, #151, #152 · the accuracy page, and two other sources for the bounce · implementer agents, designed and gathered by the lead (Fable 5.2)
 Did, on branch `split-rc-phase-3-bounce` (it holds #129 and `split-rc-phase-2c` too; not pushed):
 - **#139:** manual page `viewer-split-rc-accuracy`. In the viewer's own code it compares Split RC's and DDGI's irradiance, read through their shading modules, with a path tracer run on the platform's tracer from the same points (256 paths, up to 12 rays; the same paths can be cut at fewer rays). Helper `PlatformScene.materialLabelAt`.
