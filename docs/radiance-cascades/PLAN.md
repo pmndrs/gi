@@ -185,6 +185,32 @@ What they answer (numbers in NOTES and PROGRESS, 2026-11-28): the second bounce 
 
 Replacing the cascades themselves with a network is a different technique, not a mix: the network answers what leaves a surface, and the cascades' job is the gather that turns one ray a pixel into smooth light. It would sit beside Split RC on the platform. Two later experiments, outside the active phases (Dennis, 2026-11-28), are written up as issues: a network that answers at the surface with no cascade steps ([#84](https://github.com/pmndrs/gi/issues/84)), and the cascades' steps kept with their contents learned ([#85](https://github.com/pmndrs/gi/issues/85)).
 
+### Another source for the bounce: the design (SRC.6c #151, SRC.6d #152)
+
+Written 2026-12-01 from two read-only surveys of the code. Nothing here is built or measured yet.
+
+**What is being tested.** Today a hit's bounced light is its albedo times last frame's merged light at a second-bounce probe, and those probes are fed by a second trace from last frame's hits: the bounce doubles the rays. With another source the second trace, its probe requests and its probes are not needed. So the question for each source is: is the picture as right as today's, with about half the rays, and what does the source itself cost in time and memory?
+
+**Where it plugs in.** The step that adds the bounce to each ray's result (`addBounceLight` in `wgsl/bounce.ts`), in the path with separate passes. That pass binds two storage buffers plus the source, so there is room. The fused trace-and-deposit kernel is already at 9 storage buffers with today's bounce and would be at 10 with the hash grid, the Mac's maximum, so the experiments run on the separate passes; a source earns a fused form only if it wins.
+
+**A setting, off by default.** `bounceSource: 'cascades' | 'world-cache' | 'network'`, `'cascades'` being today's. With another source the hit-probe requests and hit rays are skipped.
+
+**The hash grid (#151).**
+- Split RC may not import the radiance cache (lint: a technique imports only the platform's contract). The existing hook for one technique reading another's light (`fallback`, a shading module) carries textures and plain values only, and the grid is storage buffers. So the contract gets one new seam: a technique may offer a *surface light lookup*, WGSL plus its bind group entries, answering "the indirect light this surface reflects" at a position and normal, with a weight of 0 for "do not know". It is the shape the cache already uses inside itself (`WorldCacheLookup`), moved to the contract.
+- The cache offers only the indirect half of a cell. Its full lookup includes direct light, which Split RC's hit already has. The indirect half exists only when the cache runs with multibounce, so without it the cache offers nothing and Split RC says so and keeps `'cascades'`.
+- The value is already multiplied by the surface's colour, so Split RC adds it as it is.
+- A miss adds nothing. Cells are filled only where the cache's own rays land; how often Split RC's hits miss is the first number to record.
+- The cache must be attached before Split RC for its cells to be this frame's.
+- Cost to state plainly: the whole radiance cache runs (its rays, 0.5 to 1 GiB) to feed the bounce. This is an experiment on what a world-space store buys, not yet a configuration to ship.
+
+**The network (#152).**
+- `@pathtracer/mlp` runs as its own pass, never as a function inside ours, but the WGSL that reads each question and writes each answer is the caller's, with the caller's bind group. So the questions are read straight from the rays' records and the answers added straight to them: no question or answer buffer. The network's own buffers (weights and training state, well under 1 MiB at the compact size) are the only new ones.
+- Loaded as an optional import, as the cache does: the package is in a private repository, so this can never be on by default in a public build.
+- Trained on what Split RC itself shows: for a sample of screen pixels, the surface's position, normal and colour, and the indirect light it reflects (colour times the shaded irradiance). The hits it is asked about are mostly off screen, so this bets on the network generalising, as the pathtracer's own cache does. Bounces come from the loop over frames, as today.
+- Built after #151, on the same seam at `addBounceLight` and the same "no second trace" path.
+
+**Measured for each, against `'cascades'`:** the reflecting box (exact answer known), the accuracy page (#139), the rays and GPU time a frame, memory, misses, and the lag after a lamp step (`viewer-split-rc-response`).
+
 ## How the work flows
 
 The lead writes each step's design and reviews it. An implementer builds one step at a time. The gpu-tester measures. The reviewer re-runs the checks and reads the diff before a step is marked done. No step is reported as working from a build alone.
