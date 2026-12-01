@@ -347,7 +347,7 @@ Every name `@pmndrs/gi/core` exports, in one place: the platform, with no techni
 | `HostHitShadingSettings` | The hit-shading settings a host may change live, `gi.hitShadingSettings`: `sampleTextures` (above, "Materials and textures"). |
 | `GIPlatformOptions` | `createGI`'s options: `gpuTiming`, `label`, `buildIn`, `textureLayerSize`. |
 | `GIPlatformModule` | The contract's declaration of `createGI` and the three helpers below. |
-| `ScreenNeeds` | `gi.screenNeeds`: which screen channels the attached techniques read (`screen`, `velocity`, `albedo`, `instance`, `lighting`), so a host renders only those (RC1.1). |
+| `ScreenNeeds` | `gi.screenNeeds`: which screen channels the attached techniques read (`screen`, `velocity`, `albedo`, `instance`, `lighting`), so a host renders only those (RC1.1). Each optional channel is `true` (some technique can't run without it), `'preferred'` (every technique reading it runs without it, with something worse in its place) or `false`; render every channel that isn't `false`, and leave out a `'preferred'` one only if you can't render it (step F, 2026-12-01). |
 | `gi.limitNeeds` | The device limits the attached techniques declare above WebGPU's defaults (`TechniqueRequirements.limits`), the largest of each; `prepare` names the first the device is below (#49). |
 | `requiredLimits(adapter)` | The device limits to ask for: the adapter's largest bindings and buffers, and what the kernels need. |
 | `RequiredLimits` | The type `requiredLimits` returns: limit names to numbers. |
@@ -431,7 +431,7 @@ A technique gets the platform's services when attached, and never sees the host.
 | --- | --- |
 | `GITechnique` | What a technique implements: `attach`, `prepare`, `encode`, its `shading` module, `settings`, `debugViews`, `dispose`... |
 | `TechniqueRequirements` | What it needs: query kinds, ray batches, screen buffers, a fallback, device limits above the defaults. |
-| `ScreenChannelRequest` | `TechniqueRequirements.screen` in its long form: which optional screen channels it reads (RC1.1). |
+| `ScreenChannelRequest`, `ScreenChannelNeed` | `TechniqueRequirements.screen` in its long form: which optional screen channels it reads (RC1.1), each `true` (needed: `encodeScreen` throws without it), `'preferred'` (read when the screen has it; the technique checks `FrameScreen` itself) or `false`. `TechniqueRequirements.missingScreenChannelHelp` is one sentence the throw adds, such as the setting that lets the technique run without the channel (step F, 2026-12-01). |
 | `TechniqueContext` | What it gets when attached: the device, the scene copy, queries, hit shading, the kernel builder, the timer. |
 | `TechniqueFrame`, `TechniqueScreenFrame` | What its `encode` (and screen stage) gets each frame: the camera, the changes, its share of the budget. |
 | `WorkFloorRate` | What its fewest units per frame may depend on: the frame rate and the calibrated batch. |
@@ -695,6 +695,13 @@ ddgi.resetProbes({});                               // nothing: each flag is fal
 Through three, `volume.resetProbes(what)` (three.md).
 
 ## Revisions
+
+### A screen channel a technique only prefers, 2026-12-01 (the sibling migration's step F, pmndrs/gi#100)
+
+- **Technique-facing: `ScreenChannelRequest` takes `'preferred'` as well as `true` and `false` (`ScreenChannelNeed`).** `'preferred'` reads the channel when the host's screen has it and runs without it otherwise; `encodeScreen` throws only for a missing channel asked for with `true`, as before. The radiance cache asks for velocity this way when made with `motionFromDepth` (camera motion from depth in its place, docs/api/radiance-cache.md); with it off it asks with `true`, as before.
+- **Technique-facing: `TechniqueRequirements.missingScreenChannelHelp`** (optional): one sentence `encodeScreen`'s error adds after its usual text when a needed channel is missing. The radiance cache's names `motionFromDepth`.
+- **Host-facing: `ScreenNeeds`' optional channels are `ScreenChannelNeed`, no longer `boolean`.** `'preferred'` means every technique reading the channel runs without it. A host that renders every channel whose need is truthy keeps rendering it (the reason it isn't a separate flag: if the cache simply stopped asking, three hosts would stop drawing velocity and silently fall back to camera-only motion). A host that compares a need with `=== true` to decide what to render would drop a preferred channel: compare with `!== false`. The three adapter renders a preferred channel (`ScreenInputsNode.channels`, now `ScreenInputsChannels`, plain booleans) and, when a pass made before the technique doesn't render one, runs the technique without it and warns once, where a needed one still skips the screen techniques.
+- **Who else it touches:** nobody's values change. DDGI asks for no screen; Radiance Cascades asks for `screen: true`; the radiance cache with its defaults asks for velocity with `true`, so `screenNeeds` reads exactly as before on every page and in the viewer unless a technique opts in.
 
 ### The trees are `@pmndrs/bvh`'s `SceneTrees`, 2026-11-30 (the sibling migration's step D, pmndrs/gi#98)
 
