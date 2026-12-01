@@ -22,6 +22,16 @@ Rules:
 
 ---
 
+## 2026-12-01 · DDGI and trace timing pages, cooled and VALID on the RTX (#169, #15) · implementer (Fable 5.2)
+Did: no code. Eleven single-page runs on main (91f4fef3), each through the bench lock with a cool wait to 51 C and its own clock file. The queue took 6.5 minutes. `bench/results/trace.csv` has the three trace benches' rows (405, `note/timing_valid` 1).
+Verified (RTX 3060 Laptop, Chrome 157 headless; every run PASS and VALID: 46-50 C start, 0% throttled):
+- **`ddgi-batch-cost` on Sponza, GPU trees then tinybvh** (`VITE_DDGI_SECTIONS=startup,budget`; the cooled before/after owed from #70): the 2 ms budget holds both ways, update median 2.02 ms at 583 probes (p95 2.26) and 1.94 ms at 625 (p95 2.06). Mesh trees 82 ms against 2,818 ms; first GI shown 2.3 s against 4.8 s from the technique's creation.
+- **`trace-bench-sponza`, `-bistro-interior`, `-bistro-exterior`** (Mrays/s, closest / any hit): ours on tinybvh trees 130 / 228, 60 / 75, 74 / 60; three-mesh-bvh 123 / 194, 82 / 119, 92 / 69. Agreement 100% but 1, 9 and 1 rays' distances.
+- **`ddgi-sponza-lamp-step`** (#15): within 5% of settled 17 frames after the step, no overshoot.
+- **`ddgi-light-grid-cost`** (#15, sponza-candles): 6.4, 7.5 and 8.5 µs a probe at K = 1, 2, 4; the grid build 0.10-0.11 ms.
+- **`ddgi-key-probes-cost`**: update median 1.56 ms in the 60 frames after a sun turn, no frame over budget. **`ddgi-light-groups-cost`**: 4 groups at 512 probes 1.34× (two-room) and 1.04× (Sponza) of groups off. **`ddgi-shading-timing`**: 0.75 and 1.24 ms at 2560 × 1440. **`three-adapter-timing`**: PASS.
+Not verified: one run a page, not three. The full `test:gpu` suite, the 24 radiance-cache pages, the examples site and Intel UHD (#169's other lines). #15's `04-moving-objects` spike and the saved-bake start-up on a big scene. DECISIONS not changed.
+
 ## 2026-12-01 · P6.9: the radiance-cache variants timed VALID on the RTX (#105) · implementer (Fable 5.2)
 Did: no code. `node tools/reference/rc-variants-timing-split.ts` on main (91f4fef3): 46 short runs of `radiance-cache-variants-timing` (ten presets, seven scenes; 40 warm-up frames, a 30 s pause, 30 timed frames), each through the bench lock with a cool wait to 50 C. The queue took one hour.
 Verified (RTX 3060 Laptop, Chrome 157 headless): 46 of 46 runs VALID, each from 48-49 C with 0% of loaded samples throttled, none retried. GPU ms a frame at 1280 × 720, radiance cache + DDGI, Sponza / Bistro interior / Bistro exterior:
