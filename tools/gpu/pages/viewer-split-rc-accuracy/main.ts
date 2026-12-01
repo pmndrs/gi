@@ -90,7 +90,7 @@ import { GI_SCREEN_NORMAL_OUTPUT } from '../../../../packages/three/src/screen-i
 import { threeGpuTexture } from '../../../../packages/three/src/three-gpu-texture.ts';
 import { ViewerCore, type ViewLayout } from '../../../../apps/viewer/src/core/viewer-core.ts';
 import { loadAllManifests } from '../../../../apps/viewer/src/scene/manifests.ts';
-import { readSplitRcSettings } from '../../../../apps/viewer/src/techniques/split-rc-settings.ts';
+import { readSplitRcSettings, solverBounceSource } from '../../../../apps/viewer/src/techniques/split-rc-settings.ts';
 import { SplitRcViewerTechnique } from '../../../../apps/viewer/src/techniques/split-rc-technique.ts';
 import type { CameraBookmark, SceneManifest } from '../../../../scenes/src/manifest.ts';
 import type { AccuracyNumbers } from '../radiance-cache-accuracy/accuracy.ts';
@@ -457,8 +457,13 @@ try {
                 if (splitRun.viewer.failed) failures.push(`${label}: Split RC failed: ${splitRun.viewer.failed}`);
                 const splitSettings = splitRun.viewer.describeSettings();
                 const splitSurfaceLight = splitRc ? await surfaceLightCounts(core, splitRc) : null;
-                if (SPLIT_RC_SETTINGS.secondBounce && SPLIT_RC_SETTINGS.bounceSource !== 'cascades' && !splitSurfaceLight) {
+                // Both hash grid choices are the solver's 'world-cache'; the network is its own source with no cache under it.
+                const askedSource = SPLIT_RC_SETTINGS.secondBounce ? solverBounceSource(SPLIT_RC_SETTINGS.bounceSource) : 'cascades';
+                if (askedSource === 'world-cache' && !splitSurfaceLight) {
                     failures.push(`${label}: the link asks for the bounce from the radiance cache, and Split RC runs '${splitRc?.bounceSource}'`);
+                }
+                if (askedSource === 'network' && splitRc?.bounceSource !== 'network') {
+                    failures.push(`${label}: the link asks for the bounce from the network, and Split RC runs '${splitRc?.bounceSource}'`);
                 }
 
                 // 4. The reference.
