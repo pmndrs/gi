@@ -28,6 +28,7 @@ import {
 } from '../../../../packages/cache/src/compare-toggles.ts';
 import { h } from './dom';
 import { withHelp } from './panel';
+import { setHelp } from './side-help';
 
 export interface RcCompareHandlers {
     /** The values that differ from the defaults, after any control changed. */
@@ -150,7 +151,7 @@ export class RcCompareControls {
     private showValues(): void {
         const preset = variantOfValues(this.values);
         this.variant.value = preset?.id ?? '';
-        this.variant.title = preset?.help ?? 'The toggles are a mix no variant preset makes.';
+        setHelp(this.variant, preset?.help ?? 'The toggles are a mix no variant preset makes.');
         const values = this.values as Record<string, Value | undefined>;
         for (const control of this.controls) {
             const value = values[control.entry.setting] ?? control.entry.defaultValue;
@@ -165,8 +166,7 @@ export class RcCompareControls {
         const title = `${entry.label}${entry.resetsHistory || entry.restartsTechnique ? ' ↺' : ''}`;
         const help = `${entry.help}${entry.register ? ` (Register ${entry.register}.)` : ''}${entry.resetsHistory ? ' Changing it starts the probes over (↺).' : ''}${entry.restartsTechnique ? ' Changing it starts the radiance cache over (↺).' : ''}`;
         const withEntryHelp = <T extends HTMLElement>(element: T): T => {
-            element.dataset.help = help;
-            element.title = help;
+            setHelp(element, help);
             element.dataset.compareSetting = entry.setting;
             return element;
         };
