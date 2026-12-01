@@ -4,32 +4,11 @@
 
 Diffuse global illumination from sparse probes, after Freeman and Sannikov, *Split Radiance Cascades: Real-Time Global Illumination via Sparse Radiance Probes*. Probes exist only where the screen shows a surface. They sit in four cascades: each cascade has probes twice as far apart, four times the directions, and rays four times as long as the one before. One ray a pixel is traced each frame; its hit distance decides which cascade's probes it lights, and the cascades are then merged from the farthest in. Farther from the camera everything is coarser, in levels of detail.
 
-The solver is `SplitRadianceCascades`, in [`packages/radiance-cascades/src/`](../../packages/radiance-cascades/src/), exported from `@pmndrs/gi/radiance-cascades`. It is plain WebGPU and WGSL and imports no engine. `SplitRcTechnique` runs it as a technique on the GI platform (phase 2 of [the plan](PLAN.md)); it is not yet in the viewer. It has no reflections (phase 3).
+It runs one way: as a technique on the GI platform, `SplitRcTechnique`, exported from `@pmndrs/gi/radiance-cascades`, like DDGI and the radiance cache (phase 2 of [the plan](PLAN.md)). The platform's tracer, sky, lights and textured hit shading trace its rays. The solver inside it is `SplitRadianceCascades`, in [`packages/radiance-cascades/src/`](../../packages/radiance-cascades/src/), plain WebGPU and WGSL with no engine; since pmndrs/gi#129 it is not exported, and the stand-alone transport it once ran with (`createRcTransport`, on `@pmndrs/raytracer`) is gone. It has no reflections (phase 3).
 
 It replaced a first native version, a dense grid that did not follow the paper. [The audit](divergence.md) says why; that version was removed on 2026-11-27 and is in the repository's history at commit `c1ce9b7`.
 
 ## Using it
-
-```ts
-import { SplitRadianceCascades, createRcTransport, SHADED_FORMAT } from '@pmndrs/gi/radiance-cascades';
-
-const transport = await createRcTransport(device, sceneData);
-const solver = await SplitRadianceCascades.create(device, { spacing: 0.1, levelDistance: 1.5, levels: 10, maxProbes: 4096 });
-
-// Each frame. worldPosition and worldNormal are views of textures the size of the screen:
-// position.w > 0 marks a surface, normals are unit vectors in world space.
-// shaded is a view of a SHADED_FORMAT texture of the same size with the STORAGE_BINDING usage.
-const encoder = device.createCommandEncoder();
-solver.encode(encoder, { screen: { worldPosition, worldNormal, width, height }, camera: [x, y, z], transport, shaded });
-device.queue.submit([encoder.finish()]); // before the next encode
-
-// shaded.rgb is each pixel's irradiance E. A diffuse surface reflects albedo * E / pi.
-// shaded.a is 1 where the solver has light for the pixel and 0 where it has none yet.
-```
-
-The caller owns the device, the encoder and the queue. Call `solver.reset()` to forget every probe, `solver.readStats()` for how full each cascade is, `solver.memory` for the bytes held, and `solver.dispose()` when done.
-
-On the GI platform the technique does all of this itself:
 
 ```ts
 import { SplitRcTechnique } from '@pmndrs/gi/radiance-cascades';
@@ -39,9 +18,12 @@ gi.setOutput(technique);
 await gi.prepare();
 // Each frame: gi.encode(encoder, frame), draw depth and normals, gi.encodeScreen(encoder, screen).
 // Renderers read the irradiance through gi.shading (giIrradiance by screenUV).
+// With three.js, ThreeGI copies the scene in and screenInputs() hands over the screen (docs/api/three.md).
 ```
 
-At the default settings the history is 157 MiB in one buffer. A device that binds that much at once (one made with the platform's `requiredLimits`) gets it as one binding; a device with WebGPU's default limits (128 MiB a binding, 256 MiB a buffer) gets the same buffer as two ranges, and runs too (see Memory below). It needs depth and normals only (`screen: true`). Its whole frame runs in `encodeScreen`: world positions are rebuilt from the depth (`positions.ts`, the pass the gallery uses too), and one kernel traces and shades each ray with the platform's tracer, sky, lights and textured hit shading (`platform-transport.ts`) in place of the stand-alone transport.
+The host owns the device, the encoder and the queue. Call `technique.resetHistory()` to forget every probe, `technique.readStats()` for how full each cascade is (a readback, for tools), `technique.memoryBytes` for the bytes held, and `technique.irradiance` for the texture the shading module reads: `SHADED_FORMAT`, whose rgb is each pixel's irradiance E (a diffuse surface reflects albedo × E / π) and whose alpha is 1 where the solver has light for the pixel and 0 where it has none yet.
+
+At the default settings the history is 157 MiB in one buffer. A device that binds that much at once (one made with the platform's `requiredLimits`) gets it as one binding; a device with WebGPU's default limits (128 MiB a binding, 256 MiB a buffer) gets the same buffer as two ranges, and runs too (see Memory below). It needs depth and normals only (`screen: true`). Its whole frame runs in `encodeScreen`: world positions are rebuilt from the depth (`positions.ts`), and the platform's tracer, sky, lights and textured hit shading trace and shade each ray, in one kernel that also deposits it (`platform-fused-trace.ts`) where the device allows it and in a trace kernel before the separate passes (`platform-transport.ts`) where it does not.
 
 World positions need 32-bit floats. At 16 bits they step by 7.8 mm between 8 and 16 m from the origin, which moves surfaces across the probes' cells.
 
@@ -51,7 +33,7 @@ Each stage is one file in `packages/radiance-cascades/src/`, with its WGSL in `p
 
 1. **Probes** (`probes.ts`, paper section 4). Every pixel asks for the first-cascade probe of its cell, in the one or two levels of detail it uses; every probe asks for the probe around it in the next cascade. Probes live in one hash table per cascade and keep their slot from frame to frame.
 2. **Rays** (`rays.ts`, section 5.1). One ray a pixel (or one per block of pixels). Each probe's rays take a run of a low-discrepancy sequence, and the runs of the probes inside a coarser probe follow each other, so the coarser probe's directions fill evenly too.
-3. **Trace.** The host's transport traces the rays and reports what each hit shows.
+3. **Trace.** The platform's tracer traces the rays and its hit shading says what each hit shows.
 4. **Deposit** (`deposits.ts`, sections 5 and 5.2). A ray lights the cascade its hit falls in, tells the nearer cascades it passed through them, and tells the farther ones nothing. Each direction keeps sums over the frames, which shrink by `decay` a frame.
 5. **Merge** (`merge.ts`, section 3.2). From the last cascade in: a direction's light is its own interval's, plus what lies beyond it wherever its rays passed, read from the eight probes around it in the next cascade.
 6. **Shading** (`shading.ts`, section 6). Each first-cascade probe gets a small map of its light by surface normal; each pixel reads the eight probes around it, in each level of detail it uses.
@@ -80,9 +62,9 @@ All are optional. The defaults are the paper's (section 7), and Chandra's where 
 
 ## What the host provides
 
-- **The screen:** world positions and normals of what the camera sees, and the camera's position. Normals are signed floats, or `n × 0.5 + 0.5` with `normalEncoding: 'unorm'`.
-- **A transport** ([`transport.ts`](../../packages/radiance-cascades/src/transport.ts)): something with `beginFrame()` and `encode(encoder, { rays, results, count })` that writes, for every ray, 32 bytes: the radiance leaving the hit towards the ray's start (what the surface emits plus the direct light it reflects, or the sky's for a miss), the hit distance (−1 for a miss), and the hit's normal and albedo for the second bounce. `createRcTransport` ([`transport.ts`](../../packages/radiance-cascades/src/standalone/transport.ts)) is one: opaque diffuse and emissive triangles, point lights with shadows, rigid instances that can move.
-- **A texture to write to**, in `SHADED_FORMAT` (`rgba16float`).
+As for any screen technique on the platform: the scene, through `gi.scene` (or `ThreeGI`), and each frame the camera (`gi.encode`) and the screen's depth and world normals (`gi.encodeScreen`). Normals are signed floats, or `n × 0.5 + 0.5` with `normalEncoding: 'unorm'`.
+
+Inside the package, the solver asks of whatever traces its rays what [`transport.ts`](../../packages/radiance-cascades/src/transport.ts) states: for every ray, 32 bytes of result, the radiance leaving the hit towards the ray's start (what the surface emits plus the direct light it reflects, or the sky's for a miss), the hit distance (−1 for a miss), and the hit's normal and albedo for the second bounce. The platform's trace kernel and the fused kernel are the two that do.
 
 ## Memory
 
@@ -90,7 +72,7 @@ The history is the largest part: five floats for every direction of every probe.
 
 ## The gallery
 
-[`examples/cascades/11-radiance-cascades`](../../examples/cascades/11-radiance-cascades/) runs the solver in three.js on a lamp-lit passage with a camera rail, and on a chamber whose shutter closes over a lamp. three.js draws the direct light and the surfaces; [`split-adapter.ts`](../../examples/cascades/11-radiance-cascades/split-adapter.ts) hands the solver the screen and composites its irradiance. `?backend=three` runs the Three.js port of the authors' code on the same scene, for comparison; the port was converted by an agent and is a comparison, not a reference for what is right. Its panel has the solver's settings as controls (probe spacing, probe budget, how far the finest level reaches, pixels per ray, the second bounce) and shows the rays a frame, the probes alive in each cascade and the GPU time of the solver's passes. [The plan](PLAN.md#running-it) lists the URL parameters.
+[`examples/cascades/11-radiance-cascades`](../../examples/cascades/11-radiance-cascades/) runs Split RC in three.js on a lamp-lit passage with a camera rail, and on a chamber whose shutter closes over a lamp. three.js draws the direct light and the surfaces; [`split-adapter.ts`](../../examples/cascades/11-radiance-cascades/split-adapter.ts) runs `SplitRcTechnique` on a GI platform, with the three.js adapter's `ThreeGI` copying the scene in, hands the platform the G-buffer's depth and normals, and composites the technique's irradiance with the port's weight (`diffuseColor`), so the two arms compare like for like. Since pmndrs/gi#129 the platform holds the scene as the adapter copies it, a tree a mesh geometry under a top level of every object, where the stand-alone transport held one tree of all the fixed meshes: timings from before then need taking again. `?backend=three` runs the Three.js port of the authors' code on the same scene, for comparison; the port was converted by an agent and is a comparison, not a reference for what is right. Its panel has the solver's settings as controls (probe spacing, probe budget, how far the finest level reaches, pixels per ray, the second bounce) and shows the rays a frame, the probes alive in each cascade and the GPU time of the solver's passes. [The plan](PLAN.md#running-it) lists the URL parameters.
 
 At 640 × 360, one ray per 2 × 2 pixels, the same pose and cue, second bounce on, native presentation:
 
@@ -103,7 +85,7 @@ At 640 × 360, one ray per 2 × 2 pixels, the same pose and cue, second bounce o
 
 On an Apple M5 Pro (Chrome, Metal), 2026-11-27. Windows is not run yet. The numbers and how they were taken are in [PROGRESS](../../PROGRESS.md).
 
-- **Against exact answers** (`rc-split-solver`, `rc-split-bounce`, with the real ray tracer). Inside a box that glows the same everywhere: within 0.06%. Under an open sky: within 0.01%. Under a ceiling over half the sky: the worst pixel within 8% (3.9 to 6.3% over 21 runs), the mean within 1%. In a box whose faces glow and reflect half the light, with the second bounce: 2.0003 times the glow, where 2.002 is exact (the albedo is held in 10 bits).
+- **Against exact answers** (`rc-split-solver`, `rc-split-bounce`, with the real ray tracer: then the stand-alone transport's, since pmndrs/gi#129 the platform's, whose results are in PROGRESS). Inside a box that glows the same everywhere: within 0.06%. Under an open sky: within 0.01%. Under a ceiling over half the sky: the worst pixel within 8% (3.9 to 6.3% over 21 runs), the mean within 1%. In a box whose faces glow and reflect half the light, with the second bounce: 2.0003 times the glow, where 2.002 is exact (the albedo is held in 10 bits).
 - **Against the Three.js port** (`rc-split-gallery`, `rc-backends`, `rc-door-response`). Still receiver: brightness within 2%, frame-to-frame change 0.91 to 1.04 of the port's. Moving rail: the two images differ by 0.4 of 255 a pixel. Shutter: 9.2% of the open light is left when it closes, against the port's 9.5%, and both take 59 and 58 frames to fall 90% of the way.
 - **Every stage against its CPU version**, and its page against deliberate breakages: of 136 broken versions of the deposit, merge, shading, solver and bounce code (88, 8 and 40), two pass their page, and neither changes anything that can be seen today (the output clamp, which Apple's Metal applies by itself, and a mask that every caller's own shift repeats).
 
@@ -111,7 +93,7 @@ Known limits:
 
 - **Light from a narrow part of the sky reads low**, about 19% in the test scene. A probe's 32 directions each hold the average light over a patch of the sphere, weighed by the cosine of the patch's middle. This is the paper's method, not a fault in this build; more first-cascade directions would shrink it.
 - **Light flattens at the edge of what the screen shows**, where a pixel has coarser probes on one side only.
-- **Speed.** Timed back to back on the gallery's moving rail, the solver's passes take 1.05 ms against 0.72 ms for the port's whole solver, and 1.9 against 1.2 with the second bounce on (`rc-split-timing`, 2026-11-28). Over half of ours is tracing the rays. [The plan](PLAN.md#phase-2-fit-our-system) has what comes next.
+- **Speed.** Timed back to back on the gallery's moving rail, the solver's passes take 1.05 ms against 0.72 ms for the port's whole solver, and 1.9 against 1.2 with the second bounce on (`rc-split-timing`, 2026-11-28, on the stand-alone transport, which pmndrs/gi#129 removed: to be taken again on the platform). Over half of ours is tracing the rays. [The plan](PLAN.md#phase-2-fit-our-system) has what comes next.
 - **Thin walls leak**, as the paper says, where a wall is thinner than a probe's cell.
 
 ## Where it departs from the paper
@@ -121,7 +103,7 @@ Known limits:
 ## Checks
 
 - **A locked install runs the gallery** without downloading anything, and a real WebGPU run of the rebuilt solver shows indirect light on a receiver that follows the lamps (`rc-rail`, `examples-site`).
-- **Every stage has a GPU page** that compares it with a CPU version and with answers stated directly, and that fails when the stage is broken on purpose: `rc-split-math`, `-probes`, `-rays`, `-deposit`, `-merge`, `-shade`, `-solver`, `-bounce`. `rc-transport` checks the ray tracer. `rc-split-technique` runs the solver as a technique on the platform: the known-answer scenes again, the platform's trace ray by ray against numbers worked out in the test (a lit and a shadowed point, emitters, a miss), the second bounce in the reflecting box, and a floor lit only by reflected lamp light. `rc-split-technique` runs the solver's scenes through `SplitRcTechnique` on the platform, with normals and depth stored both ways, and times its one-kernel trace against the stand-alone transport. `rc-split-timing` times every pass (`?passes=1` on the gallery does the same).
+- **Every stage has a GPU page** that compares it with a CPU version and with answers stated directly, and that fails when the stage is broken on purpose: `rc-split-math`, `-probes`, `-rays`, `-deposit`, `-merge`, `-shade`, `-solver`, `-bounce`; the last two trace with the platform's tracer. `rc-split-technique` runs the solver as a technique on the platform: the known-answer scenes again, with normals and depth stored every way, the platform's trace ray by ray against numbers worked out in the test (a lit and a shadowed point, the shadowed point lit once its occluder moves away, emitters, a miss) on the GPU's trees, tinybvh's and a device without subgroups, the second bounce in the reflecting box, and a floor lit only by reflected lamp light; it also times the trace kernel and both paths' frames. `rc-split-timing` times every pass (`?passes=1` on the gallery does the same).
 - **Timing claims** need paired runs on the same adapter, with the GPU, browser, size, ray budget and probe budget recorded.
 - **Moving geometry** is judged on the shutter: every ray and raster pass must see the same transform, and the indirect light must fall on closing and return on opening.
 
