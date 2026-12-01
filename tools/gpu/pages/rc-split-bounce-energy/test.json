@@ -1,0 +1,7 @@
+{
+    "description": "Energy in Split RC's bounce sources that feed themselves (the network and the hit grid, each with 4,096 training rays from hits a frame) against its own cascades, in a closed room whose surfaces reflect nearly all the light: a small glowing patch at albedo 0.9 and 1 (the packed maximum, where the exact light grows by a bounce for ever), and the room glowing everywhere at 0.9 (exact answer known). Records the mean light at frames 30 to 600 and its growth over the last 240 frames. Recorded, not judged; fails only on device errors, light that is not a finite number, or the hit grid asked for and not prepared.",
+    "timeoutMs": 900000,
+    "optionalSiblings": [
+        "@pathtracer/mlp"
+    ]
+}
