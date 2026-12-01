@@ -45,6 +45,7 @@ Why the hash grid is dark: it holds two bounces (it matches the reference cut at
 GPU ms a frame, arms alternated, three rounds: two-room cascades 3.9 to 4.9, hash grid 6.8 to 7.5 (Split RC 2.0 + the cache 4.6 to 5.4), network 4.7 to 4.9; Sponza cascades 7.2 to 7.7, hash grid 17.2 to 21.7 (the cache 13.2 to 13.9), network 6.6 to 7.2. The network's inference is 0.4 to 0.6 ms and its training 0.7 to 1.2.
 Test box (exact answer known), light over the answer at frame 960: cascades 1.000, network 0.935 (faces the camera sees get 0.94 of their bounce, faces it never sees 0.75 to 0.91), hash grid 0.50 (glow only).
 Next: neither source replaces the cascades (DECISIONS). For the network: train on the rays' own hits too, so it is shown surfaces the camera does not see; a burst of training after a light change; scene bounds from the host (it assumes a 64 m cube). Separate finding for Split RC itself: it reads 19% low facing a glowing panel and 16% low in two-room's dark room.
+
 ## 2026-12-01 · #129 · main merged in, pages re-run · lead (main session, Fable 5.2)
 
 Did: merged `split-rc-phase-2c` (with main to PR 173) into `split-rc-129-platform-only`. Lint, typecheck and the unit tests pass.
