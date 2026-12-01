@@ -36,7 +36,10 @@
  * from last frame's hits) and, with the network, the share of the ray lanes
  * it ran on that asked nothing (no ray, a miss, or a surface that reflects
  * nothing: the engine runs a dense range of lanes, and those answers are
- * dropped) and the bytes of the engine's buffers.
+ * dropped), the bytes of the engine's buffers, and the light it added at the
+ * last frame's hits over the exact settled bounce there, by the face the hit
+ * is on: the faces the camera sees are the ones it trained on, the others
+ * are what the experiment bets on.
  *
  * Nothing is tuned to the answers: the light is recorded, not judged. It
  * fails only on real faults: device errors, irradiance that is not a finite
@@ -91,6 +94,13 @@ interface PageScene {
     groupOf(position: ArrayLike<number>): string | null;
     /** A group's settled light, every bounce, over the scale. */
     settled(group: string): number;
+    /**
+     * For a ray's hit with this normal, the light it sends back by itself
+     * (emission and the lamps' light the transport adds) and the light the
+     * bounce adds there once everything has settled, a channel each: so the
+     * light the network added at a hit can be compared with the exact answer.
+     */
+    hitLight(normal: Vector): { own: Vector; settledBounce: Vector };
 }
 
 const BOX_GLOW: Vector = [0.4, 0.2, 0.1];
@@ -125,6 +135,8 @@ const BOX: PageScene = {
     scale: BOX_GLOW,
     groupOf: (position) => (distanceToAnotherFace(position) >= BOX_EDGE_MARGIN ? 'face middles' : null),
     settled: () => 1 / (1 - PACKED_ALBEDO),
+    // Every face glows and settles at glow / (1 - ρ): the bounce adds ρ times that.
+    hitLight: () => ({ own: BOX_GLOW, settledBounce: BOX_GLOW.map((glow) => (PACKED_ALBEDO * glow) / (1 - PACKED_ALBEDO)) as Vector }),
 };
 
 const FURNACE_HALF_WIDTH = 200;
@@ -163,6 +175,15 @@ const FURNACE: PageScene = {
         const floor = direct / (1 - PACKED_ALBEDO * PACKED_ALBEDO);
         return group === 'floor' ? PACKED_ALBEDO * floor : floor;
     },
+    hitLight(normal) {
+        const direct = (ALBEDO * FURNACE_SUN_INTENSITY) / Math.PI;
+        const floor = direct / (1 - PACKED_ALBEDO * PACKED_ALBEDO);
+        // A floor hit (facing up) has the sun's light and reflects the ceiling's; a ceiling hit reflects the floor's.
+        const facesUp = normal[1] > 0;
+        const own = facesUp ? direct : 0;
+        const bounce = facesUp ? PACKED_ALBEDO * PACKED_ALBEDO * floor : PACKED_ALBEDO * floor;
+        return { own: [own, own, own], settledBounce: [bounce, bounce, bounce] };
+    },
 };
 
 // ---------------------------------------------------------------------------
@@ -195,8 +216,22 @@ interface RunRecord {
     samples: Sample[];
     groups: Record<string, GroupLight>;
     raysTraced: { fromPixels: number; fromHits: number; total: number; atMost: number | undefined };
+    /**
+     * The light the bounce added at the last frame's hits over the exact settled bounce there, by
+     * the face the hit is on (its normal's main axis). With the network, the faces the camera sees
+     * are what it trained on.
+     */
+    addedOverSettledByFace: Record<string, { hits: number; mean: number }>;
     /** With the network: its lanes and how many asked it something, its buffers' bytes, its precision. */
-    network: { lanes: number; askedLanes: number; wastedShare: number; bufferBytes: number; precision: string; weights: number; firstFrameOn: number | null } | null;
+    network: {
+        lanes: number;
+        askedLanes: number;
+        wastedShare: number;
+        bufferBytes: number;
+        precision: string;
+        weights: number;
+        firstFrameOn: number | null;
+    } | null;
 }
 
 async function runScene(device: GPUDevice, failures: string[], page: PageScene, bounceSource: SplitRcBounceSource): Promise<RunRecord> {
@@ -304,6 +339,7 @@ async function runScene(device: GPUDevice, failures: string[], page: PageScene, 
             let fromPixels = 0;
             let hitsWithASurface = 0;
             let askedLanes = 0;
+            const byFace = new Map<string, { hits: number; sum: number }>();
             const resultFloats = records.results.length / records.sources.length;
             for (let lane = 0; lane < records.sources.length; lane++) {
                 if (records.sources[lane] === NO_RAY) continue;
@@ -313,7 +349,18 @@ async function runScene(device: GPUDevice, failures: string[], page: PageScene, 
                 const normal = [0, 1, 2].map((axis) => records.results[base + RESULT_FLOAT.normal + axis]);
                 if (!(distance >= 0 && normal[0] ** 2 + normal[1] ** 2 + normal[2] ** 2 >= 0.5)) continue;
                 hitsWithASurface += 1;
-                if (records.resultWords[base + RESULT_FLOAT.albedo] !== 0) askedLanes += 1;
+                if (records.resultWords[base + RESULT_FLOAT.albedo] === 0) continue;
+                askedLanes += 1;
+                // What the bounce added at this hit (with the network, its answer times albedo / π), over the exact settled bounce there.
+                const { own, settledBounce } = page.hitLight(normal as Vector);
+                let ratio = 0;
+                for (let channel = 0; channel < 3; channel++) ratio += (records.results[base + RESULT_FLOAT.radiance + channel] - own[channel]) / settledBounce[channel] / 3;
+                const axis = [0, 1, 2].reduce((best, candidate) => (Math.abs(normal[candidate]) > Math.abs(normal[best]) ? candidate : best), 0);
+                const face = `${normal[axis] > 0 ? '+' : '-'}${'xyz'[axis]}`;
+                const entry = byFace.get(face) ?? { hits: 0, sum: 0 };
+                entry.hits += 1;
+                entry.sum += ratio;
+                byFace.set(face, entry);
             }
             const fromHits = split.bounceSource === 'cascades' ? hitsWithASurface : 0;
             const network = split.network;
@@ -328,8 +375,17 @@ async function runScene(device: GPUDevice, failures: string[], page: PageScene, 
                 samples,
                 groups: measured,
                 raysTraced: { fromPixels, fromHits, total: fromPixels + fromHits, atMost: split.counters['rays a frame at most'] },
+                addedOverSettledByFace: Object.fromEntries([...byFace].sort().map(([face, { hits, sum }]) => [face, { hits, mean: round(sum / hits) }])),
                 network: network
-                    ? { lanes: laneCount, askedLanes, wastedShare: round(1 - askedLanes / laneCount), bufferBytes: network.bytes, precision: network.precision, weights: network.weightCount, firstFrameOn }
+                    ? {
+                          lanes: laneCount,
+                          askedLanes,
+                          wastedShare: round(1 - askedLanes / laneCount),
+                          bufferBytes: network.bytes,
+                          precision: network.precision,
+                          weights: network.weightCount,
+                          firstFrameOn,
+                      }
                     : null,
             };
         } finally {
