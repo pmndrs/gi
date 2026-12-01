@@ -48,17 +48,13 @@ Verified (Apple M5 Pro, metal-3, Chrome 158 headless, AC power, macOS reported n
 
 The rounds differ by up to 2 times for the same arm: this page draws at the display's rate, where the GPU sits in one of two speed states (NOTES). Within a round, on Sponza the grid is 29 to 36% under the cascades and the network 20 to 27% under, in all three rounds. On two-room the grid is 1 to 11% under (no finding) and the network has no stable order. Flicker (detrended, per pixel): two-room cascades 0.00128 to 0.00143, network 0.00131 to 0.00164, grid 0.00160 to 0.00170; Sponza 0.0100 to 0.0102, 0.0102 to 0.0103, 0.0106 to 0.0113.
 
-**The timing pages #146 names**, the gallery's moving rail:
+**The gallery pages #146 names: not valid, an old build.** `rc-split-timing`, `rc-split-upscale`, `rc-rail-budget` and `rc-port-kernels` are served from `examples/dist`, and this worktree's was built on 2026-11-30, before #129: they timed the stand-alone transport, which main no longer has. Their numbers, and the "rebuilt solver a third slower than the port" this entry first drew from them, are withdrawn, and their rows are taken out of the CSV. Nothing rebuilds `examples/dist` before a run. The port-lead entry above re-took them on main's build: no lead.
 
-- `rc-split-timing` (640 x 360, stride 2, 57,600 lanes, back to back, three rounds), solver ms: rebuilt with the bounce 1.65 to 1.67, without 0.94; the Three.js port 1.24 to 1.25 and 0.71; rebuilt on tinybvh's trees 1.93 to 1.95 and 1.05 to 1.08. The rebuilt solver is a third slower than the port on this scene, with or without the bounce. At the display's rate every arm's whole frame is 3.4 to 4.7 ms, which says nothing about the arms.
-- `rc-split-upscale` (960 x 540 display, back to back), solver / whole frame ms with the bounce: native 3.31 / 4.14; ratio 1.5 1.68 / 2.74; ratio 2 1.10 / 2.19; ratio 3 0.94 / 2.12. Without: 1.76 / 2.56; 0.95 / 2.00; 0.64 / 1.52; 0.45 / 1.51.
-- `rc-rail-budget` (the port, stride 2 / stride 1 compute ms, three pairs, run twice): 2.89 / 9.01, 3.69 / 9.00, 2.96 / 15.47; then 3.89 / 11.11, 2.46 / 8.28, 2.44 / 8.42.
-- `rc-port-kernels`, run twice: its medians moved between the runs (ours with the bounce 3.06 then 3.19 ms, the port grouped 2.10 then 2.50, without the bounce 1.04 then 1.93 and 0.79 then 1.68), each arm's low and high about 1.7 times apart. Not usable for an order; the lows (ours 1.83 and 1.96, the port 1.29 and 1.44) agree with `rc-split-timing`.
-- `trace-bench-trees`, closest-hit Mrays a second on the gallery as one mesh / as objects: tinybvh's default trees 230 / 262, our GPU H-PLOC 287 / 275, tinybvh's H-PLOC 321 / 266, three-mesh-bvh's build 259 / 236.
+- `trace-bench-trees` (a test page, not from `examples/dist`), closest-hit Mrays a second on the gallery as one mesh / as objects: tinybvh's default trees 230 / 262, our GPU H-PLOC 287 / 275, tinybvh's H-PLOC 321 / 266, three-mesh-bvh's build 259 / 236.
 
-Not verified: Windows. The big scenes on `trace-bench-trees` (it ran the gallery, its default). Whether the rebuilt solver's third against the port is the platform's tree per mesh, its shading, or the solver: `rc-port-kernels` was meant to say and was too noisy.
+Not verified: Windows. The big scenes on `trace-bench-trees` (it ran the gallery, its default).
 
-Next: `rc-port-kernels` needs frames drawn back to back in every arm, or more rounds, before it can split the port's lead by kernel. The bounce sources' frame time should be re-taken back to back too; the viewer page cannot.
+Next: run `pnpm examples:build` before any page served from `examples/dist`, or have the runner refuse a build older than the source.
 
 ## 2026-12-01 · DDGI and trace timing pages, cooled and VALID on the RTX (#169, #15) · implementer (Fable 5.2)
 Did: no code. Eleven single-page runs on main (91f4fef3), each through the bench lock with a cool wait to 51 C and its own clock file. The queue took 6.5 minutes. `bench/results/trace.csv` has the three trace benches' rows (405, `note/timing_valid` 1).

@@ -5,7 +5,7 @@ Settled choices, newest first. Each entry is short: the decision, why, and what 
 ## 2026-12-02
 
 - **Split RC's fused trace kernel stays the default where the device allows it** (#146, lead). On a quiet M5 Pro, three runs of 30 back-to-back rounds: the whole solver frame is 2.6 to 3.6% shorter fused (1.43 against 1.48 ms at 262,144 rays), the passes that differ 8 to 10% shorter. The gain is small but it repeated in every run, and the separate passes have to exist anyway: a device with WebGPU's default 8 storage buffers a stage takes them with the bounce, and every bounce source other than the cascades runs on them only. So both paths stay, and `rc-split-technique` keeps checking them against each other on the same rays. *Revisit when:* a source other than the cascades becomes the default bounce (the fused kernel would then be unused by default and could go), or a device shows the fused kernel slower.
-- **Reacting to scene changes costs no frame time** (#144, measured, not a setting changed). A lamp gliding through two-room: 2.58 ms with the response off, 2.49 to 2.55 with it on, keeping one ray or none. Time is therefore not a reason to leave `changeKeptRays` off; whether it goes on, and keeping one ray or none, is still Dennis's to pick (the 2026-12-01 entry below).
+- **Reacting to scene changes costs no frame time** (#144, measured, not a setting changed). A lamp gliding through two-room: 2.58 ms with the response off, 2.49 to 2.55 with it on, keeping one ray or none. The response has been on by default, keeping one ray, in the technique and the viewer since 2026-11-30; time is no reason to change that. Keeping one ray or none is the open question (the 2026-12-01 entry below).
 
 ## 2026-12-01
 
