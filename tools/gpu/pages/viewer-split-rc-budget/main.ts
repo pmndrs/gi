@@ -9,7 +9,11 @@
  * stride in `VITE_SPLIT_RC_BUDGET_STRIDES` (default `1,2,3,4`; the first is
  * the reference the others are compared with), with the other settings from
  * `VITE_SPLIT_RC_BUDGET_LINK` (a viewer link, `splitspacing=0.125&...`; the
- * link's own stride is not used):
+ * link's own stride is not used). Or, to compare settings in one run, with
+ * `VITE_SPLIT_RC_BUDGET_ARMS`: viewer links separated by `|`, each run at
+ * every stride in turn (`splitprobes=32768|splitprobes=8192`, or
+ * `splitlight=float32|splitlight=float16|splitlight=float32`); the first arm's
+ * first stride is then the reference (pmndrs/gi#148):
  *
  * 1. Settling: a new technique (its history empty), the irradiance read back
  *    after frames 1, 2, 4, ... 512: its mean over the pixels it has light for
@@ -29,8 +33,9 @@
  *    gets them, and their sum; beside them, the medians of the platform's
  *    other timed passes in the same frames (`otherGpuMs`: with "Bounce from"
  *    the radiance cache, the stacked cache's own passes).
- * 4. Probes alive per cascade after the run, and the technique's counters
- *    (the rays a frame at most among them).
+ * 4. Probes alive per cascade after the run, the cells each cascade had no
+ *    room for (`unassigned`), the solver's memory by part, and the
+ *    technique's counters (the rays a frame at most among them).
  *
  * Recorded, not judged: which stride is good enough is the viewer's default,
  * a decision (DECISIONS.md) made from these numbers on several scenes, not a
@@ -52,7 +57,7 @@ import { halves, readTexture } from '../radiance-cache-probes/readback.ts';
 import { ViewerCore, type ViewLayout } from '../../../../apps/viewer/src/core/viewer-core.ts';
 import { loadAllManifests } from '../../../../apps/viewer/src/scene/manifests.ts';
 import { defaultExposureEv } from '../../../../scenes/src/manifest.ts';
-import { readSplitRcSettings, type SplitRcViewerSettings } from '../../../../apps/viewer/src/techniques/split-rc-settings.ts';
+import { readSplitRcSettings, sameSplitRcSettings, type SplitRcViewerSettings } from '../../../../apps/viewer/src/techniques/split-rc-settings.ts';
 import { SplitRcViewerTechnique } from '../../../../apps/viewer/src/techniques/split-rc-technique.ts';
 
 const WIDTH = 1280;
@@ -61,7 +66,11 @@ const env = import.meta.env as Record<string, unknown>;
 const textFromEnv = (name: string): string | null => (typeof env[name] === 'string' && (env[name] as string).trim() !== '' ? (env[name] as string).trim() : null);
 const SCENE_ID = textFromEnv('VITE_SPLIT_RC_BUDGET_SCENE') ?? 'two-room';
 const STRIDES = (textFromEnv('VITE_SPLIT_RC_BUDGET_STRIDES') ?? '1,2,3,4').split(',').map((text) => Number(text.trim()));
-const BASE_SETTINGS = readSplitRcSettings(new URLSearchParams(textFromEnv('VITE_SPLIT_RC_BUDGET_LINK') ?? ''));
+const BASE_LINK = textFromEnv('VITE_SPLIT_RC_BUDGET_LINK') ?? '';
+/** The settings compared: the arms' links, or the one link. */
+const ARMS: { link: string; settings: SplitRcViewerSettings }[] = (textFromEnv('VITE_SPLIT_RC_BUDGET_ARMS') ?? BASE_LINK)
+    .split('|')
+    .map((link) => ({ link: link.trim(), settings: readSplitRcSettings(new URLSearchParams(link.trim())) }));
 const RESET_TEXT = textFromEnv('VITE_SPLIT_RC_BUDGET_RESET') ?? '1';
 /** Whether the solver's history is reset once the technique has started, so the settling curve counts from its first frame. */
 const RESET_HISTORY = RESET_TEXT === '1';
@@ -344,7 +353,7 @@ function againstReference(image: Float32Array, reference: Float32Array): { bias:
 }
 
 const failures: string[] = [];
-const data: Record<string, unknown> = { scene: SCENE_ID, strides: STRIDES, settings: BASE_SETTINGS, resetHistory: RESET_HISTORY, width: WIDTH, height: HEIGHT };
+const data: Record<string, unknown> = { scene: SCENE_ID, strides: STRIDES, arms: ARMS, resetHistory: RESET_HISTORY, width: WIDTH, height: HEIGHT };
 let core: ViewerCore | null = null;
 try {
     if (RESET_TEXT !== '0' && RESET_TEXT !== '1') throw new Error(`VITE_SPLIT_RC_BUDGET_RESET: '${RESET_TEXT}' is neither 0 nor 1`);
@@ -366,8 +375,10 @@ try {
 
     const manifest = loadAllManifests().find((candidate) => candidate.id === SCENE_ID);
     if (!manifest) throw new Error(`no manifest '${SCENE_ID}'`);
-    // The first stride's settings before the scene loads, so the technique the load makes is already the first one.
-    core.configureSplitRc({ ...BASE_SETTINGS, rayStride: STRIDES[0] });
+    // Every arm at every stride, in that order; the first run is the reference.
+    const runs = ARMS.flatMap((arm) => STRIDES.map((rayStride) => ({ arm, rayStride })));
+    // The first run's settings before the scene loads, so the technique the load makes is already the first one.
+    core.configureSplitRc({ ...runs[0].arm.settings, rayStride: runs[0].rayStride });
     core.layout = { left: 'split-rc', right: null, giMode: 'on', split: 0.5 };
     await core.loadScene(manifest, () => {});
     core.setExposureEv(defaultExposureEv(manifest));
@@ -378,22 +389,23 @@ try {
     core.camera.updateProjectionMatrix();
     core.camera.updateMatrixWorld(true);
 
-    let reference: { stride: number; image: Float32Array } | null = null;
+    let reference: { stride: number; arm: string; image: Float32Array } | null = null;
     const results: Record<string, unknown>[] = [];
-    for (const rayStride of STRIDES) {
-        const settings: SplitRcViewerSettings = { ...BASE_SETTINGS, rayStride };
+    for (const { arm, rayStride } of runs) {
+        const settings: SplitRcViewerSettings = { ...arm.settings, rayStride };
+        const what = ARMS.length > 1 ? `'${arm.link}', stride ${rayStride}` : `stride ${rayStride}`;
         const errorsBefore = core.gpuErrors.length;
-        // A different stride disposes the running technique and makes a new one, whose history starts empty.
+        // Other settings dispose the running technique and make a new one, whose history starts empty.
         core.configureSplitRc(settings);
         await showReady(core, { left: 'split-rc', right: null, giMode: 'on' });
         // Asked for after `showReady`, so this is the technique made for this stride, not the one it replaced.
         const technique = core.getTechnique('split-rc');
         if (!(technique instanceof SplitRcViewerTechnique)) throw new Error('the split-rc technique is not Split RC');
-        if (technique.currentSettings.rayStride !== rayStride) throw new Error(`stride ${rayStride}: the technique on screen has stride ${technique.currentSettings.rayStride}`);
+        if (!sameSplitRcSettings(technique.currentSettings, settings)) throw new Error(`${what}: the technique on screen has other settings: ${JSON.stringify(technique.currentSettings)}`);
         const splitRc = technique.splitRc;
         if (technique.failed || !splitRc) {
-            failures.push(`stride ${rayStride}: Split RC failed: ${technique.failed ?? 'no core technique'}`);
-            results.push({ rayStride, failed: technique.failed });
+            failures.push(`${what}: Split RC failed: ${technique.failed ?? 'no core technique'}`);
+            results.push({ arm: arm.link, rayStride, failed: technique.failed });
             continue;
         }
         // The technique traces nothing while the platform still builds the scene's first mesh trees (rays
@@ -402,7 +414,7 @@ try {
         const treesWaitStarted = performance.now();
         while (splitRc.waitingForTrees) {
             if (performance.now() - treesWaitStarted > TREES_TIMEOUT_MS) {
-                throw new Error(`stride ${rayStride}: Split RC still waited for the scene's mesh trees ${TREES_TIMEOUT_MS / 1000} s after it started`);
+                throw new Error(`${what}: Split RC still waited for the scene's mesh trees ${TREES_TIMEOUT_MS / 1000} s after it started`);
             }
             await drawFrames(core, 1);
         }
@@ -415,7 +427,7 @@ try {
         const bad: BadValues = { nonFinite: 0, negative: 0 };
         const irradianceTexture = (): GPUTexture => {
             const texture = splitRc.irradiance;
-            if (!texture) throw new Error(`stride ${rayStride}: no irradiance texture`);
+            if (!texture) throw new Error(`${what}: no irradiance texture`);
             return texture;
         };
 
@@ -463,7 +475,7 @@ try {
                 }
             }
             const texture = irradianceTexture();
-            if (texture.width * texture.height !== temporal.pixels) throw new Error(`stride ${rayStride}: the irradiance changed size during the flicker frames`);
+            if (texture.width * texture.height !== temporal.pixels) throw new Error(`${what}: the irradiance changed size during the flicker frames`);
             temporal.add(await readIrradiance(device, texture, bad));
         }
         const meanImage = temporal.meanImage();
@@ -486,17 +498,20 @@ try {
         const counters = { ...splitRc.counters };
 
         let comparison: ReturnType<typeof againstReference> | null = null;
-        if (!reference) reference = { stride: rayStride, image: meanImage };
+        if (!reference) reference = { stride: rayStride, arm: arm.link, image: meanImage };
         else if (reference.image.length === meanImage.length) comparison = againstReference(meanImage, reference.image);
-        else failures.push(`stride ${rayStride}: the irradiance is not the reference's size, so it cannot be compared`);
+        else failures.push(`${what}: the irradiance is not the reference's size, so it cannot be compared`);
 
         const newErrors = core.gpuErrors.slice(errorsBefore);
-        if (newErrors.length > 0) failures.push(`stride ${rayStride}: device errors: ${newErrors.slice(0, 3).join(' | ')}`);
-        if (technique.failed) failures.push(`stride ${rayStride}: Split RC failed: ${technique.failed}`);
-        if (bad.nonFinite > 0 || bad.negative > 0) failures.push(`stride ${rayStride}: the irradiance had ${bad.nonFinite} values not finite and ${bad.negative} negative over its readbacks`);
-        if (hasTimestamps && framesTimed === 0) failures.push(`stride ${rayStride}: the stats snapshot had no pass times in ${FLICKER_FRAMES} frames`);
+        if (newErrors.length > 0) failures.push(`${what}: device errors: ${newErrors.slice(0, 3).join(' | ')}`);
+        if (technique.failed) failures.push(`${what}: Split RC failed: ${technique.failed}`);
+        if (bad.nonFinite > 0 || bad.negative > 0) failures.push(`${what}: the irradiance had ${bad.nonFinite} values not finite and ${bad.negative} negative over its readbacks`);
+        if (hasTimestamps && framesTimed === 0) failures.push(`${what}: the stats snapshot had no pass times in ${FLICKER_FRAMES} frames`);
 
+        // The solver's memory by part, in MiB (the rays' part follows the screen).
+        const memory = splitRc.solver ? Object.fromEntries(Object.entries(splitRc.solver.memory).map(([part, bytes]) => [part, round(bytes / 2 ** 20)])) : null;
         const result = {
+            arm: arm.link,
             rayStride,
             settling: settling.map((point) => ({ frame: point.frame, mean: significant(point.mean), litShare: round(point.litShare, 4) })),
             firstFrameProbes,
@@ -515,6 +530,7 @@ try {
             againstReference: comparison
                 ? {
                       referenceStride: reference.stride,
+                      referenceArm: reference.arm,
                       bias: round(comparison.bias, 4),
                       meanAbsoluteDifference: round(comparison.meanAbsoluteDifference, 4),
                       pixelShare: round(comparison.pixelShare, 4),
@@ -526,6 +542,8 @@ try {
             rays: counters['rays a frame at most'] ?? null,
             probesAlive: stats.cascades.map((cascade) => cascade.probes),
             probesUnassigned: stats.cascades.map((cascade) => cascade.unassigned),
+            probeCapacity: stats.cascades.map((cascade) => cascade.capacity),
+            memoryMegabytes: memory,
             solverFrame: stats.frame,
             counters,
             deviceErrors: newErrors.length,
@@ -534,7 +552,7 @@ try {
         results.push(result);
         const bias = comparison ? `bias ${(comparison.bias * 100).toFixed(1)}%, mean |diff| ${(comparison.meanAbsoluteDifference * 100).toFixed(1)}%` : 'reference';
         log(
-            `stride ${rayStride}: ${result.gpuMs.total} ms GPU, ${result.rays ?? '?'} rays; flicker detrended ${result.flicker.detrendedPerPixel} per pixel, ${result.flicker.detrendedBrightWeighted} bright-weighted (raw ${result.flicker.rawPerPixel}, ${result.flicker.rawBrightWeighted}); ${bias}; within 10% by frame ${framesTo90 ?? 'never'}, frame 1 at ${result.firstFrameOverSettled ?? '?'} of settled`,
+            `${what}: ${result.gpuMs.total} ms GPU, ${result.rays ?? '?'} rays; flicker detrended ${result.flicker.detrendedPerPixel} per pixel, ${result.flicker.detrendedBrightWeighted} bright-weighted (raw ${result.flicker.rawPerPixel}, ${result.flicker.rawBrightWeighted}); ${bias}; within 10% by frame ${framesTo90 ?? 'never'}, frame 1 at ${result.firstFrameOverSettled ?? '?'} of settled`,
         );
     }
     data.results = results;
