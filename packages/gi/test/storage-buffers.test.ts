@@ -416,6 +416,8 @@ const DEPENDENCY_PIPELINES: Readonly<Record<string, RegExp>> = {
     // The cache's camera-cut detection (`cutDetection`, pmndrs/gi#100): camera motion from depth, and the cut count.
     '@pmndrs/motion-vectors@0.1.1 (MotionFromDepth)': /^motion-camera$/,
     '@pmndrs/motion-vectors@0.1.1 (CutDetector)': /^motion-cut-(count|resolve)$/,
+    // The cache's probe-mask mips (`FilterProbeMask`, pmndrs/gi#101): one ordered-fold kernel, compiled at prepare.
+    '@pmndrs/downsampler@0.1.1 (Downsampler: the probe-mask mips)': /^downsampler exact:r32uint:/,
     '@pmndrs/raytracer (RtIntervalTracer)': /^RC interval /,
     ...(mlp ? { '@pathtracer/mlp (the neural tail)': /^nn / } : {}),
 };
