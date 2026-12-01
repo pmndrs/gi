@@ -69,7 +69,7 @@ export function levelOf(settings: SplitRcSettings, position: Vec3, camera: Vec3,
  * (section 6: the second bounce "is not directly displayed and so does not
  * need to be as precise") and Chandra's (`cache.rs:304`).
  */
-export const SECONDARY_LEVELS_COARSER = 2;
+export const SECONDARY_LEVELS_COARSER = 1;
 
 /**
  * The level of detail of the second-bounce probe at a ray's hit (section 6,
