@@ -17,8 +17,9 @@ describe('camera motion from depth (step F, pmndrs/gi#100)', () => {
         expect(depthMotionWanted(DEFAULT_RADIANCE_CACHE_SETTINGS)).toBe(false);
         expect(screenMotionSource(DEFAULT_RADIANCE_CACHE_SETTINGS, true)).toBe('host');
         // Cut detection on its own makes it (it always did, inside the detector) and still reads the host's velocity.
-        expect(depthMotionWanted({ ...DEFAULT_RADIANCE_CACHE_SETTINGS, cutDetection: true })).toBe(true);
-        expect(screenMotionSource({ ...DEFAULT_RADIANCE_CACHE_SETTINGS, cutDetection: true }, true)).toBe('host');
+        const withCuts = { ...DEFAULT_RADIANCE_CACHE_SETTINGS, cutDetection: true };
+        expect(depthMotionWanted(withCuts)).toBe(true);
+        expect(screenMotionSource(withCuts, true)).toBe('host');
     });
 
     it('on, only prefers the velocity, and uses depth motion only where the host has none', () => {
