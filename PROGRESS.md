@@ -22,6 +22,15 @@ Rules:
 
 ---
 
+## 2026-12-01 · Short Windows timing runs (#110, #169, #15) · implementer (Fable 5.2)
+Did: no code. Six short runs on main (26b47a3a) under the bench lock with its cool wait (`--cool-below 55`, the retry 51), RTX 3060 Laptop, Chrome 157 headless. The whole queue took 14 minutes, 9 of them cool waits.
+Verified:
+- **Upscaler 0.6.0 cost (#110), VALID** (started at 50 C, 0% of 71 loaded samples throttled): `three-composite-sponza/run.ts --env VITE_DDGI_SET=upscaled --env VITE_DDGI_SECONDS_1080=0`, 2560 × 1440. The upscaler's own compute: 1.57 ms Performance, 1.75 ms Quality (0.5.0: 1.55 and 1.72). Showing GI through Performance: composite 0.58 ms, with half-resolution GTAO 0.92 ms, with full GTAO 1.77 ms (2026-11-06: 0.41 and 0.73; the composite has gained the normal wrap of #119 and the multi-scatter of #127 since, so this is not the upscaler alone). A first run with both sections, from 54 C, was INVALID (23.6% throttled) and read the same within 0.02 ms.
+- **`ddgi-batch-cost` (#169), VALID** (54 C start, 0% of 17 loaded samples), cornell-box and two-room: a 2 ms budget runs every probe (1,728 and 1,071), update median 1.47 and 1.64 ms, p95 3.03 and 2.56 ms.
+- `ddgi-timing` (#15): PASS, NO VERDICT (the page is 8 s and gave no loaded samples). At 1,024 probes a batch: 1.30 µs a probe on cornell-box-point, 1.24 on two-room.
+- `trace-levers` (#169): PASS, INVALID again (80.6% of 780 loaded samples throttled from a 54 C start). Its 170 s of load can't be VALID on this laptop as one run.
+Not verified: Sponza's Performance-preset accuracy line (#110). It was measured against `cycles-untextured-gi.exr` at the HD Sponza camera, and that reference is not on this machine (lost 2026-11-26, not re-rendered). `m4-textured-accuracy --scenes sponza` against the textured reference reads +27.9% mean, FLIP 0.375, which is #10's known excess and a different measure. No CSV rows written; DECISIONS not changed (the 2026-11-06 numbers are Dennis's accepted record).
+
 ## 2026-12-01 · #100 (step F, last piece): camera motion from depth, off · step F implementer (Opus 5.5)
 Did: worktree `gi-motion-f3`, branch `motion-vectors-step-f3` from main 4ff27ba6 (no PR). Core: `'preferred'` screen channels (`ScreenChannelNeed`, `missingScreenChannelHelp`; three's `channelsFor`/`covers`). Cache: `motionFromDepth` and `motionFromDepthAlways` (compare `rcdepthmotion`, E14), `depth-motion.ts` shared with cut detection. New page `radiance-cache-depth-motion`. Docs: DECISIONS 2026-12-01, `docs/api/radiance-cache.md`, `platform.md`, `three.md`, register E14, plan step F.
 Verified (RTX 3060 Laptop, Chrome headless, bench lock, no cool wait): `radiance-cache-depth-motion` PASS (5 runs with its final gate), `radiance-cache-cut`, `three-velocity-oracle`, `radiance-cache-temporal` (137 s) PASS; lint, typecheck, `pnpm test` (151 files, 2,176 pass, 13 skipped; `storage-buffers.test` now crosses both new settings, 82 s alone), `verify:packed` (PowerShell, `PAGES_BASE=/gi/`).
