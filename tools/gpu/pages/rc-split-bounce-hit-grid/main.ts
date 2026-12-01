@@ -80,9 +80,16 @@
  * **8. Seeding new probes** (`hitGrid.newProbeSeedRays`, pmndrs/gi#153): the
  * box at one ray per 4 × 4 pixels, the camera turned half a turn after 240
  * frames, to the box's other corner, which no probe covered. The faces' light
- * over exact in the turn's frame and the few after it, seeding (1 ray's
+ * over exact in the turn's frame and the few after it, seeding (half a ray's
  * worth) and not. Seeding must give the turn's own frame its exact light
- * within `LIMITS.seededFirstFrame`.
+ * within `LIMITS.seededFirstFrame`. The box's light is as right without
+ * seeding (a new probe's empty directions are left out of its light), so the
+ * light cannot show that the seed works; the history can. After the turn's
+ * frame the directions of every probe born in it (first three cascades) are
+ * read back: with seeding at least `LIMITS.seededShare` of them must hold the
+ * seed's half ray (rays of their own count whole), and those holding the seed
+ * alone the box's exact light within `LIMITS.seedLight`; without seeding,
+ * none may hold half a ray.
  *
  * Fails on real faults (device errors, light that is not a finite number, a
  * compared pixel with no light known at the end, the hit grid asked for and
@@ -100,7 +107,9 @@ import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platfo
 import type { SplitRcChanges } from '../../../../packages/radiance-cascades/src/history.ts';
 import { HIT_GRID_CELL_WORD, HIT_GRID_CELL_WORDS, HIT_GRID_HEADER_WORDS, hitGridCellTouchedByChanges, hitGridUnpackPlace, type SplitRcHitGridSettings } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 import type { SplitRcHitGridStats } from '../../../../packages/radiance-cascades/src/hit-grid.ts';
+import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/deposits.ts';
 import { CHANGE_BOX_BYTES, CHANGE_BOX_OFFSET, FRAME_OFFSET, SPLIT_RC_MAX_CHANGE_BOXES } from '../../../../packages/radiance-cascades/src/wgsl/probes.ts';
+import { readState } from '../rc-split-shared/probes.ts';
 import type { SplitRcBounceSource, SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { SplitRcTechnique } from '../../../../packages/radiance-cascades/src/technique.ts';
 import { packAlbedo, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/radiance-cascades/src/transport.ts';
@@ -196,9 +205,17 @@ const LIMITS = {
     changeMismatch: 0.005,
     /**
      * Seeding new probes (8): the box's faces in the turn's own frame, with seeding, over exact, within
-     * this of 1. Placeholder until measured: the grid holds the box's light within 0.01 (section 1).
+     * this of 1 (measured 0.9976; 0.9987 without seeding: the box cannot show a dark start).
      */
     seededFirstFrame: 0.05,
+    /**
+     * Seeding new probes (8): the share of the directions of the turn's new probes (first three cascades)
+     * that hold a seed. The grid knows every face of the box, so nearly all should; a probe whose
+     * three tries all miss (`hitGridSeedPoints`) keeps empty directions.
+     */
+    seededShare: 0.9,
+    /** Seeding new probes (8): a direction with the seed alone holds E / π of its cell, which in the box is its exact light, within this. */
+    seedLight: 0.03,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -1021,14 +1038,65 @@ const TURN_WARM_FRAMES = 240;
 const TURN_RECORD_AT = [1, 2, 4, 8, 16, 32] as const;
 /** One ray per 4 × 4 pixels, the viewer's default: a new probe gets few rays a frame, so it starts from what it is given. */
 const TURN_RAY_STRIDE = 4;
-/** The rays' worth a seed counts as in the arm that seeds. */
-const TURN_SEED_RAYS = 1;
+/**
+ * The rays' worth a seed counts as in the arm that seeds: half a ray, so a seeded direction's count of
+ * rays (half and the whole rays added to it) can be told from one that only got rays.
+ */
+const TURN_SEED_RAYS = 0.5;
+/** The cascades whose new probes are read back after the turn: those whose cells are no larger than the grid's cubes. */
+const TURN_READ_CASCADES = 3;
+
+/** What the turn's own frame left in the directions of the probes it made, in TURN_READ_CASCADES. */
+interface NewProbeSums {
+    /** Probes born in the turn's frame, and their directions. */
+    probes: number;
+    directions: number;
+    /** Directions whose count of rays holds a seed's half ray. */
+    seeded: number;
+    /** Of those, the ones with the seed alone (no ray of their own yet): their light over the box's exact light. */
+    seedOnly: number;
+    seedOnlyOverExact: number;
+}
 
 interface TurnRecord {
     arm: string;
     newProbeSeedRays: number | null;
     /** The face middles' light over exact at each recorded frame after the turn. */
     afterTurn: { frame: number; lightOverExact: number }[];
+    newProbes: NewProbeSums;
+}
+
+/** The sums of the probes born in the solver's last frame, in the first TURN_READ_CASCADES cascades (see `NewProbeSums`). */
+async function newProbeSums(device: GPUDevice, solver: NonNullable<SplitRcTechnique['solver']>): Promise<NewProbeSums> {
+    const state = await readState(device, solver.probes);
+    const sums: NewProbeSums = { probes: 0, directions: 0, seeded: 0, seedOnly: 0, seedOnlyOverExact: 0 };
+    const exact = BOX.hitLight([0, 1, 0]);
+    let ratioSum = 0;
+    for (let cascade = 0; cascade < TURN_READ_CASCADES; cascade++) {
+        const { capacity, bins, binOffset } = solver.probes.layout.cascades[cascade];
+        const floats = new Float32Array(await readBuffer(device, solver.deposits.binSums, capacity * bins * BIN_SUMS_BYTES, binOffset * BIN_SUMS_BYTES));
+        const sumFloats = BIN_SUMS_BYTES / 4;
+        for (let slot = 0; slot < capacity; slot++) {
+            const record = state.cascades[cascade].record(slot);
+            if (record.alive !== state.frame || record.born !== state.frame) continue;
+            sums.probes += 1;
+            for (let bin = 0; bin < bins; bin++) {
+                const base = (slot * bins + bin) * sumFloats;
+                const rays = floats[base + BIN_SUMS_FLOAT.rays];
+                sums.directions += 1;
+                if (Math.abs(rays - Math.floor(rays) - TURN_SEED_RAYS) > 1e-3) continue;
+                sums.seeded += 1;
+                if (Math.abs(rays - TURN_SEED_RAYS) > 1e-3) continue;
+                sums.seedOnly += 1;
+                for (let channel = 0; channel < 3; channel++) {
+                    const light = floats[base + BIN_SUMS_FLOAT.radiance + channel] / rays;
+                    ratioSum += light / (exact.own[channel] + exact.settledBounce[channel]) / 3;
+                }
+            }
+        }
+    }
+    sums.seedOnlyOverExact = sums.seedOnly > 0 ? round(ratioSum / sums.seedOnly) : 0;
+    return sums;
 }
 
 /**
@@ -1047,8 +1115,13 @@ async function runTurn(device: GPUDevice, failures: string[], seedRays: number |
         if (split.solver?.hitGrid?.seedsNewProbes !== (seedRays !== null)) failures.push(`${what}: the grid ${seedRays === null ? 'seeds' : 'does not seed'} new probes`);
         for (let index = 0; index < TURN_WARM_FRAMES; index++) run.frame(BOX.camera);
         const afterTurn: TurnRecord['afterTurn'] = [];
+        let newProbes: NewProbeSums | null = null;
         for (let index = 1; index <= TURN_RECORD_AT[TURN_RECORD_AT.length - 1]; index++) {
             run.frame(TURNED_BOX_CAMERA);
+            if (index === 1) {
+                await device.queue.onSubmittedWorkDone();
+                newProbes = await newProbeSums(device, split.solver!);
+            }
             if (!(TURN_RECORD_AT as readonly number[]).includes(index)) continue;
             await device.queue.onSubmittedWorkDone();
             const { shaded, positions } = await readScreen(device, split, what, failures);
@@ -1061,7 +1134,8 @@ async function runTurn(device: GPUDevice, failures: string[], seedRays: number |
             }
             afterTurn.push({ frame: index, lightOverExact: round(pixels > 0 ? sum / pixels / BOX.settled('face middles') : 0) });
         }
-        return { arm: arm.name, newProbeSeedRays: seedRays, afterTurn };
+        if (!newProbes || newProbes.probes === 0) throw new Error(`${what}: the turn made no new probe`);
+        return { arm: arm.name, newProbeSeedRays: seedRays, afterTurn, newProbes };
     } finally {
         run.dispose();
     }
@@ -1169,6 +1243,14 @@ try {
     const seededFirst = turn.seeded.afterTurn[0].lightOverExact;
     if (!(Math.abs(seededFirst - 1) <= LIMITS.seededFirstFrame)) {
         failures.push(`camera turn: with seeding the turn's own frame has ${seededFirst} of the exact light on the box's faces (within ${LIMITS.seededFirstFrame} of 1 expected; ${turn.unseeded.afterTurn[0].lightOverExact} without seeding)`);
+    }
+    // The box's light is right in the turn's frame without seeding too, so the light alone cannot show the
+    // seed works: the new probes' sums do.
+    const seededShare = turn.seeded.newProbes.seeded / turn.seeded.newProbes.directions;
+    if (!(seededShare >= LIMITS.seededShare)) failures.push(`camera turn: ${round(seededShare)} of the new probes' directions hold a seed (at least ${LIMITS.seededShare} expected)`);
+    if (turn.unseeded.newProbes.seeded > 0) failures.push(`camera turn: without seeding ${turn.unseeded.newProbes.seeded} of the new probes' directions hold half a ray`);
+    if (!(turn.seeded.newProbes.seedOnly > 0) || !(Math.abs(turn.seeded.newProbes.seedOnlyOverExact - 1) <= LIMITS.seedLight)) {
+        failures.push(`camera turn: the ${turn.seeded.newProbes.seedOnly} directions with the seed alone hold ${turn.seeded.newProbes.seedOnlyOverExact} of the box's exact light (within ${LIMITS.seedLight} of 1 expected)`);
     }
 
     // 5: the buffers.
