@@ -20,6 +20,7 @@ import type { MeshGeometry } from './mesh-bvh.ts';
 import { PlatformRayQueries, type MeshTreeOptions } from './ray-queries.ts';
 import type { TraceSceneData } from './scene-assembly.ts';
 import type { TopLevelBvh } from './top-level.ts';
+import { traceModuleWgsl, type TraceLevers } from './wgsl.ts';
 
 /** The fake GPU plus what the tracer needs: features (none, so the top level is the CPU fallback) and layouts. */
 function createGpu(): FakeGpu {
@@ -184,9 +185,9 @@ function traceScene(rays: PlatformRayQueries): TraceSceneData {
     };
 }
 
-/** Rays straight down onto every mesh: which instance and triangle each hits (or -1). */
+/** Rays straight down onto every mesh: which instance and triangle each hits (or -1). The CPU walk reads the trees as the levers made them. */
 function hitsDown(rays: PlatformRayQueries, meshes: number): string[] {
-    const tracer = createCpuTracer(traceScene(rays));
+    const tracer = createCpuTracer(traceScene(rays), { levers: rays.traceLevers });
     const hits: string[] = [];
     for (let mesh = 0; mesh < meshes; mesh++) {
         for (const [dx, dy] of [[0.1, 0.2], [-0.3, 0.37], [0.41, -0.13]]) {
@@ -500,5 +501,57 @@ describe('runtime mesh trees: meshes added or replaced while the scene runs (T3.
         off.frame();
         expect(off.rays.meshTreeCounts.onTinybvhTrees).toBe(3);
         off.rays.dispose();
+    });
+});
+
+describe("step E's trace levers on the platform's trees (pmndrs/gi#99)", () => {
+    /** The tinybvh path on the fake GPU (no subgroups: CPU top level), with these levers. */
+    async function hitsWith(traceLevers: TraceLevers | undefined): Promise<{ rays: PlatformRayQueries; hits: string[]; nodes: number }> {
+        const gpu = createGpu();
+        const scene = new PlatformScene(gpu.device);
+        const rays = new PlatformRayQueries(gpu.device, scene, { buildIn: 'main', ...(traceLevers ? { traceLevers } : {}) });
+        await rays.prepare(new PlatformKernelBuilder(gpu.device, 'test'), { batches: false });
+        const material = scene.createMaterial({});
+        for (let index = 0; index < 3; index++) scene.createInstance({ mesh: scene.createMesh(grid(index * 3, 1, 6)), materials: [material], transform: IDENTITY });
+        const frame = () => {
+            const encoder = gpu.createEncoder();
+            rays.update(encoder, scene.encode(encoder));
+            gpu.submit(encoder);
+        };
+        frame();
+        await rays.whenBuilt();
+        frame();
+        return { rays, hits: hitsDown(rays, 3), nodes: rays.memory.nodesInUse };
+    }
+
+    it('are off by default, and the walk the module compiles is the one it was before step E', async () => {
+        const { rays } = await hitsWith(undefined);
+        expect(rays.traceLevers).toEqual({ quantizedNodes: false, rayMasks: false });
+        const slot = { group: 0, firstBinding: 0 };
+        expect(rays.module.code(slot)).toBe(traceModuleWgsl(slot));
+        rays.dispose();
+    });
+
+    it('quantized nodes: the trees and the walk switch together, half the node bytes, the same hits', async () => {
+        const plain = await hitsWith(undefined);
+        const quantized = await hitsWith({ quantizedNodes: true });
+        const slot = { group: 0, firstBinding: 0 };
+        expect(quantized.rays.module.code(slot)).toBe(traceModuleWgsl(slot, { quantizedNodes: true }));
+        expect(quantized.hits.filter((hit) => hit === '-1')).toHaveLength(0);
+        expect(quantized.hits).toEqual(plain.hits);
+        expect(quantized.nodes).toBeLessThan(plain.nodes);
+        plain.rays.dispose();
+        quantized.rays.dispose();
+    });
+
+    it('ray masks: compiled in, every record carries every mask, the same hits', async () => {
+        const plain = await hitsWith(undefined);
+        const masked = await hitsWith({ rayMasks: true });
+        const slot = { group: 0, firstBinding: 0 };
+        expect(masked.rays.module.code(slot)).toBe(traceModuleWgsl(slot, { rayMasks: true }));
+        expect(masked.hits.filter((hit) => hit === '-1')).toHaveLength(0);
+        expect(masked.hits).toEqual(plain.hits);
+        plain.rays.dispose();
+        masked.rays.dispose();
     });
 });

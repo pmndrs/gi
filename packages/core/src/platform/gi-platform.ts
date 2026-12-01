@@ -57,6 +57,7 @@ import { PlatformHitShading } from './shade/hit-shading.ts';
 import { PlatformTextureStore } from './textures/texture-store.ts';
 import { GpuTimer } from './timing/gpu-timer.ts';
 import { PlatformRayQueries, type MeshTreeOptions } from './trace/ray-queries.ts';
+import type { TraceLevers } from './trace/wgsl.ts';
 import { UnitCostMeter, WorkBudget, type BudgetReport, type Calibration, type CalibrationMemory, type UnitCostModel } from './work-budget.ts';
 
 
@@ -97,6 +98,13 @@ export interface GIPlatformImplOptions extends GIPlatformOptions {
      * trees.
      */
     readonly meshTrees?: MeshTreeOptions;
+    /**
+     * Step E's measured trace levers (pmndrs/gi#99; trace/wgsl.ts `TraceLevers`):
+     * quantized nodes and ray masks, each off by default, read when the
+     * platform is made. Tools-facing until Dennis picks defaults from the RTX
+     * and M5 numbers (DECISIONS 2026-12-01).
+     */
+    readonly traceLevers?: TraceLevers;
 }
 
 export function createGI(device: GPUDevice, options: GIPlatformOptions = {}): GIPlatform {
@@ -184,6 +192,7 @@ export class GIPlatformImpl implements GIPlatform {
             diagnostics: options.gpuTiming === true,
             warn: (message) => this.warnOnce(message),
             meshTrees: options.meshTrees,
+            traceLevers: options.traceLevers,
         });
         this.kernels = new PlatformKernelBuilder(ownDevice, this.label);
         this.compute = new PlatformGpuCompute(ownDevice, { label: this.label });
