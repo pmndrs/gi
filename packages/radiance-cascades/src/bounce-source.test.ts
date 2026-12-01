@@ -41,6 +41,8 @@ function labelled(descriptor?: { label?: string }): { label: string } {
 
 /** What the recording device made that the tests look into: its bind groups' descriptors and its dispatches. */
 interface DeviceRecord {
+    /** Every buffer made, by its label, in order. */
+    buffers: string[];
     bindGroups: GPUBindGroupDescriptor[];
     dispatches: { pipeline: string; workgroups: number[] }[];
 }
@@ -50,15 +52,18 @@ const deviceRecords = new WeakMap<GPUDevice, DeviceRecord>();
 
 /** A device whose objects carry nothing but labels and sizes, enough for the solver and the technique to make and encode. */
 function recordingDevice(limits: Partial<GPUSupportedLimits> = {}): GPUDevice {
-    const record: DeviceRecord = { bindGroups: [], dispatches: [] };
-    const buffer = (descriptor: GPUBufferDescriptor) => ({
-        ...labelled(descriptor),
-        size: descriptor.size,
-        usage: descriptor.usage,
-        getMappedRange: () => new ArrayBuffer(descriptor.size),
-        unmap: () => {},
-        destroy: () => {},
-    });
+    const record: DeviceRecord = { buffers: [], bindGroups: [], dispatches: [] };
+    const buffer = (descriptor: GPUBufferDescriptor) => {
+        record.buffers.push(descriptor.label ?? '');
+        return {
+            ...labelled(descriptor),
+            size: descriptor.size,
+            usage: descriptor.usage,
+            getMappedRange: () => new ArrayBuffer(descriptor.size),
+            unmap: () => {},
+            destroy: () => {},
+        };
+    };
     const texture = (descriptor: GPUTextureDescriptor) => {
         const [width, height] = descriptor.size as [number, number];
         return { ...labelled(descriptor), width, height, format: descriptor.format, usage: descriptor.usage, createView: () => labelled(), destroy: () => {} };
@@ -460,6 +465,15 @@ describe('Split RC bounce source: the network (pmndrs/gi#152)', () => {
         const trainGroup = device.bindGroups.filter((group) => group.label === 'split-rc/network train hooks').at(-1)!;
         const trainBuffers = (trainGroup.entries as GPUBindGroupEntry[]).filter((entry) => 'buffer' in (entry.resource as object)).map((entry) => (entry.resource as GPUBufferBinding).buffer);
         expect(trainBuffers).toEqual([solver.probes.buffers.frame, buffers.rays, buffers.lanes]);
+    });
+
+    it('makes the same buffers with the training rays as without: only the rays\' and lanes\' grow', async () => {
+        const run = async (networkHitSamples: number) => {
+            const prepared = await preparedTechnique({ bounceSource: 'network', networkHitSamples }, { current: null });
+            for (let frame = 1; frame <= warmupFrames + 2; frame++) prepared.runFrame();
+            return prepared.device.buffers;
+        };
+        expect(await run(4096)).toEqual(await run(0));
     });
 
     it('ignores the training rays with any other bounce source, and refuses a count that is not whole', async () => {
