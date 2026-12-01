@@ -610,6 +610,16 @@ export const RADIANCE_CACHE_COMPARE_TOGGLES: readonly CompareToggle[] = [
         capsaicin: false,
         help: "Detects a camera cut from depth (@pmndrs/motion-vectors) and restarts the screen probes', the denoiser's and SSGI's history one or two frames later; the world cache keeps its light. Off (ours for now, and Capsaicin, which has none): only the host's resetHistory() does it, and a cut ghosts until the per-pixel tests reject the old view.",
     }),
+    toggle<CompareBooleanToggle>({
+        kind: 'boolean',
+        setting: 'motionFromDepthAlways',
+        group: 'screen-probes',
+        label: 'Motion from depth instead of velocity',
+        urlName: 'rcdepthmotion',
+        register: 'E14',
+        capsaicin: false,
+        help: "Reprojects the screen probes and the denoiser by camera motion made from depth (@pmndrs/motion-vectors), ignoring three's velocity: what a host with no velocity gets from motionFromDepth. Still geometry is exact; moving objects ghost. Off (ours, and Capsaicin): the host's velocity.",
+    }),
 
     // ---- Experiments (not Capsaicin's changes; for seeing what history does) ----
     toggle<CompareBooleanToggle>({

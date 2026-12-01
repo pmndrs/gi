@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { invertMat4, multiplyMat4 } from './camera.ts';
 import { MOTION_DEPTH_FORMATS } from '@pmndrs/motion-vectors/webgpu';
-import { cutCameraMatrices } from './cut-detection.ts';
+import { depthMotionCameraMatrices } from './depth-motion.ts';
 
 /** A perspective projection, column-major, depth 0 at the near plane and 1 at the far one (WebGPU's). */
 function perspective(near: number, far: number): number[] {
@@ -29,19 +29,19 @@ describe('the depth the detection reads', () => {
     });
 });
 
-describe('cutCameraMatrices', () => {
+describe('depthMotionCameraMatrices', () => {
     const projection = perspective(0.1, 100);
     const view = viewAt([1, 2, 3]);
 
     it('gives the unjittered view-projection and the view as they are', () => {
-        const matrices = cutCameraMatrices({ view, projection, jitter: [0.01, -0.02] }, false);
+        const matrices = depthMotionCameraMatrices({ view, projection, jitter: [0.01, -0.02] }, false);
         expect(Array.from(matrices.viewProjection)).toEqual(multiplyMat4(projection, view));
         expect(matrices.view).toBe(view);
     });
 
     it('inverts the jittered view-projection, so a point rebuilt from the depth lands where it was drawn', () => {
         const jitter: [number, number] = [0.01, -0.02];
-        const matrices = cutCameraMatrices({ view, projection, jitter }, false);
+        const matrices = depthMotionCameraMatrices({ view, projection, jitter }, false);
         const world: [number, number, number, number] = [0.5, 2.5, -4, 1];
         // Where the host drew the point: the unjittered clip position, moved by the jitter in NDC.
         const clip = transform(multiplyMat4(projection, view), world);
@@ -51,19 +51,19 @@ describe('cutCameraMatrices', () => {
     });
 
     it('is the plain inverse without jitter', () => {
-        const matrices = cutCameraMatrices({ view, projection }, false);
+        const matrices = depthMotionCameraMatrices({ view, projection }, false);
         const plain = invertMat4(multiplyMat4(projection, view));
         expect(plain).not.toBeNull();
         (plain as number[]).forEach((value, index) => expect(matrices.inverseViewProjectionJittered[index]).toBeCloseTo(value, 12));
     });
 
     it('names the far plane as the background depth: 1, or 0 with reversed depth', () => {
-        expect(cutCameraMatrices({ view, projection }, false).backgroundDepth).toBe(1);
-        expect(cutCameraMatrices({ view, projection }, true).backgroundDepth).toBe(0);
+        expect(depthMotionCameraMatrices({ view, projection }, false).backgroundDepth).toBe(1);
+        expect(depthMotionCameraMatrices({ view, projection }, true).backgroundDepth).toBe(0);
     });
 
     it('refuses a camera that cannot be inverted', () => {
         const flat = new Array<number>(16).fill(0);
-        expect(() => cutCameraMatrices({ view, projection: flat }, false)).toThrow(/can be inverted/);
+        expect(() => depthMotionCameraMatrices({ view, projection: flat }, false)).toThrow(/can be inverted/);
     });
 });
