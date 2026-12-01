@@ -248,6 +248,8 @@ interface OpenArm {
     partMs: Record<string, number>[];
     /** The solver's median in each block, in the order the blocks ran: a change of the GPU's state shows here. */
     blockSolverMs: (number | null)[];
+    /** The whole frame's median in each block. */
+    blockWholeFrameMs: (number | null)[];
     probeBytes?: number;
     hitScratchBytes?: number;
     rayBytes?: number | null;
@@ -268,7 +270,7 @@ async function openArm(arm: Arm): Promise<OpenArm> {
     frame.src = new URL(`${EXAMPLES_SITE_BASE}11-radiance-cascades/?${query}`, location.origin).href;
     document.body.append(frame);
     const control = await waitForRailControl(frame);
-    return { arm, frame, control, wholeFrameMs: [], intervalMs: [], solverMs: [], partMs: [], blockSolverMs: [] };
+    return { arm, frame, control, wholeFrameMs: [], intervalMs: [], solverMs: [], partMs: [], blockSolverMs: [], blockWholeFrameMs: [] };
 }
 
 async function closeArm(open: OpenArm): Promise<void> {
@@ -317,6 +319,7 @@ async function measureBlock(open: OpenArm): Promise<void> {
     open.solverMs.push(...solver);
     open.partMs.push(...frames);
     open.blockSolverMs.push(solver.length ? median(solver) : null);
+    open.blockWholeFrameMs.push(median(measured.gpuFrameMs));
     open.probeBytes = measured.probeBytes;
     open.hitScratchBytes = measured.hitScratchBytes;
     open.rayBytes = measured.rayBytes;
@@ -333,6 +336,7 @@ interface ArmRound {
     /** The parts added up by stage, a frame at a time, then the median over the round's frames. */
     stagesMs: Record<string, number | null>;
     blockSolverMs: (number | null)[];
+    blockWholeFrameMs: (number | null)[];
     probes: number[];
     capacities: number[];
     tracePath?: string | null;
@@ -357,20 +361,44 @@ function summarizeArm(open: OpenArm, after: RailCapture): ArmRound {
     }
     return {
         arm: open.arm.name, wholeFrame: spread(open.wholeFrameMs), interval: spread(open.intervalMs), solver: spread(open.solverMs),
-        partsMs, stagesMs, blockSolverMs: open.blockSolverMs,
+        partsMs, stagesMs, blockSolverMs: open.blockSolverMs, blockWholeFrameMs: open.blockWholeFrameMs,
         probes: after.occupancy?.peakProbes ?? [], capacities: after.occupancy?.capacities ?? [],
         tracePath: after.occupancy?.tracePath, treesBuiltBy: after.occupancy?.treesBuiltBy,
         probeBytes: open.probeBytes, hitScratchBytes: open.hitScratchBytes, rayBytes: open.rayBytes,
     };
 }
 
-/** The comparisons inside one group of a round, from the arms' medians: each a difference in ms, and a ratio where one says more. */
+/**
+ * The comparisons inside one group of a round: differences in ms of the arms' medians over the round's
+ * frames, and ratios taken block by block. The blocks of one turn run within a fraction of a second of
+ * each other, so two arms' blocks of the same turn are almost always in the same speed state; the median
+ * over the turns of their ratio is what the page reports as "block by block" (the ratio of the round's
+ * medians mixes the states whenever the share of slow frames differs a little between the arms).
+ */
 function compareInGroup(arms: ArmRound[]) {
-    const solver = (name: string) => arms.find((arm) => arm.arm === name)?.solver.medianMs ?? null;
-    const whole = (name: string) => arms.find((arm) => arm.arm === name)?.wholeFrame.medianMs ?? null;
+    const find = (name: string) => arms.find((arm) => arm.arm === name);
+    const solver = (name: string) => find(name)?.solver.medianMs ?? null;
+    const whole = (name: string) => find(name)?.wholeFrame.medianMs ?? null;
     const minus = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
     const over = (a: number | null, b: number | null) => (a === null || b === null || b === 0 ? null : a / b);
+    const blockByBlock = (a: string, b: string, of: 'blockSolverMs' | 'blockWholeFrameMs') => {
+        const first = find(a)?.[of];
+        const second = find(b)?.[of];
+        if (!first || !second) return null;
+        const ratios = first.flatMap((value, turn) => (value !== null && second[turn] ? [value / second[turn]!] : []));
+        return ratios.length ? median(ratios) : null;
+    };
     const result: Record<string, number | null> = {};
+    for (const bounce of ['off', 'on']) {
+        result[`bounce ${bounce}: ours over the port grouped, block by block`] = blockByBlock(`ours, bounce ${bounce}`, `port grouped, bounce ${bounce}`, 'blockSolverMs');
+        result[`bounce ${bounce}: ours over the port by kernel, block by block`] = blockByBlock(`ours, bounce ${bounce}`, `port by kernel, bounce ${bounce}`, 'blockSolverMs');
+        result[`bounce ${bounce}: the port by kernel over grouped, block by block`] = blockByBlock(`port by kernel, bounce ${bounce}`, `port grouped, bounce ${bounce}`, 'blockSolverMs');
+        result[`bounce ${bounce}, no lights: ours over the port by kernel, block by block`] = blockByBlock(`ours, bounce ${bounce}, no lights`, `port by kernel, bounce ${bounce}, no lights`, 'blockSolverMs');
+        result[`bounce ${bounce}: ours with lights over without, block by block`] = blockByBlock(`ours, bounce ${bounce}`, `ours, bounce ${bounce}, no lights`, 'blockSolverMs');
+        result[`bounce ${bounce}: the port by kernel with lights over without, block by block`] = blockByBlock(`port by kernel, bounce ${bounce}`, `port by kernel, bounce ${bounce}, no lights`, 'blockSolverMs');
+        result[`bounce ${bounce}: ours on the separate passes over the fused kernel, block by block`] = blockByBlock(`ours on the separate passes, bounce ${bounce}`, `ours, bounce ${bounce}`, 'blockSolverMs');
+        result[`bounce ${bounce}, untimed: our whole frame over the port's, block by block`] = blockByBlock(`ours, bounce ${bounce}, passes untimed`, `port, bounce ${bounce}, passes untimed`, 'blockWholeFrameMs');
+    }
     for (const bounce of ['off', 'on']) {
         const ours = solver(`ours, bounce ${bounce}`);
         const grouped = solver(`port grouped, bounce ${bounce}`);
