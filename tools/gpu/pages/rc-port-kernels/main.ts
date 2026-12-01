@@ -24,9 +24,10 @@
  *   arm, what timing every pass costs;
  * - the rebuilt solver on its separate passes (`trace=separate`) beside its
  *   default path: on the Mac that is one fused kernel that traces, shades
- *   and deposits each ray (`split-rc/trace-deposit`), whose parts only the
- *   separate passes time one by one (nearest hit, shading the hit, the
- *   shadow rays, the deposit).
+ *   and deposits each ray (`split-rc/trace-deposit`); the separate passes
+ *   time the platform's trace (nearest hit, shading the hit and its shadow
+ *   rays, one kernel: `split-rc/trace`) apart from the deposit. What the
+ *   shadow rays and the light sampling cost, the arms without lights say.
  *
  * Why the arms are interleaved. Drawing back to back is not enough on the
  * M5 Pro: the page that ran each arm's 120 frames in one go (until
@@ -42,12 +43,14 @@
  *
  * Why groups, and not every arm at once: on the M5 Pro, Chrome's Metal
  * backend could not allocate the timestamp queries of 8 galleries open
- * together, and once not even of 6 (`CreateQuerySet`: "Cannot allocate
- * sample buffer"; each port gallery holds three's two pools of 2,048
- * queries, each of ours the platform timer's ring, and other pages on the
- * machine hold theirs). So a round runs groups of 4 arms (`GROUPS`), each
- * holding the arms its comparisons need; an arm in two groups is measured
- * in both. Each group of each round is reported on its
+ * together, nor of 4 of ours (`CreateQuerySet`: "Cannot allocate sample
+ * buffer"). Every gallery's queries live in Chrome's one GPU process; each
+ * of ours holds the platform timer's ring, a query set a slot, where a port
+ * gallery holds three's two pools, and groups of two of ours and two of the
+ * port's always had room. So a round runs groups of at most 4 arms, at most
+ * 2 of them ours with timed passes (`GROUPS`), each holding the arms its
+ * comparisons need; an arm in two groups is measured in both, and a group
+ * that needs no port arm takes one along as a check on the speed state. Each group of each round is reported on its
  * own, with its comparisons (ours against the port's matching kernels, the
  * bounce, the lights, the split, the timestamps) as differences and ratios
  * inside it.
@@ -133,13 +136,11 @@ const GROUPS: { name: string; arms: string[] }[] = [
         arms: ['ours, bounce off, passes untimed', 'ours, bounce on, passes untimed', 'port, bounce off, passes untimed', 'port, bounce on, passes untimed'],
     },
     { name: 'the timestamps', arms: ['ours, bounce off', 'ours, bounce off, passes untimed', 'port grouped, bounce off', 'port, bounce off, passes untimed'] },
-    {
-        name: 'our trace paths',
-        arms: ['ours, bounce off', 'ours on the separate passes, bounce off', 'ours, bounce on', 'ours on the separate passes, bounce on'],
-    },
+    { name: 'our trace paths, bounce off', arms: ['ours, bounce off', 'ours on the separate passes, bounce off', 'port by kernel, bounce off'] },
+    { name: 'our trace paths, bounce on', arms: ['ours, bounce on', 'ours on the separate passes, bounce on', 'port by kernel, bounce on'] },
     {
         name: 'the lights on the separate passes',
-        arms: ['ours, bounce off', 'ours, bounce off, no lights', 'ours on the separate passes, bounce off', 'ours on the separate passes, bounce off, no lights'],
+        arms: ['ours on the separate passes, bounce off', 'ours on the separate passes, bounce off, no lights', 'port by kernel, bounce off'],
     },
 ];
 
@@ -162,7 +163,7 @@ const PORT_KERNELS = { bounceOff: 33, bounceOn: 35 };
  *   and the bins decayed and summed after it (`Accumulate`). Ours ages the
  *   history (`history`), gives each ray its direction (`rays`), then traces,
  *   shades and deposits in one fused kernel (`trace-deposit`), or on the
- *   separate passes in `trace/...` and `deposit`.
+ *   separate passes in `trace` and `deposit`.
  * - `merge`: the cascades merged from the coarsest down.
  * - `shading`: each probe's irradiance and each pixel's.
  * - `bounce`: everything the second bounce adds. Ours: rays from last
@@ -179,7 +180,7 @@ const STAGES: { stage: string; ours: string[]; port: string[] }[] = [
     { stage: 'probes', ours: ['split-rc/probes'], port: ['RC.Clear', 'RC.Gather', 'RC.Keep', 'RC.Assign', 'RC.Fill', 'RC.Free'] },
     {
         stage: 'rays and trace',
-        ours: ['split-rc/rays', 'split-rc/trace/', 'split-rc/trace-deposit', 'split-rc/deposit', 'split-rc/history'],
+        ours: ['split-rc/rays', 'split-rc/trace', 'split-rc/trace-deposit', 'split-rc/deposit', 'split-rc/history'],
         port: ['RC.Count', 'RC.CountUp', 'RC.Offsets', 'RC.Trace', 'RC.Accumulate'],
     },
     { stage: 'merge', ours: ['split-rc/merge'], port: ['RC.Merge'] },

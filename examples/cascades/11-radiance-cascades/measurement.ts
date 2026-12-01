@@ -8,8 +8,13 @@ import * as THREE from 'three/webgpu';
  * GPUs also run independent submissions side by side: an end marker that shares no resource with
  * the frame starts as soon as the frame starts. The end marker therefore copies one texel of the
  * frame's final output and reads it, which makes it wait until that output has been written.
+ *
+ * With `reuse`, `finish` leaves the query set and buffers in place for the next run of up to `count`
+ * frames, and `finish(frames)` reads only the first `frames`. A page that measures in many short
+ * runs needs that: Chrome's Metal backend has room for few query sets at once ("Cannot allocate
+ * sample buffer"), and one made and destroyed every run can fail beside other galleries' timers.
  */
-export function frameTimestamps(device: GPUDevice, count: number, frameOutput: () => GPUTexture) {
+export function frameTimestamps(device: GPUDevice, count: number, frameOutput: () => GPUTexture, options: { reuse?: boolean } = {}) {
     const queries = device.createQuerySet({ type: 'timestamp', count: count * 2 });
     const size = count * 16;
     const result = device.createBuffer({ size, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
@@ -35,16 +40,22 @@ export function frameTimestamps(device: GPUDevice, count: number, frameOutput: (
         begin(frameIndex: number) { mark(2 * frameIndex, false); },
         /** Call after submitting the frame's work and before the browser presents it. */
         end(frameIndex: number) { mark(2 * frameIndex + 1, true); },
-        async finish() {
+        /** The first `frames` frames' GPU milliseconds (all `count` unless given). */
+        async finish(frames = count) {
+            if (frames > count) throw new RangeError(`this timer holds ${count} frames, not ${frames}`);
             try {
                 const encoder = device.createCommandEncoder();
-                encoder.resolveQuerySet(queries,0,count*2,result,0);
-                encoder.copyBufferToBuffer(result,0,read,0,size);
+                encoder.resolveQuerySet(queries,0,frames*2,result,0);
+                encoder.copyBufferToBuffer(result,0,read,0,frames*16);
                 device.queue.submit([encoder.finish()]);
-                await read.mapAsync(GPUMapMode.READ);
-                const times = new BigUint64Array(read.getMappedRange());
-                return Array.from({length:count},(_,i) => Number(times[2*i+1]-times[2*i])/1e6);
-            } finally { read.destroy(); result.destroy(); queries.destroy(); outputTexel.destroy(); }
+                await read.mapAsync(GPUMapMode.READ,0,frames*16);
+                const times = new BigUint64Array(read.getMappedRange(0,frames*16));
+                const ms = Array.from({length:frames},(_,i) => Number(times[2*i+1]-times[2*i])/1e6);
+                read.unmap();
+                return ms;
+            } finally {
+                if (!options.reuse) { read.destroy(); result.destroy(); queries.destroy(); outputTexel.destroy(); }
+            }
         },
     };
 }

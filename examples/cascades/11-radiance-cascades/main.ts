@@ -324,6 +324,7 @@ async function start() {
         capture.width = 64;
         capture.height = 36;
         const ctx = capture.getContext('2d', { willReadFrequently: true })!;
+        let measuredFrameTimer: ReturnType<typeof frameTimestamps> | null = null;
         async function drainTimers() {
             if (referenceTiming) await Promise.all([renderer.resolveTimestampsAsync('compute'), renderer.resolveTimestampsAsync('render')]);
         }
@@ -347,7 +348,9 @@ async function start() {
                 const peakProbes: number[] = [];
                 let capacities: number[] = reference?.capacities ?? [];
                 const linearReceiver = [];
-                const gpu = measured && device.features.has('timestamp-query') ? frameTimestamps(device,request.frames,presentedTexture) : null;
+                // One whole-frame timer for every measured run, kept between runs (see `frameTimestamps`).
+                if (measured && device.features.has('timestamp-query')) measuredFrameTimer ??= frameTimestamps(device,120,presentedTexture,{ reuse: true });
+                const gpu = measured ? measuredFrameTimer : null;
                 let previousTick: number | null = null;
                 let firstTick: number | null = null;
                 if (measured) {
@@ -427,7 +430,7 @@ async function start() {
                         for (let n = 0; n < counts.length; n++) peakProbes[n] = Math.max(peakProbes[n] ?? 0, counts[n]);
                     }
                 }
-                const gpuFrameMs = gpu ? await gpu.finish() : [];
+                const gpuFrameMs = gpu ? await gpu.finish(request.frames) : [];
                 await readPortKernels();
                 const passMs = measured && native ? await native.takePassTimings() : [];
                 const gpuComputeMs: number[] = [];
