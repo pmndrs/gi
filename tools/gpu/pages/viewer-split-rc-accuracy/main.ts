@@ -71,7 +71,7 @@
  * view with no sample to compare.
  *
  * Other settings: `VITE_SPLIT_RC_ACCURACY_WARM_FRAMES` (512),
- * `_MEASURE_FRAMES` (64), `_PATHS` (256), `_BOUNCES` (8), `_STRIDE` (4),
+ * `_MEASURE_FRAMES` (64), `_PATHS` (256), `_BOUNCES` (12), `_STRIDE` (4),
  * `_DDGI=0` to leave DDGI out. For hand use under the bench lock.
  */
 
@@ -114,8 +114,11 @@ const WARM_FRAMES = numberFromEnv('VITE_SPLIT_RC_ACCURACY_WARM_FRAMES', 512);
 const MEASURE_FRAMES = numberFromEnv('VITE_SPLIT_RC_ACCURACY_MEASURE_FRAMES', 64);
 /** Reference paths per sample. Blocks of 8 × 8 samples then hold 16,384 paths. */
 const PATHS = numberFromEnv('VITE_SPLIT_RC_ACCURACY_PATHS', 256);
-/** Rays per reference path, the first included. */
-const BOUNCES = numberFromEnv('VITE_SPLIT_RC_ACCURACY_BOUNCES', 8);
+/**
+ * Rays per reference path, the first included. In two-room, the brightest closed room, the eighth ray still
+ * added 1.7% of the light (a smoke run): about 3% would be cut off. Twelve leave well under 1%.
+ */
+const BOUNCES = numberFromEnv('VITE_SPLIT_RC_ACCURACY_BOUNCES', 12);
 /** Pixels between samples, each way: 4 gives 320 × 180 = 57,600 samples. */
 const STRIDE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_STRIDE', 4);
 const WITH_DDGI = textFromEnv('VITE_SPLIT_RC_ACCURACY_DDGI') !== '0';

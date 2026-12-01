@@ -47,8 +47,8 @@ import { LIGHT_GROUP_COUNT } from '../../../../packages/core/src/platform/contra
 import { readBuffer } from '../ddgi-shared/harness.ts';
 import { SAMPLE_STATUS, type SampleGrid } from './numbers.ts';
 
-/** Bytes of one `AccuracySample`: four vec4s. */
-const SAMPLE_BYTES = 64;
+/** Bytes of one `AccuracySample`: five vec4s (origin, normal, albedo, surface, info). */
+const SAMPLE_BYTES = 80;
 /** Per sample: the even passes' sum, the odd passes' sum, the last bounce's sum (each a vec4f). */
 const SUMS_PER_SAMPLE = 3;
 /** Passes submitted before waiting for the GPU: keeps the queue short without a wait after every pass. */
@@ -374,6 +374,8 @@ export class SurfaceReference {
             const base = sample * floatsPerSample;
             // Fields in AccuracySample order: origin, normal, albedo, surface, info.
             const info = base + 16;
+            // A status outside the four means the record layout here and in the WGSL disagree.
+            if (words[info] > SAMPLE_STATUS.giFarther) throw new Error(`viewer-split-rc-accuracy: sample ${sample} has status ${words[info]}; the sample record's layout is out of step with its WGSL`);
             result.status[sample] = words[info];
             if (words[info] !== SAMPLE_STATUS.matched) continue;
             result.slots[sample] = words[info + 1];
