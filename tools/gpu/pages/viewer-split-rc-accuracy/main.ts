@@ -191,7 +191,12 @@ function platformImplementation(platform: GIPlatform | null, what: string): GIPl
 }
 
 /** Where a renderer would ask for E at each matched sample; `order` lists the samples the points stand for. */
-function probePoints(matched: MatchedSamples, grid: SampleGrid, camera: readonly [number, number, number]): { points: ProbePoint[]; order: number[] } {
+function probePoints(
+    matched: MatchedSamples,
+    grid: SampleGrid,
+    screen: { readonly width: number; readonly height: number },
+    camera: readonly [number, number, number],
+): { points: ProbePoint[]; order: number[] } {
     const points: ProbePoint[] = [];
     const order: number[] = [];
     for (let sample = 0; sample < matched.status.length; sample++) {
@@ -208,7 +213,7 @@ function probePoints(matched: MatchedSamples, grid: SampleGrid, camera: readonly
             position,
             normal: [matched.normals[sample * 3], matched.normals[sample * 3 + 1], matched.normals[sample * 3 + 2]],
             viewDirection: [toSurface[0] / length, toSurface[1] / length, toSurface[2] / length],
-            screenUV: [(pixelX + 0.5) / (grid.columns * grid.stride), (pixelY + 0.5) / (grid.rows * grid.stride)],
+            screenUV: [(pixelX + 0.5) / screen.width, (pixelY + 0.5) / screen.height],
         });
         order.push(sample);
     }
@@ -395,7 +400,7 @@ try {
                     normalAway += matched.normalAway[sample];
                 }
                 const shares = matchShares(matched.status);
-                const { points, order } = probePoints(matched, grid, camera);
+                const { points, order } = probePoints(matched, grid, positions, camera);
                 if (points.length === 0) throw new Error(`${label}: no sample matched GI's surfaces, so nothing can be compared`);
 
                 // 3. Split RC's E at the samples.
