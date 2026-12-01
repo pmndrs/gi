@@ -23,6 +23,13 @@ Rules:
 ---
 
 
+## 2026-12-01 · sibling step F (#100), second piece · step F implementer (Opus 5.5)
+Did: pinned `@pmndrs/motion-vectors` 0.1.1 (root, cache, gi; lockfile) after reading its dist: the float-depth read (#17) and `MotionOracle` on `/three` (#18) are in the code, though its CHANGELOG still files both under "Unreleased". Cut detection hands any `FrameScreen` depth to the package (`cutDetectionReadsDepth`, the skip, its warning and counter gone); `radiance-cache-cut` lost `DepthFormatCopy` and reads the cut from its own `r32float` depth. `FrameScreen.velocity` states the package's contract (wording only). New page `three-velocity-oracle`: the package's oracle against the velocity the three adapter hands a technique. DECISIONS 2026-12-01, docs/api/radiance-cache.md, the plan's step F.
+Verified (RTX 3060, Chrome, bench lock, free each time): lint; typecheck; `pnpm test` 2,160 pass, 13 skipped; `verify:packed` (PAGES_BASE=/gi/); `radiance-cache-cut` PASS 14.9 s; `three-velocity-oracle` PASS 6.3 s.
+Numbers: `radiance-cache-cut` on r32float: cut read at 91.6% inconsistent, acted on at frame 2; denoised error on / off at frame 3: 0.27 / 0.68, 8: 0.21 / 0.56, 32: 0.083 / 0.126. `three-velocity-oracle` (1280 × 720, 3 to 6.6 px a frame of motion): three's velocity 0 px against the oracle on every object in every segment (bar 0.01 px), no pixel over 0.25 px; motion from depth 0 px on static geometry, off by the whole motion on moving boxes.
+Not verified: the Mac; the other radiance-cache pages (not touched); jitter, deformation and several renders a frame in the audit.
+Next: camera motion from depth as the no-velocity fallback, not built: it needs an optional screen channel in the platform contract and a non-default setting judged by ghosting (DECISIONS 2026-12-01 lists what it takes). The lead or Dennis decides whether to do it now.
+
 ## 2026-11-30 · SRC.5g (#144) · the change response is on by default · lead (main session, Fable 5.2)
 Did: on Dennis's word (he watched two-room's lamp step in the viewer with it on and off), `SplitRcTechnique` defaults to `changeKeptRays: 1` and the viewer's "React to scene changes" to on (`packages/radiance-cascades/src/technique.ts`, `apps/viewer/src/techniques/split-rc-settings.ts`, the help text, the link's tests, SPEC's settings table, DECISIONS). The solver's own default stays without a response. A link turns it off with `splitchanges=0`.
 Verified (Apple M5 Pro, metal-3, Chrome headless, bench lock): typecheck, lint, `pnpm test` (2,167); `rc-split-technique`, `rc-split-deposit`, `viewer-split-rc` and `viewer-split-rc-upscale` pass with the new default.
