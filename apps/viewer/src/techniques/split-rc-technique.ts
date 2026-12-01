@@ -308,6 +308,11 @@ export class SplitRcViewerTechnique implements GiTechnique {
         return this.technique;
     }
 
+    /** The platform Split RC runs on once started (its scene, tracer and shading module, for tools), or null. */
+    get giPlatform(): GIPlatform | null {
+        return this.platform;
+    }
+
     get currentSettings(): Readonly<SplitRcViewerSettings> {
         return this.settings;
     }

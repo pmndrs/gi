@@ -1,0 +1,536 @@
+/**
+ * Split RC's accuracy against a path-traced answer, next to DDGI, scene by
+ * scene, view by view and material by material (pmndrs/gi#139, SRC.5d), in
+ * the viewer's own code (`ViewerCore` with its `split-rc` and `ddgi`
+ * techniques, as a user gets them).
+ *
+ * **What is compared.** The irradiance E a technique hands three at a
+ * pixel's surface: the light the composite multiplies by `albedo / π`. For
+ * both techniques and the reference it is the same quantity: the sky seen
+ * from the surface, what glowing surfaces send it, and the light the scene's
+ * surfaces reflect onto it (the lights' direct light at those surfaces and
+ * all its bounces). It is not the lights' direct light at the pixel's own
+ * surface, which three draws with its shadow maps and no technique holds, so
+ * this page says nothing about direct light. Nor is it the picture: albedo,
+ * specular and tone mapping are left out, so dark and bright materials weigh
+ * alike.
+ *
+ * **The reference** (`reference.ts`) is a path tracer over the platform's own
+ * tracer and hit shading, on Split RC's platform: the same scene copy,
+ * materials, textures, lights and sky the techniques trace. There are no
+ * Cycles references on the Mac (`bench/references` is not there), and the
+ * Cycles accuracy page (`radiance-cache-accuracy`) is built around the
+ * radiance cache, so this is the reference the repo can produce here. What
+ * that leaves out, and so what this page cannot see:
+ *
+ * - a fault the techniques share with the platform: the reference sees the
+ *   scene as GI does (cut-outs at the tracer's mip, GI's diffuse-only
+ *   materials, the platform's light falloff and sky), so it cannot show a
+ *   mistake in that view of the scene (#139's "what to watch");
+ * - light past `BOUNCES` rays a path (no Russian roulette): the report gives
+ *   the last ray's share (`lastBounceShare`) to show how much the cut leaves;
+ * - pixels where three drew a surface GI does not have at that depth (the
+ *   match, `SAMPLE_STATUS`): they are counted, not compared;
+ * - three's own lighting: the picture's direct light, specular and shadows.
+ *
+ * **How.** For each scene (`VITE_SPLIT_RC_ACCURACY_SCENES`) and view (its
+ * first bookmark, or all with `VITE_SPLIT_RC_ACCURACY_VIEWS=all`), 1280 × 720,
+ * GI on, no upscaler:
+ *
+ * 1. Split RC alone on screen with the settings of `VITE_SPLIT_RC_ACCURACY_LINK`
+ *    (a viewer link; empty is the viewer's defaults). Once the scene's trees
+ *    are built its history is reset and it runs `WARM_FRAMES` frames.
+ * 2. Samples on a grid, one pixel every `STRIDE` pixels each way: Split RC's
+ *    world position there (from three's depth) and three's world normal
+ *    (normal maps included). Each is matched to GI's own surface on the
+ *    camera's ray (`reference.ts`).
+ * 3. Split RC's E at the matched samples, through its shading module
+ *    (`shading-probe.ts`), averaged over `MEASURE_FRAMES` more frames: the
+ *    bias, not one frame's noise.
+ * 4. The reference: `PATHS` paths of up to `BOUNCES` rays from each matched
+ *    sample, about the same normal.
+ * 5. DDGI alone on screen (the viewer's defaults), past its warm-up, then
+ *    `WARM_FRAMES` frames, then its E at the same points and normals through
+ *    its shading module, averaged over `MEASURE_FRAMES` frames.
+ *
+ * **Numbers** (numbers.ts), per view and technique, over the matched samples:
+ * the bias of the mean, sum(T − R) / sum(R); the mean and 95th-percentile
+ * error of blocks of 8 × 8 samples (8 × STRIDE pixels on screen; tools/compare's
+ * definitions, as every accuracy page takes them); the share of samples that
+ * read no light in some frame. Per material (GI's material at the hit, named
+ * by its three name), with `MIN_MATERIAL_SAMPLES` samples or more: the mean
+ * luminance of the reference's and each technique's E, and each technique's
+ * bias. The reference's own noise is in `reference.halves`: the even passes'
+ * estimate against the odd passes' (the full estimate's block noise is about
+ * half of that block error).
+ *
+ * **Recorded, not judged.** What error is acceptable is a decision
+ * (DECISIONS.md), not this page's. It fails only when the run is broken: a
+ * device error, an error logged, a technique that failed, irradiance that is
+ * not finite or is negative (either technique's or the reference's), or a
+ * view with no sample to compare.
+ *
+ * Other settings: `VITE_SPLIT_RC_ACCURACY_WARM_FRAMES` (512),
+ * `_MEASURE_FRAMES` (64), `_PATHS` (256), `_BOUNCES` (12), `_STRIDE` (4),
+ * `_DDGI=0` to leave DDGI out. For hand use under the bench lock.
+ */
+
+import { reportGpuTest, summarizeAdapterInfo } from '../../client.ts';
+import type { GIPlatform } from '../../../../packages/core/src/platform/contract/platform.ts';
+import type { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
+import { GI_SCREEN_NORMAL_OUTPUT } from '../../../../packages/three/src/screen-inputs.ts';
+import { threeGpuTexture } from '../../../../packages/three/src/three-gpu-texture.ts';
+import { ViewerCore, type ViewLayout } from '../../../../apps/viewer/src/core/viewer-core.ts';
+import { loadAllManifests } from '../../../../apps/viewer/src/scene/manifests.ts';
+import { readSplitRcSettings } from '../../../../apps/viewer/src/techniques/split-rc-settings.ts';
+import { SplitRcViewerTechnique } from '../../../../apps/viewer/src/techniques/split-rc-technique.ts';
+import type { CameraBookmark, SceneManifest } from '../../../../scenes/src/manifest.ts';
+import type { AccuracyNumbers } from '../radiance-cache-accuracy/accuracy.ts';
+import { againstReference, badValues, blockPixels, luminance, materialRows, matchShares, SAMPLE_STATUS, type MaterialRow, type SampleGrid } from './numbers.ts';
+import { SurfaceReference, type MatchedSamples, type MatchTolerance, type ReferenceIrradiance } from './reference.ts';
+import { ShadingModuleProbe, type ProbeAverages, type ProbePoint } from './shading-probe.ts';
+
+const WIDTH = 1280;
+const HEIGHT = 720;
+const env = import.meta.env as Record<string, unknown>;
+const textFromEnv = (name: string): string | null => (typeof env[name] === 'string' && (env[name] as string).trim() !== '' ? (env[name] as string).trim() : null);
+const numberFromEnv = (name: string, fallback: number): number => {
+    const text = textFromEnv(name);
+    return text === null ? fallback : Number(text);
+};
+
+/** The scenes with Cycles references elsewhere (the shared scenes), in the radiance-cache accuracy page's order. */
+const DEFAULT_SCENES = ['cornell-box-point', 'cornell-box', 'two-room', 'sponza', 'bistro-interior', 'bistro-exterior'];
+const SCENES = (textFromEnv('VITE_SPLIT_RC_ACCURACY_SCENES') ?? DEFAULT_SCENES.join(',')).split(',').map((name) => name.trim()).filter(Boolean);
+const VIEWS = textFromEnv('VITE_SPLIT_RC_ACCURACY_VIEWS') ?? 'first';
+const SPLIT_RC_SETTINGS = readSplitRcSettings(new URLSearchParams(textFromEnv('VITE_SPLIT_RC_ACCURACY_LINK') ?? ''));
+/**
+ * Frames each technique runs before it is measured. Split RC is within 10% of its settled light by frame 64
+ * on Sponza, 128 on two-room and 16 on Bistro (PROGRESS 2026-11-30); its second bounce still adds a little
+ * after that, so 512.
+ */
+const WARM_FRAMES = numberFromEnv('VITE_SPLIT_RC_ACCURACY_WARM_FRAMES', 512);
+/** Frames a technique's E is averaged over: its frame-to-frame noise averages out, its bias stays. */
+const MEASURE_FRAMES = numberFromEnv('VITE_SPLIT_RC_ACCURACY_MEASURE_FRAMES', 64);
+/** Reference paths per sample. Blocks of 8 × 8 samples then hold 16,384 paths. */
+const PATHS = numberFromEnv('VITE_SPLIT_RC_ACCURACY_PATHS', 256);
+/**
+ * Rays per reference path, the first included. In two-room, the brightest closed room, the eighth ray still
+ * added 1.7% of the light (a smoke run): about 3% would be cut off. Twelve leave well under 1%.
+ */
+const BOUNCES = numberFromEnv('VITE_SPLIT_RC_ACCURACY_BOUNCES', 12);
+/** Pixels between samples, each way: 4 gives 320 × 180 = 57,600 samples. */
+const STRIDE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_STRIDE', 4);
+const WITH_DDGI = textFromEnv('VITE_SPLIT_RC_ACCURACY_DDGI') !== '0';
+/** A material needs this many compared samples for a row of its own: below it the row is mostly the reference's noise. */
+const MIN_MATERIAL_SAMPLES = 100;
+/** Material rows written to the log per view (the data has all of them). */
+const LOGGED_MATERIALS = 12;
+/**
+ * GI's first surface counts as three's within 0.5% of the distance plus 1 cm: well above the depth
+ * buffer's error at these distances, well below the gap between a leaf and the wall behind it.
+ */
+const MATCH_TOLERANCE: MatchTolerance = { relative: 0.005, absolute: 0.01 };
+/** How long the techniques on screen get to start. */
+const START_TIMEOUT_MS = 600000;
+/** How long Split RC gets, once started, to find the platform's mesh trees built. */
+const TREES_TIMEOUT_MS = 120000;
+/** Frames between waits for the GPU while measuring, so the probe dispatches don't pile up. */
+const FRAMES_PER_WAIT = 8;
+const TECHNIQUE_SPLIT_RC = 'split-rc';
+const TECHNIQUE_DDGI = 'ddgi';
+
+const startTime = performance.now();
+const logLines: string[] = [];
+const log = (message: string): void => {
+    logLines.push(message);
+};
+const consoleErrors: string[] = [];
+const originalError = console.error.bind(console);
+console.error = (...args: unknown[]) => {
+    consoleErrors.push(args.map(String).join(' '));
+    originalError(...args);
+};
+
+const significant = (value: number, digits = 4): number => (Number.isFinite(value) ? Number(value.toPrecision(digits)) : value);
+const round = (value: number, digits = 4): number => (Number.isFinite(value) ? Number(value.toFixed(digits)) : value);
+const percent = (value: number): string => `${value >= 0 ? '+' : ''}${(value * 100).toFixed(1)}%`;
+
+async function drawFrames(core: ViewerCore, frames: number): Promise<void> {
+    for (let frame = 0; frame < frames; frame++) await core.renderThroughLoop();
+    await core.device.queue.onSubmittedWorkDone();
+}
+
+/** Sets the layout and draws frames until every technique on screen has started. */
+async function showReady(core: ViewerCore, layout: Partial<ViewLayout>): Promise<void> {
+    core.setLayout(layout);
+    const started = performance.now();
+    while (core.preparing) {
+        if (performance.now() - started > START_TIMEOUT_MS) throw new Error(`${core.loaded?.manifest.id}: the techniques on screen did not start in ${START_TIMEOUT_MS / 1000} s`);
+        await core.pumpPrepare(50);
+        await core.renderThroughLoop();
+    }
+}
+
+function placeCamera(core: ViewerCore, bookmark: CameraBookmark): void {
+    core.camera.position.set(...bookmark.position);
+    core.camera.fov = bookmark.fovYDeg;
+    core.camera.lookAt(...bookmark.target);
+    core.camera.updateProjectionMatrix();
+    core.camera.updateMatrixWorld(true);
+}
+
+/**
+ * The platform implementation behind a viewer technique's `GIPlatform`: the reference's kernels need its
+ * kernel builder, hit shading and scene copy, which the public interface does not list (the viewer's
+ * albedo-at-hits view checks for them the same way).
+ */
+function platformImplementation(platform: GIPlatform | null, what: string): GIPlatformImpl {
+    const candidate = platform as Partial<GIPlatformImpl> | null;
+    if (!candidate || typeof candidate.kernels?.computeKernel !== 'function' || !candidate.shade?.module || !candidate.sceneCopy) {
+        throw new Error(`${what}: the platform is not the platform implementation, so the reference cannot run on it`);
+    }
+    return candidate as GIPlatformImpl;
+}
+
+/** Where a renderer would ask for E at each matched sample; `order` lists the samples the points stand for. */
+function probePoints(
+    matched: MatchedSamples,
+    grid: SampleGrid,
+    screen: { readonly width: number; readonly height: number },
+    camera: readonly [number, number, number],
+): { points: ProbePoint[]; order: number[] } {
+    const points: ProbePoint[] = [];
+    const order: number[] = [];
+    for (let sample = 0; sample < matched.status.length; sample++) {
+        if (matched.status[sample] !== SAMPLE_STATUS.matched) continue;
+        const position: [number, number, number] = [matched.positions[sample * 3], matched.positions[sample * 3 + 1], matched.positions[sample * 3 + 2]];
+        const toSurface = [position[0] - camera[0], position[1] - camera[1], position[2] - camera[2]];
+        const length = Math.hypot(toSurface[0], toSurface[1], toSurface[2]);
+        const column = sample % grid.columns;
+        const row = Math.floor(sample / grid.columns);
+        // The sample's pixel centre, as `reference.ts` picks it: the middle pixel of its cell.
+        const pixelX = column * grid.stride + Math.floor(grid.stride / 2);
+        const pixelY = row * grid.stride + Math.floor(grid.stride / 2);
+        points.push({
+            position,
+            normal: [matched.normals[sample * 3], matched.normals[sample * 3 + 1], matched.normals[sample * 3 + 2]],
+            viewDirection: [toSurface[0] / length, toSurface[1] / length, toSurface[2] / length],
+            screenUV: [(pixelX + 0.5) / screen.width, (pixelY + 0.5) / screen.height],
+        });
+        order.push(sample);
+    }
+    return { points, order };
+}
+
+/** A probe's per-point averages spread back over the whole sample grid (unmatched samples stay 0). */
+function onGrid(averages: ProbeAverages, order: readonly number[], sampleCount: number): { rgb: Float32Array; darkSamples: number; lowCoverageSamples: number } {
+    const rgb = new Float32Array(sampleCount * 3);
+    let darkSamples = 0;
+    let lowCoverageSamples = 0;
+    order.forEach((sample, point) => {
+        for (let channel = 0; channel < 3; channel++) rgb[sample * 3 + channel] = averages.irradiance[point * 3 + channel];
+        if (averages.darkFrames[point] > 0) darkSamples++;
+        // Coverage below 1 is where a renderer fades GI into its own environment light (a volume's edge).
+        if (averages.coverage[point] < 0.99) lowCoverageSamples++;
+    });
+    return { rgb, darkSamples, lowCoverageSamples };
+}
+
+/** Mean luminance of interleaved RGB over the samples `mask` marks. */
+function meanLuminance(rgb: Float32Array, mask: Uint8Array): number {
+    let sum = 0;
+    let count = 0;
+    for (let sample = 0; sample < mask.length; sample++) {
+        if (!mask[sample]) continue;
+        sum += luminance(rgb[sample * 3], rgb[sample * 3 + 1], rgb[sample * 3 + 2]);
+        count++;
+    }
+    return count > 0 ? sum / count : 0;
+}
+
+/** Sum of every channel over the samples `mask` marks. */
+function maskedSum(rgb: Float32Array, mask: Uint8Array): number {
+    let sum = 0;
+    for (let sample = 0; sample < mask.length; sample++) if (mask[sample]) sum += rgb[sample * 3] + rgb[sample * 3 + 1] + rgb[sample * 3 + 2];
+    return sum;
+}
+
+const roundedNumbers = (numbers: AccuracyNumbers): Record<string, number> => ({
+    bias: round(numbers.bias),
+    meanError8: round(numbers.meanError8),
+    p95Error8: round(numbers.p95Error8),
+    samples: numbers.pixels,
+});
+
+interface TechniqueResult {
+    readonly numbers: AccuracyNumbers;
+    readonly meanIrradiance: number;
+    /** Of the compared samples: read no light in at least one measured frame. */
+    readonly darkShare: number;
+    /** Of the compared samples: coverage under 0.99 (a renderer fades GI there). */
+    readonly lowCoverageShare: number;
+    readonly frames: number;
+    readonly settings: Readonly<Record<string, unknown>>;
+}
+
+/** Draws `MEASURE_FRAMES` frames of what is on screen, reading the platform's E at the points through its shading module after each; the average. */
+async function measureTechnique(core: ViewerCore, platform: GIPlatform, points: readonly ProbePoint[], label: string): Promise<ProbeAverages> {
+    const probe = await ShadingModuleProbe.create(core.device, platform.shading, points, `viewer-split-rc-accuracy ${label}`);
+    try {
+        for (let frame = 0; frame < MEASURE_FRAMES; frame++) {
+            await core.renderThroughLoop();
+            probe.add();
+            if (frame % FRAMES_PER_WAIT === FRAMES_PER_WAIT - 1) await core.device.queue.onSubmittedWorkDone();
+        }
+        await core.device.queue.onSubmittedWorkDone();
+        return await probe.read();
+    } finally {
+        probe.dispose();
+    }
+}
+
+/** Split RC on screen for one view: warmed from an empty history; returns the technique and its platform. */
+async function runSplitRc(core: ViewerCore, label: string): Promise<{ viewer: SplitRcViewerTechnique; platform: GIPlatformImpl }> {
+    await showReady(core, { left: TECHNIQUE_SPLIT_RC, right: null, giMode: 'on' });
+    const viewer = core.getTechnique(TECHNIQUE_SPLIT_RC);
+    if (!(viewer instanceof SplitRcViewerTechnique)) throw new Error('the split-rc technique is not Split RC');
+    const splitRc = viewer.splitRc;
+    if (viewer.failed || !splitRc) throw new Error(`${label}: Split RC failed: ${viewer.failed ?? 'no core technique'}`);
+    // It traces nothing while the platform still builds the scene's first mesh trees (`waitingForTrees`).
+    const waitStarted = performance.now();
+    while (splitRc.waitingForTrees) {
+        if (performance.now() - waitStarted > TREES_TIMEOUT_MS) throw new Error(`${label}: Split RC still waited for the scene's mesh trees after ${TREES_TIMEOUT_MS / 1000} s`);
+        await drawFrames(core, 1);
+    }
+    // Every view from an empty history, so no view starts from another view's light.
+    splitRc.resetHistory();
+    await drawFrames(core, WARM_FRAMES);
+    return { viewer, platform: platformImplementation(viewer.giPlatform, `${label}, Split RC`) };
+}
+
+/** DDGI on screen for one view, past its warm-up and `WARM_FRAMES` more; returns its platform. */
+async function runDdgi(core: ViewerCore, label: string): Promise<{ platform: GIPlatform; settings: Readonly<Record<string, unknown>> }> {
+    await showReady(core, { left: TECHNIQUE_DDGI, right: null, giMode: 'on' });
+    const ddgi = core.ddgi;
+    if (!ddgi) throw new Error(`${label}: DDGI was not made`);
+    const started = performance.now();
+    while (!ddgi.running) {
+        if (ddgi.failed) throw new Error(`${label}: DDGI failed: ${ddgi.failed}`);
+        if (performance.now() - started > START_TIMEOUT_MS) throw new Error(`${label}: DDGI did not finish its warm-up in ${START_TIMEOUT_MS / 1000} s`);
+        await core.pumpPrepare(40);
+        await core.renderThroughLoop();
+    }
+    if (ddgi.failed) throw new Error(`${label}: DDGI failed: ${ddgi.failed}`);
+    await drawFrames(core, WARM_FRAMES);
+    const platform = ddgi.giPlatform;
+    if (!platform) throw new Error(`${label}: DDGI runs but has no platform`);
+    return { platform, settings: ddgi.describeSettings() };
+}
+
+const failures: string[] = [];
+const data: Record<string, unknown> = {
+    width: WIDTH,
+    height: HEIGHT,
+    scenes: SCENES,
+    views: VIEWS,
+    splitRcSettings: SPLIT_RC_SETTINGS,
+    warmFrames: WARM_FRAMES,
+    measureFrames: MEASURE_FRAMES,
+    reference: { paths: PATHS, bounces: BOUNCES, backFaces: 'shaded', textureMip: 0, matchTolerance: MATCH_TOLERANCE },
+    stride: STRIDE,
+    withDdgi: WITH_DDGI,
+};
+let core: ViewerCore | null = null;
+try {
+    for (const [name, value] of Object.entries({ WARM_FRAMES, MEASURE_FRAMES, PATHS, BOUNCES, STRIDE })) {
+        if (!Number.isInteger(value) || value < 1) throw new Error(`VITE_SPLIT_RC_ACCURACY_${name}: '${value}' is not a whole number of 1 or more`);
+    }
+    if (VIEWS !== 'first' && VIEWS !== 'all') throw new Error(`VITE_SPLIT_RC_ACCURACY_VIEWS: '${VIEWS}' is neither 'first' nor 'all'`);
+    const manifests = loadAllManifests();
+    const sceneManifests: SceneManifest[] = SCENES.map((id) => {
+        const manifest = manifests.find((candidate) => candidate.id === id);
+        if (!manifest) throw new Error(`VITE_SPLIT_RC_ACCURACY_SCENES: no manifest '${id}'`);
+        return manifest;
+    });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    canvas.style.display = 'block';
+    canvas.style.width = `min(100vw, calc(100vh * ${WIDTH} / ${HEIGHT}))`;
+    canvas.style.aspectRatio = `${WIDTH} / ${HEIGHT}`;
+    document.body.style.margin = '0';
+    document.body.style.overflow = 'hidden';
+    document.body.append(canvas);
+    core = await ViewerCore.create(canvas);
+    core.resize(WIDTH, HEIGHT);
+    core.configureSplitRc(SPLIT_RC_SETTINGS);
+
+    const results: Record<string, unknown>[] = [];
+    data.results = results;
+    for (const manifest of sceneManifests) {
+        core.layout = { left: TECHNIQUE_SPLIT_RC, right: null, giMode: 'on', split: 0.5 };
+        await core.loadScene(manifest, () => {});
+        const bookmarks = VIEWS === 'all' ? manifest.cameras : manifest.cameras.slice(0, 1);
+        let reference: SurfaceReference | null = null;
+        try {
+            for (const bookmark of bookmarks) {
+                const label = `${manifest.id}/${bookmark.name}`;
+                const errorsBefore = core.gpuErrors.length;
+                placeCamera(core, bookmark);
+                const camera: [number, number, number] = [core.camera.position.x, core.camera.position.y, core.camera.position.z];
+
+                // 1. Split RC, warmed.
+                const splitRun = await runSplitRc(core, label);
+                const splitRc = splitRun.viewer.splitRc;
+                const scenePass = splitRun.viewer.giNodes?.scenePass;
+                const positions = splitRc?.worldPositions;
+                const normals = scenePass ? threeGpuTexture(core.renderer, scenePass.getTexture(GI_SCREEN_NORMAL_OUTPUT)) : null;
+                if (!positions || !normals) throw new Error(`${label}: no world positions or normals from Split RC's frame`);
+                if (positions.width !== normals.width || positions.height !== normals.height) throw new Error(`${label}: the positions are ${positions.width} × ${positions.height}, the normals ${normals.width} × ${normals.height}`);
+
+                // 2. The samples, matched to GI's surfaces.
+                const grid: SampleGrid = { columns: Math.floor(positions.width / STRIDE), rows: Math.floor(positions.height / STRIDE), stride: STRIDE };
+                const sampleCount = grid.columns * grid.rows;
+                reference ??= await SurfaceReference.create(splitRun.platform);
+                const matched = await reference.match(grid, camera, positions, normals, MATCH_TOLERANCE);
+                const mask = new Uint8Array(sampleCount);
+                let normalAway = 0;
+                for (let sample = 0; sample < sampleCount; sample++) {
+                    if (matched.status[sample] !== SAMPLE_STATUS.matched) continue;
+                    mask[sample] = 1;
+                    normalAway += matched.normalAway[sample];
+                }
+                const shares = matchShares(matched.status);
+                const { points, order } = probePoints(matched, grid, positions, camera);
+                if (points.length === 0) throw new Error(`${label}: no sample matched GI's surfaces, so nothing can be compared`);
+
+                // 3. Split RC's E at the samples.
+                const splitAverages = await measureTechnique(core, splitRun.platform, points, TECHNIQUE_SPLIT_RC);
+                if (splitRun.viewer.failed) failures.push(`${label}: Split RC failed: ${splitRun.viewer.failed}`);
+                const splitSettings = splitRun.viewer.describeSettings();
+
+                // 4. The reference.
+                const traceStarted = performance.now();
+                const referenceIrradiance: ReferenceIrradiance = await reference.trace({ paths: PATHS, bounces: BOUNCES, seed: results.length + 1 });
+                const traceSeconds = (performance.now() - traceStarted) / 1000;
+
+                // 5. DDGI's E at the same samples.
+                const techniques: Record<string, TechniqueResult> = {};
+                const techniqueImages: Record<string, Float32Array> = {};
+                const addTechnique = (name: string, averages: ProbeAverages, settings: Readonly<Record<string, unknown>>): void => {
+                    const spread = onGrid(averages, order, sampleCount);
+                    const bad = badValues(spread.rgb);
+                    if (bad.nonFinite > 0 || bad.negative > 0) failures.push(`${label}: ${name}'s irradiance had ${bad.nonFinite} values not finite and ${bad.negative} negative`);
+                    techniqueImages[name] = spread.rgb;
+                    techniques[name] = {
+                        numbers: againstReference(grid, referenceIrradiance.total, spread.rgb, mask),
+                        meanIrradiance: meanLuminance(spread.rgb, mask),
+                        darkShare: spread.darkSamples / points.length,
+                        lowCoverageShare: spread.lowCoverageSamples / points.length,
+                        frames: averages.frames,
+                        settings,
+                    };
+                };
+                addTechnique(TECHNIQUE_SPLIT_RC, splitAverages, splitSettings);
+                if (WITH_DDGI) {
+                    const ddgiRun = await runDdgi(core, label);
+                    const ddgiAverages = await measureTechnique(core, ddgiRun.platform, points, TECHNIQUE_DDGI);
+                    if (core.ddgi?.failed) failures.push(`${label}: DDGI failed: ${core.ddgi.failed}`);
+                    addTechnique(TECHNIQUE_DDGI, ddgiAverages, ddgiRun.settings);
+                }
+
+                // The reference's own soundness and noise.
+                const referenceBad = badValues(referenceIrradiance.total);
+                if (referenceBad.nonFinite > 0 || referenceBad.negative > 0) failures.push(`${label}: the reference had ${referenceBad.nonFinite} values not finite and ${referenceBad.negative} negative`);
+                const referenceTotal = maskedSum(referenceIrradiance.total, mask);
+                const halves = againstReference(grid, referenceIrradiance.evenHalf, referenceIrradiance.oddHalf, mask);
+                const names = (slot: number): string | undefined => splitRun.platform.sceneCopy.materialLabelAt(slot);
+                const materials: MaterialRow[] = materialRows({ slots: matched.slots, mask, albedo: matched.albedo, reference: referenceIrradiance.total, techniques: techniqueImages, name: names }, MIN_MATERIAL_SAMPLES);
+
+                const newErrors = core.gpuErrors.slice(errorsBefore);
+                if (newErrors.length > 0) failures.push(`${label}: device errors: ${newErrors.slice(0, 3).join(' | ')}`);
+
+                const result = {
+                    scene: manifest.id,
+                    view: bookmark.name,
+                    grid: { ...grid, samples: sampleCount, blockPixels: blockPixels(grid) },
+                    match: {
+                        skyShare: round(shares.sky),
+                        // Of the samples on a surface three drew:
+                        matchedShare: round(shares.matched),
+                        giNearerShare: round(shares.giNearer),
+                        giFartherShare: round(shares.giFarther),
+                        compared: points.length,
+                        // Of the compared samples: the G-buffer normal faces away from the side the camera sees.
+                        normalAwayShare: round(normalAway / points.length),
+                    },
+                    reference: {
+                        paths: referenceIrradiance.paths,
+                        bounces: BOUNCES,
+                        meanIrradiance: significant(meanLuminance(referenceIrradiance.total, mask)),
+                        // What the last ray of the paths added, of the whole: the light a longer path would add is of this order or less.
+                        lastBounceShare: round(referenceTotal > 0 ? maskedSum(referenceIrradiance.lastBounce, mask) / referenceTotal : 0, 5),
+                        // The even passes' estimate against the odd passes': the reference's own noise (its block noise is about half of meanError8 here).
+                        halves: roundedNumbers(halves),
+                        traceSeconds: round(traceSeconds, 1),
+                    },
+                    techniques: Object.fromEntries(
+                        Object.entries(techniques).map(([name, technique]) => [
+                            name,
+                            {
+                                ...roundedNumbers(technique.numbers),
+                                meanIrradiance: significant(technique.meanIrradiance),
+                                darkShare: round(technique.darkShare),
+                                lowCoverageShare: round(technique.lowCoverageShare),
+                                frames: technique.frames,
+                                settings: technique.settings,
+                            },
+                        ]),
+                    ),
+                    materials: materials.map((row) => ({
+                        slot: row.slot,
+                        name: row.name,
+                        samples: row.samples,
+                        share: round(row.share),
+                        albedo: significant(row.albedo, 3),
+                        reference: significant(row.reference),
+                        techniques: Object.fromEntries(Object.entries(row.techniques).map(([name, numbers]) => [name, { mean: significant(numbers.mean), bias: round(numbers.bias) }])),
+                    })),
+                    deviceErrors: newErrors.length,
+                };
+                results.push(result);
+
+                const techniqueText = Object.entries(techniques)
+                    .map(([name, technique]) => `${name} bias ${percent(technique.numbers.bias)}, ${blockPixels(grid)} px blocks mean ${(technique.numbers.meanError8 * 100).toFixed(1)}% p95 ${(technique.numbers.p95Error8 * 100).toFixed(0)}%`)
+                    .join('; ');
+                log(
+                    `${label}: ${points.length} samples compared (${(shares.matched * 100).toFixed(1)}% of surface samples; GI nearer ${(shares.giNearer * 100).toFixed(1)}%, GI farther ${(shares.giFarther * 100).toFixed(1)}%); ` +
+                        `reference E ${result.reference.meanIrradiance} (${PATHS} paths, last bounce ${(result.reference.lastBounceShare * 100).toFixed(2)}%, halves' block error ${(halves.meanError8 * 100).toFixed(1)}%, ${result.reference.traceSeconds} s); ${techniqueText}`,
+                );
+                for (const row of materials.slice(0, LOGGED_MATERIALS)) {
+                    const columns = Object.entries(row.techniques)
+                        .map(([name, numbers]) => `${name} ${significant(numbers.mean, 3)} (${percent(numbers.bias)})`)
+                        .join(', ');
+                    log(`  ${row.name}: ${row.samples} samples, albedo ${significant(row.albedo, 2)}, reference ${significant(row.reference, 3)}; ${columns}`);
+                }
+            }
+        } finally {
+            reference?.dispose();
+        }
+    }
+
+    if (consoleErrors.length > 0) failures.push(`logged errors: ${consoleErrors.slice(0, 3).join(' | ')}`);
+    reportGpuTest({
+        status: failures.length === 0 ? 'pass' : 'fail',
+        message: failures.length === 0 ? undefined : failures.join(' | '),
+        data,
+        adapter: summarizeAdapterInfo(core.device.adapterInfo, core.device.features),
+        deviceErrors: core.gpuErrors,
+        startTime,
+        logLines,
+    });
+} catch (error) {
+    reportGpuTest({ status: 'fail', message: error instanceof Error ? (error.stack ?? error.message) : String(error), data, deviceErrors: core?.gpuErrors ?? [], startTime, logLines });
+}
