@@ -22,6 +22,30 @@ Rules:
 
 ---
 
+## 2026-12-01 · #139, #151, #152 · the accuracy page, and two other sources for the bounce · implementer agents, designed and gathered by the lead (Fable 5.2)
+Did, on branch `split-rc-phase-3-bounce` (it holds #129 and `split-rc-phase-2c` too; not pushed):
+- **#139:** manual page `viewer-split-rc-accuracy`. In the viewer's own code it compares Split RC's and DDGI's irradiance, read through their shading modules, with a path tracer run on the platform's tracer from the same points (256 paths, up to 12 rays; the same paths can be cut at fewer rays). Helper `PlatformScene.materialLabelAt`.
+- **#151:** the platform contract gains `SurfaceLightLookup` and `GIPlatform.setSurfaceLightSource`; the radiance cache offers its hash grid's bounced light through it (page `radiance-cache-surface-light`). Split RC gets `bounceSource: 'cascades' | 'world-cache' | 'network'`, `'cascades'` the default. With another source the second trace is skipped (half the rays) and a separate pass adds each hit's bounce; separate passes only. Viewer: "Bounce from" (`splitsource`: `cascades`, `world-cache`, `world-cache-feedback`, `network`). Pages `rc-split-bounce-world-cache`, `rc-split-bounce-network`.
+- **#152:** the network (`@pathtracer/mlp`, optional and private) learns the irradiance Split RC shades on screen from position and normal and is asked at the rays' hits; questions and answers are read from and written to the rays' own records. Split RC adds no buffer; the library's 18 buffers are 17.2 MiB at half precision.
+Verified (Apple M5 Pro, metal-3, Chrome 158 headless, bench lock): typecheck, lint, `pnpm test` (2,242); `viewer-split-rc` with each of the four sources, `rc-split-bounce`, `-bounce-world-cache`, `-bounce-network`, `rc-split-technique`, `radiance-cache-surface-light`, `viewer-split-rc-accuracy` pass.
+Not verified: Windows. Cycles (none on the Mac: the reference is the platform's own path tracer, so it cannot catch a fault in the platform's view of a scene). Each view once. The network at full precision, without the private package in a browser, after a light change, and by eye.
+Numbers (bias of the picture's mean against the 12-ray reference; rows in `bench/results/split-rc-bounce-source.csv`):
+| View | DDGI | Split RC, cascades | hash grid | hash grid + feedback | network |
+| --- | --- | --- | --- | --- | --- |
+| Cornell, point light | +5.0% | -6.0% | -21.8% | -0.6% | -5.5% |
+| Cornell, glowing panel | -2.5% | -19.3% | -51.4% | -51.5% | -20.8% |
+| two-room, lit room | +7.1% | -5.9% | -42.7% | -16.4% | -7.0% |
+| two-room, through the doorway | +5.9% | -5.1% | -42.1% | -15.7% | -17.1% |
+| two-room, dark room | +12.0% | -16.4% | -55.5% | -0.1% | -24.4% |
+| Sponza, colonnade | +26.5% | -4.4% | -8.6% | -8.0% | -4.7% |
+| Sponza, upper gallery | +20.3% | +2.5% | -4.8% | -4.1% | +1.7% |
+| Bistro interior, dining room | +5.5% | +1.8% | +0.3% | +2.3% | +3.9% |
+Bistro's street (#139 only): Split RC -0.9% and -2.4%, DDGI +10.9% and +12.7%; on its hedge DDGI +185%, Split RC +0.3%.
+Why the hash grid is dark: it holds two bounces (it matches the reference cut at two rays within 3% on the closed, lamp-lit views), feedback leaves the cache's known hole on two-room's lit views, and it holds no light from glowing surfaces (equal to Split RC with its bounce off there). Split RC's reading of it is right; 1 to 9% of hits miss.
+GPU ms a frame, arms alternated, three rounds: two-room cascades 3.9 to 4.9, hash grid 6.8 to 7.5 (Split RC 2.0 + the cache 4.6 to 5.4), network 4.7 to 4.9; Sponza cascades 7.2 to 7.7, hash grid 17.2 to 21.7 (the cache 13.2 to 13.9), network 6.6 to 7.2. The network's inference is 0.4 to 0.6 ms and its training 0.7 to 1.2.
+Test box (exact answer known), light over the answer at frame 960: cascades 1.000, network 0.935 (faces the camera sees get 0.94 of their bounce, faces it never sees 0.75 to 0.91), hash grid 0.50 (glow only).
+Next: neither source replaces the cascades (DECISIONS). For the network: train on the rays' own hits too, so it is shown surfaces the camera does not see; a burst of training after a light change; scene bounds from the host (it assumes a 64 m cube). Separate finding for Split RC itself: it reads 19% low facing a glowing panel and 16% low in two-room's dark room.
+
 ## 2026-12-01 · #129 · main merged in, pages re-run · lead (main session, Fable 5.2)
 
 Did: merged `split-rc-phase-2c` (with main to PR 173) into `split-rc-129-platform-only`. Lint, typecheck and the unit tests pass.

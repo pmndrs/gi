@@ -13,7 +13,8 @@
  *    and the top level's refit or rebuild;
  * 2b. hit shading: its settings, and the sky's projection when the
  *    environment changed (`shade/hit-shading.ts`, T1.4);
- * 3. each technique's `encode`, fallbacks before the techniques stacked on them,
+ * 3. each technique's `encode`, fallbacks and surface light sources before the
+ *    techniques stacked on them,
  *    with the work units its budget gives it this frame (budget v2:
  *    calibrated after `prepare` with the GPU loaded, `work-budget.ts`).
  *
@@ -44,6 +45,7 @@ import type { SceneChanges } from './contract/scene-copy.ts';
 import type { BounceSource } from './contract/shade.ts';
 import type { ShadingModule } from './contract/shading-module.ts';
 import type { GIStats, MemoryReport, PassTiming } from './contract/stats.ts';
+import type { SurfaceLightLookup } from './contract/surface-light.ts';
 import type { GITechnique, TechniqueContext, TechniqueFrame } from './contract/technique.ts';
 import type { GpuTimerScope } from './contract/timing.ts';
 import { countComputePipelines, type CompileCounter } from './compile-counter.ts';
@@ -79,6 +81,13 @@ const calibrationsByDevice = new WeakMap<GPUDevice, Map<string, Calibration>>();
 interface AttachedTechnique {
     readonly technique: GITechnique;
     fallback: GITechnique | undefined;
+    /** The technique whose surface light lookup this one reads (`setSurfaceLightSource`, pmndrs/gi#151). */
+    surfaceLightSource: GITechnique | undefined;
+}
+
+/** The techniques `entry` reads from, which run before it: its fallback and its surface light source. */
+function techniquesBelow(entry: AttachedTechnique): GITechnique[] {
+    return [entry.fallback, entry.surfaceLightSource].filter((below): below is GITechnique => below !== undefined);
 }
 
 /** The implementation's options: the host's, plus what the repository's own tools need. */
@@ -241,7 +250,7 @@ export class GIPlatformImpl implements GIPlatform {
         for (const kind of technique.requirements.queries) {
             if (!this.queries.has(kind)) throw new Error(`@pmndrs/gi: technique '${technique.id}' needs the '${kind}' query backend, which this platform doesn't have`);
         }
-        const entry: AttachedTechnique = { technique, fallback: undefined };
+        const entry: AttachedTechnique = { technique, fallback: undefined, surfaceLightSource: undefined };
         this.attached.push(entry);
         technique.attach(this.contextFor(entry));
         // A new technique needs its resources and kernels: encode waits for the next prepare().
@@ -256,6 +265,9 @@ export class GIPlatformImpl implements GIPlatform {
         if (!entry) return;
         if (this.attached.some((other) => other.fallback === technique)) {
             throw new Error(`@pmndrs/gi: technique '${technique.id}' is another technique's fallback; call setFallback(…, undefined) first`);
+        }
+        if (this.attached.some((other) => other.surfaceLightSource === technique)) {
+            throw new Error(`@pmndrs/gi: technique '${technique.id}' is another technique's surface light source; call setSurfaceLightSource(…, undefined) first`);
         }
         this.attached.splice(this.attached.indexOf(entry), 1);
         if (this.output === technique) this.output = undefined;
@@ -276,12 +288,19 @@ export class GIPlatformImpl implements GIPlatform {
         if (!entry) throw new Error(`@pmndrs/gi: technique '${technique.id}' is not attached`);
         if (fallback !== undefined) {
             if (!this.find(fallback)) throw new Error(`@pmndrs/gi: fallback '${fallback.id}' is not attached`);
-            // Walk the chain below the new fallback: reaching `technique` again would be a loop.
-            for (let below: GITechnique | undefined = fallback; below; below = this.find(below)?.fallback) {
-                if (below === technique) throw new Error(`@pmndrs/gi: making '${fallback.id}' the fallback of '${technique.id}' would make a loop`);
-            }
+            if (this.runsBefore(technique, fallback)) throw new Error(`@pmndrs/gi: making '${fallback.id}' the fallback of '${technique.id}' would make a loop`);
         }
         entry.fallback = fallback;
+    }
+
+    setSurfaceLightSource(technique: GITechnique, source: GITechnique | undefined): void {
+        const entry = this.find(technique);
+        if (!entry) throw new Error(`@pmndrs/gi: technique '${technique.id}' is not attached`);
+        if (source !== undefined) {
+            if (!this.find(source)) throw new Error(`@pmndrs/gi: surface light source '${source.id}' is not attached`);
+            if (this.runsBefore(technique, source)) throw new Error(`@pmndrs/gi: making '${source.id}' the surface light source of '${technique.id}' would make a loop`);
+        }
+        entry.surfaceLightSource = source;
     }
 
     // -----------------------------------------------------------------------
@@ -516,13 +535,36 @@ export class GIPlatformImpl implements GIPlatform {
         return this.attached.find((entry) => entry.technique === technique);
     }
 
-    /** Fallbacks first, so a stacked technique reads its fallback's result from this frame. */
+    /**
+     * Whether `technique` runs before `start` already: it is `start`, or below it through
+     * fallbacks and surface light sources. Stacking `start` under `technique` would then make a loop.
+     */
+    private runsBefore(technique: GITechnique, start: GITechnique): boolean {
+        const pending = [start];
+        const seen = new Set<GITechnique>();
+        while (pending.length > 0) {
+            const next = pending.pop() as GITechnique;
+            if (next === technique) return true;
+            if (seen.has(next)) continue;
+            seen.add(next);
+            const entry = this.find(next);
+            if (entry) pending.push(...techniquesBelow(entry));
+        }
+        return false;
+    }
+
+    /**
+     * Fallbacks and surface light sources first, so a stacked technique reads their results from
+     * this frame (and, in `prepare`, their resources as this prepare made them).
+     */
     private encodeOrder(): GITechnique[] {
         const ordered: GITechnique[] = [];
         const visit = (entry: AttachedTechnique): void => {
             if (ordered.includes(entry.technique)) return;
-            const below = entry.fallback ? this.find(entry.fallback) : undefined;
-            if (below) visit(below);
+            for (const technique of techniquesBelow(entry)) {
+                const below = this.find(technique);
+                if (below) visit(below);
+            }
             ordered.push(entry.technique);
         };
         for (const entry of this.attached) visit(entry);
@@ -544,6 +586,10 @@ export class GIPlatformImpl implements GIPlatform {
                 const fallback = entry.fallback;
                 // The fallback's shading module is read when used, so a rebuilt module is never stale.
                 return fallback ? { get shading() { return fallback.shading; } } : undefined;
+            },
+            // A getter too: the source is read when used, so a lookup from its latest prepare is the one seen.
+            get surfaceLight(): SurfaceLightLookup | null {
+                return entry.surfaceLightSource?.surfaceLight ?? null;
             },
             timer,
             warn,

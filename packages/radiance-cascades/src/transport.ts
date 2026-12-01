@@ -238,3 +238,23 @@ export interface SplitRcFusedTrace {
     /** Encodes the kernel over the solver's current lanes. Called once for each kind of lane a frame. */
     encode(encoder: GPUCommandEncoder, job: SplitRcFusedTraceJob): void;
 }
+
+/** What one run of a surface light pass works on. The lanes are the solver's, which the pass was made for. */
+export interface SplitRcSurfaceLightJob {
+    /** Times the pass, as `bounce-light` like the cascades' own, when the host measures the frame. */
+    timer?: GpuTimerScope;
+}
+
+/**
+ * Adds another technique's light to the frame's rays, for a solver made
+ * with `bounceSource: 'world-cache'` (pmndrs/gi#151): after the trace, each
+ * ray that hit a surface gets the light that surface reflects as the other
+ * technique knows it, in place of the light of the solver's second-bounce
+ * probes. `SplitRcPlatformSurfaceLight` (`platform-surface-light.ts`) is the
+ * one on the GI platform, which reads the platform contract's surface light
+ * lookup; the WGSL is `splitRcSurfaceLightPassWgsl` (`wgsl/bounce.ts`).
+ */
+export interface SplitRcSurfaceLight {
+    /** Encodes the pass over the solver's current lanes, after their trace and before their deposit. */
+    encode(encoder: GPUCommandEncoder, job: SplitRcSurfaceLightJob): void;
+}

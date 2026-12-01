@@ -14,6 +14,7 @@ import type { DDGIPresetName } from '../../../../packages/ddgi/src/presets';
 import {
     formatMetres,
     framesAveraged,
+    SPLIT_RC_BOUNCE_SOURCE_CHOICES,
     SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES,
     SPLIT_RC_DECAY_CHOICES,
     SPLIT_RC_HELD_RAYS_CHOICES,
@@ -203,6 +204,14 @@ function rayStrideLabel(stride: number): string {
     return stride === 1 ? '1 (one ray a pixel, the paper)' : `${stride * stride} (one ray per ${stride} × ${stride} pixels)`;
 }
 
+/** Where Split RC's second bounce comes from, in the panel's words. */
+const BOUNCE_SOURCE_LABELS: Record<SplitRcViewerSettings['bounceSource'], string> = {
+    cascades: "Split RC's own probes",
+    'world-cache': "the radiance cache's hash grid (experiment)",
+    'world-cache-feedback': "the hash grid with cache feedback, every bounce (experiment)",
+    network: 'a small neural network (experiment)',
+};
+
 /** Split RC's history decay, as the frames it roughly averages over: a count reads more plainly than the factor. */
 function decayLabel(decay: number): string {
     return `about ${framesAveraged(decay)} frames (${decay})`;
@@ -284,6 +293,7 @@ export class Panel {
     private readonly splitRcLevels = h('select');
     private readonly splitRcStride = h('select');
     private readonly splitRcBounce = h('input', { type: 'checkbox' });
+    private readonly splitRcSource = h('select');
     private readonly splitRcChanges = h('input', { type: 'checkbox' });
     private readonly splitRcKept = h('select');
     private readonly splitRcDecay = h('select');
@@ -339,6 +349,7 @@ export class Panel {
         for (const reach of SPLIT_RC_LEVEL_DISTANCE_CHOICES) this.splitRcReach.append(h('option', { value: reach, text: formatMetres(reach) }));
         for (const levels of SPLIT_RC_LEVEL_CHOICES) this.splitRcLevels.append(h('option', { value: levels, text: `${levels}` }));
         for (const stride of SPLIT_RC_RAY_STRIDE_CHOICES) this.splitRcStride.append(h('option', { value: stride, text: rayStrideLabel(stride) }));
+        for (const source of SPLIT_RC_BOUNCE_SOURCE_CHOICES) this.splitRcSource.append(h('option', { value: source, text: BOUNCE_SOURCE_LABELS[source] }));
         for (const kept of SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES) this.splitRcKept.append(h('option', { value: kept, text: kept === 0 ? 'none (forget)' : `${kept}` }));
         for (const decay of SPLIT_RC_DECAY_CHOICES) this.splitRcDecay.append(h('option', { value: decay, text: decayLabel(decay) }));
         for (const held of SPLIT_RC_HELD_RAYS_CHOICES) this.splitRcHeld.append(h('option', { value: held, text: heldRaysLabel(held) }));
@@ -500,6 +511,7 @@ export class Panel {
         withHelp(this.splitRcReach, 'splitRcReach');
         withHelp(this.splitRcLevels, 'splitRcLevels');
         withHelp(this.splitRcStride, 'splitRcStride');
+        withHelp(this.splitRcSource, 'splitRcSource');
         withHelp(this.splitRcKept, 'splitRcKept');
         withHelp(this.splitRcDecay, 'splitRcDecay');
         withHelp(this.splitRcHeld, 'splitRcHeld');
@@ -516,6 +528,8 @@ export class Panel {
             withHelp(h('div', { className: 'label', text: 'Pixels per ray' }), 'splitRcStride'),
             this.splitRcStride,
             withHelp(h('label', { className: 'inline' }, this.splitRcBounce, ' Second bounce'), 'splitRcBounce'),
+            withHelp(h('div', { className: 'label', text: 'Bounce from' }), 'splitRcSource'),
+            this.splitRcSource,
             withHelp(h('div', { className: 'label', text: 'How long light is remembered' }), 'splitRcDecay'),
             this.splitRcDecay,
             withHelp(h('div', { className: 'label', text: 'Keep rarely seen directions' }), 'splitRcHeld'),
@@ -661,6 +675,8 @@ export class Panel {
         });
         const splitRcChanged = () => {
             this.splitRcKept.disabled = !this.splitRcChanges.checked;
+            // Where the second bounce comes from means nothing without it.
+            this.splitRcSource.disabled = !this.splitRcBounce.checked;
             handlers.onSplitRcSettings({
                 spacing: Number(this.splitRcSpacing.value),
                 maxProbes: Number(this.splitRcProbes.value),
@@ -668,6 +684,7 @@ export class Panel {
                 levels: Number(this.splitRcLevels.value),
                 rayStride: Number(this.splitRcStride.value),
                 secondBounce: this.splitRcBounce.checked,
+                bounceSource: this.splitRcSource.value as SplitRcViewerSettings['bounceSource'],
                 reactToChanges: this.splitRcChanges.checked,
                 changeKeptRays: Number(this.splitRcKept.value),
                 decay: Number(this.splitRcDecay.value),
@@ -675,7 +692,7 @@ export class Panel {
                 skipRepeatedRequests: this.splitRcSkipRepeatedRequests,
             });
         };
-        for (const control of [this.splitRcSpacing, this.splitRcProbes, this.splitRcReach, this.splitRcLevels, this.splitRcStride, this.splitRcBounce, this.splitRcChanges, this.splitRcKept, this.splitRcDecay, this.splitRcHeld]) {
+        for (const control of [this.splitRcSpacing, this.splitRcProbes, this.splitRcReach, this.splitRcLevels, this.splitRcStride, this.splitRcBounce, this.splitRcSource, this.splitRcChanges, this.splitRcKept, this.splitRcDecay, this.splitRcHeld]) {
             control.addEventListener('change', splitRcChanged);
         }
         const wipeChanged = () =>
@@ -799,6 +816,8 @@ export class Panel {
         this.splitRcLevels.value = String(state.splitRc.levels);
         this.splitRcStride.value = String(state.splitRc.rayStride);
         this.splitRcBounce.checked = state.splitRc.secondBounce;
+        this.splitRcSource.value = state.splitRc.bounceSource;
+        this.splitRcSource.disabled = !state.splitRc.secondBounce;
         this.splitRcChanges.checked = state.splitRc.reactToChanges;
         this.splitRcKept.value = String(state.splitRc.changeKeptRays);
         this.splitRcDecay.value = String(state.splitRc.decay);

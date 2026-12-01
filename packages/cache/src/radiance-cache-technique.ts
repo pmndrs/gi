@@ -52,6 +52,7 @@ import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import type { FrameCamera, FrameScreen } from '@pmndrs/gi-core/platform/contract/frame';
 import type { RayScratch } from '@pmndrs/gi-core/platform/contract/shade';
 import type { DebugView } from '@pmndrs/gi-core/platform/contract/stats';
+import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surface-light';
 import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueRequirements, TechniqueScreenFrame } from '@pmndrs/gi-core/platform/contract/technique';
 import type { ComputeKernel, WgslModule } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { cameraRelativeInverseViewProjection, cameraRelativeViewProjection } from './camera.ts';
@@ -759,6 +760,19 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      */
     get worldCache(): HashGridCache | null {
         return this.cache instanceof HashGridCache ? this.cache : null;
+    }
+
+    /**
+     * The surface light lookup the radiance cache offers a technique stacked
+     * on it with `GIPlatform.setSurfaceLightSource` (pmndrs/gi#151): the
+     * hash grid's indirect light, prepared with `useMultibounce` (the
+     * default). Null before `prepare`, without `useMultibounce` (no indirect
+     * values) and with SHaRC (no indirect half): see `WorldCache.surfaceLight`.
+     * The cells are updated in this technique's screen stage, so the host
+     * runs `encodeScreen` even when another technique is the output.
+     */
+    get surfaceLight(): SurfaceLightLookup | null {
+        return this.cache?.surfaceLight ?? null;
     }
 
     /** Whichever backend fills the world-cache slot (`settings.worldCache`) once prepared; null before `prepare`. */

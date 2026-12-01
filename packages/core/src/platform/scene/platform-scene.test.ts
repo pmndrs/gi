@@ -43,6 +43,21 @@ function readBack(scene: PlatformScene, model: SceneModel): string[] {
     return checkReadback(model, queries, materials, reader.readAll(queries, materials));
 }
 
+describe('material labels by slot', () => {
+    it('names the material in a slot, follows an update, and forgets a destroyed one', () => {
+        const { scene } = setup();
+        const wall = scene.createMaterial({ albedo: [0.8, 0.8, 0.8], label: 'wall' });
+        const unnamed = scene.createMaterial({ albedo: [0.2, 0.2, 0.2] });
+        expect(scene.materialLabelAt(scene.materialSlot(wall))).toBe('wall');
+        expect(scene.materialLabelAt(scene.materialSlot(unnamed))).toBeUndefined();
+        scene.updateMaterial(wall, { label: 'painted wall' });
+        expect(scene.materialLabelAt(scene.materialSlot(wall))).toBe('painted wall');
+        const slot = scene.materialSlot(wall);
+        scene.destroyMaterial(wall);
+        expect(scene.materialLabelAt(slot)).toBeUndefined();
+    });
+});
+
 describe('scene copy accessors against the inputs', () => {
     it('reads back every accessor of the basic scene', () => {
         const { gpu, scene, model } = setup();

@@ -343,7 +343,7 @@ Every name `@pmndrs/gi/core` exports, in one place: the platform, with no techni
 | Name | What it is |
 | --- | --- |
 | `createGI(device, options?)` | Makes the platform on your device. |
-| `GIPlatform` | The platform: `scene`, `addTechnique`, `setOutput`, `prepare`, `encode`, `shading`, `stats`, `hitShadingSettings`, `dispose`... |
+| `GIPlatform` | The platform: `scene`, `addTechnique`, `setOutput`, `setFallback`, `setSurfaceLightSource`, `prepare`, `encode`, `shading`, `stats`, `hitShadingSettings`, `dispose`... |
 | `HostHitShadingSettings` | The hit-shading settings a host may change live, `gi.hitShadingSettings`: `sampleTextures` (above, "Materials and textures"). |
 | `GIPlatformOptions` | `createGI`'s options: `gpuTiming`, `label`, `buildIn`, `textureLayerSize`. |
 | `GIPlatformModule` | The contract's declaration of `createGI` and the three helpers below. |
@@ -432,7 +432,7 @@ A technique gets the platform's services when attached, and never sees the host.
 | `GITechnique` | What a technique implements: `attach`, `prepare`, `encode`, its `shading` module, `settings`, `debugViews`, `dispose`... |
 | `TechniqueRequirements` | What it needs: query kinds, ray batches, screen buffers, a fallback, device limits above the defaults. |
 | `ScreenChannelRequest`, `ScreenChannelNeed` | `TechniqueRequirements.screen` in its long form: which optional screen channels it reads (RC1.1), each `true` (needed: `encodeScreen` throws without it), `'preferred'` (read when the screen has it; the technique checks `FrameScreen` itself) or `false`. `TechniqueRequirements.missingScreenChannelHelp` is one sentence the throw adds, such as the setting that lets the technique run without the channel (step F, 2026-12-01). |
-| `TechniqueContext` | What it gets when attached: the device, the scene copy, queries, hit shading, the kernel builder, the timer. |
+| `TechniqueContext` | What it gets when attached: the device, the scene copy, queries, hit shading, the kernel builder, the timer, a fallback's shading module and a surface light source's lookup (each when the host stacked one under it). |
 | `TechniqueFrame`, `TechniqueScreenFrame` | What its `encode` (and screen stage) gets each frame: the camera, the changes, its share of the budget. |
 | `WorkFloorRate` | What its fewest units per frame may depend on: the frame rate and the calibrated batch. |
 | `SceneCopy` | The scene as techniques read it: WGSL accessors, counts, memory, the first directional light. |
@@ -446,6 +446,7 @@ A technique gets the platform's services when attached, and never sees the host.
 | `DIRECT_SKY_LIGHT_BIT`, `DIRECT_SKY_LIGHT` | The sky as a light in hit shading's one-light choice (RC3.4): the group-mask bit that makes `giDirectChooseLight` weigh the sky (`1 << LIGHT_GROUP_COUNT`, so group bits alone never set it), and the light index it returns for the sky. |
 | `DirectLightFrame`, `DeferredDirectLight`, `DirectWorkList`, `RayScratch` | Direct light deferred to one platform pass (`gi/direct`), and its scratch buffer. |
 | `BounceSource` | Another technique's shading module used for bounce light. |
+| `SurfaceLightLookup` | Another technique's "surface light lookup" (pmndrs/gi#151), `TechniqueContext.surfaceLight`: WGSL defining `giSurfaceLight(position, normal, direction) -> vec4f` (the indirect light a surface reflects toward the ray, albedo included, and a weight where 0 means "I don't know"), the bind group layout entries it declares, `createBindGroup(layout)`, and the device `limits` its buffers need. A technique offers one as `GITechnique.surfaceLight`; the host names whose a technique reads with `gi.setSurfaceLightSource`. |
 | `WgslModule`, `BindingSlot`, `ModuleBindingEntry` | A piece of WGSL and the resources it binds. |
 | `KernelBuilder`, `ComputeKernel`, `ComputeKernelOptions` | How WGSL modules become compute pipelines, within the binding limits. |
 | `RAY_BYTES`, `HIT_RECORD_BYTES`, `HIT_RECORD_WORD` | Sizes and layout of the buffers `encodeBatch` reads and writes. |
@@ -541,6 +542,7 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 - **Hit shading** is shared: `giSurfaceAt(ray, hit)`, `giDirectIrradiance(surface, groupMask, random)`, `giSkyRadiance(direction)`. Direct light caps the number of shadowed lights per hit and picks the rest stochastically, so hit cost stays flat as the light count rises toward the 32-light minimum. `bounceAlbedoCap` exists so we can match native RTXGI (0.9) when comparing; like native's, it caps the albedo of the bounce term only (`giBounceAlbedo`), not of direct light.
 - **The sky** (T1.4; re-baked on the GPU since T2.6a, `platform/sky/`): `setEnvironment` is baked into a 256 × 128 radiance map for rays that miss, and the sky's harmonics integrated over that map: irradiance SH (bands 0, 1, 2, 4) for `giSkyIrradiance`, and radiance SH (bands 0-2) for techniques that follow the sky's shape. A `procedural` sky is evaluated on the GPU (Preetham, calibrated against open ground as the sky files are), so time of day can re-bake it every frame: it re-bakes when the sun has turned more than 0.05° since the last bake, or turbidity, `intensity` or `sunIlluminance` changed (its cost: PROGRESS, T2.6a). Other sources re-bake on every `setEnvironment`. `HitShading.skyChange` gives kernels the radiance SH now and when the techniques were last handed an environment change, so a technique can size a sky change on the GPU (DDGI's mark does).
 - **Bounce light comes from a bounce source,** which is any technique's shading module. For DDGI it's its own previous field (unlimited bounces). For a stacked technique it's the fallback technique below it.
+- **Or from another technique's surface light lookup** (pmndrs/gi#151). A technique that traces rays and lights their hits directly can ask a world-space cache for the rest: "what indirect light does the surface I hit reflect toward me?". The host names the cache with `gi.setSurfaceLightSource(technique, cache)`; the platform prepares and encodes the cache first, and the technique reads `context.surfaceLight` (null when the cache offers none). Unlike a shading module it is compute-only and binds the provider's storage buffers directly, which the technique counts against its storage-buffer limit. The radiance cache offers its hash grid's indirect light when prepared with `useMultibounce` (the default); with SHaRC, or without the multibounce, it offers none.
 
 ### Building kernels, and the binding budget
 
@@ -695,6 +697,12 @@ ddgi.resetProbes({});                               // nothing: each flag is fal
 Through three, `volume.resetProbes(what)` (three.md).
 
 ## Revisions
+
+### Surface light lookups, 2026-12-01 (pmndrs/gi#151, the provider half)
+
+- **Technique-facing: a second way to stack techniques.** `GITechnique.surfaceLight` (optional) offers a `SurfaceLightLookup`: WGSL defining `giSurfaceLight(position: vec3f, normal: vec3f, direction: vec3f) -> vec4f`, the layout entries of the group it declares, `createBindGroup(layout)` and `limits` (the binding size its buffers need). The answer is the indirect light leaving the surface toward `-direction`, already multiplied by its albedo, without its direct light or emission; `w` is 0 where the provider doesn't know. `TechniqueContext.surfaceLight` gives a technique its source's lookup, or null. A new object whenever the provider is prepared again: rebuild what was made from the old one.
+- **Host-facing: `gi.setSurfaceLightSource(technique, source)`**, which works like `setFallback`: the source is prepared and encoded first, loops through either kind of stacking are refused, and a technique that is another's source can't be removed until it is unnamed.
+- **Who it touches:** the radiance cache offers one (its hash grid's indirect values, `useMultibounce` on; none with SHaRC or without the multibounce). Nothing reads one yet; DDGI and Radiance Cascades are unchanged.
 
 ### A screen channel a technique only prefers, 2026-12-01 (the sibling migration's step F, pmndrs/gi#100)
 
