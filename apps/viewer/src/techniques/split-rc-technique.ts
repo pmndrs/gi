@@ -75,6 +75,11 @@
  * cache's need for the screen's motion reaches the screen inputs through
  * `screenNeeds`. Its cost is the whole cache's (its rays and its memory).
  *
+ * **Bounce from a small neural network** (link `splitsource=network`;
+ * pmndrs/gi#152, an experiment): Split RC's own setting, nothing beside it.
+ * It needs the private `@pathtracer/mlp`; without it Split RC warns once and
+ * uses its own probes.
+ *
  * Not yet: debug views.
  *
  * The stats box shows the GPU time of each pass from the platform's timer,
@@ -100,14 +105,14 @@ import {
     type ScreenInputsNode,
     type ThreeGIJitter,
 } from '../ddgi/library';
-import { SplitRcTechnique, type SplitRcTechniqueSettings } from '../../../../packages/gi/src/radiance-cascades';
+import { SplitRcTechnique, type SplitRcBounceSource, type SplitRcTechniqueSettings } from '../../../../packages/gi/src/radiance-cascades';
 // `@pmndrs/gi/radiance-cache`, read from source by path as radiance-cache-technique.ts does: only for "Bounce from" the hash grid.
 import { RadianceCacheTechnique } from '../../../../packages/gi/src/radiance-cache';
 import { splitRcPassTimes } from '../stats/split-rc-stats';
 import { applyViewLayers, LAYER_SPLIT_RC, type GiMode } from '../scene/layers';
 import { environmentFor } from './radiance-cache-technique';
 import { UPSCALER_QUALITY } from './scene-pass-technique';
-import { bounceCacheFeedback, DEFAULT_SPLIT_RC_VIEWER_SETTINGS, formatMetres, solverBounceSource, splitRcSettingsProblem, type SplitRcViewerSettings } from './split-rc-settings';
+import { bounceCacheFeedback, DEFAULT_SPLIT_RC_VIEWER_SETTINGS, formatMetres, solverBounceSource, splitRcSettingsProblem, type SplitRcViewerBounceSource, type SplitRcViewerSettings } from './split-rc-settings';
 import type { GiTechnique, TechniqueContext, TechniqueId, UpscaleSettings } from './types';
 import { copyViewerCamera, createViewCamera } from './view-camera';
 
@@ -373,8 +378,7 @@ export class SplitRcViewerTechnique implements GiTechnique {
             case 'ready': {
                 const { spacing, rayStride, maxProbes, secondBounce } = this.settings;
                 const rays = rayStride === 1 ? 'one ray a pixel' : `one ray per ${rayStride} × ${rayStride} pixels`;
-                const fromGrid = bounceCacheFeedback(this.settings.bounceSource) ? "the radiance cache's hash grid, every bounce (cache feedback)" : "the radiance cache's hash grid";
-                const bounce = secondBounce ? (this.technique?.bounceSource === 'world-cache' ? `, second bounce from ${fromGrid}` : ', second bounce on') : '';
+                const bounce = secondBounce ? bounceSourceWords(this.technique?.bounceSource ?? 'cascades', this.settings.bounceSource) : '';
                 const memory = ((this.technique?.memoryBytes ?? 0) / 2 ** 20).toFixed(0);
                 // The cache runs whole to feed the bounce: its memory is part of what this costs.
                 const cacheMemory = this.bounceCache ? ` (and ${(this.bounceCache.memoryBytes / 2 ** 20).toFixed(0)} MiB for the radiance cache)` : '';
@@ -479,6 +483,26 @@ function upscaleJitter(camera: PerspectiveCamera, node: UpscalerNode): ThreeGIJi
 }
 
 /** The viewer's settings as the core technique takes them; the rest are the solver's defaults. */
+/** How the description names the second bounce's source, for each viewer choice. */
+const BOUNCE_SOURCE_WORDS: Record<SplitRcViewerBounceSource, string> = {
+    cascades: ', second bounce on',
+    'world-cache': ", second bounce from the radiance cache's hash grid",
+    'world-cache-feedback': ", second bounce from the radiance cache's hash grid, every bounce (cache feedback)",
+    // Until its warm-up gate opens (some seconds) the network adds nothing; the stats say when ("network bounce on").
+    network: ', second bounce from a small neural network (an experiment; it adds nothing while it learns the scene)',
+};
+
+/**
+ * The words for the bounce the technique prepared, which is the viewer's
+ * choice unless the technique fell back to its own cascades (no technique
+ * offered the hash grid, or the network's private package is missing).
+ * The solver's `'world-cache'` is either hash grid choice; the setting says which.
+ */
+function bounceSourceWords(prepared: SplitRcBounceSource, chosen: SplitRcViewerBounceSource): string {
+    if (prepared === 'world-cache') return BOUNCE_SOURCE_WORDS[bounceCacheFeedback(chosen) ? 'world-cache-feedback' : 'world-cache'];
+    return BOUNCE_SOURCE_WORDS[prepared];
+}
+
 function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTechniqueSettings> {
     return {
         spacing: settings.spacing,

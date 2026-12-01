@@ -209,6 +209,7 @@ const BOUNCE_SOURCE_LABELS: Record<SplitRcViewerSettings['bounceSource'], string
     cascades: "Split RC's own probes",
     'world-cache': "the radiance cache's hash grid (experiment)",
     'world-cache-feedback': "the hash grid with cache feedback, every bounce (experiment)",
+    network: 'a small neural network (experiment)',
 };
 
 /** Split RC's history decay, as the frames it roughly averages over: a count reads more plainly than the factor. */

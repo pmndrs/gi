@@ -103,7 +103,14 @@ export class SplitRcRays {
         rayGrid(1, 1, rayStride);
 
         const storage = GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC;
-        const gridConstants = device.createBuffer({ label: 'Split RC ray grid', size: RAY_GRID_BYTES, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST });
+        // Also bound as storage, read only, by the network bounce (pmndrs/gi#152): `@pathtracer/mlp`
+        // reads its record count from a storage buffer, and the lane count here is that count. A
+        // usage flag, not another buffer (`laneCount`).
+        const gridConstants = device.createBuffer({
+            label: 'Split RC ray grid',
+            size: RAY_GRID_BYTES,
+            usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST,
+        });
         const probeRays = device.createBuffer({ label: 'Split RC probe rays', size: probes.layout.slots * PROBE_RAYS_BYTES, usage: storage });
         const runCursor = device.createBuffer({ label: 'Split RC run cursor', size: 4, usage: storage });
 
@@ -145,6 +152,16 @@ export class SplitRcRays {
     }
 
     /** The blocks of the screen size last passed to {@link generate}, or null before the first call. */
+    /**
+     * Where the GPU holds the current screen's lane count: a word of the ray
+     * grid's constants, a buffer with the `STORAGE` usage, for a pass that
+     * takes its record count from a buffer rather than from the CPU (the
+     * network bounce's inference and training, `platform-network-bounce.ts`).
+     */
+    get laneCount(): { readonly buffer: GPUBuffer; readonly word: number } {
+        return { buffer: this.gridConstants, word: RAY_GRID_OFFSET.lanes / 4 };
+    }
+
     get grid(): RayGrid | null {
         return this.sized?.grid ?? null;
     }

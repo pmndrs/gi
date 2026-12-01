@@ -43,10 +43,16 @@
  * `cornell-box,two-room`; Sponza and Bistro need the downloads; one scene a
  * run when the pictures are returned). `VITE_SPLIT_RC_VIEWER_LINK` sets Split RC's settings the way
  * a viewer link does (`splitspacing=0.125&splitbounce=1`, see
- * techniques/split-rc-settings.ts). With `splitsource=world-cache` each scan
- * also records the hits the radiance cache knew and did not
- * (`readStats().surfaceLight`), and a scan whose Split RC does not run that
- * bounce fails.
+ * techniques/split-rc-settings.ts). With `splitsource=world-cache` or
+ * `world-cache-feedback` each scan also records the hits the radiance cache
+ * knew and did not (`readStats().surfaceLight`), and a scan whose Split RC
+ * does not run that bounce, or has no radiance cache beside it, or has the
+ * cache's feedback other than the link asks, fails. With the default
+ * (`cascades`) or `network`, a scan with a radiance cache beside Split RC
+ * fails: the cache runs only to feed the hash grid choices. With
+ * `splitsource=network` (needs the private `@pathtracer/mlp`) each scan
+ * records the network's training steps and whether its answers are added
+ * yet, and a scan whose Split RC does not run the network fails.
  */
 
 import { reportGpuTest, summarizeAdapterInfo } from '../../client.ts';
@@ -55,7 +61,7 @@ import { ViewerCore, type ViewLayout } from '../../../../apps/viewer/src/core/vi
 import { loadAllManifests } from '../../../../apps/viewer/src/scene/manifests.ts';
 import { defaultExposureEv } from '../../../../scenes/src/manifest.ts';
 import type { GiMode } from '../../../../apps/viewer/src/scene/layers.ts';
-import { readSplitRcSettings } from '../../../../apps/viewer/src/techniques/split-rc-settings.ts';
+import { bounceCacheFeedback, readSplitRcSettings, solverBounceSource } from '../../../../apps/viewer/src/techniques/split-rc-settings.ts';
 import { SplitRcViewerTechnique } from '../../../../apps/viewer/src/techniques/split-rc-technique.ts';
 import type { TechniqueId } from '../../../../apps/viewer/src/techniques/types.ts';
 
@@ -66,6 +72,8 @@ const textFromEnv = (name: string): string | null => (typeof env[name] === 'stri
 const SCENES = textFromEnv('VITE_SPLIT_RC_VIEWER_SCENES')?.split(',').map((id) => id.trim()) ?? ['cornell-box', 'two-room'];
 const SETTINGS = readSplitRcSettings(new URLSearchParams(textFromEnv('VITE_SPLIT_RC_VIEWER_LINK') ?? ''));
 const IMAGES = textFromEnv('VITE_SPLIT_RC_VIEWER_IMAGES') === '1';
+/** The radiance cache's technique id: its counters under this name on Split RC's platform say it runs there. */
+const RADIANCE_CACHE_ID = 'radiance-cache';
 /** Frames after the start, GI on, at which the irradiance is scanned. */
 const SCAN_FRAMES = [1, 30, 60, 120];
 /** Frames drawn for each view before it is kept. */
@@ -278,8 +286,25 @@ try {
                 // With "Bounce from" the radiance cache (splitsource=world-cache): the hits the cache knew and did not.
                 bounceSource: splitRc.bounceSource,
                 surfaceLight: stats.surfaceLight,
+                // Whether the radiance cache runs beside Split RC (only for the two hash grid choices), and with its feedback on.
+                cacheStacked: RADIANCE_CACHE_ID in (technique.giPlatform?.stats.counters ?? {}),
+                cacheFeedback: technique.describeSettings().cache_feedback === 1,
+                // With "Bounce from" the network (splitsource=network): its training steps and whether its answers are added yet.
+                network: splitRc.network ? { trainingSteps: splitRc.counters['network training steps'], bounceOn: splitRc.counters['network bounce on'] === 1 } : null,
             });
-            if (SETTINGS.secondBounce && SETTINGS.bounceSource !== 'cascades' && (splitRc.bounceSource !== 'world-cache' || !stats.surfaceLight)) {
+            // The radiance cache stacked on Split RC's platform shows its counters there, under its id.
+            const cacheStacked = RADIANCE_CACHE_ID in (technique.giPlatform?.stats.counters ?? {});
+            const askedSource = SETTINGS.secondBounce ? solverBounceSource(SETTINGS.bounceSource) : 'cascades';
+            if (askedSource === 'network' && splitRc.bounceSource !== 'network') {
+                failures.push(`${sceneId} frame ${frame}: the link asks for the bounce from the network, and Split RC runs '${splitRc.bounceSource}'`);
+            }
+            if (askedSource === 'world-cache' && !cacheStacked) failures.push(`${sceneId} frame ${frame}: the link asks for the bounce from the radiance cache, and no radiance cache runs`);
+            if (askedSource !== 'world-cache' && cacheStacked) failures.push(`${sceneId} frame ${frame}: the link asks for the bounce from '${SETTINGS.bounceSource}', and a radiance cache runs beside Split RC`);
+            const cacheFeedbackOn = technique.describeSettings().cache_feedback === 1;
+            if (cacheFeedbackOn !== (cacheStacked && bounceCacheFeedback(SETTINGS.bounceSource))) {
+                failures.push(`${sceneId} frame ${frame}: the link asks for '${SETTINGS.bounceSource}', and the radiance cache's feedback is ${cacheFeedbackOn ? 'on' : 'off'}`);
+            }
+            if (askedSource === 'world-cache' && (splitRc.bounceSource !== 'world-cache' || !stats.surfaceLight)) {
                 failures.push(`${sceneId} frame ${frame}: the link asks for the bounce from the radiance cache, and Split RC runs '${splitRc.bounceSource}'`);
             }
             if (irradiance.nonFinite > 0 || irradiance.negative > 0) failures.push(`${sceneId} frame ${frame}: the irradiance has ${irradiance.nonFinite} values not finite and ${irradiance.negative} negative`);

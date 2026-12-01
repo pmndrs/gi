@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_URL_STATE, parseUrlState, serializeUrlState } from './url-state';
 import { capsaicinCompareValues, RADIANCE_CACHE_COMPARE_TOGGLES } from '../../../../packages/cache/src/compare-toggles';
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history';
-import { bounceCacheFeedback, framesAveraged, solverBounceSource, SPLIT_RC_DECAY_CHOICES, SPLIT_RC_HELD_RAYS_CHOICES } from '../techniques/split-rc-settings';
+import { bounceCacheFeedback, framesAveraged, solverBounceSource, SPLIT_RC_BOUNCE_SOURCE_CHOICES, SPLIT_RC_DECAY_CHOICES, SPLIT_RC_HELD_RAYS_CHOICES } from '../techniques/split-rc-settings';
 
 describe('url state', () => {
     it("keeps each radiance-cache compare toggle (RC4.5) through a link, and doesn't take it for a scene setting", () => {
@@ -50,7 +50,7 @@ describe('url state', () => {
         expect(worldCache.sceneSettings).toEqual({});
         expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, bounceSource: 'world-cache' } })).toBe('splitsource=world-cache');
         // Anything else is the default, and the default writes nothing.
-        expect(parseUrlState('?splitsource=network').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+        expect(parseUrlState('?splitsource=hash-grid').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
         expect(parseUrlState('?splitsource=cascades').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
     });
 
@@ -59,12 +59,30 @@ describe('url state', () => {
         expect(feedback.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, bounceSource: 'world-cache-feedback' });
         expect(feedback.sceneSettings).toEqual({});
         expect(serializeUrlState(feedback)).toBe('technique=split-rc&splitsource=world-cache-feedback');
-        // The solver knows two sources: both hash grid choices are its 'world-cache'; only the third turns the feedback on.
+        // Both hash grid choices are the solver's 'world-cache'; only the feedback choice turns the cache's feedback on.
         expect(solverBounceSource('cascades')).toBe('cascades');
         expect(solverBounceSource('world-cache')).toBe('world-cache');
         expect(solverBounceSource('world-cache-feedback')).toBe('world-cache');
         expect(bounceCacheFeedback('world-cache')).toBe(false);
         expect(bounceCacheFeedback('world-cache-feedback')).toBe(true);
+        // The network and the cascades are the solver's own sources, with no cache under them.
+        expect(solverBounceSource('network')).toBe('network');
+        expect(bounceCacheFeedback('network')).toBe(false);
+        expect(bounceCacheFeedback('cascades')).toBe(false);
+    });
+
+    it("reads and writes Split RC's bounce from the network (splitsource=network)", () => {
+        const network = parseUrlState('?technique=split-rc&splitsource=network');
+        expect(network.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, bounceSource: 'network' });
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, bounceSource: 'network' } })).toBe('splitsource=network');
+    });
+
+    it("offers four bounce sources, and each survives a link's round trip", () => {
+        expect([...SPLIT_RC_BOUNCE_SOURCE_CHOICES]).toEqual(['cascades', 'world-cache', 'world-cache-feedback', 'network']);
+        for (const bounceSource of SPLIT_RC_BOUNCE_SOURCE_CHOICES) {
+            const state = { ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, bounceSource } };
+            expect(parseUrlState(`?${serializeUrlState(state)}`).splitRc.bounceSource).toBe(bounceSource);
+        }
     });
 
     it("keeps Split RC's history settings at the solver's defaults unless the link sets them", () => {
