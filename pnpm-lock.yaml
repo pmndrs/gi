@@ -15,17 +15,20 @@ importers:
         specifier: ^9.18.0
         version: 9.39.5
       '@pmndrs/bvh':
+        specifier: 0.1.2
+        version: 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/downsampler':
         specifier: 0.1.1
-        version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+        version: 0.1.1(three@0.187.0)
       '@pmndrs/motion-vectors':
-        specifier: 0.1.0
-        version: 0.1.0(three@0.187.0)
+        specifier: 0.1.1
+        version: 0.1.1(three@0.187.0)
       '@pmndrs/raytracer':
         specifier: 0.1.0
         version: 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
       '@pmndrs/reflections':
         specifier: 0.1.0
-        version: 0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.1(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)
+        version: 0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.2(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)
       '@pmndrs/upscaler':
         specifier: 0.6.0
         version: 0.6.0(@babylonjs/core@9.33.2)(three@0.187.0)
@@ -100,12 +103,15 @@ importers:
 
   packages/cache:
     dependencies:
+      '@pmndrs/downsampler':
+        specifier: 0.1.1
+        version: 0.1.1(three@0.187.0)
       '@pmndrs/gi-core':
         specifier: workspace:*
         version: link:../core
       '@pmndrs/motion-vectors':
-        specifier: 0.1.0
-        version: 0.1.0(three@0.187.0)
+        specifier: 0.1.1
+        version: 0.1.1(three@0.187.0)
       denoiser:
         specifier: 2.1.0
         version: 2.1.0(three@0.187.0)
@@ -113,8 +119,8 @@ importers:
   packages/core:
     dependencies:
       '@pmndrs/bvh':
-        specifier: 0.1.1
-        version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+        specifier: 0.1.2
+        version: 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
 
   packages/ddgi:
     dependencies:
@@ -144,11 +150,14 @@ importers:
   packages/gi:
     dependencies:
       '@pmndrs/bvh':
+        specifier: 0.1.2
+        version: 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/downsampler':
         specifier: 0.1.1
-        version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+        version: 0.1.1(three@0.187.0)
       '@pmndrs/motion-vectors':
-        specifier: 0.1.0
-        version: 0.1.0(three@0.187.0)
+        specifier: 0.1.1
+        version: 0.1.1(three@0.187.0)
       denoiser:
         specifier: 2.1.0
         version: 2.1.0(three@0.187.0)
@@ -190,8 +199,8 @@ importers:
   packages/radiance-cascades:
     dependencies:
       '@pmndrs/bvh':
-        specifier: 0.1.1
-        version: 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+        specifier: 0.1.2
+        version: 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
       '@pmndrs/gi-core':
         specifier: workspace:*
         version: link:../core
@@ -642,8 +651,8 @@ packages:
     cpu: [x64]
     os: [linux]
 
-  '@pmndrs/bvh@0.1.1':
-    resolution: {integrity: sha512-Bb0xkpyHVy2kLLXWeG2eN0AeDV1r7vwFGCctdqQL3T4fceB43vu4OePDkxIjpP4mPa4NEfkrT+7K33UvPjt5Dg==}
+  '@pmndrs/bvh@0.1.2':
+    resolution: {integrity: sha512-Jm/SG81EFIxzHWbu23i8Iyqfxf8pKl2L8xjOwdVpyuAJnlrS2CGRbM2W7cti3w0s9/QOQX6Ie0NZjc6ERS5dxA==}
     peerDependencies:
       '@babylonjs/core': '>=9.35.0 <10.0.0'
       three: '>=0.187.0 <0.188.0'
@@ -661,8 +670,8 @@ packages:
       three:
         optional: true
 
-  '@pmndrs/motion-vectors@0.1.0':
-    resolution: {integrity: sha512-qxOEJUpPq4KgcGrlfcbcxEuxrwAFtPWDDa13yh2cBs/JbTYGwSh9RwrGsB5CrcKOfbRWdjUXSbcd/5BAIy8oFQ==}
+  '@pmndrs/motion-vectors@0.1.1':
+    resolution: {integrity: sha512-15lnVDrvFNX8n189xP+nD5199YsSb1duopTnSOm5cXqYnNiRnnDKmCT4YazBmyefSy6jKr3VHaU4kBOsq2wiIA==}
     peerDependencies:
       '@pixi/3d': '>=0.1.0'
       pixi.js: ^8.23.0
@@ -1803,7 +1812,7 @@ snapshots:
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
-  '@pmndrs/bvh@0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)':
+  '@pmndrs/bvh@0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)':
     optionalDependencies:
       '@babylonjs/core': 9.33.2
       three: 0.187.0
@@ -1812,7 +1821,7 @@ snapshots:
     optionalDependencies:
       three: 0.187.0
 
-  '@pmndrs/motion-vectors@0.1.0(three@0.187.0)':
+  '@pmndrs/motion-vectors@0.1.1(three@0.187.0)':
     dependencies:
       '@webgpu/types': 0.1.74
     optionalDependencies:
@@ -1820,16 +1829,16 @@ snapshots:
 
   '@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)':
     dependencies:
-      '@pmndrs/bvh': 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/bvh': 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
       '@pmndrs/downsampler': 0.1.1(three@0.187.0)
     transitivePeerDependencies:
       - '@babylonjs/core'
       - three
 
-  '@pmndrs/reflections@0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.1(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)':
+  '@pmndrs/reflections@0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.2(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)':
     optionalDependencies:
       '@babylonjs/core': 9.33.2
-      '@pmndrs/bvh': 0.1.1(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/bvh': 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
       '@pmndrs/raytracer': 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
       three: 0.187.0
 

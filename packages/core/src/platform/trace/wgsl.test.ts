@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { batchEntryWgsl, HIT_RECORD_BYTES, HIT_RECORD_WORD } from './wgsl.ts';
+import { traceModuleWgsl as bvhTraceModuleWgsl } from '@pmndrs/bvh';
+import { batchEntryWgsl, HIT_RECORD_BYTES, HIT_RECORD_WORD, TRACE_WALK_OPTIONS, traceModuleWgsl, traceWalkOptions } from './wgsl.ts';
 
 /** Size and alignment of the WGSL types a hit record uses (WGSL spec, "Alignment and size"). */
 const TYPE_LAYOUT: Record<string, { size: number; align: number }> = {
@@ -39,5 +40,34 @@ describe('GiHitRecord', () => {
             frontFace: HIT_RECORD_WORD.frontFace * 4,
             barycentrics: HIT_RECORD_WORD.barycentrics * 4,
         });
+    });
+});
+
+describe('step E trace levers', () => {
+    const slot = { group: 0, firstBinding: 0 };
+
+    it('leave the walk as it was with every lever off or left out', () => {
+        // Off by default: the module is the package's walk with TRACE_WALK_OPTIONS, as before step E.
+        const before = bvhTraceModuleWgsl({ ...TRACE_WALK_OPTIONS, traceSlot: slot });
+        expect(traceModuleWgsl(slot)).toContain(before);
+        expect(traceModuleWgsl(slot, {})).toBe(traceModuleWgsl(slot));
+        expect(traceModuleWgsl(slot, { quantizedNodes: false, rayMasks: false })).toBe(traceModuleWgsl(slot));
+        expect(traceWalkOptions()).toEqual(TRACE_WALK_OPTIONS);
+    });
+
+    it('compile quantized nodes when asked', () => {
+        expect(traceWalkOptions({ quantizedNodes: true })).toEqual({ ...TRACE_WALK_OPTIONS, nodeFormat: 'quantized' });
+        const quantized = traceModuleWgsl(slot, { quantizedNodes: true });
+        expect(quantized).not.toBe(traceModuleWgsl(slot));
+        expect(quantized).toContain(bvhTraceModuleWgsl({ ...TRACE_WALK_OPTIONS, nodeFormat: 'quantized', traceSlot: slot }));
+    });
+
+    it('compile ray masks when asked, keeping the contract functions', () => {
+        expect(traceWalkOptions({ rayMasks: true })).toEqual({ ...TRACE_WALK_OPTIONS, rayMasks: true });
+        const masked = traceModuleWgsl(slot, { rayMasks: true });
+        expect(masked).toContain('fn bvhTraceClosestMasked(');
+        expect(traceModuleWgsl(slot)).not.toContain('fn bvhTraceClosestMasked(');
+        expect(masked).toContain('fn giTraceClosest(');
+        expect(masked).toContain('fn giTraceAny(');
     });
 });

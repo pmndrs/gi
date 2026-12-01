@@ -59,6 +59,7 @@ import { RadianceCacheDenoiser } from './gi-denoiser.ts';
 import { ScreenIrradiance, screenProbeCellSize } from './screen-irradiance.ts';
 import { armedAtChangeEdge, historyChangesFromEvents, historyChangesWords, ScreenProbeHistory, type HistoryChanges, type HistoryResources } from './screen-probe-history.ts';
 import { ScreenCutDetection } from './cut-detection.ts';
+import { depthMotionWanted, screenMotionSource, ScreenDepthMotion } from './depth-motion.ts';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, PROBE_SPAWN_TILE_SIZE, SCREEN_HISTORY_SETTINGS, resolveWorldCache, screenProbeLayout, type RadianceCacheSettings, type ScreenProbeLayout, type WorldCacheKind } from './settings.ts';
 import { RadianceCacheShadingModule } from './shading.ts';
 import { HashGridCache } from './world-cache/hash-grid-cache.ts';
@@ -228,12 +229,21 @@ interface ScreenInputGroups {
     readonly blend: GPUBindGroup;
 }
 
+/**
+ * What the platform's throw adds when a host's screen has no velocity and the cache needs it
+ * (`TechniqueRequirements.missingScreenChannelHelp`).
+ */
+export const MOTION_FROM_DEPTH_HELP =
+    "A host without velocity can make the radiance cache with `motionFromDepth: true`: it then reprojects by camera motion from the screen's depth, which ghosts on moving objects (DECISIONS 2026-12-01).";
+
 export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings> {
     readonly id = TECHNIQUE_ID;
     /**
      * Rays through the platform's tracer; the host's depth, normals and
      * motion every frame (`encodeScreen`): the probes are reprojected by
-     * `FrameScreen.velocity` (RC4.1). With `settings.ssgi` also the host's
+     * `FrameScreen.velocity` (RC4.1), needed, or only preferred with
+     * `settings.motionFromDepth` (camera motion from depth where the host has
+     * none; depth-motion.ts). With `settings.ssgi` also the host's
      * lit image and albedo, which make the lit image SSGI reads (RC4.2,
      * register D51).
      */
@@ -299,6 +309,16 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     private readonly changeEvents = new ChangeEventTracker({ maxEvents: 15 });
     /** Camera-cut detection (cut-detection.ts), made in `prepare` when `settings.cutDetection` is on. */
     private cutDetection: ScreenCutDetection | null = null;
+    /**
+     * Camera motion from the host's depth (depth-motion.ts), made in `prepare` when cut detection
+     * or a depth-motion setting is on: the cut detector reads it, and with `motionFromDepth` the
+     * reprojection and the denoiser take it where the host's screen has no velocity.
+     */
+    private depthMotion: ScreenDepthMotion | null = null;
+    /** The depth motion was encoded last frame, so its previous frame is last frame's (encodeMotion). */
+    private depthMotionCurrent = false;
+    /** Frames whose screen motion was camera motion from depth, for `stats.counters` and the GPU page. */
+    private framesMovedByDepth = 0;
     /** The SCREEN_HISTORY_SETTINGS values the history was made under (null before the first frame). */
     private historyRules: string | null = null;
     private disposed = false;
@@ -309,10 +329,15 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const ssgi = this.settings.ssgi;
         // The host's lit colour and albedo make the lit image SSGI (D51) and the temporal feedback (D68) read.
         const litImage = ssgi || this.settings.useTemporalFeedback;
+        // With motionFromDepth the host's velocity is only preferred: a screen without it runs on
+        // camera motion from depth (depth-motion.ts). Off, it is needed, and the platform's throw
+        // for a screen without it names the setting.
+        const velocityPreferred = this.settings.motionFromDepth || this.settings.motionFromDepthAlways;
         this.requirements = {
             queries: ['rays'],
-            screen: { velocity: true, albedo: litImage, lighting: litImage },
+            screen: { velocity: velocityPreferred ? 'preferred' : true, albedo: litImage, lighting: litImage },
             limits: { maxStorageBuffersPerShaderStage: RADIANCE_CACHE_STORAGE_BUFFERS_PER_STAGE },
+            ...(velocityPreferred ? {} : { missingScreenChannelHelp: MOTION_FROM_DEPTH_HELP }),
         };
         this.shading = new RadianceCacheShadingModule({ shadingTextures: () => this.shadingTextures() }, ssgi);
     }
@@ -351,6 +376,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const irradiance = await ScreenIrradiance.create(context);
         this.screenSpaceGI = this.settings.ssgi ? await context.compute.createScreenSpaceGI({ label: TECHNIQUE_ID }) : null;
         const cutDetection = this.settings.cutDetection ? await ScreenCutDetection.create(device) : null;
+        const depthMotion = depthMotionWanted(this.settings) ? await ScreenDepthMotion.create(device) : null;
 
         // The spawn tiles of the largest screen the device can draw: a few MB at most, so a
         // resize never has to wait for new utilities (their creation is asynchronous).
@@ -378,6 +404,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.irradiance = irradiance;
         this.denoiser = new RadianceCacheDenoiser(device);
         this.cutDetection = cutDetection;
+        this.depthMotion = depthMotion;
+        this.depthMotionCurrent = false;
         this.cache = cache;
         this.previousCamera = null;
         this.prepared = {
@@ -412,25 +440,23 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         return 0;
     }
 
-    encodeScreen(encoder: GPUCommandEncoder, frame: TechniqueScreenFrame): void {
+    encodeScreen(encoder: GPUCommandEncoder, hostFrame: TechniqueScreenFrame): void {
         const context = this.context;
         const prepared = this.prepared;
         if (!context || !prepared) throw new Error('@pmndrs/gi: prepare the radiance cache before encodeScreen');
-        const screen = frame.screen;
-        const resources = this.resourcesFor(context, prepared, screen);
-        const groups = this.inputGroupsFor(context.device, prepared, resources, screen);
+        // Sized by the host's depth and normals (neither reads velocity).
+        const resources = this.resourcesFor(context, prepared, hostFrame.screen);
+        const groups = this.inputGroupsFor(context.device, prepared, resources, hostFrame.screen);
         const layout = resources.layout;
         if (layout.maxProbeSpawnCount > prepared.spawnTileCapacity) {
-            throw new GILimitError('maxTextureDimension2D', Math.max(screen.width, screen.height), context.device.limits.maxTextureDimension2D);
+            throw new GILimitError('maxTextureDimension2D', Math.max(hostFrame.screen.width, hostFrame.screen.height), context.device.limits.maxTextureDimension2D);
         }
-        this.latestFrameIndex = frame.frame >>> 0;
+        this.latestFrameIndex = hostFrame.frame >>> 0;
         this.resetHistoryForSettings();
-        // A cut the detector read back since the last frame (cut-detection.ts): the screen history
-        // starts over, as after the host's own resetHistory(), and the world cache keeps its cells.
-        // Made in prepare when settings.cutDetection was on; turning it off later stops it.
-        const cutDetection = this.settings.cutDetection ? this.cutDetection : null;
-        if (cutDetection?.takeCut()) this.resetScreenHistory();
-        cutDetection?.encode(encoder, screen, frame.camera);
+        // The host's screen, or where the motion comes from depth the host's screen with camera
+        // motion from depth as its velocity (depth-motion.ts): everything below reads `frame.screen`.
+        const frame = this.encodeMotion(encoder, hostFrame);
+        const screen = frame.screen;
         this.writeFrameUniforms(context.device, prepared, layout, frame);
         // D46 and the world cache's per-frame view (P6.1: the SHaRC cache lets go of its history
         // there): the events armed this frame. E8 and E9 read every event with its epoch.
@@ -516,6 +542,41 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         // 6 and 8: the cache's LRU order for the next frame, and this frame's depth and normals kept.
         history.encodeReorder(encoder, screen);
         this.previousCamera = { inverseViewProjection: cameraRelativeInverseViewProjection(frame.camera), eye: [frame.camera.position[0], frame.camera.position[1], frame.camera.position[2]] };
+    }
+
+    /**
+     * Cut detection and camera motion from depth, recorded before anything reprojects. Returns
+     * the frame the rest of `encodeScreen` reads: the host's, or, where the motion comes from
+     * depth (`screenMotionSource`), the host's with that motion as `screen.velocity`, the one
+     * binding the probe reprojection and the GI denoiser read it through (their shaders are the
+     * same either way). With every setting at its default it does nothing and returns `frame`.
+     */
+    private encodeMotion(encoder: GPUCommandEncoder, frame: TechniqueScreenFrame): TechniqueScreenFrame {
+        const screen = frame.screen;
+        // A cut the detector read back since the last frame (cut-detection.ts): the screen history
+        // starts over, as after the host's own resetHistory(), and the world cache keeps its cells.
+        // Made in prepare when settings.cutDetection was on; turning it off later stops it.
+        const cutDetection = this.settings.cutDetection ? this.cutDetection : null;
+        if (cutDetection?.takeCut()) this.resetScreenHistory();
+        // Made in prepare when a setting wanted it; a setting turned on later finds none and keeps the host's.
+        const fromDepth = this.depthMotion !== null && screenMotionSource(this.settings, screen.velocity !== undefined) === 'depth';
+        const depthMotion = cutDetection !== null || fromDepth ? this.depthMotion : null;
+        if (!depthMotion) {
+            this.depthMotionCurrent = false;
+            return frame;
+        }
+        // Its previous frame is the last one it encoded: after frames it skipped (a host whose
+        // velocity came and went) that is older than last frame, and its motion would be wrong.
+        // Start the screen history over instead (ghosting is worse than latency); its motion is
+        // zero this frame, as on a first frame.
+        if (fromDepth && !this.depthMotionCurrent) this.resetScreenHistory();
+        const motion = depthMotion.encode(encoder, screen, frame.camera);
+        cutDetection?.encode(encoder, depthMotion, screen);
+        depthMotion.endFrame();
+        this.depthMotionCurrent = true;
+        if (!fromDepth) return frame;
+        this.framesMovedByDepth++;
+        return { ...frame, screen: { ...screen, velocity: motion } };
     }
 
     /**
@@ -730,17 +791,19 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const screen: Record<string, number> = layout ? { 'spawn tiles': layout.maxProbeSpawnCount, 'probe rays at most': layout.maxRayCount } : {};
         const tail: Record<string, number> = {};
         for (const [name, value] of Object.entries(this.tail?.stats ?? {})) tail[`neural tail ${name}`] = value;
+        // Only with a depth-motion setting on, so the default counters are as they were.
+        const motion: Record<string, number> =
+            this.settings.motionFromDepth || this.settings.motionFromDepthAlways ? { 'frames moved by depth motion': this.framesMovedByDepth } : {};
         const cuts = this.cutDetection?.counts;
         const cut: Record<string, number> = cuts
             ? {
                   'cut detection frames': cuts.frames,
-                  'cut detection frames skipped (float colour depth)': cuts.framesSkipped,
                   'cut verdicts read': cuts.verdicts,
                   'camera cuts': cuts.cuts,
                   'cut inconsistent share (latest)': cuts.lastInconsistentShare,
               }
             : {};
-        return { ...screen, ...worldCacheCounters(this.cache), ...tail, ...cut };
+        return { ...screen, ...worldCacheCounters(this.cache), ...tail, ...cut, ...motion };
     }
 
     /** GPU bytes: the screen probes' buffers and the world cache's (about 1 GiB at Capsaicin's default capacity). */
@@ -770,8 +833,9 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.prepared?.history.reset();
         this.denoiser?.reset();
         this.screenSpaceGI?.reset();
-        // Frames after a reset are not compared with the ones before it.
+        // Frames after a reset are not compared with the ones before it, and their motion starts at zero.
         this.cutDetection?.reset();
+        this.depthMotion?.reset();
         this.previousCamera = null;
         this.litImage = null;
     }
@@ -1097,6 +1161,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.screenSpaceGI = null;
         this.cutDetection?.dispose();
         this.cutDetection = null;
+        this.depthMotion?.dispose();
+        this.depthMotion = null;
         this.prepared = null;
     }
 }

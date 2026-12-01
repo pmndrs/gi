@@ -34,16 +34,24 @@ import type { SceneApi } from './scene';
 import type { HitShadingSettings } from './shade';
 import type { ShadingModule } from './shading-module';
 import type { GIStats } from './stats';
-import type { GITechnique } from './technique';
+import type { GITechnique, ScreenChannelNeed } from './technique';
 
-/** The screen channels the attached techniques read (`GIPlatform.screenNeeds`). */
+/**
+ * The screen channels the attached techniques read (`GIPlatform.screenNeeds`).
+ * Each optional channel holds the strongest need any technique has for it
+ * (`ScreenChannelNeed`): `true` when some technique can't run without it,
+ * `'preferred'` when every technique that reads it runs without it, `false`
+ * when none reads it. A host renders every channel that isn't `false`; one
+ * that can't render a `'preferred'` channel leaves it out of its
+ * `FrameScreen`, and the techniques run without it.
+ */
 export interface ScreenNeeds {
     /** Some technique has a screen stage: call `encodeScreen` with depth and normals every frame. */
     readonly screen: boolean;
-    readonly velocity: boolean;
-    readonly albedo: boolean;
-    readonly instance: boolean;
-    readonly lighting: boolean;
+    readonly velocity: ScreenChannelNeed;
+    readonly albedo: ScreenChannelNeed;
+    readonly instance: ScreenChannelNeed;
+    readonly lighting: ScreenChannelNeed;
 }
 
 export interface GIPlatformOptions {
@@ -120,7 +128,8 @@ export interface GIPlatform {
     /**
      * What the attached techniques read from `encodeScreen`, so a host
      * renders only those channels. Changes when techniques are added or
-     * removed. `encodeScreen` throws if a channel asked for is missing.
+     * removed. `encodeScreen` throws if a channel some technique needs
+     * (`true`) is missing; a `'preferred'` one may be.
      */
     readonly screenNeeds: ScreenNeeds;
     /**

@@ -236,6 +236,20 @@ export class GpuTimer implements GpuTimerScope {
         return this.reserveQueries(name);
     }
 
+    /**
+     * Takes back the queries `computePass` handed out for a pass that was then
+     * not recorded, so the frame reports no pass of that name. For a caller
+     * that learns only afterwards whether its pass ran: the tracer gives
+     * `SceneTrees.update` writes for its top-level and mesh-refit passes, and
+     * the update says which it recorded. Writes of another frame, or of
+     * another query set, are ignored.
+     */
+    dropPass(writes: GPUComputePassTimestampWrites): void {
+        const slot = this.activeSlot;
+        if (!slot || writes.querySet !== this.resources[slot.index]?.querySet || writes.beginningOfPassWriteIndex === undefined) return;
+        this.ring.dropPass(slot, writes.beginningOfPassWriteIndex / 2);
+    }
+
     /** Timestamp writes for a render pass. `undefined` when this frame isn't timed. */
     renderPass(name: string): GPURenderPassTimestampWrites | undefined {
         return this.reserveQueries(name);

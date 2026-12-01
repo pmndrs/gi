@@ -26,6 +26,7 @@ import {
     CpuRandom,
     interpolateScreenProbes,
     INVALID_ID,
+    probeMaskMipChain,
     type InterpolationInputs,
 } from './capsaicin-math.ts';
 import { screenProbeCellSize, viewForward } from './screen-irradiance.ts';
@@ -271,30 +272,9 @@ describe('InterpolateScreenProbes on the CPU (the GPU page compares the kernel w
     const seedAt = (tileX: number, tileY: number): number => ((tileX * PROBE_SIZE + 3) << 16) | (tileY * PROBE_SIZE + 4);
     function inputs(options: { probeTiles: Array<[number, number]>; offPlane?: Set<number> }): InterpolationInputs {
         // Level 0 from the probe tiles, then FilterProbeMask's rule.
-        const levels: Uint32Array[] = [];
-        let size = [...tiles];
-        levels.push(new Uint32Array(size[0] * size[1]).fill(INVALID_ID));
-        for (const [tx, ty] of options.probeTiles) levels[0][ty * size[0] + tx] = seedAt(tx, ty);
-        const sizes = [size];
-        for (let level = 1; level < mipCount; level++) {
-            const next = [Math.max(size[0] >> 1, 1), Math.max(size[1] >> 1, 1)];
-            const texels = new Uint32Array(next[0] * next[1]).fill(INVALID_ID);
-            for (let y = 0; y < next[1]; y++) {
-                for (let x = 0; x < next[0]; x++) {
-                    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-                        const cx = 2 * x + dx;
-                        const cy = 2 * y + dy;
-                        if (cx < size[0] && cy < size[1] && levels[level - 1][cy * size[0] + cx] !== INVALID_ID) {
-                            texels[y * next[0] + x] = levels[level - 1][cy * size[0] + cx];
-                            break;
-                        }
-                    }
-                }
-            }
-            levels.push(texels);
-            sizes.push(next);
-            size = next;
-        }
+        const level0 = new Uint32Array(tiles[0] * tiles[1]).fill(INVALID_ID);
+        for (const [tx, ty] of options.probeTiles) level0[ty * tiles[0] + tx] = seedAt(tx, ty);
+        const levels = probeMaskMipChain(level0, tiles[0], tiles[1], mipCount);
         const offPlane = options.offPlane ?? new Set<number>();
         return {
             width,
@@ -308,7 +288,7 @@ describe('InterpolateScreenProbes on the CPU (the GPU page compares the kernel w
             // A probe's seed moved off the wall by a metre when its tile is in 'offPlane'.
             worldPosition: (x, y) => [x / 10, -y / 10, offPlane.has(Math.floor(y / PROBE_SIZE) * tiles[0] + Math.floor(x / PROBE_SIZE)) && x % PROBE_SIZE === 3 && y % PROBE_SIZE === 4 ? 1 : 0],
             normal: () => [0, 0, 1],
-            probeMask: (level, x, y) => levels[level][y * sizes[level][0] + x],
+            probeMask: (level, x, y) => levels[level].texels[y * levels[level].width + x],
             probeIrradiance: (tileX, tileY) => 1 + tileX + 10 * tileY,
         };
     }

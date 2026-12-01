@@ -1,6 +1,6 @@
 import { AdditiveBlending, HalfFloatType, NoBlending, NormalBlending, RedIntegerFormat, RGFormat, Texture, UnsignedByteType, UnsignedIntType } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { colorBytesPerSample, drawsBlended } from './screen-inputs.ts';
+import { channelsFor, colorBytesPerSample, drawsBlended } from './screen-inputs.ts';
 
 function target(type: number, format?: number): Texture {
     const texture = new Texture();
@@ -20,6 +20,15 @@ describe('the screen inputs', () => {
         const composite = [target(HalfFloatType), target(HalfFloatType), target(HalfFloatType)];
         const screen = [target(HalfFloatType), target(HalfFloatType), target(UnsignedByteType), target(UnsignedByteType)];
         expect(colorBytesPerSample([...composite, ...screen])).toBe(56);
+    });
+
+    it("render a channel a technique only prefers, so it gets three's real one (step F: velocity for the radiance cache's depth-motion fallback)", () => {
+        const none = { screen: true, velocity: false, albedo: false, instance: false, lighting: false } as const;
+        expect(channelsFor({ ...none, velocity: 'preferred' }, undefined)).toEqual({ velocity: true, albedo: false, instance: false, lighting: false });
+        expect(channelsFor({ ...none, velocity: true }, undefined)).toEqual({ velocity: true, albedo: false, instance: false, lighting: false });
+        expect(channelsFor(none, undefined)).toEqual({ velocity: false, albedo: false, instance: false, lighting: false });
+        // The host's own extras: true or 'preferred' renders one, false doesn't.
+        expect(channelsFor(none, { albedo: true, instance: 'preferred', lighting: false })).toEqual({ velocity: false, albedo: true, instance: true, lighting: false });
     });
 
     it('leave the channels to blended materials exactly when three draws them blended', () => {

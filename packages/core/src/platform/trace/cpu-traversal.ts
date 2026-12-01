@@ -27,7 +27,7 @@ import {
 import { materialAlphaAt, materialLetsRayPass, stochasticHashValue, type WalkMaterialLookup, type WalkUvLookup } from './material-test-wgsl.ts';
 import type { TraceRay } from './trace-gpu.ts';
 import type { TraceSceneData } from './scene-assembly.ts';
-import { TRACE_WALK_OPTIONS } from './wgsl.ts';
+import { traceWalkOptions, type TraceLevers } from './wgsl.ts';
 
 export interface CpuHit {
     readonly t: number;
@@ -55,6 +55,8 @@ export interface CpuTracerOptions {
     readonly materialAt?: WalkMaterialLookup;
     /** Corner uvs, for cutout alpha read from a texture; without it uvs are (0, 0). */
     readonly uvAt?: WalkUvLookup;
+    /** Step E's levers the scene's trees were made with (wgsl.ts); none for gi's f32 scenes assembled on the CPU. */
+    readonly levers?: TraceLevers;
 }
 
 export function createCpuTracer(scene: TraceSceneData, options: CpuTracerOptions = {}): CpuTracer {
@@ -75,10 +77,11 @@ export function createCpuTracer(scene: TraceSceneData, options: CpuTracerOptions
               );
           }
         : undefined;
-    // The same walk the GPU compiles (TRACE_WALK_OPTIONS): gi's f32 nodes, masks off.
+    // The same walk the GPU compiles (TRACE_WALK_OPTIONS): gi's f32 nodes, masks off, unless a lever says otherwise.
+    const walk = traceWalkOptions(options.levers);
     const tracer = createBvhCpuTracer(
-        { nodes: scene.nodes, triangles: scene.triangles, topLevel: scene.topLevel, nodeFormat: TRACE_WALK_OPTIONS.nodeFormat },
-        { triangleFilter: materialPasses, rayMasks: TRACE_WALK_OPTIONS.rayMasks },
+        { nodes: scene.nodes, triangles: scene.triangles, topLevel: scene.topLevel, nodeFormat: walk.nodeFormat ?? 'f32' },
+        { triangleFilter: materialPasses, rayMasks: walk.rayMasks ?? false },
     );
     return {
         closest: (ray, stats) => {

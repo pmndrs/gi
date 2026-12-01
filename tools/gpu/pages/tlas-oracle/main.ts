@@ -29,11 +29,20 @@
  *
  * The platform runs with `gpuTiming`, so the refit's stats are read back:
  * climbs that gave up are counted (and reported here), and the refit pass
- * must show in `stats.passes` and its counters in `stats.counters`.
+ * must show in `stats.passes` and its counters in `stats.counters`, with a
+ * refit quality reported (`rays.topLevelRelativeCost`).
+ *
+ * Since step D this page checks gi's instance source: the top level's gather
+ * reads every instance from the scene copy's own table (ray-queries.ts,
+ * `INSTANCE_SOURCE_WGSL`), so the records' rows, boxes and flags checked here
+ * are what that WGSL gave.
+ *
+ * Step E's levers (pmndrs/gi#99): `VITE_GI_TRACE_LEVERS` (../trace-bench/trace-levers-env.ts)
+ * makes every platform here with those levers on. The top level's nodes stay f32 with
+ * quantized mesh nodes (the package quantizes mesh trees only), so the node-by-node check holds.
  */
 
-import { GpuBvhRefit } from '@pmndrs/bvh';
-import { PRIMITIVE_BOX_FLOATS, refitOnCpu } from '@pmndrs/bvh';
+import { buildTopLevelShape, GpuBvhRefit, PRIMITIVE_BOX_FLOATS, refitOnCpu, transformBounds } from '@pmndrs/bvh';
 import type { FrameInput } from '../../../../packages/core/src/platform/contract/frame.ts';
 import type { InstanceHandle, MeshHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
@@ -48,12 +57,11 @@ import {
 } from '../../../../packages/core/src/platform/trace/index.ts';
 import { type TracedHit } from '../../../../packages/core/src/platform/trace/oracle-compare.ts';
 import { createRandom, randomAffine, randomRays, randomTriangleSoup, tessellatedQuad, type Random } from '../../../../packages/core/src/platform/trace/oracle-fixtures.ts';
-import { buildTopLevelShape } from '../../../../packages/core/src/platform/trace/top-level-shape.ts';
-import { transformBounds } from '../../../../packages/core/src/platform/trace/top-level.ts';
 import { assert, runGpuTest, watchDevice } from '../../client.ts';
 import { boxMesh, type OracleCase } from '../trace-oracle/cases.ts';
 import { computeReferenceAnswersYielding, evaluateCase, type ReferenceAnswers } from '../trace-oracle/check.ts';
 import { IDENTITY_MATRIX } from '../trace-bench/gltf-geometry.ts';
+import { pageTraceLevers, traceLeverNames } from '../trace-bench/trace-levers-env.ts';
 import { checkTopLevel, objectBoxOf, readBuffer, type CheckedInstance } from './top-level-check.ts';
 
 const SEED = 0xb1a;
@@ -129,6 +137,9 @@ interface RunResult {
     counters: Readonly<Record<string, number>> | null;
 }
 
+/** Step E's levers for every platform here (`VITE_GI_TRACE_LEVERS`; every lever off when unset). */
+const TRACE_LEVERS = pageTraceLevers();
+
 /** Moves an instance a small step: translation, plus a small change of one axis's scale (kept non-uniform). */
 function nudge(random: Random, matrix: number[]): number[] {
     const next = matrix.slice();
@@ -150,7 +161,7 @@ async function runSequence(device: GPUDevice, plan: SequencePlan, expectedPath: 
     const caseMeshes = plan.meshes(random);
     const objectBoxes = caseMeshes.map((mesh) => objectBoxOf(mesh.positions));
     const label = `${plan.name} ${expectedPath}`;
-    const platform = new GIPlatformImpl(device, { label: `tlas-oracle ${label}`, gpuTiming: true, rayBatches: true });
+    const platform = new GIPlatformImpl(device, { label: `tlas-oracle ${label}`, gpuTiming: true, rayBatches: true, traceLevers: TRACE_LEVERS });
     const result: RunResult = { name: plan.name, path: expectedPath, frames: [], references: [], failures: [], rays: 0, mismatches: 0, ambiguous: 0, nodeChecks: 0, counters: null };
     try {
         assert(platform.rays.topLevelPath === expectedPath, `expected the ${expectedPath} top level, got ${platform.rays.topLevelPath}`);
@@ -267,7 +278,7 @@ async function runSequence(device: GPUDevice, plan: SequencePlan, expectedPath: 
             if (frameIndex % 8 === 0) log(`${label} frame ${frameIndex}: ${instances.length} instances, ${evaluated.closest.mismatches + evaluated.any.mismatches} mismatches, ${tree.checked} slots checked`);
         }
 
-        if (platform.rays.gpuTopLevel) {
+        if (platform.rays.topLevelPath === 'gpu-refit') {
             // Let the last stats and timestamps come back, then check what the platform reports.
             for (let extra = 0; extra < 6; extra++) {
                 frame();
@@ -280,7 +291,7 @@ async function runSequence(device: GPUDevice, plan: SequencePlan, expectedPath: 
             if (counters && counters['refit reads that gave up (diagnostics)'] > 0) {
                 log(`${label}: ${counters['refit reads that gave up (diagnostics)']} refit reads gave up and were repaired`);
             }
-            if (!(platform.rays.gpuTopLevel.latestRelativeCost > 0)) result.failures.push(`${label}: no refit quality was reported`);
+            if (!((platform.rays.topLevelRelativeCost ?? 0) > 0)) result.failures.push(`${label}: no refit quality was reported`);
             if (device.features.has('timestamp-query') && !platform.stats.passes.some((pass) => pass.name === REFIT_PASS)) {
                 result.failures.push(`${label}: the refit pass is missing from stats.passes`);
             }
@@ -437,6 +448,7 @@ async function checkRepair(device: GPUDevice): Promise<{ failures: string[]; gav
 await runGpuTest(
     async ({ device, log }) => {
         assert(device.features.has('subgroups'), 'this adapter has no subgroups, so the GPU refit cannot be tested here');
+        log(`trace levers: ${traceLeverNames(TRACE_LEVERS).join(', ') || 'none (the default)'}`);
         const gpu = await runSequence(device, SCRIPTED, 'gpu-refit', log);
         const many = await runSequence(device, MANY, 'gpu-refit', log);
         const repair = await checkRepair(device);
@@ -462,6 +474,7 @@ await runGpuTest(
         assert(failures.length === 0, failures.slice(0, 12).join('\n'));
         const summary = (run: RunResult) => ({ rays: run.rays, mismatches: run.mismatches, ambiguous: run.ambiguous, slotsChecked: run.nodeChecks, counters: run.counters });
         return {
+            traceLevers: traceLeverNames(TRACE_LEVERS),
             scripted: { frames: SCRIPTED.frames, gpuRefit: summary(gpu), cpuFallback: summary(cpu), agreement: { compared: agreement.compared, disagreements: agreement.disagreements } },
             many: { instances: MANY.startInstances, frames: MANY.frames, ...summary(many) },
             repair: { gaveUp: repair.gaveUp, repairs: repair.repairs },

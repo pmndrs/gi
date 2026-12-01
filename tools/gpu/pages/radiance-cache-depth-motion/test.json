@@ -1,0 +1,4 @@
+{
+    "description": "pmndrs/gi#100 (sibling migration step F): the radiance cache's camera motion from depth for a host with no velocity (`motionFromDepth`, off by default). Two-room at 640x360, engine-free. A camera dollying and turning over still geometry: depth motion must keep at least 90% of what real velocity gains over no motion (the denoised and raw irradiance's distance from the velocity run: five real-velocity reruns on the same input against a zero-motion control), and the remaining 10% must stand above the reruns' own spread. A box sliding under a still camera: its error against the box held still, velocity against depth, recorded and not gated (the cost of the fallback). The setting off with no velocity throws naming motionFromDepth. With the defaults no motion-camera pass, texture or shader is made, the depth run's shaders are the velocity run's plus motion-camera, and the path adds no submit or buffer map to a frame.",
+    "timeoutMs": 900000
+}

@@ -22,7 +22,8 @@
  * the rays and this order are new.
  */
 
-import { RAY_FLOATS, HIT_RECORD_BYTES, HIT_RECORD_WORD, type MeshBvhBuilder } from '../../../../packages/core/src/platform/trace/index.ts';
+import type { MeshBvhBuilder } from '@pmndrs/bvh/worker';
+import { RAY_FLOATS, HIT_RECORD_BYTES, HIT_RECORD_WORD } from '../../../../packages/core/src/platform/trace/index.ts';
 import { addToTally, compareAny, compareClosest, newTally, type ComparisonTally } from '../../../../packages/core/src/platform/trace/oracle-compare.ts';
 import { createRandom, toFloat32Ray } from '../../../../packages/core/src/platform/trace/oracle-fixtures.ts';
 import {

@@ -3,9 +3,10 @@
  * tree over the instances' world-space boxes.
  *
  * This file builds it whole on the CPU. On a device with subgroups that is
- * only the tests' and benchmarks' path: the tracer keeps the top level on the
- * GPU instead (top-level-gpu.ts, B1a). Without subgroups it is the declared
- * fallback, rebuilt whenever a transform changes. Moving an object never
+ * only the tests', tools' and benchmarks' path. Since the sibling
+ * migration's step D the platform's top level is `@pmndrs/bvh`'s
+ * `SceneTrees` (its GPU top level, or without subgroups its own CPU build of
+ * the same layout), not this file. Moving an object never
  * touches its mesh tree either way: the GPU moves the ray into the object's
  * space instead (see the WGSL).
  *

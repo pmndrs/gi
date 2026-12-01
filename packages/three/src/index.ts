@@ -32,6 +32,7 @@ export {
     GI_SCREEN_NORMAL_OUTPUT,
     GI_SCREEN_VELOCITY_OUTPUT,
     type GIScreenChannelNode,
+    type ScreenInputsChannels,
     type ScreenInputsNode,
     type ScreenInputsOptions,
     type ScreenInputsSource,

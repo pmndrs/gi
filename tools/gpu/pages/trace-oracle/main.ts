@@ -32,19 +32,22 @@
  * the core has to work there.
  *
  * URL option: `?sharedRays=100000` shrinks the shared-edge scenes for a quick look.
+ *
+ * Step E's levers (pmndrs/gi#99): `VITE_GI_TRACE_LEVERS` (../trace-bench/trace-levers-env.ts)
+ * turns levers on for the `platform*` variants, which then check the trees and walk
+ * the levers make; the other variants trace gi's own f32 scenes and don't change.
  */
 
+import { createMeshBvhBuilder, type MeshBvhBuilder } from '@pmndrs/bvh/worker';
 import {
     assembleTraceScene,
     createCpuTracer,
-    createMeshBvhBuilder,
     HIT_RECORD_BYTES,
     newTraceStats,
     RAY_BYTES,
     TRACE_MODULE_ENTRIES,
     TraceBatchKernel,
     uploadTraceScene,
-    type MeshBvhBuilder,
     type TraceSceneData,
 } from '../../../../packages/core/src/platform/trace/index.ts';
 import { type TracedHit } from '../../../../packages/core/src/platform/trace/oracle-compare.ts';
@@ -64,6 +67,7 @@ import {
 } from './cases.ts';
 import { IDENTITY_MATRIX } from '../trace-bench/gltf-geometry.ts';
 import { buildMeshBvhWithTmbvh } from '../trace-bench/tmbvh-convert.ts';
+import { pageTraceLevers, traceLeverNames } from '../trace-bench/trace-levers-env.ts';
 import {
     computeReferenceAnswersYielding,
     evaluateCase,
@@ -102,6 +106,9 @@ const VARIANTS: OracleVariant[] = [
     { name: 'watertight-lbvh', treeSource: 'gpu-lbvh' },
     { name: 'watertight-hploc', treeSource: 'gpu-hploc' },
 ];
+
+/** Step E's levers for the platform variants (`VITE_GI_TRACE_LEVERS`; every lever off when unset). */
+const TRACE_LEVERS = pageTraceLevers();
 
 /** Each platform variant's mesh tree counts per case, for the report. */
 const platformTreeLog: Record<string, Record<string, MeshTreeCounts>> = {};
@@ -256,6 +263,7 @@ async function traceThroughPlatform(device: GPUDevice, oracleCase: OracleCase, t
         label: `oracle ${oracleCase.name}`,
         rayBatches: true,
         meshTrees: trees === 'host' ? {} : trees === 'tinybvh' ? { gpuFirst: false } : { gpuMaxDepth: REFUSED_DEPTH },
+        traceLevers: TRACE_LEVERS,
     });
     try {
         const material = platform.scene.createMaterial({ albedo: [1, 1, 1] });
@@ -378,6 +386,7 @@ function summarize(result: CaseResult, stackUsed: number, scene: TraceSceneData,
 const sharedRays = Number(new URLSearchParams(location.search).get('sharedRays')) || DEFAULT_SHARED_EDGE_RAYS;
 
 await runGpuTest(async ({ device, log }) => {
+    log(`trace levers on the platform variants: ${traceLeverNames(TRACE_LEVERS).join(', ') || 'none (the default)'}`);
     const builder = createMeshBvhBuilder({ worker: 'auto' });
     assert(builder.usesWorker, 'the BVH builder did not start its worker');
 
@@ -470,6 +479,7 @@ await runGpuTest(async ({ device, log }) => {
         assert(counts.some((count) => count.onGpuTrees > 0), 'platform-refused: every GPU tree was refused');
     }
     return {
+        traceLevers: traceLeverNames(TRACE_LEVERS),
         skipped,
         platformMeshTrees: platformTreeLog,
         sharedEdgeRaysPerTest: byTest[VARIANTS[0].name].sharedEdges.reduce((sum, report) => sum + report.rays, 0),

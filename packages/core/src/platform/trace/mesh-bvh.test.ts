@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { createMeshBvhBuilder } from '@pmndrs/bvh/worker';
 import { BVH_NODE_BYTES, MAX_LEAF_PRIMITIVES, NO_PARENT, NODE_WORD, EMPTY_CHILD_INDEX, TRIANGLE_BYTES, TRIANGLE_WORD, nodeView } from './layout.ts';
 import { createTinyBvhBuilder } from '@pmndrs/bvh';
 import type { MeshBvh, MeshBvhBuildOptions, MeshGeometry } from './mesh-bvh.ts';
 import { buildMeshBvhWithTinyBvh } from './mesh-bvh-topology.ts';
-import { createMeshBvhBuilder } from './mesh-bvh-async.ts';
 import { createRandom, randomTriangleSoup, tessellatedQuad } from './oracle-fixtures.ts';
 
 // Mesh trees come from tinybvh (WASM), the only mesh builder since B0 (DECISIONS 2026-11-04).

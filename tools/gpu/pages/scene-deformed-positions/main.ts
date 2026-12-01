@@ -42,7 +42,7 @@ import type { DeformedPositions } from '../../../../packages/core/src/platform/c
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import { SceneReader } from '../../../../packages/core/src/platform/scene/testing/scene-reader.ts';
 import { HIT_RECORD_BYTES, packRays, RAY_BYTES, unpackRay, type MeshGeometry, type TraceRay, type TraceSceneInstance } from '../../../../packages/core/src/platform/trace/index.ts';
-import { DRIFT_HOLD_FRAMES } from '../../../../packages/core/src/platform/trace/deforming-trees.ts';
+import { DRIFT_HOLD_FRAMES } from '@pmndrs/bvh';
 import { type TracedHit } from '../../../../packages/core/src/platform/trace/oracle-compare.ts';
 import { createRandom, randomAffine, randomRays, randomTriangleSoup, randomUnitVector, tessellatedQuad, toFloat32Ray, type Random } from '../../../../packages/core/src/platform/trace/oracle-fixtures.ts';
 import { assert, runGpuTest } from '../../client.ts';
