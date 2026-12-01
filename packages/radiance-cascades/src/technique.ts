@@ -140,6 +140,12 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
      * where the device allows it (DECISIONS 2026-11-29). A declared 9 would
      * make `prepare` throw on a device where the technique runs.
      *
+     * With the bounce from another technique (`bounceSource: 'world-cache'`),
+     * the limits also hold the surface light lookup's (`limits`, the largest
+     * binding of the source's buffers), once a source offers one: the pass
+     * that reads it binds them. The source's own `prepare` has checked the
+     * device for them already.
+     *
      * Read again at every use, since the settings may change before the next
      * `prepare`.
      */
