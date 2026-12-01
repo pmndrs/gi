@@ -24,7 +24,7 @@ import { surfaceLightGroups } from './platform-surface-light.ts';
 import { SplitRadianceCascades, splitRcLargestBindingBytes, splitRcLargestBufferBytes, type SplitRcOptions } from './solver.ts';
 import { hitGridBytes } from './hit-grid-rule.ts';
 import { SplitRcTechnique } from './technique.ts';
-import { SPLIT_RC_BOUNCE_LIGHT_WGSL, SPLIT_RC_HIT_WGSL } from './wgsl/bounce.ts';
+import { splitRcBounceLightWgsl, SPLIT_RC_HIT_WGSL } from './wgsl/bounce.ts';
 import { probeStorageLayout, SURFACE_LIGHT_COUNT_WORDS } from './wgsl/probes.ts';
 import { splitRcLayout } from './layout.ts';
 import { resolveSplitRcSettings } from './settings.ts';
@@ -228,8 +228,8 @@ describe('Split RC bounce source', () => {
     });
 
     it('shares the hit WGSL between the two sources, the cascades\' as it was', () => {
-        expect(SPLIT_RC_BOUNCE_LIGHT_WGSL).toContain(SPLIT_RC_HIT_WGSL);
-        expect(SPLIT_RC_BOUNCE_LIGHT_WGSL).toContain('fn bounceLightOf');
+        expect(splitRcBounceLightWgsl()).toContain(SPLIT_RC_HIT_WGSL);
+        expect(splitRcBounceLightWgsl()).toContain('fn bounceLightOf');
     });
 
     it("traces last frame's hits with the cascades' bounce, and their passes run before the frame's own", async () => {

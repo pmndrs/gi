@@ -16,6 +16,7 @@ import { splitRcHistoryCutBin, type SplitRcOptions } from '../../../../packages/
 import { SplitRcTechnique, type SplitRcTracePath } from '../../../../packages/radiance-cascades/src/technique.ts';
 import type { SplitRcFusedTrace } from '../../../../packages/radiance-cascades/src/transport.ts';
 import { assert } from '../../client.ts';
+import { pageLightStorage } from '../rc-split-shared/light-storage.ts';
 import { IDENTITY, rectangle, soupMesh } from '../rc-split-shared/platform.ts';
 import { halves, readTexture } from '../radiance-cache-probes/readback.ts';
 import { downPageView, PageScreen, pixelPoint, type DownView, type PageView, type ScreenStorage, type Vector } from './screen.ts';
@@ -119,7 +120,7 @@ export interface Run {
 export async function startRun(device: GPUDevice, storage: ScreenStorage, settings: SplitRcOptions, side: number, describe: (scene: SceneApi) => void, meshTrees?: MeshTreeOptions): Promise<Run> {
     const platform = new GIPlatformImpl(device, { label: `rc-split-technique ${storage.name}`, meshTrees });
     // The page's known answers are without the second bounce unless a check asks for it; the technique's own default is on.
-    const techniqueSettings: SplitRcOptions = { secondBounce: false, ...settings };
+    const techniqueSettings: SplitRcOptions = { secondBounce: false, lightStorage: pageLightStorage(), ...settings };
     const technique = platform.addTechnique(new SplitRcTechnique(techniqueSettings));
     platform.setOutput(technique);
     await platform.prepare();
@@ -205,8 +206,8 @@ export interface PairRun {
 
 export async function startPairRun(device: GPUDevice, storage: ScreenStorage, settings: SplitRcOptions, side: number, describe: (scene: SceneApi) => void): Promise<PairRun> {
     const platform = new GIPlatformImpl(device, { label: `rc-split-technique both paths, ${storage.name}` });
-    const separate = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, ...settings, fusedTrace: false }));
-    const fused = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, ...settings, fusedTrace: true }));
+    const separate = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, lightStorage: pageLightStorage(), ...settings, fusedTrace: false }));
+    const fused = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, lightStorage: pageLightStorage(), ...settings, fusedTrace: true }));
     platform.setOutput(separate);
     await platform.prepare();
     assert(separate.tracePath === 'separate' && fused.tracePath === 'fused', `the two techniques took the ${separate.tracePath} and ${fused.tracePath} paths`);
