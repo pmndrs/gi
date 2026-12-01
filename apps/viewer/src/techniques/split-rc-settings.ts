@@ -92,6 +92,12 @@ export interface SplitRcViewerSettings {
      * of detail). Set by a link alone (`splitgridcell=0.5`), for measuring.
      */
     hitGridCellSize: number;
+    /**
+     * With the bounce from the hit grid: the samples a cell's running mean
+     * holds at most (the solver's `hitGrid.maxSamples`). Set by a link alone
+     * (`splitgridcap=16`), for measuring.
+     */
+    hitGridMaxSamples: number;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -121,6 +127,7 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     hitSamples: 0,
     // The solver's own: the cascades' second-bounce probes' size.
     hitGridCellSize: DEFAULT_SPLIT_RC_HIT_GRID.cellSize,
+    hitGridMaxSamples: DEFAULT_SPLIT_RC_HIT_GRID.maxSamples,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -148,6 +155,8 @@ export const SPLIT_RC_HELD_RAYS_CHOICES = [0, 1, 2, 4, 8] as const;
 export const SPLIT_RC_HIT_SAMPLES_CHOICES = [0, 1024, 4096, 8192] as const;
 /** The hit grid's cell sizes near the camera a link can ask for (`splitgridcell`), in metres: powers of two about the default 0.25. */
 export const SPLIT_RC_HIT_GRID_CELL_CHOICES = [0.125, 0.25, 0.5, 1] as const;
+/** The hit grid's sample caps a link can ask for (`splitgridcap`): powers of two about the default 64. */
+export const SPLIT_RC_HIT_GRID_CAP_CHOICES = [8, 16, 32, 64, 128, 256] as const;
 
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
@@ -165,7 +174,8 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.heldRays === b.heldRays &&
         a.skipRepeatedRequests === b.skipRepeatedRequests &&
         a.hitSamples === b.hitSamples &&
-        a.hitGridCellSize === b.hitGridCellSize
+        a.hitGridCellSize === b.hitGridCellSize &&
+        a.hitGridMaxSamples === b.hitGridMaxSamples
     );
 }
 
@@ -183,7 +193,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -216,6 +226,7 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     if (skip === '0') settings.skipRepeatedRequests = false;
     settings.hitSamples = pick('splithits', SPLIT_RC_HIT_SAMPLES_CHOICES) ?? settings.hitSamples;
     settings.hitGridCellSize = pick('splitgridcell', SPLIT_RC_HIT_GRID_CELL_CHOICES) ?? settings.hitGridCellSize;
+    settings.hitGridMaxSamples = pick('splitgridcap', SPLIT_RC_HIT_GRID_CAP_CHOICES) ?? settings.hitGridMaxSamples;
     return settings;
 }
 
@@ -236,6 +247,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.skipRepeatedRequests !== defaults.skipRepeatedRequests) params.set('splitskip', settings.skipRepeatedRequests ? '1' : '0');
     if (settings.hitSamples !== defaults.hitSamples) params.set('splithits', String(settings.hitSamples));
     if (settings.hitGridCellSize !== defaults.hitGridCellSize) params.set('splitgridcell', String(settings.hitGridCellSize));
+    if (settings.hitGridMaxSamples !== defaults.hitGridMaxSamples) params.set('splitgridcap', String(settings.hitGridMaxSamples));
 }
 
 /**

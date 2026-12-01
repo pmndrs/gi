@@ -34,7 +34,7 @@ describe('url state', () => {
         const state = parseUrlState('?technique=split-rc&wipe=split-rc,ddgi&splitspacing=0.125&splitprobes=8192&splitreach=8&splitlevels=12&splitstride=2&splitbounce=1&splitchanges=1&splitkept=2&splitdecay=0.94&splitheld=0');
         expect(state.technique).toBe('split-rc');
         expect(state.wipe).toEqual(['split-rc', 'ddgi']);
-        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true, hitSamples: 0, hitGridCellSize: 0.25 });
+        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true, hitSamples: 0, hitGridCellSize: 0.25, hitGridMaxSamples: 64 });
         expect(state.sceneSettings).toEqual({});
         expect(parseUrlState(`?${serializeUrlState(state)}`)).toEqual(state);
         // The defaults write nothing; values outside the panel's choices fall back to them.
@@ -114,6 +114,10 @@ describe('url state', () => {
         expect(coarse.splitRc.hitGridCellSize).toBe(0.5);
         expect(serializeUrlState(coarse)).toBe('technique=split-rc&splitsource=hit-grid&splitgridcell=0.5');
         expect(parseUrlState('?splitgridcell=0.3').splitRc.hitGridCellSize).toBe(DEFAULT_URL_STATE.splitRc.hitGridCellSize);
+        // Its sample cap, the same way.
+        expect(parseUrlState('?splitsource=hit-grid&splitgridcap=16').splitRc.hitGridMaxSamples).toBe(16);
+        expect(serializeUrlState(parseUrlState('?technique=split-rc&splitsource=hit-grid&splitgridcap=16'))).toBe('technique=split-rc&splitsource=hit-grid&splitgridcap=16');
+        expect(parseUrlState('?splitgridcap=20').splitRc.hitGridMaxSamples).toBe(64);
         // The solver's own source, with no cache under it.
         expect(solverBounceSource('hit-grid')).toBe('hit-grid');
         expect(bounceCacheFeedback('hit-grid')).toBe(false);
