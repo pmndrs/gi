@@ -96,7 +96,9 @@ async function start() {
         throw new Error(`The cascade tracer needs ${bindings} storage buffers per stage. This adapter supports ${adapter.limits.maxStorageBuffersPerShaderStage}.`);
     }
     const timing = adapter.features.has('timestamp-query');
-    const referenceTiming = backend.value === 'three' && timing;
+    // Measuring only: `passes=0` with a verification request leaves the port's passes untimed too (three
+    // writes no timestamps), so its whole frame can be set against the rebuilt solver's untimed one.
+    const referenceTiming = backend.value === 'three' && timing && !(verify && params.get('passes') === '0');
     const renderer = new THREE.WebGPURenderer({
         antialias: false,
         powerPreference: 'high-performance',
@@ -161,7 +163,11 @@ async function start() {
     // The rebuilt solver runs the port's settings, from the same object, so the two arms can be compared.
     const native = reference ? null : await createSplitAdapter(renderer,world.scene,moving,{
         spacing: options.spacing, levelDistance: options.levelDistance, levels: options.levels, maxProbes: options.maxProbes,
-        blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride, secondBounce: options.secondary },
+        blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride, secondBounce: options.secondary,
+        // Measuring only (`trace=separate` or `trace=fused` with a verification request): forces the
+        // technique's trace path, so the fused kernel's work can be timed pass by pass on the separate
+        // passes. Left out, the technique takes the path the device allows, as everywhere else.
+        ...(verify && params.get('trace') === 'separate' ? { fusedTrace: false } : verify && params.get('trace') === 'fused' ? { fusedTrace: true } : {}) },
         // Every pass of the rebuilt solver is timed for the panel's readout, and for a measured
         // verification request that asks with `passes=1`.
         !verify || params.get('passes') === '1',

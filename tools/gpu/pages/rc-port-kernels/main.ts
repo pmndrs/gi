@@ -12,13 +12,44 @@
  * group's one timestamp says what the split costs.
  *
  * Every arm runs the gallery's moving rail in a fresh copy of the gallery,
- * back to back (each frame drawn as soon as the GPU finished the one before:
- * NOTES, "The M5 Pro lowers its clock on a light frame"), several rounds
- * over, in an order that changes every round. Besides the plain arms:
+ * each frame drawn as soon as the GPU finished the one before (back to back,
+ * as `rc-split-timing` does). Besides the plain arms:
  * - `lights=off` removes the scene's point lights, so neither solver traces a
  *   shadow ray or samples a light: the difference is what those cost;
- * - the rebuilt solver once without its per-pass timestamps, whose whole
- *   frame against the timed one says what timing every pass costs.
+ * - every arm once more with no timestamps but the whole frame's
+ *   (`passes=0`, for the port too): the port gathers each pixel's light in
+ *   the composite's fragment shader (`getIrradianceNode`), outside the
+ *   compute passes three times, where ours does it in its `shading` pass, so
+ *   only the whole frames say which frame is shorter; and against the timed
+ *   arm, what timing every pass costs;
+ * - the rebuilt solver on its separate passes (`trace=separate`) beside its
+ *   default path: on the Mac that is one fused kernel that traces, shades
+ *   and deposits each ray (`split-rc/trace-deposit`), whose parts only the
+ *   separate passes time one by one (nearest hit, shading the hit, the
+ *   shadow rays, the deposit).
+ *
+ * Why the arms are interleaved. Drawing back to back is not enough on the
+ * M5 Pro: the page that ran each arm's 120 frames in one go (until
+ * 2026-12-02) saw the same arm's solver 0.8 ms in one round and 1.5 to
+ * 1.9 ms in the next, in stretches of several arms (NOTES, "two speed
+ * states"). So the arms that are compared are loaded at once, warmed, and
+ * then measured in short blocks taken in turn, the order rotating every
+ * block: whatever state the GPU is in, each of them spends about the same
+ * share of its frames in it, and arms are compared only inside one group of
+ * one round. Each block starts with one unmeasured frame after switching
+ * arms, so the first frame on a GPU that just ran another arm's work is not
+ * counted.
+ *
+ * Why groups, and not every arm at once: on the M5 Pro, Chrome's Metal
+ * backend could not allocate the timestamp queries of more than 7 galleries
+ * open together (`CreateQuerySet`: "Cannot allocate sample buffer"; each
+ * port gallery holds three's two pools of 2,048 queries, each of ours the
+ * platform timer's ring). So a round runs four groups of at most 6 arms
+ * (`GROUPS`), each holding the arms its comparisons need; an arm in two
+ * groups is measured in both. Each group of each round is reported on its
+ * own, with its comparisons (ours against the port's matching kernels, the
+ * bounce, the lights, the split, the timestamps) as differences and ratios
+ * inside it.
  *
  * After the measured frames each lit arm's image is captured, and the port's
  * images, grouped and by kernel, are compared with the rebuilt solver's, as
@@ -27,11 +58,15 @@
  *
  * This page measures. It fails only if a frame or a kernel went untimed or an
  * arm ran something other than what was asked.
+ *
+ * `VITE_RC_PORT_KERNELS_ROUNDS` sets the rounds (default 3) and
+ * `VITE_RC_PORT_KERNELS_BLOCK` the measured frames a block (default 12; 120
+ * runs every arm's frames in one block, as the page did before).
  */
 
 import { assert, reportGpuTest, summarizeAdapter } from '../../client.ts';
 import { EXAMPLES_SITE_BASE, type AdapterSummary } from '../../contract.ts';
-import { waitForRailControl, type RailCapture } from '../rc-rail/frame.ts';
+import { waitForRailControl, type RailCapture, type RailControl } from '../rc-rail/frame.ts';
 
 const WIDTH = 640;
 const HEIGHT = 360;
@@ -41,9 +76,12 @@ const STRIDE = 2;
 const FIRST_TICK = 112;
 /** Frames drawn back to back before the measured ones: the probes fill, the pipelines are warm, and the GPU's clock is up. */
 const WARM_FRAMES = 240;
-/** The gallery's timestamp window holds 120 frames. */
+/** Measured frames an arm a round: what `rc-split-timing` measures in one go. */
 const MEASURED_FRAMES = 120;
-const ROUNDS = 3;
+/** Measured frames a block, between switches to the next arm. Must divide {@link MEASURED_FRAMES}. */
+const BLOCK_FRAMES = Number(import.meta.env.VITE_RC_PORT_KERNELS_BLOCK ?? 12);
+const BLOCKS = MEASURED_FRAMES / BLOCK_FRAMES;
+const ROUNDS = Number(import.meta.env.VITE_RC_PORT_KERNELS_ROUNDS ?? 3);
 
 interface Arm {
     name: string;
@@ -53,8 +91,10 @@ interface Arm {
     byKernel?: boolean;
     /** False removes the scene's point lights. */
     lights?: boolean;
-    /** The rebuilt solver only: false leaves its passes untimed, for the whole frame alone. */
+    /** False leaves the solver's passes untimed (for the port: three writes no timestamps), for the whole frame alone. */
     timePasses?: boolean;
+    /** The rebuilt solver only: forces its trace path; left out, the technique takes the one the device allows. */
+    trace?: 'fused' | 'separate';
 }
 
 const ARMS: Arm[] = [
@@ -69,40 +109,302 @@ const ARMS: Arm[] = [
     { name: 'port by kernel, bounce off, no lights', backend: 'three', bounce: false, byKernel: true, lights: false },
     { name: 'port by kernel, bounce on, no lights', backend: 'three', bounce: true, byKernel: true, lights: false },
     { name: 'ours, bounce off, passes untimed', backend: 'split', bounce: false, timePasses: false },
+    { name: 'ours, bounce on, passes untimed', backend: 'split', bounce: true, timePasses: false },
+    { name: 'port, bounce off, passes untimed', backend: 'three', bounce: false, timePasses: false },
+    { name: 'port, bounce on, passes untimed', backend: 'three', bounce: true, timePasses: false },
+    { name: 'ours on the separate passes, bounce off', backend: 'split', bounce: false, trace: 'separate' },
+    { name: 'ours on the separate passes, bounce on', backend: 'split', bounce: true, trace: 'separate' },
+    { name: 'ours on the separate passes, bounce off, no lights', backend: 'split', bounce: false, trace: 'separate', lights: false },
+];
+
+/**
+ * The groups a round runs, one after the other, by arm name. Every
+ * comparison the page makes is between arms of one group (see the file's
+ * comment for why there are groups).
+ */
+const GROUPS: { name: string; arms: string[] }[] = [
+    {
+        name: 'ours against the port',
+        arms: ['ours, bounce off', 'ours, bounce on', 'port grouped, bounce off', 'port grouped, bounce on', 'port by kernel, bounce off', 'port by kernel, bounce on'],
+    },
+    {
+        name: 'the lights, bounce off',
+        arms: ['ours, bounce off', 'ours, bounce off, no lights', 'port by kernel, bounce off', 'port by kernel, bounce off, no lights',
+            'ours on the separate passes, bounce off', 'ours on the separate passes, bounce off, no lights'],
+    },
+    { name: 'the lights, bounce on', arms: ['ours, bounce on', 'ours, bounce on, no lights', 'port by kernel, bounce on', 'port by kernel, bounce on, no lights'] },
+    {
+        name: 'whole frames, untimed',
+        arms: ['ours, bounce off, passes untimed', 'ours, bounce on, passes untimed', 'port, bounce off, passes untimed', 'port, bounce on, passes untimed',
+            'ours, bounce off', 'port grouped, bounce off'],
+    },
+    {
+        name: 'our trace paths',
+        arms: ['ours, bounce off', 'ours on the separate passes, bounce off', 'ours, bounce on', 'ours on the separate passes, bounce on',
+            'port by kernel, bounce off', 'port by kernel, bounce on'],
+    },
 ];
 
 /** Kernels the port runs a frame: 33, and the two of the second bounce. */
 const PORT_KERNELS = { bounceOff: 33, bounceOn: 35 };
 
+/**
+ * The stages of a frame, and which of our passes and which of the port's
+ * kernels do each, so the two can be set side by side. The two solvers cut
+ * the frame differently, so a stage is the smallest set where both sides do
+ * the same work:
+ * - `probes`: the probes the screen needs in every cascade, and where their
+ *   slots are. The port's `Gather` inserts the pixels' probes; ours does that
+ *   in `probes` too.
+ * - `rays and trace`: which probe each ray belongs to, its direction, the
+ *   trace (nearest hit, shading the hit, the shadow rays to the lights) and
+ *   the ray's light added to its probes. The port does direction, trace,
+ *   shading, shadows and the per-ray deposit in one kernel (`Trace`), with
+ *   the rays counted and placed before it (`Count`, `CountUp`, `Offsets`)
+ *   and the bins decayed and summed after it (`Accumulate`). Ours ages the
+ *   history (`history`), gives each ray its direction (`rays`), then traces,
+ *   shades and deposits in one fused kernel (`trace-deposit`), or on the
+ *   separate passes in `trace/...` and `deposit`.
+ * - `merge`: the cascades merged from the coarsest down.
+ * - `shading`: each probe's irradiance and each pixel's.
+ * - `bounce`: everything the second bounce adds. Ours: rays from last
+ *   frame's hits, their trace and deposit, and the light the hits read from
+ *   the cascades; the probes the hits need are inside ours `probes`. The
+ *   port's: the hits' probes (`GatherSecondary`) and their trace and deposit
+ *   (`TraceSecondary`). So `bounce` is best read as (bounce on) minus (bounce
+ *   off) of the whole solver, which the comparisons below also give.
+ * - `positions`: ours rebuilds each pixel's world position from the depth;
+ *   the port reads its G-buffer's.
+ * Names are matched by prefix (`RC.Assign` takes `RC.Assign0` to 3).
+ */
+const STAGES: { stage: string; ours: string[]; port: string[] }[] = [
+    { stage: 'probes', ours: ['split-rc/probes'], port: ['RC.Clear', 'RC.Gather', 'RC.Keep', 'RC.Assign', 'RC.Fill', 'RC.Free'] },
+    {
+        stage: 'rays and trace',
+        ours: ['split-rc/rays', 'split-rc/trace/', 'split-rc/trace-deposit', 'split-rc/deposit', 'split-rc/history'],
+        port: ['RC.Count', 'RC.CountUp', 'RC.Offsets', 'RC.Trace', 'RC.Accumulate'],
+    },
+    { stage: 'merge', ours: ['split-rc/merge'], port: ['RC.Merge'] },
+    { stage: 'shading', ours: ['split-rc/shading'], port: ['RC.Irradiance', 'RC.Shade'] },
+    { stage: 'bounce', ours: ['split-rc/hits/', 'split-rc/bounce-light'], port: ['RC.GatherSecondary', 'RC.TraceSecondary'] },
+    { stage: 'positions', ours: ['split-rc/positions'], port: [] },
+];
+
+/** The stage a pass or kernel belongs to; the longest matching prefix wins (`RC.CountUp` before `RC.Count`). */
+function stageOf(name: string, side: 'ours' | 'port'): string {
+    let best: { stage: string; length: number } | null = null;
+    for (const entry of STAGES) {
+        for (const prefix of entry[side]) {
+            // `RC.Gather` must not take `RC.GatherSecondary`, nor `RC.Trace` take `RC.TraceSecondary`.
+            const matches = name === prefix || (name.startsWith(prefix) && (prefix.endsWith('/') || /^\d+$/.test(name.slice(prefix.length))));
+            if (matches && (!best || prefix.length > best.length)) best = { stage: entry.stage, length: prefix.length };
+        }
+    }
+    // A pass in no stage (a path this page was not written for, such as the fused trace) is
+    // counted under `other`, which the report shows, rather than failing the measurement.
+    return best?.stage ?? 'other';
+}
+
+function quantile(values: number[], q: number): number | null {
+    const sorted = values.filter((value) => Number.isFinite(value) && value >= 0).sort((a, b) => a - b);
+    if (!sorted.length) return null;
+    const position = (sorted.length - 1) * q;
+    const low = Math.floor(position);
+    const high = Math.ceil(position);
+    return sorted[low] + (sorted[high] - sorted[low]) * (position - low);
+}
+const median = (values: number[]) => quantile(values, 0.5);
+
 interface Spread {
     samples: number;
     medianMs: number | null;
-}
-
-function median(values: number[]): number | null {
-    const sorted = values.filter((value) => Number.isFinite(value) && value >= 0).sort((a, b) => a - b);
-    const count = sorted.length;
-    return count ? (sorted[(count - 1) >> 1] + sorted[count >> 1]) / 2 : null;
+    /** The 10th and 90th percentile of the frames: how far apart the frames of a round are. */
+    p10Ms: number | null;
+    p90Ms: number | null;
 }
 
 function spread(values: number[]): Spread {
-    return { samples: values.filter((value) => Number.isFinite(value) && value >= 0).length, medianMs: median(values) };
+    return {
+        samples: values.filter((value) => Number.isFinite(value) && value >= 0).length,
+        medianMs: median(values), p10Ms: quantile(values, 0.1), p90Ms: quantile(values, 0.9),
+    };
 }
 
 /** The measurement the gallery returns, with the port's kernel times `portKernels=1` adds. */
 type Measurement = NonNullable<RailCapture['measurement']> & { portKernelMs: Record<string, number>[]; untimedPortKernels: number };
 
-interface ArmRun {
+/** An arm's gallery, open for a whole round, and the frames measured on it so far. */
+interface OpenArm {
+    arm: Arm;
+    frame: HTMLIFrameElement;
+    control: RailControl;
+    /** Each measured frame: from before its first submit to after its last, the raster passes included. */
+    wholeFrameMs: number[];
+    /** Each measured frame: the time between the starts of two frames on the CPU. */
+    intervalMs: number[];
+    /** Each measured frame: the solver's GPU time (ours: its passes added up; the port grouped: three's one timestamp; by kernel: the kernels added up). */
+    solverMs: number[];
+    /** Each measured frame's time by pass (ours) or kernel (the port's). */
+    partMs: Record<string, number>[];
+    /** The solver's median in each block, in the order the blocks ran: a change of the GPU's state shows here. */
+    blockSolverMs: (number | null)[];
+    probeBytes?: number;
+    hitScratchBytes?: number;
+    rayBytes?: number | null;
+}
+
+async function openArm(arm: Arm): Promise<OpenArm> {
+    const frame = document.createElement('iframe');
+    // All of a round's galleries sit on top of each other in the viewport, so none is off-screen
+    // (a browser may stop drawing what is), and each renders at the page's size.
+    frame.style.cssText = `position:absolute;left:0;top:0;width:${WIDTH}px;height:${HEIGHT}px;border:0;`;
+    const query = new URLSearchParams({
+        verify: '1', scene: 'gallery', backend: arm.backend, resolve: 'native', stride: String(STRIDE),
+        bounce: arm.bounce ? 'on' : 'off', passes: arm.timePasses === false ? '0' : '1',
+    });
+    if (arm.byKernel) query.set('portKernels', '1');
+    if (arm.lights === false) query.set('lights', 'off');
+    if (arm.trace) query.set('trace', arm.trace);
+    frame.src = new URL(`${EXAMPLES_SITE_BASE}11-radiance-cascades/?${query}`, location.origin).href;
+    document.body.append(frame);
+    const control = await waitForRailControl(frame);
+    return { arm, frame, control, wholeFrameMs: [], intervalMs: [], solverMs: [], partMs: [], blockSolverMs: [] };
+}
+
+async function closeArm(open: OpenArm): Promise<void> {
+    const unloaded = new Promise((resolve) => open.frame.addEventListener('load', resolve, { once: true }));
+    open.frame.src = 'about:blank';
+    await unloaded;
+    open.frame.remove();
+}
+
+const pose = { camera: 'rail', cue: 'sequence', view: 'lit' } as const;
+
+/** Draws one block: a frame after the switch that is not measured, then the measured ones, back to back. */
+async function measureBlock(open: OpenArm): Promise<void> {
+    const { arm, control } = open;
+    await control.render({ ...pose, frames: 1, advance: true, backToBack: true });
+    const run = await control.render({ ...pose, frames: BLOCK_FRAMES, advance: true, measure: true, backToBack: true });
+    assert(run.backend === arm.backend, `asked for ${arm.backend}, the gallery ran ${run.backend}`);
+    const measured = run.measurement as Measurement | undefined;
+    assert(measured, `${arm.name} returned no measurement`);
+    assert(measured.timestampSupported, 'this adapter has no timestamp-query: nothing can be timed');
+    assert(measured.renderWidth === WIDTH && measured.renderHeight === HEIGHT, `${arm.name} ran at ${measured.renderWidth} x ${measured.renderHeight}`);
+    assert(measured.gpuFrameMs.length === BLOCK_FRAMES, `${arm.name}: ${measured.gpuFrameMs.length} of ${BLOCK_FRAMES} frames had a whole-frame time`);
+
+    let frames: Record<string, number>[] = [];
+    let solver: number[] = [];
+    if (arm.backend === 'split' && arm.timePasses !== false) {
+        assert(measured.untimedFrames === 0 && measured.passMs.length === BLOCK_FRAMES,
+            `${arm.name}: ${measured.passMs.length} of ${BLOCK_FRAMES} frames were timed, ${measured.untimedFrames} had no room in the timer`);
+        frames = measured.passMs;
+    } else if (arm.backend === 'three' && arm.byKernel) {
+        const kernels = arm.bounce ? PORT_KERNELS.bounceOn : PORT_KERNELS.bounceOff;
+        assert(measured.untimedPortKernels === 0 && measured.portKernelMs.length === BLOCK_FRAMES,
+            `${arm.name}: ${measured.portKernelMs.length} of ${BLOCK_FRAMES} frames had kernel times, ${measured.untimedPortKernels} kernels went untimed`);
+        for (const byName of measured.portKernelMs) {
+            assert(Object.keys(byName).length === kernels, `${arm.name}: a frame timed ${Object.keys(byName).length} kernels, the port runs ${kernels}`);
+        }
+        frames = measured.portKernelMs;
+    } else if (arm.backend === 'three' && arm.timePasses !== false) {
+        assert(measured.gpuComputeMs.length === BLOCK_FRAMES, `${arm.name}: ${measured.gpuComputeMs.length} of ${BLOCK_FRAMES} frames had the group's time`);
+        solver = measured.gpuComputeMs;
+    }
+    if (frames.length) solver = frames.map((byName) => Object.values(byName).reduce((sum, ms) => sum + ms, 0));
+    open.wholeFrameMs.push(...measured.gpuFrameMs);
+    // The gallery leaves out the first frame's interval (it has no frame before it in the block).
+    open.intervalMs.push(...measured.frameIntervalsMs);
+    open.solverMs.push(...solver);
+    open.partMs.push(...frames);
+    open.blockSolverMs.push(solver.length ? median(solver) : null);
+    open.probeBytes = measured.probeBytes;
+    open.hitScratchBytes = measured.hitScratchBytes;
+    open.rayBytes = measured.rayBytes;
+}
+
+interface ArmRound {
     arm: string;
-    round: number;
-    /** From before the frame's first submit to after its last, the raster passes included. */
     wholeFrame: Spread;
-    /** The solver's GPU time a frame: ours, its passes added up; the port grouped, three's one timestamp; by kernel, the kernels added up. */
+    /** The CPU's time between frames; the whole frame over it is how busy the GPU was kept. */
+    interval: Spread;
     solver: Spread;
-    /** Each pass of ours, or each kernel of the port's. */
-    parts: Record<string, Spread>;
+    /** Each pass of ours, or each kernel of the port's: the median over the round's frames. */
+    partsMs: Record<string, number | null>;
+    /** The parts added up by stage, a frame at a time, then the median over the round's frames. */
+    stagesMs: Record<string, number | null>;
+    blockSolverMs: (number | null)[];
     probes: number[];
     capacities: number[];
+    tracePath?: string | null;
+    treesBuiltBy?: Record<string, number>;
+    probeBytes?: number;
+    hitScratchBytes?: number;
+    rayBytes?: number | null;
+}
+
+function summarizeArm(open: OpenArm, after: RailCapture): ArmRound {
+    const names = [...new Set(open.partMs.flatMap((byName) => Object.keys(byName)))].sort();
+    const partsMs = Object.fromEntries(names.map((name) => [name, median(open.partMs.map((byName) => byName[name] ?? 0))]));
+    const side = open.arm.backend === 'split' ? 'ours' : 'port';
+    const stagesMs: Record<string, number | null> = {};
+    if (open.partMs.length) {
+        for (const stage of [...STAGES.map((entry) => entry.stage), 'other']) {
+            const perFrame = open.partMs.map((byName) => Object.entries(byName)
+                .filter(([name]) => stageOf(name, side) === stage)
+                .reduce((sum, [, ms]) => sum + ms, 0));
+            stagesMs[stage] = median(perFrame);
+        }
+    }
+    return {
+        arm: open.arm.name, wholeFrame: spread(open.wholeFrameMs), interval: spread(open.intervalMs), solver: spread(open.solverMs),
+        partsMs, stagesMs, blockSolverMs: open.blockSolverMs,
+        probes: after.occupancy?.peakProbes ?? [], capacities: after.occupancy?.capacities ?? [],
+        tracePath: after.occupancy?.tracePath, treesBuiltBy: after.occupancy?.treesBuiltBy,
+        probeBytes: open.probeBytes, hitScratchBytes: open.hitScratchBytes, rayBytes: open.rayBytes,
+    };
+}
+
+/** The comparisons inside one group of a round, from the arms' medians: each a difference in ms, and a ratio where one says more. */
+function compareInGroup(arms: ArmRound[]) {
+    const solver = (name: string) => arms.find((arm) => arm.arm === name)?.solver.medianMs ?? null;
+    const whole = (name: string) => arms.find((arm) => arm.arm === name)?.wholeFrame.medianMs ?? null;
+    const minus = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
+    const over = (a: number | null, b: number | null) => (a === null || b === null || b === 0 ? null : a / b);
+    const result: Record<string, number | null> = {};
+    for (const bounce of ['off', 'on']) {
+        const ours = solver(`ours, bounce ${bounce}`);
+        const grouped = solver(`port grouped, bounce ${bounce}`);
+        const byKernel = solver(`port by kernel, bounce ${bounce}`);
+        result[`bounce ${bounce}: ours over the port grouped`] = over(ours, grouped);
+        result[`bounce ${bounce}: ours minus the port grouped, ms`] = minus(ours, grouped);
+        result[`bounce ${bounce}: ours minus the port by kernel, ms`] = minus(ours, byKernel);
+        result[`bounce ${bounce}: the port by kernel minus grouped (what the split costs), ms`] = minus(byKernel, grouped);
+        result[`bounce ${bounce}: the lights in ours (on minus off), ms`] = minus(ours, solver(`ours, bounce ${bounce}, no lights`));
+        result[`bounce ${bounce}: the lights in the port by kernel (on minus off), ms`] = minus(byKernel, solver(`port by kernel, bounce ${bounce}, no lights`));
+        result[`bounce ${bounce}, no lights: ours minus the port by kernel, ms`] = minus(solver(`ours, bounce ${bounce}, no lights`), solver(`port by kernel, bounce ${bounce}, no lights`));
+        const oursArm = arms.find((arm) => arm.arm === `ours, bounce ${bounce}`);
+        const portArm = arms.find((arm) => arm.arm === `port by kernel, bounce ${bounce}`);
+        for (const { stage } of STAGES) {
+            if (!oursArm || !portArm || !(stage in oursArm.stagesMs)) continue;
+            result[`bounce ${bounce}: stage ${stage}, ours minus the port by kernel, ms`] = minus(oursArm.stagesMs[stage], portArm.stagesMs[stage] ?? 0);
+        }
+    }
+    result['the bounce in ours (on minus off), ms'] = minus(solver('ours, bounce on'), solver('ours, bounce off'));
+    result['the bounce in the port grouped (on minus off), ms'] = minus(solver('port grouped, bounce on'), solver('port grouped, bounce off'));
+    result['our pass timestamps (whole frame timed minus untimed), ms'] = minus(whole('ours, bounce off'), whole('ours, bounce off, passes untimed'));
+    result["the port's timestamps (whole frame timed minus untimed), ms"] = minus(whole('port grouped, bounce off'), whole('port, bounce off, passes untimed'));
+    for (const bounce of ['off', 'on']) {
+        const ours = whole(`ours, bounce ${bounce}, passes untimed`);
+        const port = whole(`port, bounce ${bounce}, passes untimed`);
+        result[`bounce ${bounce}, untimed: our whole frame over the port's`] = over(ours, port);
+        result[`bounce ${bounce}, untimed: our whole frame minus the port's, ms`] = minus(ours, port);
+    }
+    for (const bounce of ['off', 'on']) {
+        result[`bounce ${bounce}: ours on the separate passes minus the fused kernel, ms`] = minus(solver(`ours on the separate passes, bounce ${bounce}`), solver(`ours, bounce ${bounce}`));
+        result[`bounce ${bounce}: the lights in ours on the separate passes (on minus off), ms`] = minus(solver(`ours on the separate passes, bounce ${bounce}`), solver(`ours on the separate passes, bounce ${bounce}, no lights`));
+    }
+    // A group holds only some arms: keep the comparisons it can make.
+    return Object.fromEntries(Object.entries(result).filter(([, value]) => value !== null));
 }
 
 function difference(a: RailCapture, b: RailCapture) {
@@ -114,130 +416,86 @@ function difference(a: RailCapture, b: RailCapture) {
     return sum / (a.width * a.height * 3);
 }
 
-/** The lit and indirect images of the lit arms, by arm and round, for the comparison at the end. */
-const images = new Map<string, { lit: RailCapture; indirect: RailCapture }>();
-
-async function runArm(arm: Arm, round: number): Promise<ArmRun> {
-    const frame = document.createElement('iframe');
-    frame.style.cssText = `width:${WIDTH}px;height:${HEIGHT}px;border:0;display:block;`;
-    const query = new URLSearchParams({
-        verify: '1', scene: 'gallery', backend: arm.backend, resolve: 'native', stride: String(STRIDE),
-        bounce: arm.bounce ? 'on' : 'off', passes: arm.timePasses === false ? '0' : '1',
+/** One group of a round: its arms open at once, warmed, measured in interleaved blocks, captured, closed. */
+async function runGroup(group: (typeof GROUPS)[number], round: number) {
+    const arms = group.arms.map((name) => {
+        const arm = ARMS.find((candidate) => candidate.name === name);
+        assert(arm, `group ${group.name} names an arm that does not exist: ${name}`);
+        return arm;
     });
-    if (arm.byKernel) query.set('portKernels', '1');
-    if (arm.lights === false) query.set('lights', 'off');
-    frame.src = new URL(`${EXAMPLES_SITE_BASE}11-radiance-cascades/?${query}`, location.origin).href;
-    document.body.append(frame);
+    const order = arms.map((_, turn) => arms[(turn + round) % arms.length]);
+    const opened: OpenArm[] = [];
     try {
-        const control = await waitForRailControl(frame);
-        const pose = { camera: 'rail', cue: 'sequence', view: 'lit' } as const;
-        await control.render({ ...pose, frame: FIRST_TICK, frames: WARM_FRAMES, advance: true, backToBack: true });
-        const run = await control.render({ ...pose, frames: MEASURED_FRAMES, advance: true, measure: true, backToBack: true });
-        assert(run.backend === arm.backend, `asked for ${arm.backend}, the gallery ran ${run.backend}`);
-        const measured = run.measurement as Measurement | undefined;
-        assert(measured, `${arm.name} returned no measurement`);
-        assert(measured.timestampSupported, 'this adapter has no timestamp-query: nothing can be timed');
-        assert(measured.renderWidth === WIDTH && measured.renderHeight === HEIGHT, `${arm.name} ran at ${measured.renderWidth} x ${measured.renderHeight}`);
-
-        let frames: Record<string, number>[] = [];
-        let solver = spread([]);
-        if (arm.backend === 'split' && arm.timePasses !== false) {
-            assert(measured.untimedFrames === 0 && measured.passMs.length === MEASURED_FRAMES,
-                `${arm.name}: ${measured.passMs.length} of ${MEASURED_FRAMES} frames were timed, ${measured.untimedFrames} had no room in the timer`);
-            frames = measured.passMs;
-        } else if (arm.backend === 'three' && arm.byKernel) {
-            const kernels = arm.bounce ? PORT_KERNELS.bounceOn : PORT_KERNELS.bounceOff;
-            assert(measured.untimedPortKernels === 0 && measured.portKernelMs.length === MEASURED_FRAMES,
-                `${arm.name}: ${measured.portKernelMs.length} of ${MEASURED_FRAMES} frames had kernel times, ${measured.untimedPortKernels} kernels went untimed`);
-            for (const byName of measured.portKernelMs) {
-                assert(Object.keys(byName).length === kernels, `${arm.name}: a frame timed ${Object.keys(byName).length} kernels, the port runs ${kernels}`);
+        for (const arm of order) {
+            const open = await openArm(arm);
+            opened.push(open);
+            await open.control.render({ ...pose, frame: FIRST_TICK, frames: WARM_FRAMES, advance: true, backToBack: true });
+        }
+        for (let block = 0; block < BLOCKS; block++) {
+            for (let turn = 0; turn < opened.length; turn++) await measureBlock(opened[(turn + block) % opened.length]);
+        }
+        const armRounds: ArmRound[] = [];
+        const images = new Map<string, { lit: RailCapture; indirect: RailCapture }>();
+        for (const open of opened) {
+            const { arm, control } = open;
+            if (arm.lights !== false && arm.timePasses !== false) {
+                const capture = { ...pose, frames: 1, advance: false, captureSize: 'display' } as const;
+                const lit = await control.render({ ...capture, view: 'lit' });
+                const indirect = await control.render({ ...capture, view: 'indirect' });
+                images.set(arm.name, { lit, indirect });
             }
-            frames = measured.portKernelMs;
-        } else if (arm.backend === 'three') {
-            assert(measured.gpuComputeMs.length === MEASURED_FRAMES, `${arm.name}: ${measured.gpuComputeMs.length} of ${MEASURED_FRAMES} frames had the group's time`);
-            solver = spread(measured.gpuComputeMs);
+            // Reading the probe counts back waits on the GPU, so it comes after every measured frame.
+            const after = await control.render({ ...pose, frames: 1, advance: false, occupancy: true });
+            if (arm.trace) assert(after.occupancy?.tracePath === arm.trace, `${arm.name}: asked for the ${arm.trace} trace path, the technique took ${after.occupancy?.tracePath}`);
+            armRounds.push(summarizeArm(open, after));
         }
-        const parts: Record<string, Spread> = {};
-        if (frames.length) {
-            const names = new Set(frames.flatMap((byName) => Object.keys(byName)));
-            for (const name of [...names].sort()) parts[name] = spread(frames.map((byName) => byName[name] ?? 0));
-            solver = spread(frames.map((byName) => Object.values(byName).reduce((sum, ms) => sum + ms, 0)));
-        }
-
-        if (arm.lights !== false && arm.timePasses !== false) {
-            const capture = { ...pose, frames: 1, advance: false, captureSize: 'display' } as const;
-            const lit = await control.render({ ...capture, view: 'lit' });
-            const indirect = await control.render({ ...capture, view: 'indirect' });
-            images.set(`${arm.name}|${round}`, { lit, indirect });
-        }
-        // Reading the probe counts back waits on the GPU, so it comes after the timed frames.
-        const after = await control.render({ ...pose, frames: 1, advance: false, occupancy: true });
-        return {
-            arm: arm.name, round, wholeFrame: spread(measured.gpuFrameMs), solver, parts,
-            probes: after.occupancy?.peakProbes ?? [], capacities: after.occupancy?.capacities ?? [],
-        };
-    } finally {
-        const unloaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }));
-        frame.src = 'about:blank';
-        await unloaded;
-        frame.remove();
-    }
-}
-
-/** Per arm: the median over rounds of each round's median, with the lowest and highest round. */
-function summarize(runs: ArmRun[]) {
-    const ofRounds = (values: (number | null)[]) => {
-        const known = values.filter((value): value is number => value !== null);
-        return known.length ? { medianMs: median(known), lowMs: Math.min(...known), highMs: Math.max(...known) } : null;
-    };
-    return ARMS.map((arm) => {
-        const mine = runs.filter((run) => run.arm === arm.name);
-        const names = [...new Set(mine.flatMap((run) => Object.keys(run.parts)))].sort();
-        return {
-            arm: arm.name,
-            wholeFrame: ofRounds(mine.map((run) => run.wholeFrame.medianMs)),
-            solver: ofRounds(mine.map((run) => run.solver.medianMs)),
-            parts: Object.fromEntries(names.map((name) => [name, ofRounds(mine.map((run) => run.parts[name]?.medianMs ?? null))])),
-        };
-    });
-}
-
-const startTime = performance.now();
-const runs: ArmRun[] = [];
-const data: Record<string, unknown> = {
-    width: WIDTH, height: HEIGHT, stride: STRIDE, rayLanes: Math.ceil(WIDTH / STRIDE) * Math.ceil(HEIGHT / STRIDE),
-    firstTick: FIRST_TICK, warmFrames: WARM_FRAMES, measuredFrames: MEASURED_FRAMES, rounds: ROUNDS, backToBack: true,
-};
-let adapter: AdapterSummary | null = null;
-
-try {
-    const gpuAdapter = await navigator.gpu?.requestAdapter();
-    if (gpuAdapter) adapter = summarizeAdapter(gpuAdapter);
-    for (let round = 0; round < ROUNDS; round++) {
-        for (let turn = 0; turn < ARMS.length; turn++) runs.push(await runArm(ARMS[(turn + round) % ARMS.length], round));
-    }
-    data.summary = summarize(runs);
-    // Mean absolute difference a colour channel, of 255, at the same tick: the port, grouped and
-    // by kernel, against ours, and the two ways of running the port against each other.
-    const comparisons = [];
-    for (let round = 0; round < ROUNDS; round++) {
-        for (const bounce of ['off', 'on']) {
-            const ours = images.get(`ours, bounce ${bounce}|${round}`)!;
-            const grouped = images.get(`port grouped, bounce ${bounce}|${round}`)!;
-            const byKernel = images.get(`port by kernel, bounce ${bounce}|${round}`)!;
-            comparisons.push({
-                round, bounce, tick: ours.lit.frame,
+        armRounds.sort((a, b) => ARMS.findIndex((arm) => arm.name === a.arm) - ARMS.findIndex((arm) => arm.name === b.arm));
+        // Mean absolute difference a colour channel, of 255, at the same tick: the port, grouped and
+        // by kernel, against ours, and the two ways of running the port against each other.
+        const imageDifferences = ['off', 'on'].flatMap((bounce) => {
+            const ours = images.get(`ours, bounce ${bounce}`);
+            const grouped = images.get(`port grouped, bounce ${bounce}`);
+            const byKernel = images.get(`port by kernel, bounce ${bounce}`);
+            if (!ours || !grouped || !byKernel) return [];
+            return {
+                bounce, tick: ours.lit.frame,
                 litGroupedVsOurs: difference(grouped.lit, ours.lit), litByKernelVsOurs: difference(byKernel.lit, ours.lit),
                 litByKernelVsGrouped: difference(byKernel.lit, grouped.lit),
                 indirectGroupedVsOurs: difference(grouped.indirect, ours.indirect), indirectByKernelVsOurs: difference(byKernel.indirect, ours.indirect),
                 indirectByKernelVsGrouped: difference(byKernel.indirect, grouped.indirect),
-            });
-        }
+            };
+        });
+        return { group: group.name, order: order.map((arm) => arm.name), arms: armRounds, comparisons: compareInGroup(armRounds), imageDifferences };
+    } finally {
+        for (const open of opened) await closeArm(open);
     }
-    data.imageDifferences = comparisons;
-    data.runs = runs;
+}
+
+/** One round: every group in turn, the order of the groups rotating with the round. */
+async function runRound(round: number) {
+    const groups = [];
+    for (let turn = 0; turn < GROUPS.length; turn++) groups.push(await runGroup(GROUPS[(turn + round) % GROUPS.length], round));
+    return { round, groups };
+}
+
+const startTime = performance.now();
+const rounds: Awaited<ReturnType<typeof runRound>>[] = [];
+const data: Record<string, unknown> = {
+    width: WIDTH, height: HEIGHT, stride: STRIDE, rayLanes: Math.ceil(WIDTH / STRIDE) * Math.ceil(HEIGHT / STRIDE),
+    firstTick: FIRST_TICK, warmFrames: WARM_FRAMES, measuredFrames: MEASURED_FRAMES, blockFrames: BLOCK_FRAMES, rounds: ROUNDS,
+    backToBack: true, interleaved: BLOCKS > 1, groups: GROUPS, stages: STAGES,
+};
+let adapter: AdapterSummary | null = null;
+
+try {
+    assert(Number.isInteger(BLOCKS) && BLOCKS >= 1, `VITE_RC_PORT_KERNELS_BLOCK must divide ${MEASURED_FRAMES}`);
+    assert(Number.isInteger(ROUNDS) && ROUNDS >= 1, 'VITE_RC_PORT_KERNELS_ROUNDS must be a positive whole number');
+    const gpuAdapter = await navigator.gpu?.requestAdapter();
+    if (gpuAdapter) adapter = summarizeAdapter(gpuAdapter);
+    for (let round = 0; round < ROUNDS; round++) rounds.push(await runRound(round));
+    data.byRound = rounds;
     reportGpuTest({ status: 'pass', data, adapter, startTime });
 } catch (error) {
-    data.runs = runs;
+    data.byRound = rounds;
     reportGpuTest({ status: 'fail', message: error instanceof Error ? error.message : String(error), data, adapter, startTime });
 }

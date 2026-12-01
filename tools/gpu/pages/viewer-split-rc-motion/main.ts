@@ -68,10 +68,36 @@
  *   only above this. Under the upscaler it includes the jitter, which moves
  *   every frame's pixels by a fraction of a pixel.
  *
+ * - **after it stops:** the moving picture's comparisons again AFTER_STOP_FRAMES
+ *   frames into the hold (the pose kept still from the sample's frame): what
+ *   is left of the error that long after the motion stopped there;
+ * - for an object's motion (camera still), the changed region split into the
+ *   pixels **near** the object (their world position, from Split RC's own
+ *   positions texture, within FAR_METRES of the boxes the object swept up to
+ *   the sample) and those **far** from it. The response to scene changes
+ *   (`splitchanges=1`) shortens the history of directions that cross the
+ *   object's boxes; a surface far away whose light changed because of the
+ *   object (its shadow on something another surface sees) is not in those
+ *   directions, so the far pixels show what the response does not catch.
+ *
  * Also per case: the median GPU time of each of Split RC's passes over every
  * played frame (`statsSnapshot().passes`, the stats box's; timings arrive a
  * few frames late and may repeat, which the median does not mind), the rays
  * a frame at most, and the irradiance's size.
+ *
+ * And the frames that carried scene changes to Split RC (its `encode` is
+ * wrapped to count the frames whose `changes` list a region or a global
+ * change), by phase: the still start, the motion, the hold. A still scene
+ * hands none, so with the response on it must run as with it off; the still
+ * noise floor and the start picture's mean say whether it does.
+ *
+ * Moving objects the scene manifests don't have are defined here
+ * (`PAGE_MOTIONS`): a case naming one runs on a copy of the scene's manifest
+ * with the page's props and motions added, as the viewer adds a manifest's
+ * own props (the furnished room's cabinet). On Sponza: `box-slide`, a pale
+ * box sliding 3 m across the courtyard floor in view, and `awning-slide`, a
+ * dark slab 9.5 m up, out of view, sliding 6 m through the sunlight, whose
+ * shadow moves over the floor the camera sees: a change far from its box.
  *
  * Recorded, not judged: what is good enough in motion is a decision for
  * DECISIONS.md once these numbers exist, not a threshold this page can hold.
@@ -80,7 +106,7 @@
  * is not finite or negative.
  */
 
-import type { PerspectiveCamera } from 'three';
+import { Box3, type PerspectiveCamera } from 'three';
 import { reportGpuTest, summarizeAdapterInfo } from '../../client.ts';
 import { halves, readTexture } from '../radiance-cache-probes/readback.ts';
 import { ViewerCore, type ViewLayout } from '../../../../apps/viewer/src/core/viewer-core.ts';
@@ -91,7 +117,7 @@ import { SCENARIOS } from '../../../../apps/viewer/src/scene/scenarios.ts';
 import { readSplitRcSettings } from '../../../../apps/viewer/src/techniques/split-rc-settings.ts';
 import { SplitRcViewerTechnique, type SplitRcStatsSnapshot } from '../../../../apps/viewer/src/techniques/split-rc-technique.ts';
 import type { UpscaleQuality } from '../../../../apps/viewer/src/techniques/types.ts';
-import { defaultExposureEv, motionState, motionTarget, type CameraBookmark, type SceneManifest, type Vec3 } from '../../../../scenes/src/manifest.ts';
+import { defaultExposureEv, motionState, motionTarget, type CameraBookmark, type ManifestMotion, type ManifestProp, type SceneManifest, type Vec3 } from '../../../../scenes/src/manifest.ts';
 
 const WIDTH = 1280;
 const HEIGHT = 720;
@@ -121,6 +147,48 @@ const REGION_SHARE = 0.1;
 const LIT_ALPHA = 0.5;
 /** Bytes per texel of the irradiance texture (rgba16float). */
 const IRRADIANCE_TEXEL_BYTES = 8;
+/** Bytes per texel of Split RC's world positions (rgba32float). */
+const POSITION_TEXEL_BYTES = 16;
+/** Frames into the hold at which what is left after the motion stopped is read. Under HOLD_FRAMES. */
+const AFTER_STOP_FRAMES = [8, 32, 100];
+/** A changed-region pixel further than this from every box the moved object swept counts as far from it. */
+const FAR_METRES = 1;
+
+/**
+ * Moving objects for the big scenes, which their manifests don't have (they
+ * move only lights or the camera): props and motions added to a copy of the
+ * scene's manifest when a case names one. Positions in Sponza's metres: the
+ * camera `colonnade-from-the-floor` stands at x -1.5 looking along +x down
+ * the courtyard; the sun comes from above at (0.3, -0.9, 0.1), so a shadow
+ * falls about a third of the height towards +x.
+ */
+const PAGE_MOTIONS: Record<string, { props: ManifestProp[]; motions: ManifestMotion[] }> = {
+    sponza: {
+        props: [
+            // Pale, so it sends light as well as casting a shadow; in view, on the courtyard floor.
+            { name: 'page-box', shape: 'box', size: [1, 2, 1], position: [4, 1, -1.5], color: [0.6, 0.6, 0.6] },
+            // Dark (it sends almost nothing) and above the camera's view: what changes on screen is its shadow.
+            { name: 'page-awning', shape: 'box', size: [4, 0.2, 4], position: [0, 9.5, 0], color: [0.03, 0.03, 0.03] },
+        ],
+        motions: [
+            {
+                id: 'box-slide', label: 'A pale box slides 3 m across the courtyard floor', target: 'object:page-box', interpolation: 'smooth', loop: false,
+                keyframes: [{ t: 0, position: [0, 0, 0] }, { t: 3, position: [0, 0, 3] }],
+            },
+            {
+                id: 'awning-slide', label: 'A dark slab 9.5 m up slides 6 m through the sunlight', target: 'object:page-awning', interpolation: 'smooth', loop: false,
+                keyframes: [{ t: 0, position: [0, 0, 0] }, { t: 4, position: [6, 0, 0] }],
+            },
+        ],
+    },
+};
+
+/** The scene's manifest, with the page's props and motions added when the case names one of the page's motions. */
+function manifestForCase(manifest: SceneManifest, motionId: string): SceneManifest {
+    const extra = PAGE_MOTIONS[manifest.id];
+    if (!extra || !extra.motions.some((motion) => motion.id === motionId)) return manifest;
+    return { ...manifest, props: [...(manifest.props ?? []), ...extra.props], motions: [...(manifest.motions ?? []), ...extra.motions] };
+}
 /** How long the technique gets to start. */
 const START_TIMEOUT_MS = 600000;
 /** How long the technique gets, once started, to find the platform's mesh trees built and trace its first frame. */
@@ -401,6 +469,27 @@ function changedRegion(start: AveragedPicture, settled: AveragedPicture): { pixe
     return { pixels, eligible: candidates.length, change: round((settledSum - startSum) / startSum, 4) };
 }
 
+/** Splits `pixels` by their world position's distance from `boxes`: within FAR_METRES of one of them, or further from all. */
+function splitByDistance(pixels: Uint32Array, positions: Float32Array, boxes: readonly Box3[]): { near: Uint32Array; far: Uint32Array } {
+    const near: number[] = [];
+    const far: number[] = [];
+    for (const pixel of pixels) {
+        const x = positions[pixel * 4];
+        const y = positions[pixel * 4 + 1];
+        const z = positions[pixel * 4 + 2];
+        let closest = Number.POSITIVE_INFINITY;
+        for (const box of boxes) {
+            // Distance from a point to a box: per axis, how far outside the box's range it is.
+            const dx = Math.max(box.min.x - x, 0, x - box.max.x);
+            const dy = Math.max(box.min.y - y, 0, y - box.max.y);
+            const dz = Math.max(box.min.z - z, 0, z - box.max.z);
+            closest = Math.min(closest, Math.hypot(dx, dy, dz));
+        }
+        (closest > FAR_METRES ? far : near).push(pixel);
+    }
+    return { near: Uint32Array.from(near), far: Uint32Array.from(far) };
+}
+
 /** Each pass's GPU time over the played frames, as the stats box gets it. */
 class PassTimes {
     private readonly samples = new Map<string, number[]>();
@@ -474,8 +563,9 @@ try {
     const results: Record<string, unknown>[] = [];
     const summary: string[] = [];
     for (const motionCase of cases) {
-        const manifest = manifests.find((candidate) => candidate.id === motionCase.scene);
-        if (!manifest) throw new Error(`no manifest '${motionCase.scene}'`);
+        const sceneManifest = manifests.find((candidate) => candidate.id === motionCase.scene);
+        if (!sceneManifest) throw new Error(`no manifest '${motionCase.scene}'`);
+        const manifest = manifestForCase(sceneManifest, motionCase.motion);
         const errorsBefore = core.gpuErrors.length;
         const consoleErrorsBefore = consoleErrors.length;
         // A fresh scene, and with it a fresh Split RC, for every case.
@@ -522,6 +612,24 @@ try {
             await drawFrames(core, 1);
         }
 
+        // Frames whose scene changes reached Split RC, by phase (the file comment says why).
+        const changeFrames = { still: 0, moving: 0, held: 0 };
+        const phaseFrames = { still: 0, moving: 0, held: 0 };
+        let phase: keyof typeof changeFrames = 'still';
+        const encodeTechnique = splitRc.encode.bind(splitRc);
+        splitRc.encode = (encoder, frame) => {
+            phaseFrames[phase]++;
+            if (frame.changes.regions.length > 0 || frame.changes.global.length > 0) changeFrames[phase]++;
+            return encodeTechnique(encoder, frame);
+        };
+        // The moved object, for the near and far split of an object's motion with the camera still.
+        const target = motionTarget(motion);
+        const objectName = target?.kind === 'object' && !cameraMoves ? target.name : null;
+        const objectBox = (): Box3 | null => {
+            const object = objectName ? core!.loaded!.content.getObjectByName(objectName) : undefined;
+            return object ? new Box3().setFromObject(object) : null;
+        };
+
         const bad: BadValues = { nonFinite: 0, negative: 0 };
         // Asked for at every read: the solver makes the texture again if the screen's size changes.
         const irradianceTexture = (): GPUTexture => {
@@ -548,8 +656,12 @@ try {
             const sampleSeconds = sampleFrame * FRAME_SECONDS;
             // 1. The start: history forgotten, the start pose held until settled. Then one frame for the noise
             //    floor and the start pose's settled picture, for the changed region.
+            phase = 'still';
             splitRc.resetHistory();
             player.pose(motion, 0);
+            const swept: Box3[] = [];
+            const startBox = objectBox();
+            if (startBox) swept.push(startBox);
             await drawFrames(core, SETTLE_FRAMES);
             await drawFrames(core, 1);
             const stillFrame = await readNow();
@@ -558,23 +670,55 @@ try {
 
             // 2. The motion, on the page's clock: frame k poses it at k / 60 s before the frame's GI update.
             //    Nothing is read back until the sample's frame; the pass times are on the CPU already.
+            phase = 'moving';
             for (let frame = 1; frame <= sampleFrame; frame++) {
                 player.pose(motion, frame * FRAME_SECONDS);
+                const box = objectBox();
+                if (box) swept.push(box);
                 await core.renderThroughLoop();
                 passTimes.add(technique.statsSnapshot());
             }
             await device.queue.onSubmittedWorkDone();
             const moving = await readNow();
 
-            // 3. The same pose held, the history kept, until settled; then its averaged picture.
-            await drawFrames(core, HOLD_FRAMES);
+            // 3. The same pose held, the history kept, until settled; then its averaged picture. On the way,
+            //    the pictures AFTER_STOP_FRAMES into the hold: what is left that long after the motion stopped.
+            phase = 'held';
+            const afterStop: { frames: number; picture: Float32Array }[] = [];
+            let held = 0;
+            for (const frames of AFTER_STOP_FRAMES) {
+                await drawFrames(core, frames - held);
+                held = frames;
+                afterStop.push({ frames, picture: await readNow() });
+            }
+            await drawFrames(core, HOLD_FRAMES - held);
             const settled = await readAveraged();
 
             const whole = compare(moving, settled, null);
             let changed: RegionComparison | null = null;
+            let regionPixels: Uint32Array | null = null;
             if (!cameraMoves) {
                 const region = changedRegion(startPicture, settled);
+                regionPixels = region.pixels;
                 changed = { ...compare(moving, settled, region.pixels), regionPixels: region.pixels.length, eligiblePixels: region.eligible, changeFromStart: region.change };
+            }
+            // The changed region near the moved object and far from it, by the pixels' world positions (the pose is
+            // held, so the positions texture is the settled picture's).
+            let nearAndFar: Record<string, unknown> | null = null;
+            const positionsTexture = splitRc.worldPositions;
+            if (regionPixels && swept.length > 0 && positionsTexture) {
+                const irradiance = irradianceTexture();
+                if (positionsTexture.width === irradiance.width && positionsTexture.height === irradiance.height) {
+                    const bytes = await readTexture(device, positionsTexture, POSITION_TEXEL_BYTES, positionsTexture.width, positionsTexture.height);
+                    const positions = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+                    const { near, far } = splitByDistance(regionPixels, positions, swept);
+                    const part = (pixels: Uint32Array) => ({
+                        regionPixels: pixels.length,
+                        moving: compare(moving, settled, pixels),
+                        afterStop: afterStop.map(({ frames, picture }) => ({ frames, ...compare(picture, settled, pixels) })),
+                    });
+                    nearAndFar = { farMetres: FAR_METRES, near: part(near), far: part(far) };
+                }
             }
             sampleResults.push({
                 frame: sampleFrame,
@@ -582,6 +726,12 @@ try {
                 pose: motionState(motion, sampleSeconds),
                 whole,
                 changedRegion: changed ?? { skipped: 'the camera moves, so the start pose shows another view' },
+                afterStop: afterStop.map(({ frames, picture }) => ({
+                    frames,
+                    whole: compare(picture, settled, null),
+                    changedRegion: regionPixels ? compare(picture, settled, regionPixels) : null,
+                })),
+                changedRegionNearAndFar: nearAndFar,
                 settledLitShare: round(settled.litShare(), 4),
                 stillNoiseFloor: floor,
             });
@@ -596,6 +746,7 @@ try {
         const gpuMs = passTimes.summary();
         const raysAFrame = splitRc.counters['rays a frame at most'] ?? null;
 
+        splitRc.encode = encodeTechnique;
         // The target back as the scene had it (a model's nodes may outlive the scene in a loader's cache), and any prop let go.
         player.restore(motion, savedTarget);
         player.dispose();
@@ -622,6 +773,9 @@ try {
             raysAFrame,
             decay: splitRc.solver?.history.decay ?? null,
             changeKeptRays: splitRc.solver?.history.changeKeptRays ?? null,
+            // Over every sample's run: frames drawn in each phase, and those whose scene changes reached Split RC.
+            framesByPhase: phaseFrames,
+            framesWithChanges: changeFrames,
             samples: sampleResults,
             gpuMs,
             deviceErrors: newErrors.length,
