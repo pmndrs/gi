@@ -36,13 +36,34 @@
  * `maxAge` (240 frames) they are freed: counted.
  *
  * **4. A full table:** the box with a table of 64 cells, far fewer than its
- * faces need. Samples must be dropped (counted), no cell may hold another
- * key's light (the light never comes out above exact), nothing may be not a
- * number.
+ * faces need. Samples must be dropped (counted), the light never comes out
+ * above exact, nothing may be not a number. In the box every cell has the
+ * same answer, so it cannot show one key's light read from another's cell;
+ * the glowing panel below (6) can: there each floor cell's irradiance is the
+ * panel's at that place, known exactly and fed by no bounce, so a hit that
+ * reads a cell gives that cell's irradiance back (`π × light / albedo`),
+ * which is compared with the exact one at the hit. With 64 cells that error,
+ * over the hits that found a cell, may be at most `LIMITS.fullTableOwnCells`
+ * above the default table's.
  *
  * **5. The buffers:** prepared with the hit grid, the technique makes the
  * buffers it makes with the cascades on the separate passes and one more,
  * `Split RC hit grid`.
+ *
+ * **6. The training rays' directions:** the box above glows alike in every
+ * direction, so it cannot tell a cosine-distributed ray from any other. Here
+ * a floor (albedo 0.5) is lit by one glowing panel 1.5 m above it that
+ * reflects nothing, under a black sky: a training ray from the floor brings
+ * the panel's glow or nothing, and its target, π × that, has as its expected
+ * value the panel's irradiance at the ray's start, which Lambert's polygon
+ * formula gives exactly. The targets of every training ray over 56 read
+ * frames, summed, over the exact irradiance at their starts, summed, must be
+ * 1 within `LIMITS.wallTargets`. Rays drawn evenly over the half sphere would
+ * bring `½ × glow × the panel's solid angle` instead, about half as much for
+ * a panel overhead; the page records what that would come to on the same
+ * starts, to show the check would see it. Rays start at the hits of the
+ * screen's rays on the floor (the panel, reflecting nothing, is never a
+ * start).
  *
  * Fails on real faults (device errors, light that is not a finite number, a
  * compared pixel with no light known at the end, the hit grid asked for and
@@ -60,6 +81,7 @@ import type { SplitRcHitGridStats } from '../../../../packages/radiance-cascades
 import type { SplitRcBounceSource, SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { SplitRcTechnique } from '../../../../packages/radiance-cascades/src/technique.ts';
 import { packAlbedo, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/radiance-cascades/src/transport.ts';
+import { unpackHitNormal } from '../../../../packages/radiance-cascades/src/wgsl/hit-samples.ts';
 import { NO_RAY, RAY_BYTES, RAY_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
 import { releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
@@ -115,6 +137,20 @@ const LIMITS = {
     unseenFacesError: 0.01,
     /** A full table: the box's light and every face's bounce at hits may come out at most this much above exact (no cell holds another key's light). */
     fullTableAboveExact: 0.03,
+    /**
+     * The glowing panel: the training rays' targets over the exact irradiance at their starts, summed,
+     * within this of 1 (measured 0.982 to 1.035 over ten runs of about 62,000 rays each; rays evenly
+     * over the half sphere would give 0.655, the data's `uniformOverExact`).
+     */
+    wallTargets: 0.06,
+    /**
+     * The glowing panel with a table of 64 cells: the mean error of the irradiance the hits read from
+     * their cells, against the exact one at each hit (weighted by the light), may be this much above
+     * the default table's (measured 0.116 to 0.136 with 64 cells, 0.125 to 0.139 with the default;
+     * another key's cell would put a floor point's irradiance at another distance from the panel,
+     * tens of percent off).
+     */
+    fullTableOwnCells: 0.05,
     /**
      * The thin wall, the first frame from the dark half, before any of its samples reached the grid:
      * the light at hits on the wall's dark face and beyond the shared cubes, over the lit half's.
@@ -615,6 +651,199 @@ async function runThinWall(device: GPUDevice, failures: string[], arm: Arm): Pro
 }
 
 // ---------------------------------------------------------------------------
+// The training rays' directions: a floor lit by one glowing panel
+// ---------------------------------------------------------------------------
+
+const WALL_FLOOR_HALF = 10;
+const WALL_GLOW_RADIANCE = 2;
+const WALL_PANEL_HEIGHT = 1.5;
+/** The glowing panel's corners, in order around it: x and z from -1 to 1, 1.5 m above the floor. */
+const WALL_CORNERS: readonly Vector[] = [
+    [-1, WALL_PANEL_HEIGHT, -1],
+    [1, WALL_PANEL_HEIGHT, -1],
+    [1, WALL_PANEL_HEIGHT, 1],
+    [-1, WALL_PANEL_HEIGHT, 1],
+];
+const WALL_CAMERA: PageCamera = { position: [0.2, 0.5, 2.6], target: [0, 1.1, 0], fovYDeg: 80, near: 0.01, far: 30 };
+const WALL_FRAMES = 120;
+/** Read every this many frames, from the tenth: 56 reads. */
+const WALL_READ_EVERY = 2;
+/** How far from the panel's middle, along x and z, the floor's hits are compared: where its light is not faint. */
+const WALL_READ_REACH = 2;
+
+function describeGlowingWall(scene: SceneApi): void {
+    const half = WALL_FLOOR_HALF;
+    const floor = scene.createMaterial({ albedo: [ALBEDO, ALBEDO, ALBEDO], label: 'floor' });
+    // Black: it sends back its glow and nothing it receives, so a ray that hits it brings exactly the glow.
+    const panel = scene.createMaterial({ albedo: [0, 0, 0], emissive: [1, 1, 1], emissiveIntensity: WALL_GLOW_RADIANCE, doubleSided: true, label: 'glowing panel' });
+    quad(scene, 'floor', [[-half, 0, half], [half, 0, half], [half, 0, -half], [-half, 0, -half]], [0, 1, 0], floor);
+    scene.createInstance({ mesh: soupMesh(scene, rectangle(WALL_CORNERS[0], [2, 0, 0], [0, 0, 2]), 'glowing panel'), materials: [panel], transform: IDENTITY, label: 'glowing panel' });
+    scene.setEnvironment({ type: 'color', color: [0, 0, 0], intensity: 1 });
+}
+
+const sub3 = (a: Vector, b: ArrayLike<number>): Vector => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot3 = (a: Vector, b: Vector): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a: Vector, b: Vector): Vector => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit3 = (a: Vector): Vector => {
+    const length = Math.hypot(a[0], a[1], a[2]);
+    return [a[0] / length, a[1] / length, a[2] / length];
+};
+
+/**
+ * The irradiance at a point with a normal from a polygon of uniform radiance (Lambert's formula):
+ * E = L / 2 × |Σ θᵢ (n · γᵢ)|, θᵢ the angle edge i subtends at the point, γᵢ the unit normal of the
+ * plane through the point and the edge. Exact for a polygon wholly above the point's horizon, as the
+ * panel is for every point of the floor.
+ */
+function polygonIrradiance(point: ArrayLike<number>, normal: Vector, corners: readonly Vector[], radiance: number): number {
+    let sum = 0;
+    for (let index = 0; index < corners.length; index++) {
+        const a = unit3(sub3(corners[index], point));
+        const b = unit3(sub3(corners[(index + 1) % corners.length], point));
+        const angle = Math.acos(Math.min(1, Math.max(-1, dot3(a, b))));
+        sum += angle * dot3(normal, unit3(cross3(a, b)));
+    }
+    return (radiance / 2) * Math.abs(sum);
+}
+
+/** The solid angle a polygon (a fan of triangles from its first corner) subtends at a point (Van Oosterom and Strackee). */
+function polygonSolidAngle(point: ArrayLike<number>, corners: readonly Vector[]): number {
+    let total = 0;
+    for (let index = 1; index + 1 < corners.length; index++) {
+        const [a, b, c] = [sub3(corners[0], point), sub3(corners[index], point), sub3(corners[index + 1], point)];
+        const [la, lb, lc] = [Math.hypot(...a), Math.hypot(...b), Math.hypot(...c)];
+        total += 2 * Math.abs(Math.atan2(Math.abs(dot3(a, cross3(b, c))), la * lb * lc + dot3(a, b) * lc + dot3(a, c) * lb + dot3(b, c) * la));
+    }
+    return total;
+}
+
+/** A brute-force check of the formula at one point: the cosine-weighted integral over the panel, by its cells. */
+function irradianceByQuadrature(point: Vector, normal: Vector, radiance: number): number {
+    const steps = 400;
+    let sum = 0;
+    const cellArea = (2 / steps) * (2 / steps);
+    for (let i = 0; i < steps; i++) {
+        for (let j = 0; j < steps; j++) {
+            const on: Vector = [-1 + ((i + 0.5) * 2) / steps, WALL_PANEL_HEIGHT, -1 + ((j + 0.5) * 2) / steps];
+            const toPanel = sub3(on, point);
+            const distance = Math.hypot(...toPanel);
+            const direction: Vector = [toPanel[0] / distance, toPanel[1] / distance, toPanel[2] / distance];
+            // The panel faces straight down: its cosine is the direction's height.
+            sum += (radiance * Math.max(dot3(direction, normal), 0) * Math.abs(direction[1]) * cellArea) / (distance * distance);
+        }
+    }
+    return sum;
+}
+
+interface WallRecord {
+    arm: string;
+    /** Training rays read, and those that started on the floor. */
+    rays: number;
+    floorStarts: number;
+    /** Their targets summed over the exact irradiance at their starts summed. */
+    targetOverExact: number;
+    /** What rays drawn evenly over the half sphere would bring, over the same exact sum. */
+    uniformOverExact: number;
+    /** The formula against brute force at one point, as a check of the page's own arithmetic. */
+    formulaOverQuadrature: number;
+    /**
+     * The last frame's screen rays that hit the floor within `WALL_READ_REACH` of the panel's middle
+     * and read a cell: how many; the error of what they read, Σ |read − exact| / Σ exact, and its
+     * bias, Σ read / Σ exact (both weighted by the light, so the dim floor far off does not swamp
+     * them); and the hits that found none.
+     */
+    cellReads: { answered: number; missed: number; meanError: number; readOverExact: number };
+}
+
+/**
+ * The last frame's screen rays that hit the floor: the irradiance each read from its cell, `π ×` the
+ * light the hit sent back over its packed albedo (the floor neither glows nor has a lamp, so all of
+ * its light is the grid's), against the exact irradiance at the hit.
+ */
+function cellReads(records: LaneData, rays: Float32Array, screenLanes: number): WallRecord['cellReads'] {
+    const resultFloats = records.results.length / records.sources.length;
+    const rayFloats = RAY_BYTES / 4;
+    let answered = 0;
+    let missed = 0;
+    let error = 0;
+    let readSum = 0;
+    let exactSum = 0;
+    for (let lane = 0; lane < screenLanes; lane++) {
+        if (records.sources[lane] === NO_RAY) continue;
+        const base = lane * resultFloats;
+        const distance = records.results[base + RESULT_FLOAT.distance];
+        if (!(distance >= 0) || !(records.results[base + RESULT_FLOAT.normal + 1] > 0.999)) continue;
+        const hit = [0, 1, 2].map((axis) => rays[lane * rayFloats + RAY_FLOAT.origin + axis] + rays[lane * rayFloats + RAY_FLOAT.direction + axis] * distance);
+        if (Math.abs(hit[0]) > WALL_READ_REACH || Math.abs(hit[2]) > WALL_READ_REACH) continue;
+        const light = (records.results[base + RESULT_FLOAT.radiance] + records.results[base + RESULT_FLOAT.radiance + 1] + records.results[base + RESULT_FLOAT.radiance + 2]) / 3;
+        if (!(light > 0)) {
+            missed += 1;
+            continue;
+        }
+        answered += 1;
+        const read = (Math.PI * light) / PACKED_ALBEDO;
+        const exact = polygonIrradiance([hit[0], 0, hit[2]], [0, 1, 0], WALL_CORNERS, WALL_GLOW_RADIANCE);
+        error += Math.abs(read - exact);
+        readSum += read;
+        exactSum += exact;
+    }
+    return { answered, missed, meanError: exactSum > 0 ? round(error / exactSum) : 0, readOverExact: exactSum > 0 ? round(readSum / exactSum) : 0 };
+}
+
+async function runGlowingWall(device: GPUDevice, failures: string[], arm: Arm): Promise<WallRecord> {
+    const what = `glowing panel, '${arm.name}'`;
+    const run = await startRun(device, what, arm, describeGlowingWall, WALL_CAMERA);
+    try {
+        let rays = 0;
+        let floorStarts = 0;
+        let targets = 0;
+        let exact = 0;
+        let uniform = 0;
+        let reads: WallRecord['cellReads'] = { answered: 0, missed: 0, meanError: 0, readOverExact: 0 };
+        for (let index = 1; index <= WALL_FRAMES; index++) {
+            run.frame(WALL_CAMERA);
+            if (index < 10 || index % WALL_READ_EVERY !== 0) continue;
+            await device.queue.onSubmittedWorkDone();
+            const solver = run.split.solver!;
+            const records = await readLanes(device, solver.rays.buffers!.lanes, solver.rays.placement);
+            const rayFloats = new Float32Array(await readBuffer(device, solver.rays.buffers!.rays!));
+            const resultFloats = records.results.length / records.sources.length;
+            const rayStride = RAY_BYTES / 4;
+            reads = cellReads(records, rayFloats, solver.rays.grid!.lanes);
+            for (let lane = solver.rays.grid!.lanes; lane < records.sources.length; lane++) {
+                const packed = records.sources[lane];
+                if (packed === NO_RAY) continue;
+                rays += 1;
+                const origin = [0, 1, 2].map((axis) => rayFloats[lane * rayStride + RAY_FLOAT.origin + axis]);
+                const normal = unpackHitNormal(packed);
+                // Only the floor reflects light, so only it starts rays: facing up, a few millimetres above it.
+                if (!(normal[1] > 0.999 && origin[1] >= 0 && origin[1] < 0.05)) continue;
+                floorStarts += 1;
+                const start = [origin[0], 0, origin[2]];
+                const base = lane * resultFloats;
+                const light = (records.results[base + RESULT_FLOAT.radiance] + records.results[base + RESULT_FLOAT.radiance + 1] + records.results[base + RESULT_FLOAT.radiance + 2]) / 3;
+                targets += Math.PI * light;
+                exact += polygonIrradiance(start, [0, 1, 0], WALL_CORNERS, WALL_GLOW_RADIANCE);
+                uniform += (WALL_GLOW_RADIANCE / 2) * polygonSolidAngle(start, WALL_CORNERS);
+            }
+        }
+        const checkPoint: Vector = [0.7, 0, -0.9];
+        const formulaOverQuadrature = polygonIrradiance(checkPoint, [0, 1, 0], WALL_CORNERS, WALL_GLOW_RADIANCE) / irradianceByQuadrature(checkPoint, [0, 1, 0], WALL_GLOW_RADIANCE);
+        if (!(Math.abs(formulaOverQuadrature - 1) < 1e-3)) failures.push(`${what}: the page's irradiance formula is ${formulaOverQuadrature} of brute force at one point (its own arithmetic is wrong)`);
+        if (floorStarts < 10_000) failures.push(`${what}: only ${floorStarts} training rays started on the floor in ${WALL_FRAMES} frames`);
+        if (floorStarts < rays) failures.push(`${what}: ${rays - floorStarts} training rays started off the floor, where nothing else reflects light`);
+        const targetOverExact = targets / exact;
+        if (!(Math.abs(targetOverExact - 1) <= LIMITS.wallTargets)) {
+            failures.push(`${what}: the training rays' targets are ${round(targetOverExact)} of the exact irradiance at their starts (within ${LIMITS.wallTargets} of 1 expected)`);
+        }
+        if (!(reads.answered > 0)) failures.push(`${what}: no screen ray that hit the floor read a cell in the last frame`);
+        return { arm: arm.name, rays, floorStarts, targetOverExact: round(targetOverExact), uniformOverExact: round(uniform / exact), formulaOverQuadrature: round(formulaOverQuadrature, 6), cellReads: reads };
+    } finally {
+        run.dispose();
+    }
+}
+
+// ---------------------------------------------------------------------------
 // The page
 // ---------------------------------------------------------------------------
 
@@ -684,6 +913,10 @@ try {
     // 3: the thin wall.
     const thinWall = { cascades: await runThinWall(device, failures, ARMS.cascades), gridHits: await runThinWall(device, failures, ARMS.gridHits) };
     const firstDark = thinWall.gridHits.dark[0];
+    // A share of no hits is 0 too: the check means something only where there were hits.
+    if (!(firstDark.hits.wallFace > 0) || !(firstDark.hits.beyond > 0)) {
+        failures.push(`thin wall: the first frame from the dark half had ${firstDark.hits.wallFace} hits on the wall's dark face and ${firstDark.hits.beyond} beyond the shared cubes (some of each needed)`);
+    }
     if (!(firstDark.hitsOverLit.wallFace <= LIMITS.darkFirstFrame) || !(firstDark.hitsOverLit.beyond <= LIMITS.darkFirstFrame)) {
         failures.push(`thin wall: the first frame from the dark half, the grid gave its hits ${JSON.stringify(firstDark.hitsOverLit)} of the lit half's light (none on the wall's face and beyond the shared cubes expected)`);
     }
@@ -695,6 +928,14 @@ try {
     }
     const cells = thinWall.gridHits.cells;
     if (!cells || !(cells.freed > 0) || !(cells.atEnd < cells.atSwitch)) failures.push(`thin wall: the lit half's cells were not freed in the dark half's ${THIN_WALL_DARK_FRAMES} frames (${JSON.stringify(cells)})`);
+
+    // 6: the training rays' directions, and (4) a full table where each cell has its own answer.
+    const glowingWall = { gridHits: await runGlowingWall(device, failures, ARMS.gridHits), fullTable: await runGlowingWall(device, failures, ARMS.fullTable) };
+    if (!(glowingWall.fullTable.cellReads.meanError <= glowingWall.gridHits.cellReads.meanError + LIMITS.fullTableOwnCells)) {
+        failures.push(
+            `full table: on the glowing panel the hits read irradiance ${glowingWall.fullTable.cellReads.meanError} off the exact one from 64 cells, ${glowingWall.gridHits.cellReads.meanError} from the default table (at most ${LIMITS.fullTableOwnCells} more)`,
+        );
+    }
 
     // 5: the buffers.
     const buffers = await bufferLists(device);
@@ -716,6 +957,7 @@ try {
         fullTable,
         thinWall,
         buffers: { cascades: buffers.cascades.length, hitGrid: buffers.hitGrid.length, added },
+        glowingWall,
     };
     console.log(JSON.stringify(data));
     await drainDevice(device);
