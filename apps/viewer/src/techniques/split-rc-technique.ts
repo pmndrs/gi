@@ -427,6 +427,7 @@ export class SplitRcViewerTechnique implements GiTechnique {
             held_rays: this.settings.heldRays,
             skip_repeated_requests: this.settings.skipRepeatedRequests ? 1 : 0,
             hit_samples: this.settings.hitSamples,
+            hit_grid_cell_m: this.settings.hitGridCellSize,
         };
     }
 
@@ -527,5 +528,7 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
         heldRays: settings.heldRays,
         skipRepeatedRequests: settings.skipRepeatedRequests,
         hitSamples: settings.hitSamples,
+        // Read only with the bounce from the hit grid.
+        hitGrid: { cellSize: settings.hitGridCellSize },
     };
 }

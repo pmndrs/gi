@@ -13,6 +13,7 @@
 import { DEFAULT_SPLIT_RC_SETTINGS, MAX_LEVEL_SPAN_CELLS, MAX_LEVELS } from '../../../../packages/radiance-cascades/src/settings.ts';
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history.ts';
 import type { SplitRcBounceSource } from '../../../../packages/radiance-cascades/src/solver.ts';
+import { DEFAULT_SPLIT_RC_HIT_GRID } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 
 /**
  * Where the viewer can take Split RC's second bounce from: the solver's
@@ -85,6 +86,12 @@ export interface SplitRcViewerSettings {
      * the screen only.
      */
     hitSamples: number;
+    /**
+     * With the bounce from the hit grid: the side of its cells near the camera,
+     * in metres (the solver's `hitGrid.cellSize`; they double with each level
+     * of detail). Set by a link alone (`splitgridcell=0.5`), for measuring.
+     */
+    hitGridCellSize: number;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -112,6 +119,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     skipRepeatedRequests: true,
     // The solver's own: the network and the hit grid learn from the screen alone unless a link asks.
     hitSamples: 0,
+    // The solver's own: the cascades' second-bounce probes' size.
+    hitGridCellSize: DEFAULT_SPLIT_RC_HIT_GRID.cellSize,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -133,6 +142,8 @@ export const SPLIT_RC_DECAY_CHOICES = [0.9, 0.94, 0.97, 0.985, 0.99] as const;
 export const SPLIT_RC_HELD_RAYS_CHOICES = [0, 1, 2, 4, 8] as const;
 /** The training rays from hits a frame a link can ask for (`splithits`), for the network and the hit grid: 4,096 is #152's experiment. */
 export const SPLIT_RC_HIT_SAMPLES_CHOICES = [0, 1024, 4096, 16384] as const;
+/** The hit grid's cell sizes near the camera a link can ask for (`splitgridcell`), in metres: powers of two about the default 0.25. */
+export const SPLIT_RC_HIT_GRID_CELL_CHOICES = [0.125, 0.25, 0.5, 1] as const;
 
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
@@ -149,7 +160,8 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.decay === b.decay &&
         a.heldRays === b.heldRays &&
         a.skipRepeatedRequests === b.skipRepeatedRequests &&
-        a.hitSamples === b.hitSamples
+        a.hitSamples === b.hitSamples &&
+        a.hitGridCellSize === b.hitGridCellSize
     );
 }
 
@@ -167,7 +179,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -199,6 +211,7 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     if (skip === '1') settings.skipRepeatedRequests = true;
     if (skip === '0') settings.skipRepeatedRequests = false;
     settings.hitSamples = pick('splithits', SPLIT_RC_HIT_SAMPLES_CHOICES) ?? settings.hitSamples;
+    settings.hitGridCellSize = pick('splitgridcell', SPLIT_RC_HIT_GRID_CELL_CHOICES) ?? settings.hitGridCellSize;
     return settings;
 }
 
@@ -218,6 +231,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.heldRays !== defaults.heldRays) params.set('splitheld', String(settings.heldRays));
     if (settings.skipRepeatedRequests !== defaults.skipRepeatedRequests) params.set('splitskip', settings.skipRepeatedRequests ? '1' : '0');
     if (settings.hitSamples !== defaults.hitSamples) params.set('splithits', String(settings.hitSamples));
+    if (settings.hitGridCellSize !== defaults.hitGridCellSize) params.set('splitgridcell', String(settings.hitGridCellSize));
 }
 
 /**

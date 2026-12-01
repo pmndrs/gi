@@ -12,6 +12,7 @@ import type { NavigationMode } from '../controls/camera-rig';
 import { TECHNIQUE_LABELS, type GiTechniqueId, type TechniqueId, type UpscaleQuality } from '../techniques/types';
 import type { DDGIPresetName } from '../../../../packages/ddgi/src/presets';
 import {
+    DEFAULT_SPLIT_RC_VIEWER_SETTINGS,
     formatMetres,
     framesAveraged,
     SPLIT_RC_BOUNCE_SOURCE_CHOICES,
@@ -303,6 +304,8 @@ export class Panel {
     private splitRcSkipRepeatedRequests = false;
     /** Split RC's `hitSamples`: set by a link alone (`splithits`), with no control, and kept when a control changes. */
     private splitRcHitSamples = 0;
+    /** Split RC's `hitGrid.cellSize`: set by a link alone (`splitgridcell`), with no control, and kept when a control changes. */
+    private splitRcHitGridCellSize = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridCellSize;
     private readonly vxgiBounces = h('select');
     private readonly status = h('div', { className: 'status' });
     /** The file picker behind "Load probes from a file" (hidden; the button opens it). */
@@ -694,6 +697,7 @@ export class Panel {
                 heldRays: Number(this.splitRcHeld.value),
                 skipRepeatedRequests: this.splitRcSkipRepeatedRequests,
                 hitSamples: this.splitRcHitSamples,
+                hitGridCellSize: this.splitRcHitGridCellSize,
             });
         };
         for (const control of [this.splitRcSpacing, this.splitRcProbes, this.splitRcReach, this.splitRcLevels, this.splitRcStride, this.splitRcBounce, this.splitRcSource, this.splitRcChanges, this.splitRcKept, this.splitRcDecay, this.splitRcHeld]) {
@@ -828,6 +832,7 @@ export class Panel {
         this.splitRcHeld.value = String(state.splitRc.heldRays);
         this.splitRcSkipRepeatedRequests = state.splitRc.skipRepeatedRequests;
         this.splitRcHitSamples = state.splitRc.hitSamples;
+        this.splitRcHitGridCellSize = state.splitRc.hitGridCellSize;
         // The rays kept mean something only while Split RC reacts to changes.
         this.splitRcKept.disabled = !state.splitRc.reactToChanges;
         this.wipeToggle.checked = state.wipe !== null;
