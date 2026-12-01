@@ -225,7 +225,9 @@ export class SplitRcRays {
      * probes that rebuild set up.
      *
      * Afterwards {@link buffers} holds a ray for every lane whose pixel has a
-     * probe, and a ray of no reach for the others.
+     * probe, and a ray of no reach for the others; with training rays, the
+     * tail behind them holds a ray from a hit of the frame before for every
+     * tail lane that found one (`wgsl/hit-samples.ts`).
      *
      * One screen size per submit: a new size replaces the buffers and the
      * grid constants at once, so passes encoded for the old size, or a bind
