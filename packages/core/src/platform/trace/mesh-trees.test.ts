@@ -8,7 +8,8 @@
  * GPUs (tools/gpu/pages/trace-oracle).
  */
 
-import { GpuTreeOutputs, type FirstTreeBuilder, type GpuMeshTreeRange, type GpuTreeBatchResult, type GpuTreeBuilds, type GpuTreeRequest } from '@pmndrs/bvh';
+import { SceneTrees, GpuTreeOutputs, type FirstTreeBuilder, type GpuMeshTreeRange, type GpuTreeBatchResult, type GpuTreeBuilds, type GpuTreeRequest } from '@pmndrs/bvh';
+import { createBvhWorkerPool } from '@pmndrs/bvh/worker';
 import { describe, expect, it } from 'vitest';
 import { PlatformKernelBuilder } from '../kernel-builder.ts';
 import { PlatformScene } from '../scene/platform-scene.ts';
@@ -553,5 +554,48 @@ describe("step E's trace levers on the platform's trees (pmndrs/gi#99)", () => {
         expect(masked.hits).toEqual(plain.hits);
         plain.rays.dispose();
         masked.rays.dispose();
+    });
+});
+
+/**
+ * Why step E's merged statics (#53) are not wired: what `@pmndrs/bvh` 0.1.2
+ * does with them, pinned here so a release that changes it fails this test
+ * and the lever can be looked at again (DECISIONS 2026-12-01).
+ */
+describe("step E: @pmndrs/bvh 0.1.2's merged static instances, and why gi can't use them yet", () => {
+    async function trees(options: { merge: boolean; instanceSource?: boolean }) {
+        const gpu = createGpu();
+        // gi's instance source, as ray-queries.ts gives it (only its presence matters here).
+        const instanceSource = options.instanceSource ? { wgsl: '', bindGroupLayouts: [], bindGroups: () => [], snapshot: () => ({ slots: new Uint32Array(0), meshSlots: new Uint32Array(0), objectToWorld: new Float32Array(0), flags: new Uint32Array(0), instanceIndices: new Uint32Array(0) }) } : undefined;
+        const created = SceneTrees.create(gpu.device, {
+            nodeFormat: 'f32',
+            refine: false,
+            gpuFirstTrees: false,
+            mergeStaticInstances: options.merge,
+            workers: createBvhWorkerPool({ size: 1, worker: 'never' }),
+            ...(instanceSource ? { instanceSource } : {}),
+        });
+        return { gpu, created };
+    }
+
+    it('refuses to merge with an instance source, which gi has used since step D', async () => {
+        const { created } = await trees({ merge: true, instanceSource: true });
+        await expect(created).rejects.toThrow(/instanceSource can't merge static instances/);
+    });
+
+    it('merges an instance marked static at the first update, and then refuses to move it: there is no way back', async () => {
+        const { gpu, created } = await trees({ merge: true });
+        const sceneTrees = await created;
+        const mesh = sceneTrees.addMesh(grid(0, 1, 2));
+        const still = sceneTrees.addInstance({ mesh, objectToWorld: IDENTITY, static: true });
+        const encoder = gpu.createEncoder();
+        sceneTrees.update(encoder);
+        gpu.submit(encoder);
+        expect(sceneTrees.instanceStatus(still).mergedInto).not.toBeNull();
+        // A "static" object the host later moves: the package throws rather than un-merging it.
+        expect(() => sceneTrees.setTransform(still, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1])).toThrow(/merged/);
+        expect(() => sceneTrees.setInstance(still, { visible: false })).toThrow(/merged/);
+        expect(() => sceneTrees.removeInstance(still)).toThrow(/merged/);
+        sceneTrees.dispose();
     });
 });
