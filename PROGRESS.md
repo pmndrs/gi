@@ -22,6 +22,26 @@ Rules:
 
 ---
 
+## 2026-12-02 · SRC.5d (#139) · Cycles as the accuracy page's reference, with the radiance cache beside Split RC and DDGI · implementer (Opus 5.5)
+Did, on branch `split-rc-139-cycles-reference` (not pushed): `render.py` also writes `<prefix>-albedo.exr` (Cycles' Diffuse Colour), `combine.ts` averages it. `viewer-split-rc-accuracy` runs the viewer's radiance cache (`rc`, its DDGI stacked) as a third technique, and where `bench/references/<scene>/<bookmark>/` holds a Cycles reference (found with `radiance-cache-accuracy/references.ts`; new `loadReferenceImage`), compares each technique's E and its own path tracer's, times Cycles' albedo over π, with Cycles' GI composite at the same samples (`cycles.ts`; `sampleAtGrid`, `weightByAlbedo`, `shotProblems` unit-tested). In such a scene point and spot lights are unranged first, as the other Cycles pages do. Env `_RC=0`, `_CYCLES=0`; page timeout 1 h to 2 h. Rendered nine Cycles references on the Mac (none existed): textured, 1280 × 720, CPU, two seed parts each (Cornell point 2 × 2048, panel 2 × 512, two-room lit and doorway 2 × 1024, dark room 2 × 2048, Sponza and Bistro 2 × 256), 4.5 to 22.5 minutes a part; times in `bench/references/render-log.csv` (gitignored, main checkout).
+Verified (Apple M5 Pro, metal-3, Chrome 158.0.8127.88 headless, GPU and CPU bench locks): typecheck, lint, `pnpm test` (159 files, 2,286); `viewer-split-rc-accuracy` passes on all nine views (three runs: Cornell point at 831d947d, six views and dark room + street at f92df12d; page code the same). Every reference's camera matched its bookmark and manifest; lights-only checks passed (Cornell, two-room).
+Numbers against Cycles (`albedo × E / π`, bias and 8 × 8-sample block error; rows `139/` in `bench/results/radiance-cache-accuracy.csv`):
+| View | Split RC | DDGI | radiance cache | our path tracer |
+| --- | --- | --- | --- | --- |
+| Cornell, point light | -4.2% (0.142) | +5.8% (0.079) | +3.5% (0.064) | +0.1% (0.026) |
+| Cornell, glowing panel | -11.2% (0.256) | +4.0% (0.110) | +0.3% (0.107) | +4.4% (0.094) |
+| two-room, lit room | -6.3% (0.065) | +6.2% (0.065) | +1.8% (0.024) | -0.5% (0.011) |
+| two-room, doorway | -5.4% (0.060) | +5.5% (0.058) | +2.4% (0.025) | -0.4% (0.012) |
+| two-room, dark room | -17.5% (0.175) | +10.0% (0.100) | +5.5% (0.062) | -1.6% (0.028) |
+| Sponza, colonnade | +1.1% (0.097) | +29.1% (0.308) | +1.3% (0.082) | +6.3% (0.069) |
+| Sponza, upper gallery | +9.0% (0.124) | +25.4% (0.323) | +5.9% (0.114) | +6.6% (0.071) |
+| Bistro, dining room | +9.6% (0.155) | +10.1% (0.160) | +6.8% (0.151) | +4.0% (0.085) |
+| Bistro, street | +5.4% (0.081) | +12.4% (0.260) | +4.3% (0.097) | +4.3% (0.049) |
+Cycles' own block noise is about half its two parts' difference: 0.2 to 0.8% on Cornell and two-room, 1.2 to 2% on Sponza and the street, 5% on the dining room. Against the path tracer in the same runs (E, unweighted, as before): Split RC -6.1 / -18.7 / -5.9 / -5.0 / -16.1 / -4.5 / +2.6 / +2.7 / -0.8%; the radiance cache +2.8 / -6.1 / +2.2 / +2.8 / +7.0 / -5.6 / -0.2 / -0.2 / -2.0%.
+What it says: the path tracer's tables hold in the closed lamp-lit rooms (within 2% of Cycles) and read 4 to 7% bright on Sponza, Bistro and the glowing panel, from cut-out and blended surfaces (curtains +12 to 21%, decals +34%, hedge +32%) and the panel's white walls (+5.7%). Cycles agrees Split RC is dark in the dark room (-17.5%, every material -12 to -23%) and facing the glowing panel, less so overall (-11.2%; red and green walls -22% and -19%, white -8%; in the same weighting the path tracer said -15%). On the hedge Split RC is +1.1% against the path tracer and +29% against Cycles: the "within 20% on foliage" finding was partly a fault it shares with the platform. DDGI's hedge +247%.
+Not verified: Windows, NVIDIA, Intel; each view once; the page with the Windows HD references (should work: same shape, bookmark cameras); `radiance-cache-accuracy` not run against the Mac's references; why the path tracer reads bright on the panel's white walls and on cut-outs. No threshold or decision changed.
+Next: whether the platform reads cut-outs and blended materials differently from Cycles (#139's "what to watch": a coarse mip for alpha, decals) is its own question; the lead's.
+
 ## 2026-12-01 · DDGI and trace timing pages, cooled and VALID on the RTX (#169, #15) · implementer (Fable 5.2)
 Did: no code. Eleven single-page runs on main (91f4fef3), each through the bench lock with a cool wait to 51 C and its own clock file. The queue took 6.5 minutes. `bench/results/trace.csv` has the three trace benches' rows (405, `note/timing_valid` 1).
 Verified (RTX 3060 Laptop, Chrome 157 headless; every run PASS and VALID: 46-50 C start, 0% throttled):
