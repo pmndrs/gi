@@ -476,6 +476,16 @@ describe('Split RC bounce source: the network (pmndrs/gi#152)', () => {
         expect(trainBuffers).toEqual([solver.probes.buffers.frame, buffers.rays, buffers.lanes]);
     });
 
+    it("compiles the training hooks with the solver's own settings, so the rays' lift is taken back off as it was put on", async () => {
+        const { technique } = await preparedTechnique({ bounceSource: 'network', hitSamples: 4096, spacing: 0.125, levelDistance: 8, levels: 6 }, { current: null });
+        const train = calls.options!.trainHooks;
+        expect(train).toContain('splitRcHitSampleSurface(ray.origin, normal)');
+        // The same settings lines as the solver's own shaders begin with.
+        const settingsLines = technique.solver!.probes.shaderHead.split('\n').filter((line) => /^const SPLIT_RC_(SPACING|LEVEL_DISTANCE|LEVELS) =/.test(line));
+        expect(settingsLines).toEqual(['const SPLIT_RC_SPACING = 0.125;', 'const SPLIT_RC_LEVEL_DISTANCE = 8.0;', 'const SPLIT_RC_LEVELS = 6;']);
+        for (const line of settingsLines) expect(train).toContain(line);
+    });
+
     it('makes the same buffers with the training rays as without: only the rays\' and lanes\' grow', async () => {
         const run = async (hitSamples: number) => {
             const prepared = await preparedTechnique({ bounceSource: 'network', hitSamples }, { current: null });

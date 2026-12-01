@@ -142,6 +142,16 @@ const RAY_START_LIFT = 0.05;
  */
 const HIT_CHECKS = { seenFacesSlack: 0.02, boxLightTolerance: 0.03 } as const;
 
+/**
+ * The training rays' targets (π × each ray's light) over π × the exact settled light those rays should
+ * bring, summed, at the run's last frame: within this of 1, in the box and in the furnace. A target
+ * holds the network's bounce at the ray's hit, so it is exact only once the network is. Chosen from
+ * the runs of 2026-12-01 on the M5 Pro (box 0.997, furnace 0.988 before the training samples were
+ * moved to the surface; box 0.986 to 0.996 and furnace 0.985 to 0.987 over four runs after); a new
+ * limit, for the lead to keep or change.
+ */
+const TAIL_TARGET_TOLERANCE = 0.03;
+
 // ---------------------------------------------------------------------------
 // The scenes (rc-split-bounce-world-cache's)
 // ---------------------------------------------------------------------------
@@ -665,6 +675,12 @@ try {
     const box = await runArms(BOX);
     const furnace = await runArms(FURNACE);
     const hitChecks = judgeHits(failures, box.network, box.networkHits);
+    for (const [scene, run] of [['glowing box', box.networkHits], ['sunlit furnace', furnace.networkHits]] as const) {
+        const targetOverExact = run.tail?.targetOverExact ?? Number.NaN;
+        if (!(Math.abs(targetOverExact - 1) <= TAIL_TARGET_TOLERANCE)) {
+            failures.push(`${scene}: the training rays' targets are ${targetOverExact} of the exact light they should bring (within ${TAIL_TARGET_TOLERANCE} of 1 expected)`);
+        }
+    }
     const data = {
         side: SIDE,
         frames: FRAMES,
