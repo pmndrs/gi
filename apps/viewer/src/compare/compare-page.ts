@@ -24,6 +24,7 @@
  */
 
 import { h } from '../ui/dom';
+import { setHelp } from '../ui/side-help';
 import { pairRecordings, type ListedRecording, type RecordingPair } from './pairs';
 import { curveValues, duration, frameAt, gridNote, imageAt, makeRecording, type CurveScale, type Recording, type RecordingInfo } from './recording';
 
@@ -57,9 +58,7 @@ interface LoadedSide {
 }
 
 function withHelp<T extends HTMLElement>(element: T, text: string): T {
-    element.dataset.help = text;
-    element.title = text;
-    return element;
+    return setHelp(element, text);
 }
 
 async function fetchJson<T>(url: string): Promise<T> {

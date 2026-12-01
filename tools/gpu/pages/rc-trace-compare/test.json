@@ -1,5 +1,0 @@
-{
-    "description": "The gallery's rays, traced on the same GPU through the rebuilt Split RC transport's tracer (quantized and f32 nodes, over the default builder's tree and an H-PLOC tree) and through the Three.js port's three-mesh-bvh walk built as the port builds it: closest hits and shadow rays, back to back. Measures; asserts only that the tracers agree.",
-    "manual": true,
-    "timeoutMs": 600000
-}

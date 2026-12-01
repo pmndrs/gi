@@ -99,6 +99,16 @@ export interface GIPlatform {
      * each frame.
      */
     setFallback(technique: GITechnique, fallback: GITechnique | undefined): void;
+    /**
+     * Stack techniques another way (pmndrs/gi#151): `technique` reads the
+     * indirect light leaving its rays' hits from `source`'s surface light
+     * lookup (`GITechnique.surfaceLight`), through
+     * `TechniqueContext.surfaceLight`. `source` is prepared and encoded
+     * before `technique`, as a fallback is. `undefined` unstacks them. A
+     * technique has at most one fallback and one surface light source, which
+     * may be the same technique or two different ones.
+     */
+    setSurfaceLightSource(technique: GITechnique, source: GITechnique | undefined): void;
 
     /**
      * Compile kernels and allocate resources, asynchronously. Call after

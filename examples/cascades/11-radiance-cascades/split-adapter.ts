@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { diffuseColor, mrt, normalWorld, output, screenUV, select, texture, uniform, vec4, velocity } from 'three/tsl';
-import { SHADED_FORMAT, SplitRadianceCascades, SplitRcPositions, type SplitRcOptions, type SplitRcProbeStats } from '@pmndrs/gi/radiance-cascades';
-import { GpuTimer } from '../../../packages/core/src/platform/timing/gpu-timer.ts';
-import { createIntervalScene, type IntervalSceneOptions } from './interval-scene.ts';
+import { createGI, GpuTimer, type GIPlatform, type TechniqueContext } from '@pmndrs/gi/core';
+import { SplitRcTechnique, type SplitRcProbeStats, type SplitRcTechniqueSettings } from '@pmndrs/gi/radiance-cascades';
+import { ThreeGI, wrapGpuTexture } from '@pmndrs/gi/three';
+import { GIPlatformImpl } from '../../../packages/core/src/platform/gi-platform.ts';
 
 /** What the adapter needs of three's WebGPU backend: the device, and the GPU texture behind a three texture. */
 export interface RawBackend {
@@ -10,29 +11,103 @@ export interface RawBackend {
     get(texture: THREE.Texture): { texture: GPUTexture };
 }
 
+/** How the platform builds the scene's ray tracing trees: its own choice, or tinybvh's for a measurement. */
+export interface SplitTreeOptions {
+    /**
+     * Measuring only: `'tinybvh'` builds every mesh's tree with tinybvh, the
+     * platform's fallback, in place of the GPU's H-PLOC (the platform's
+     * `meshTrees` option for tools, which `createGI` does not offer).
+     */
+    meshTrees?: 'tinybvh';
+}
+
 /**
- * Runs Split RC (`SplitRadianceCascades`) on the gallery's Three.js scene:
- * renders the G-buffer, rebuilds world positions, runs the solver with the
- * scene's ray tracer, and offers the result as nodes to composite.
+ * The layer the GI light that `ThreeGI` adds is kept on. The gallery
+ * composites GI itself, as the Three.js port does (its own `diffuseColor`
+ * weight, so the two arms compare like for like), so the light must not
+ * light the G-buffer's materials as well: three lights a render only with
+ * the lights on its camera's layers, and the gallery's cameras see layer 0.
+ */
+const GI_LIGHT_LAYER = 31;
+
+/**
+ * Materials checked for edits each frame. The gallery's lamps go on and off
+ * by their materials' emission, and every material should be read every
+ * frame, as the gallery's scenes have a handful (the scene sync's default
+ * reads 8 a frame, round robin).
+ */
+const MATERIAL_CHECKS_PER_FRAME = 64;
+
+/** How long the adapter waits for the scene's first trees before giving up. */
+const TREE_WAIT_MS = 60_000;
+
+/**
+ * The technique with the gallery's own GPU timer in its context. Used only
+ * when the gallery times its passes: the platform's own timer (`gpuTiming`)
+ * reports only the newest timed frame (`stats.passes`), and the measuring
+ * pages need every frame's passes with none missing, which the gallery's
+ * timer gives (it waits for a free slot and reads every frame back). The
+ * passes keep the names the technique gives them, `split-rc/<pass>`.
+ */
+class TimedSplitRcTechnique extends SplitRcTechnique {
+    constructor(
+        settings: Partial<SplitRcTechniqueSettings>,
+        private readonly passTimer: GpuTimer,
+    ) {
+        super(settings);
+    }
+
+    override attach(context: TechniqueContext): void {
+        super.attach({ ...context, timer: this.passTimer });
+    }
+}
+
+/**
+ * Runs Split RC on the gallery's Three.js scene as a technique on the GI
+ * platform (`SplitRcTechnique`), with the three.js adapter's `ThreeGI`
+ * copying the scene in: renders the G-buffer, hands the platform its depth
+ * and normals (`encodeScreen`), where the technique rebuilds world positions
+ * and runs the solver with the platform's tracer, and offers the result as
+ * nodes to composite.
+ *
+ * The technique's settings are the gallery's (`options`), with the response
+ * to scene changes off: the gallery is compared with the Three.js port,
+ * which has none, so both arms keep their history the same way when a lamp
+ * switches.
  *
  * @param timePasses Whether every compute pass of the frame is timed on the
  * GPU, for `takePassTimings`. Needs the device's `timestamp-query` feature.
- * @param trees How the scene's ray tracing trees are built (`IntervalSceneOptions`).
+ * @param trees How the scene's ray tracing trees are built (`SplitTreeOptions`).
  */
 export async function createSplitAdapter(
-    renderer: THREE.WebGPURenderer, scene: THREE.Scene, movingMeshes: THREE.Mesh[], options: SplitRcOptions, timePasses = false,
-    trees: Pick<IntervalSceneOptions, 'meshTrees' | 'separateObjects'> = {},
+    renderer: THREE.WebGPURenderer, scene: THREE.Scene, movingMeshes: THREE.Mesh[], options: Partial<SplitRcTechniqueSettings>, timePasses = false,
+    trees: SplitTreeOptions = {},
 ) {
     const backend = renderer.backend as unknown as RawBackend;
     const { device } = backend;
-    const solver = await SplitRadianceCascades.create(device, options);
     const passTimer = timePasses && device.features.has('timestamp-query') ? new GpuTimer(device) : null;
     await passTimer?.ready;
-    const geometry = await createIntervalScene(device, scene, { movingMeshes, ...trees });
-    // World positions rebuilt from the raster depth buffer: the solver's own pass, which the GI
-    // platform's technique uses too (32-bit floats; see positions.ts).
-    const positions = await SplitRcPositions.create(device);
-    const eye = new THREE.Vector3();
+    const gi: GIPlatform = trees.meshTrees === 'tinybvh' ? new GIPlatformImpl(device, { meshTrees: { gpuFirst: false } }) : createGI(device);
+    const settings: Partial<SplitRcTechniqueSettings> = { ...options, changeKeptRays: null };
+    const technique = gi.addTechnique(passTimer ? new TimedSplitRcTechnique(settings, passTimer) : new SplitRcTechnique(settings));
+    gi.setOutput(technique);
+    const preparing = gi.prepare();
+    const threeGI = new ThreeGI(gi, scene, { preparing, editChecksPerFrame: MATERIAL_CHECKS_PER_FRAME });
+    threeGI.light.layers.set(GI_LIGHT_LAYER);
+    await preparing;
+    await waitForTrees(gi, threeGI);
+
+    // The moving meshes are marked when they move, so their transform reaches the platform in the
+    // same frame rather than when the scene sync's walk next comes round to them.
+    const moving = movingMeshes.map((mesh) => ({ mesh, last: mesh.matrixWorld.clone() }));
+    function markMoved() {
+        for (const entry of moving) {
+            entry.mesh.updateWorldMatrix(true, false);
+            if (entry.last.equals(entry.mesh.matrixWorld)) continue;
+            entry.last.copy(entry.mesh.matrixWorld);
+            threeGI.markChanged(entry.mesh);
+        }
+    }
 
     // The G-buffer: lit colour, world normal, albedo and motion.
     const target = new THREE.RenderTarget(1, 1, { count: 4, type: THREE.HalfFloatType });
@@ -45,38 +120,58 @@ export async function createSplitAdapter(
     const motion = texture(target.textures[3]);
     const depthNode = texture(depth);
 
-    // The solver writes irradiance; a surface sends on albedo / pi of it. The texture is three's
-    // half-float storage texture, which is the format the solver writes.
-    if (SHADED_FORMAT !== 'rgba16float') throw new Error(`The gallery's irradiance texture is rgba16float, the solver writes ${SHADED_FORMAT}`);
-    const irradiance = new THREE.StorageTexture();
-    irradiance.type = THREE.HalfFloatType;
-    irradiance.generateMipmaps = false;
+    // The technique writes irradiance; a surface sends on albedo / pi of it. Its texture is the
+    // technique's own (a 1 x 1 texture until the first screen, then the screen's size, replaced when
+    // the size changes), read through a wrapper that is replaced with it.
+    const irradiance = texture(wrapIrradiance(technique.irradiance), screenUV);
     const mode = uniform(0);
     const intensity = uniform(1);
     const albedo = texture(target.textures[2], screenUV);
     const beauty = texture(target.texture, screenUV);
-    const diffuse = texture(irradiance, screenUV).rgb.mul(albedo.rgb, intensity, 1 / Math.PI);
+    const diffuse = irradiance.rgb.mul(albedo.rgb, intensity, 1 / Math.PI);
     const composite: THREE.Node = vec4(select(mode.equal(1), diffuse, beauty.rgb.add(diffuse)), 1);
+
+    /** Points the composite at the technique's irradiance texture, if the technique has replaced it. */
+    function followIrradiance() {
+        const current = technique.irradiance;
+        const wrapped = irradiance.value as unknown as { sourceTexture?: GPUTexture };
+        if (current && wrapped.sourceTexture !== current) irradiance.value = wrapIrradiance(current);
+    }
 
     const size = new THREE.Vector2();
     let prepared = false;
-    let worldNormal: GPUTextureView;
-    let shadedView: GPUTextureView;
     return {
         velocity: false,
         renderSize: null as { x: number; y: number } | null,
         mode,
         intensity,
-        /** How many ray tracing trees each builder made (`createIntervalScene`). */
-        treesBuiltBy: geometry.treesBuiltBy,
-        get memory() {
-            return solver.memory.total;
+        /** How many of the scene's ray tracing trees each builder made, from the platform's counters. */
+        get treesBuiltBy(): Record<string, number> {
+            const counters = gi.stats.counters['platform mesh trees'] ?? {};
+            const built: Record<string, number> = {};
+            if (counters['meshes on GPU trees']) built['gpu-hploc'] = counters['meshes on GPU trees'];
+            if (counters['meshes on tinybvh trees']) built.tinybvh = counters['meshes on tinybvh trees'];
+            return built;
         },
-        get hitScratchBytes() {
-            return geometry.transport.scratchBytes;
+        /** Which of the technique's two paths traces the rays: one fused kernel, or the separate passes. */
+        get tracePath() {
+            return technique.tracePath;
+        },
+        /** The solver's GPU memory: its probes, rays, history, merged light and irradiance maps. */
+        get memory() {
+            return technique.solver?.memory.total ?? 0;
+        },
+        /**
+         * Bytes a tracer holds for the rays' hits. None on the platform: its tracer keeps nothing per
+         * ray, and the rays with their results are the solver's ({@link rayBytes}).
+         */
+        hitScratchBytes: 0,
+        /** The solver's bytes for the rays of the current screen: the lanes' records, their rays and their counts. */
+        get rayBytes() {
+            return technique.solver?.memory.rays ?? 0;
         },
         /** How full each cascade's probe pool was in the last frame. */
-        readStats: (): Promise<SplitRcProbeStats> => solver.readStats(),
+        readStats: (): Promise<SplitRcProbeStats> => technique.readStats(),
         /** Whether the frames' passes are timed. */
         timesPasses: passTimer?.enabled ?? false,
         /** Resolves when the next frame can be timed: the timer reads a few frames back at a time. */
@@ -103,11 +198,9 @@ export async function createSplitAdapter(
         getTextureNode: (name: 'depth' | 'velocity') => (name === 'depth' ? depthNode : motion),
         update(r: THREE.WebGPURenderer, input: THREE.Scene, camera: THREE.PerspectiveCamera) {
             const { x: width, y: height } = this.renderSize ?? r.getDrawingBufferSize(size);
-            const resized = !prepared || target.width !== width || target.height !== height;
-            if (resized) {
+            if (!prepared || target.width !== width || target.height !== height) {
                 target.setSize(width, height);
-                irradiance.setSize(width, height, 1);
-                r.initTexture(irradiance);
+                prepared = true;
             }
             const previousTarget = r.getRenderTarget();
             const previousMRT = r.getMRT();
@@ -119,36 +212,59 @@ export async function createSplitAdapter(
                 r.setMRT(previousMRT);
                 r.setRenderTarget(previousTarget);
             }
-            if (resized) {
-                worldNormal = backend.get(target.textures[1]).texture.createView();
-                shadedView = backend.get(irradiance).texture.createView({ baseMipLevel: 0, mipLevelCount: 1 });
-                prepared = true;
-            }
-            camera.getWorldPosition(eye);
-            const encoder = device.createCommandEncoder({ label: 'Split RC gallery frame' });
+            // The GI frame: the scene sync and the platform's encode (submitted by ThreeGI). three's
+            // projection carries the view offset a temporal upscaler jitters with, so the platform
+            // rebuilds positions with the projection the depth was drawn with, and no jitter is added.
+            markMoved();
+            threeGI.update(camera);
+            // The screen stage, where Split RC runs its whole frame. three replaces its targets'
+            // textures when they are resized, so they are fetched every frame.
+            const encoder = device.createCommandEncoder({ label: 'Split RC gallery screen stage' });
             passTimer?.beginFrame();
-            // three's projection carries the view offset a temporal upscaler jitters with, so no jitter is added.
-            const worldPosition = positions.encode(encoder, {
-                depth: backend.get(depth).texture,
-                camera: { position: [eye.x, eye.y, eye.z], view: camera.matrixWorldInverse.elements, projection: camera.projectionMatrix.elements },
+            gi.encodeScreen(encoder, {
                 width,
                 height,
-                timestampWrites: passTimer?.computePass('gallery/world-position'),
+                depth: backend.get(depth).texture,
+                normal: backend.get(target.textures[1]).texture,
+                normalEncoding: 'snorm-float',
             });
-            geometry.sync();
-            const screen = { worldPosition, worldNormal, width, height };
-            solver.encode(encoder, { screen, camera: [eye.x, eye.y, eye.z], transport: geometry.transport, shaded: shadedView, timer: passTimer ?? undefined });
             passTimer?.resolve(encoder);
             device.queue.submit([encoder.finish()]);
             passTimer?.readback();
+            followIrradiance();
         },
         dispose() {
-            solver.dispose();
+            threeGI.dispose();
+            gi.dispose();
             passTimer?.dispose();
-            geometry.dispose();
-            positions.dispose();
-            irradiance.dispose();
             target.dispose();
         },
     };
+}
+
+/** The technique's irradiance texture for three: filterable half floats, read a texel a pixel. */
+function wrapIrradiance(gpuTexture: GPUTexture | null): THREE.Texture {
+    if (!gpuTexture) throw new Error('Split RC has no irradiance texture before prepare');
+    return wrapGpuTexture(gpuTexture, { dimension: '2d', sampleType: 'float' });
+}
+
+/**
+ * Frames of the platform alone until every mesh of the scene has its first
+ * ray tracing tree. The technique traces nothing before (a ray would miss a
+ * mesh without a tree), so without this wait the gallery's first frames
+ * would have no light. The trees are built on the GPU or in a worker, so
+ * each round gives the browser a turn.
+ */
+async function waitForTrees(gi: GIPlatform, threeGI: ThreeGI): Promise<void> {
+    // Only the scene sync and the platform's frame run here, and neither needs a real view.
+    const camera = new THREE.PerspectiveCamera();
+    const deadline = performance.now() + TREE_WAIT_MS;
+    for (;;) {
+        threeGI.update(camera);
+        await gi.device.queue.onSubmittedWorkDone();
+        const trees = gi.stats.counters['platform mesh trees'] ?? {};
+        if (trees['meshes waiting for a first tree'] === 0 && (trees['meshes on GPU trees'] ?? 0) + (trees['meshes on tinybvh trees'] ?? 0) > 0) return;
+        if (performance.now() > deadline) throw new Error(`Split RC: the scene's ray tracing trees were not built within ${TREE_WAIT_MS / 1000} s`);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    }
 }

@@ -12,8 +12,13 @@ import type { NavigationMode } from '../controls/camera-rig';
 import { TECHNIQUE_LABELS, type GiTechniqueId, type TechniqueId, type UpscaleQuality } from '../techniques/types';
 import type { DDGIPresetName } from '../../../../packages/ddgi/src/presets';
 import {
+    DEFAULT_SPLIT_RC_VIEWER_SETTINGS,
     formatMetres,
+    framesAveraged,
+    SPLIT_RC_BOUNCE_SOURCE_CHOICES,
     SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES,
+    SPLIT_RC_DECAY_CHOICES,
+    SPLIT_RC_HELD_RAYS_CHOICES,
     SPLIT_RC_LEVEL_CHOICES,
     SPLIT_RC_LEVEL_DISTANCE_CHOICES,
     SPLIT_RC_PROBE_CHOICES,
@@ -23,6 +28,7 @@ import {
 } from '../techniques/split-rc-settings';
 import { h } from './dom';
 import { DEFAULT_HELP, HELP, type HelpKey } from './help-text';
+import { installSideHelp, setHelp } from './side-help';
 import {
     ATLAS_EV_STEP,
     CHANGE_FULL_SCALE_PERCENTS,
@@ -200,14 +206,32 @@ function rayStrideLabel(stride: number): string {
     return stride === 1 ? '1 (one ray a pixel, the paper)' : `${stride * stride} (one ray per ${stride} × ${stride} pixels)`;
 }
 
+/** Where Split RC's second bounce comes from, in the panel's words. */
+const BOUNCE_SOURCE_LABELS: Record<SplitRcViewerSettings['bounceSource'], string> = {
+    cascades: "Split RC's own probes",
+    'world-cache': "the radiance cache's hash grid (experiment)",
+    'world-cache-feedback': "the hash grid with cache feedback, every bounce (experiment)",
+    network: 'a small neural network (experiment)',
+    'hit-grid': "Split RC's own hash grid (experiment)",
+};
+
+/** Split RC's history decay, as the frames it roughly averages over: a count reads more plainly than the factor. */
+function decayLabel(decay: number): string {
+    return `about ${framesAveraged(decay)} frames (${decay})`;
+}
+
+/** Split RC's held rays: a direction with this many rays or fewer is not faded. */
+function heldRaysLabel(heldRays: number): string {
+    if (heldRays === 0) return 'off (every direction fades)';
+    return heldRays === 1 ? 'with 1 ray or fewer' : `with ${heldRays} rays or fewer`;
+}
+
 /** The budget slider's step, in milliseconds. */
 const BUDGET_STEP_MS = 0.25;
 
 
 export function withHelp<T extends HTMLElement>(element: T, key: HelpKey): T {
-    element.dataset.help = HELP[key];
-    element.title = HELP[key];
-    return element;
+    return setHelp(element, HELP[key]);
 }
 
 function formatEv(ev: number): string {
@@ -270,8 +294,19 @@ export class Panel {
     private readonly splitRcLevels = h('select');
     private readonly splitRcStride = h('select');
     private readonly splitRcBounce = h('input', { type: 'checkbox' });
+    private readonly splitRcSource = h('select');
     private readonly splitRcChanges = h('input', { type: 'checkbox' });
     private readonly splitRcKept = h('select');
+    private readonly splitRcDecay = h('select');
+    private readonly splitRcHeld = h('select');
+    /** Split RC's `skipRepeatedRequests`: set by a link alone, with no control, and kept when a control changes. */
+    private splitRcSkipRepeatedRequests = false;
+    /** Split RC's `hitSamples`: set by a link alone (`splithits`), with no control, and kept when a control changes. */
+    private splitRcHitSamples = 0;
+    /** Split RC's `hitGrid.cellSize`: set by a link alone (`splitgridcell`), with no control, and kept when a control changes. */
+    private splitRcHitGridCellSize = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridCellSize;
+    /** Split RC's `hitGrid.maxSamples`: set by a link alone (`splitgridcap`), with no control, and kept when a control changes. */
+    private splitRcHitGridMaxSamples = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridMaxSamples;
     private readonly vxgiBounces = h('select');
     private readonly status = h('div', { className: 'status' });
     /** The file picker behind "Load probes from a file" (hidden; the button opens it). */
@@ -285,7 +320,10 @@ export class Panel {
     private readonly upscaleToggle = h('input', { type: 'checkbox' });
     private readonly upscaleQuality = h('select');
     private readonly statsToggle = h('input', { type: 'checkbox' });
-    private readonly helpBox = h('div', { className: 'help-box', text: DEFAULT_HELP });
+    /** Floats beside the panel, level with the control it explains (see `side-help.ts`). */
+    private readonly helpBox = h('div', { className: 'help-box', role: 'tooltip' });
+    /** Stays at the panel's foot and says the help exists. */
+    private readonly helpHint = h('div', { className: 'help-hint', text: DEFAULT_HELP });
 
     private sceneExposureEv = 0;
 
@@ -321,7 +359,10 @@ export class Panel {
         for (const reach of SPLIT_RC_LEVEL_DISTANCE_CHOICES) this.splitRcReach.append(h('option', { value: reach, text: formatMetres(reach) }));
         for (const levels of SPLIT_RC_LEVEL_CHOICES) this.splitRcLevels.append(h('option', { value: levels, text: `${levels}` }));
         for (const stride of SPLIT_RC_RAY_STRIDE_CHOICES) this.splitRcStride.append(h('option', { value: stride, text: rayStrideLabel(stride) }));
+        for (const source of SPLIT_RC_BOUNCE_SOURCE_CHOICES) this.splitRcSource.append(h('option', { value: source, text: BOUNCE_SOURCE_LABELS[source] }));
         for (const kept of SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES) this.splitRcKept.append(h('option', { value: kept, text: kept === 0 ? 'none (forget)' : `${kept}` }));
+        for (const decay of SPLIT_RC_DECAY_CHOICES) this.splitRcDecay.append(h('option', { value: decay, text: decayLabel(decay) }));
+        for (const held of SPLIT_RC_HELD_RAYS_CHOICES) this.splitRcHeld.append(h('option', { value: held, text: heldRaysLabel(held) }));
         for (const [name, label] of Object.entries(PRESET_LABELS)) this.preset.append(h('option', { value: name, text: label }));
         for (const [choice, label] of Object.entries(PROBE_COLOR_LABELS)) this.probeColor.append(h('option', { value: choice, text: label }));
         for (const [choice, label] of Object.entries(ATLAS_LABELS)) this.atlas.append(h('option', { value: choice, text: label }));
@@ -339,7 +380,7 @@ export class Panel {
             this.compareSection(),
             this.upscalerSection(),
             this.displaySection(),
-            this.helpBox,
+            this.helpHint,
         );
         this.wireEvents();
         this.installHelp();
@@ -480,7 +521,10 @@ export class Panel {
         withHelp(this.splitRcReach, 'splitRcReach');
         withHelp(this.splitRcLevels, 'splitRcLevels');
         withHelp(this.splitRcStride, 'splitRcStride');
+        withHelp(this.splitRcSource, 'splitRcSource');
         withHelp(this.splitRcKept, 'splitRcKept');
+        withHelp(this.splitRcDecay, 'splitRcDecay');
+        withHelp(this.splitRcHeld, 'splitRcHeld');
         this.splitRcSettings.append(
             withHelp(h('p', { className: 'muted small', text: 'Each change starts Split RC over.' }), 'splitRcRestart'),
             withHelp(h('div', { className: 'label', text: 'Probe spacing near the camera' }), 'splitRcSpacing'),
@@ -494,6 +538,12 @@ export class Panel {
             withHelp(h('div', { className: 'label', text: 'Pixels per ray' }), 'splitRcStride'),
             this.splitRcStride,
             withHelp(h('label', { className: 'inline' }, this.splitRcBounce, ' Second bounce'), 'splitRcBounce'),
+            withHelp(h('div', { className: 'label', text: 'Bounce from' }), 'splitRcSource'),
+            this.splitRcSource,
+            withHelp(h('div', { className: 'label', text: 'How long light is remembered' }), 'splitRcDecay'),
+            this.splitRcDecay,
+            withHelp(h('div', { className: 'label', text: 'Keep rarely seen directions' }), 'splitRcHeld'),
+            this.splitRcHeld,
             withHelp(h('label', { className: 'inline' }, this.splitRcChanges, ' React to scene changes'), 'splitRcChanges'),
             withHelp(h('div', { className: 'label', text: 'Rays of history kept after a change' }), 'splitRcKept'),
             this.splitRcKept,
@@ -635,6 +685,8 @@ export class Panel {
         });
         const splitRcChanged = () => {
             this.splitRcKept.disabled = !this.splitRcChanges.checked;
+            // Where the second bounce comes from means nothing without it.
+            this.splitRcSource.disabled = !this.splitRcBounce.checked;
             handlers.onSplitRcSettings({
                 spacing: Number(this.splitRcSpacing.value),
                 maxProbes: Number(this.splitRcProbes.value),
@@ -642,11 +694,18 @@ export class Panel {
                 levels: Number(this.splitRcLevels.value),
                 rayStride: Number(this.splitRcStride.value),
                 secondBounce: this.splitRcBounce.checked,
+                bounceSource: this.splitRcSource.value as SplitRcViewerSettings['bounceSource'],
                 reactToChanges: this.splitRcChanges.checked,
                 changeKeptRays: Number(this.splitRcKept.value),
+                decay: Number(this.splitRcDecay.value),
+                heldRays: Number(this.splitRcHeld.value),
+                skipRepeatedRequests: this.splitRcSkipRepeatedRequests,
+                hitSamples: this.splitRcHitSamples,
+                hitGridCellSize: this.splitRcHitGridCellSize,
+                hitGridMaxSamples: this.splitRcHitGridMaxSamples,
             });
         };
-        for (const control of [this.splitRcSpacing, this.splitRcProbes, this.splitRcReach, this.splitRcLevels, this.splitRcStride, this.splitRcBounce, this.splitRcChanges, this.splitRcKept]) {
+        for (const control of [this.splitRcSpacing, this.splitRcProbes, this.splitRcReach, this.splitRcLevels, this.splitRcStride, this.splitRcBounce, this.splitRcSource, this.splitRcChanges, this.splitRcKept, this.splitRcDecay, this.splitRcHeld]) {
             control.addEventListener('change', splitRcChanged);
         }
         const wipeChanged = () =>
@@ -662,19 +721,15 @@ export class Panel {
     }
 
     private installHelp(): void {
-        this.element.addEventListener('mouseover', (event) => {
-            const target = (event.target as HTMLElement).closest<HTMLElement>('[data-help]');
-            this.helpBox.textContent = target?.dataset.help ?? DEFAULT_HELP;
-        });
-        this.element.addEventListener('mouseleave', () => {
-            this.helpBox.textContent = DEFAULT_HELP;
-        });
+        installSideHelp(this.element, this.helpBox);
     }
 
     // -- updating from the app ---------------------------------------------
 
     setHidden(hidden: boolean): void {
         this.element.classList.toggle('hidden', hidden);
+        // The help box lives outside the panel, so it would stay behind a hidden one.
+        if (hidden) this.helpBox.hidden = true;
     }
 
     get hidden(): boolean {
@@ -770,8 +825,16 @@ export class Panel {
         this.splitRcLevels.value = String(state.splitRc.levels);
         this.splitRcStride.value = String(state.splitRc.rayStride);
         this.splitRcBounce.checked = state.splitRc.secondBounce;
+        this.splitRcSource.value = state.splitRc.bounceSource;
+        this.splitRcSource.disabled = !state.splitRc.secondBounce;
         this.splitRcChanges.checked = state.splitRc.reactToChanges;
         this.splitRcKept.value = String(state.splitRc.changeKeptRays);
+        this.splitRcDecay.value = String(state.splitRc.decay);
+        this.splitRcHeld.value = String(state.splitRc.heldRays);
+        this.splitRcSkipRepeatedRequests = state.splitRc.skipRepeatedRequests;
+        this.splitRcHitSamples = state.splitRc.hitSamples;
+        this.splitRcHitGridCellSize = state.splitRc.hitGridCellSize;
+        this.splitRcHitGridMaxSamples = state.splitRc.hitGridMaxSamples;
         // The rays kept mean something only while Split RC reacts to changes.
         this.splitRcKept.disabled = !state.splitRc.reactToChanges;
         this.wipeToggle.checked = state.wipe !== null;

@@ -183,6 +183,7 @@ export interface SplitRcStorageRange {
  * | `probes`     | `slots` × `PROBE_WORDS`        | the probe records of all cascades, fields at `PROBE_WORD` |
  * | `freeList`   | `slots`                        | per cascade, the slots that held no probe last frame |
  * | `counters`   | 2 × `countersPerFrame(layout)` | two frames of `COUNTER`s, swapping like the tables |
+ * | `surfaceLightCounts` | `SURFACE_LIGHT_COUNT_WORDS`, or none | this frame's `SURFACE_LIGHT_COUNT`s; only in a store made for the bounce source `'world-cache'` |
  *
  * Every word is an atomic because the keys, the counters and some record
  * fields are added to by many threads at once. The rest are read and
@@ -195,12 +196,32 @@ export interface SplitRcProbeStorageLayout {
     probes: SplitRcStorageRange;
     freeList: SplitRcStorageRange;
     counters: SplitRcStorageRange;
+    /** Null in a store made without them, so the default storage is word for word what it was. */
+    surfaceLightCounts: SplitRcStorageRange | null;
     /** Words of the whole storage. */
     words: number;
 }
 
+/**
+ * What the world cache's pass counts (`addSurfaceLight` in `wgsl/bounce.ts`),
+ * in words from the start of the storage's `surfaceLightCounts`: the rays'
+ * hits the source knew (weight above 0) and those it did not (weight 0). A
+ * ray that left the scene is neither. Only this frame's are kept: the pass
+ * zeroes them before it counts, and nothing in the solver reads them.
+ */
+export const SURFACE_LIGHT_COUNT = { answered: 0, missed: 1 } as const;
+
+/** Words the surface light's counts take. */
+export const SURFACE_LIGHT_COUNT_WORDS = Object.keys(SURFACE_LIGHT_COUNT).length;
+
+/** Ranges the probe storage holds beyond the ones every store has. */
+export interface SplitRcProbeStorageOptions {
+    /** The counts of the world cache's pass (`SURFACE_LIGHT_COUNT`). Off by default. */
+    surfaceLightCounts?: boolean;
+}
+
 /** The ranges of the probe storage for a layout, one after another in the order of {@link SplitRcProbeStorageLayout}. */
-export function probeStorageLayout(layout: SplitRcLayout): SplitRcProbeStorageLayout {
+export function probeStorageLayout(layout: SplitRcLayout, options: SplitRcProbeStorageOptions = {}): SplitRcProbeStorageLayout {
     let next = 0;
     const range = (words: number): SplitRcStorageRange => {
         const start = next;
@@ -212,7 +233,9 @@ export function probeStorageLayout(layout: SplitRcLayout): SplitRcProbeStorageLa
     const probes = range(layout.slots * PROBE_WORDS);
     const freeList = range(layout.slots);
     const counters = range(countersPerFrame(layout) * 2);
-    return { tableKeys, tableSlots, probes, freeList, counters, words: next };
+    // Last, so every other range starts where it does without them, and so do the shaders' constants.
+    const surfaceLightCounts = options.surfaceLightCounts ? range(SURFACE_LIGHT_COUNT_WORDS) : null;
+    return { tableKeys, tableSlots, probes, freeList, counters, surfaceLightCounts, words: next };
 }
 
 /** The bind groups of the rebuild passes. Group 0 is the probe storage in every Split RC pass. */
@@ -524,16 +547,26 @@ fn splitRcPixelSurface(pixel: vec2u) -> SplitRcSurface {
 `;
 }
 
+/** Choices compiled into the rebuild passes (`SplitRcProbeOptions` in `probes.ts`). */
+export interface SplitRcProbePassOptions {
+    /** Whether a pixel skips the requests its left neighbour makes too (`requestPixelProbes`). */
+    skipRepeatedRequests: boolean;
+}
+
 /**
  * The passes that rebuild the tables, in the order `probes.ts` runs them.
  * Needs the math, the layout constants and the probe storage (in group
  * `REBUILD_GROUP.probes`) before it.
  */
-export function splitRcProbePassesWgsl(layout: SplitRcLayout): string {
+export function splitRcProbePassesWgsl(layout: SplitRcLayout, options: SplitRcProbePassOptions): string {
     const cascades = layout.cascades.length;
     return /* wgsl */ `
 ${splitRcPassWgsl(REBUILD_GROUP.pass)}
 ${splitRcScreenWgsl(REBUILD_GROUP.screen)}
+// Whether a pixel leaves out the probe requests its left neighbour makes too (requestPixelProbes).
+// A constant, so the variant that is off compiles without the neighbour's read.
+const SKIP_REPEATED_REQUESTS = ${options.skipRepeatedRequests};
+
 // The free lists and the counters are ranges of the probe storage. The free list: per cascade, the
 // slots that held no probe last frame, the first counter(COUNTER_FREE) entries of its share, from
 // SPLIT_RC_FREE_LIST_START. The counters: two frames of them from SPLIT_RC_COUNTERS_START, swapping
@@ -595,19 +628,54 @@ fn requestKeptProbes(@builtin(global_invocation_id) id: vec3u) {
     requestProbe(0u, key);
 }
 
-// 3. Every pixel with a surface asks for the first-cascade probe of its cell, in each level of
-// detail it uses (Algorithm 1, lines 2-4, and section 4.1).
-@compute @workgroup_size(8, 8)
-fn requestPixelProbes(@builtin(global_invocation_id) id: vec3u) {
-    let surface = splitRcPixelSurface(id.xy);
+// The keys of the first-cascade probes a pixel asks for: the probe of its surface's cell in each of
+// the one or two levels of detail it uses (Algorithm 1, lines 2-4, and section 4.1), at the index of
+// that level in splitRcLevelsOf. SPLIT_RC_EMPTY_KEY, which no cell's key equals, for a level it does
+// not use, and both for a pixel without a surface or off the screen. pixelRequests() in
+// requests.ts is the same on the CPU.
+//
+// requestPixelProbes reads it for its own pixel and for the pixel to its left. Both are this one
+// function, so a thread's view of its neighbour's requests is what the neighbour's own thread
+// requests.
+fn pixelRequests(pixel: vec2u) -> vec2u {
+    var keys = vec2u(SPLIT_RC_EMPTY_KEY);
+    let surface = splitRcPixelSurface(pixel);
     if (!surface.valid) {
-        return;
+        return keys;
     }
     let levels = splitRcLevelsOf(surface.position, splitRcFrame.camera, 0.0);
     for (var i = 0u; i < 2u; i++) {
         if (levels.weight[i] > 0.0) {
             let level = levels.level[i];
-            requestProbe(0u, splitRcKeyOf(splitRcSurfaceCell(surface.position, surface.normal, level, 0u), level));
+            keys[i] = splitRcKeyOf(splitRcSurfaceCell(surface.position, surface.normal, level, 0u), level);
+        }
+    }
+    return keys;
+}
+
+// 3. Every pixel with a surface asks for the first-cascade probe of its cell, in each level of
+// detail it uses (pixelRequests).
+//
+// With SKIP_REPEATED_REQUESTS, a pixel leaves out a key the pixel to its left asks for as well.
+// Neighbouring pixels mostly share a cell, so most inserts would only find their key already
+// there. An insert of a key that is in the table changes nothing, so the table ends the same: in a
+// row, every run of pixels that ask for a key starts with a pixel whose left neighbour does not
+// ask for it (or with the row's first pixel), and that pixel inserts it. The comparison is by
+// key, against both of the neighbour's: a key holds its level, and the neighbour may use that
+// level at the other index (a pixel on levels L and L+1 beside one on L-1 and L). keysToInsert()
+// in requests.ts is the same on the CPU.
+@compute @workgroup_size(8, 8)
+fn requestPixelProbes(@builtin(global_invocation_id) id: vec3u) {
+    let own = pixelRequests(id.xy);
+    // Off, or for a row's first pixel, the neighbour asks for nothing, which matches no key.
+    var left = vec2u(SPLIT_RC_EMPTY_KEY);
+    if (SKIP_REPEATED_REQUESTS && id.x > 0u) {
+        left = pixelRequests(vec2u(id.x - 1u, id.y));
+    }
+    for (var i = 0u; i < 2u; i++) {
+        let key = own[i];
+        if (key != SPLIT_RC_EMPTY_KEY && key != left.x && key != left.y) {
+            requestProbe(0u, key);
         }
     }
 }

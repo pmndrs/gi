@@ -1,7 +1,5 @@
-// `@pmndrs/gi/radiance-cascades`: Split Radiance Cascades, engine-free. It runs on
-// the platform from `@pmndrs/gi/core` (`gi.addTechnique(new SplitRcTechnique())`),
-// or without it through `SplitRadianceCascades` and a transport.
-//
-// Its stand-alone transport traces with @pmndrs/raytracer, bundled here, over
-// @pmndrs/bvh trees (a dependency).
+// `@pmndrs/gi/radiance-cascades`: Split Radiance Cascades, engine-free. It runs as
+// a technique on the platform from `@pmndrs/gi/core`
+// (`gi.addTechnique(new SplitRcTechnique())`), whose tracer, lights and hit
+// shading trace its rays, like DDGI and the radiance cache.
 export * from '@pmndrs/gi-radiance-cascades';

@@ -55,9 +55,13 @@ const spacing = select('spacing'), probeBudget = select('probes'), levelDistance
 const pixelsPerRay = select('stride'), bounce = select('bounce');
 const solverSettings = [spacing, probeBudget, levelDistance, pixelsPerRay, bounce];
 
-/** The rebuilt solver's passes, in the groups the panel shows. A pass in none of them counts as "other". */
+/**
+ * The rebuilt solver's passes, in the groups the panel shows. A pass in none of them counts as "other".
+ * On the platform the rays are traced either by one kernel that also deposits them (`trace-deposit`,
+ * where the device allows it) or by a trace kernel before the separate deposit pass (`trace`).
+ */
 const PASS_GROUPS: [label: string, has: (pass: string) => boolean][] = [
-    ['trace', pass => pass.includes('/trace/')],
+    ['trace', pass => pass.endsWith('/trace') || pass.endsWith('/trace-deposit')],
     ['deposit', pass => pass.endsWith('/deposit')],
     ['probes and rays', pass => pass.endsWith('/probes') || pass.endsWith('/rays')],
     ['history and merge', pass => pass.endsWith('/history') || pass.endsWith('/merge')],
@@ -161,10 +165,9 @@ async function start() {
         // Every pass of the rebuilt solver is timed for the panel's readout, and for a measured
         // verification request that asks with `passes=1`.
         !verify || params.get('passes') === '1',
-        // Measuring only (`trees=tinybvh` or `trees=objects` with a verification request): the scene's
-        // trees from tinybvh's builder on the CPU, or every mesh as its own tree, against the default
-        // (the GPU's H-PLOC builder, the fixed meshes in one tree).
-        { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined, separateObjects: verify && params.get('trees') === 'objects' });
+        // Measuring only (`trees=tinybvh` with a verification request): every mesh's tree from tinybvh,
+        // the platform's fallback, against the default (the GPU's H-PLOC builder).
+        { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined });
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;
@@ -440,14 +443,17 @@ async function start() {
                         renderWidth:reconstruction.renderWidth,renderHeight:reconstruction.renderHeight,updates:reconstruction.updates,
                         historyResets:reconstruction.historyResets,jitterX:reconstruction.jitterX,jitterY:reconstruction.jitterY },
                     pixels: ctx.getImageData(0, 0, capture.width, capture.height).data, width:capture.width, height:capture.height, frame, renderedFrames, computeMs,
-                    // `treesBuiltBy`: the rebuilt solver's ray tracing trees by builder; the port builds its own.
-                    occupancy: request.occupancy ? { peakProbes, capacities, probeBytes: rc.memory, treesBuiltBy: native?.treesBuiltBy } : undefined,
+                    // `treesBuiltBy`: the rebuilt solver's ray tracing trees by builder, and `tracePath` which of the
+                    // technique's paths traces its rays; the port builds and traces its own.
+                    occupancy: request.occupancy ? { peakProbes, capacities, probeBytes: rc.memory, treesBuiltBy: native?.treesBuiltBy, tracePath: native?.tracePath } : undefined,
                     measurement: measured ? {
                         // Query-pool objects exist only after Three has instrumented a pass.
                         threeTimestampPools: Object.values((renderer.backend as unknown as { timestampQueryPool: Record<string, unknown> }).timestampQueryPool).filter(Boolean).length,
                         frameIntervalsMs, gpuFrameMs, gpuComputeMs, passMs, untimedFrames: (native?.untimedFrames ?? 0) - untimedBefore,
                         portKernelMs, untimedPortKernels, timestampSupported: timing, renderWidth: reconstruction.renderWidth, renderHeight: reconstruction.renderHeight,
-                        stride, probeBytes: rc.memory, hitScratchBytes: rc.hitScratchBytes,
+                        // The port's tracer keeps a hit record a ray; the platform's keeps none, and the rebuilt
+                        // solver's rays live in its own lanes (`rayBytes`, null for the port).
+                        stride, probeBytes: rc.memory, hitScratchBytes: rc.hitScratchBytes, rayBytes: native?.rayBytes ?? null,
                     } : undefined,
                 };
             },

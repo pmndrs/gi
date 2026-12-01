@@ -36,6 +36,7 @@ import {
     splitRcProbePassesWgsl,
     splitRcProbeStorageWgsl,
     SPLIT_RC_MAX_CHANGE_BOXES,
+    SURFACE_LIGHT_COUNT,
     type SplitRcProbeStorageLayout,
     type SplitRcStorageRange,
 } from './wgsl/probes.ts';
@@ -106,6 +107,36 @@ export interface SplitRcScreen {
     normalEncoding?: 'snorm-float' | 'unorm';
 }
 
+/** How the rebuild passes are compiled. None of it changes what the tables hold. */
+export interface SplitRcProbeOptions {
+    /**
+     * Whether a pixel leaves out the probe requests the pixel to its left
+     * makes too. Off by default.
+     *
+     * Every pixel with a surface puts its probes' keys into the frame's hash
+     * table (the paper's Algorithm 1). Near the camera probes are 6.25 cm
+     * apart at the default spacing, so neighbouring pixels mostly ask for
+     * the same probe, and most
+     * of those inserts find their key already there. An insert of a key that
+     * is in the table changes nothing, so leaving them out leaves the table
+     * as it was: in each row, the first pixel of every run that asks for a
+     * key still inserts it (`keysToInsert()` in `requests.ts`). It costs a
+     * second read of the screen a pixel, the neighbour's surface, to save
+     * those atomic inserts. On by default since it was timed (DECISIONS
+     * 2026-12-01): the probes pass takes 0.27 ms on Sponza where it took
+     * 0.32, and 0.50 on two-room where it took 0.62. False is the paper's
+     * every pixel inserts, kept for comparing.
+     */
+    skipRepeatedRequests?: boolean;
+    /**
+     * Whether the storage holds the counts of the world cache's pass
+     * (`SURFACE_LIGHT_COUNT` in `wgsl/probes.ts`), for a solver whose bounce
+     * comes from another technique (`bounceSource: 'world-cache'`). Off by
+     * default: the storage is then word for word what it was before them.
+     */
+    surfaceLightCounts?: boolean;
+}
+
 /** What one cascade held in a frame. */
 export interface SplitRcCascadeStats {
     /** Probes alive. */
@@ -120,10 +151,23 @@ export interface SplitRcCascadeStats {
     refusedRequests: number;
 }
 
+/**
+ * What the world cache's pass found in a frame (bounce source
+ * `'world-cache'`): of the frame's rays that hit a surface, how many the
+ * source knew the light of, and how many it did not. A ray that left the
+ * scene is neither.
+ */
+export interface SplitRcSurfaceLightStats {
+    answered: number;
+    missed: number;
+}
+
 export interface SplitRcProbeStats {
     /** The frame the numbers are from. */
     frame: number;
     cascades: SplitRcCascadeStats[];
+    /** Null unless the store was made with `surfaceLightCounts` (the bounce source `'world-cache'`). */
+    surfaceLight: SplitRcSurfaceLightStats | null;
 }
 
 /** The buffers of the probe store. Both can be copied from, for statistics and debug views. */
@@ -174,7 +218,10 @@ export class SplitRcProbes {
     private constructor(
         private readonly device: GPUDevice,
         readonly settings: SplitRcSettings,
+        /** Whether the pixels' requests skip their left neighbour's (`SplitRcProbeOptions.skipRepeatedRequests`). */
+        readonly skipRepeatedRequests: boolean,
         readonly layout: SplitRcLayout,
+        storageLayout: SplitRcProbeStorageLayout,
         readonly buffers: SplitRcProbeBuffers,
         private readonly passConstants: readonly GPUBuffer[],
         private readonly pipelines: ProbePipelines,
@@ -186,7 +233,7 @@ export class SplitRcProbes {
         this.passGroupLayout = groups.passGroupLayout;
         this.passGroups = groups.passGroups;
         this.screenGroupLayout = groups.screenGroupLayout;
-        this.storageLayout = probeStorageLayout(layout);
+        this.storageLayout = storageLayout;
     }
 
     /**
@@ -195,12 +242,14 @@ export class SplitRcProbes {
      * @throws RangeError for settings the storage can't represent.
      * @throws GILimitError when the settings need more than the device allows.
      */
-    static async create(device: GPUDevice, partialSettings: Partial<SplitRcSettings> = {}): Promise<SplitRcProbes> {
+    static async create(device: GPUDevice, partialSettings: Partial<SplitRcSettings> = {}, options: SplitRcProbeOptions = {}): Promise<SplitRcProbes> {
         const settings = resolveSplitRcSettings(partialSettings);
+        const skipRepeatedRequests = options.skipRepeatedRequests ?? true;
         const layout = splitRcLayout(settings);
-        checkLimits(device, layout);
+        const storageLayout = probeStorageLayout(layout, { surfaceLightCounts: options.surfaceLightCounts ?? false });
+        checkLimits(device, layout, storageLayout);
 
-        const contents = initialContents(layout);
+        const contents = initialContents(layout, storageLayout);
         const storage = device.createBuffer({
             label: 'Split RC probe storage',
             size: contents.byteLength,
@@ -257,7 +306,7 @@ export class SplitRcProbes {
         const shaderHead = splitRcShaderHead(settings, layout, REBUILD_GROUP.probes);
         const module = device.createShaderModule({
             label: 'Split RC probe passes',
-            code: shaderHead + splitRcProbePassesWgsl(layout),
+            code: shaderHead + splitRcProbePassesWgsl(layout, { skipRepeatedRequests }),
         });
         // Only the pixel pass reads the screen, so only its pipeline layout has the screen's group, the last.
         const groupLayouts: GPUBindGroupLayout[] = [];
@@ -287,7 +336,9 @@ export class SplitRcProbes {
         return new SplitRcProbes(
             device,
             settings,
+            skipRepeatedRequests,
             layout,
+            storageLayout,
             buffers,
             passConstants,
             { clearTables, requestKeptProbes, requestPixelProbes, requestParentProbes, assignSlots, listFreeSlots },
@@ -388,28 +439,31 @@ export class SplitRcProbes {
 
     /** Forgets every probe. The next {@link rebuild} is frame 1 again. */
     reset(): void {
-        this.device.queue.writeBuffer(this.buffers.storage, 0, initialContents(this.layout));
+        this.device.queue.writeBuffer(this.buffers.storage, 0, initialContents(this.layout, this.storageLayout));
         this.frameNumber = 0;
     }
 
     /**
      * Reads back how full each cascade was in the last frame passed to
-     * {@link rebuild}. Call it after that frame's encoder is submitted: the
-     * copy made here is queued at once, and would run before a rebuild that
-     * is still waiting in an encoder. Takes a frame or two to arrive.
+     * {@link rebuild}, and in a store made with `surfaceLightCounts` what the
+     * world cache's pass counted in it. Call it after that frame's encoder is
+     * submitted: the copy made here is queued at once, and would run before
+     * a rebuild that is still waiting in an encoder. Takes a frame or two to
+     * arrive.
      */
     async readStats(): Promise<SplitRcProbeStats> {
         const frame = this.frameNumber;
-        const { counters } = this.storageLayout;
-        const counterBytes = counters.words * 4;
+        const { counters, surfaceLightCounts } = this.storageLayout;
+        // The surface light's counts come straight after the counters, so one copy reads both.
+        const copiedWords = counters.words + (surfaceLightCounts?.words ?? 0);
         const readback = this.device.createBuffer({
             label: 'Split RC counters readback',
-            size: counterBytes,
+            size: copiedWords * 4,
             usage: GPU_BUFFER_USAGE.MAP_READ | GPU_BUFFER_USAGE.COPY_DST,
         });
         try {
             const encoder = this.device.createCommandEncoder({ label: 'Split RC counters readback' });
-            encoder.copyBufferToBuffer(this.buffers.storage, counters.start * 4, readback, 0, counterBytes);
+            encoder.copyBufferToBuffer(this.buffers.storage, counters.start * 4, readback, 0, copiedWords * 4);
             this.device.queue.submit([encoder.finish()]);
             await readback.mapAsync(GPU_MAP_MODE.READ);
             const words = new Uint32Array(readback.getMappedRange());
@@ -417,6 +471,7 @@ export class SplitRcProbes {
             // The counters of a frame are at the half its number's lowest bit names, like its tables.
             const base = (frame & 1) * (counters.words / 2);
             const counter = (kind: number, cascade: number) => words[base + kind * cascadeCount + cascade];
+            const countsBase = counters.words;
             return {
                 frame,
                 cascades: this.layout.cascades.map(({ capacity }, cascade) => ({
@@ -426,6 +481,9 @@ export class SplitRcProbes {
                     unassigned: counter(COUNTER.unassigned, cascade),
                     refusedRequests: counter(COUNTER.refused, cascade),
                 })),
+                surfaceLight: surfaceLightCounts
+                    ? { answered: words[countsBase + SURFACE_LIGHT_COUNT.answered], missed: words[countsBase + SURFACE_LIGHT_COUNT.missed] }
+                    : null,
             };
         } finally {
             readback.destroy();
@@ -460,8 +518,7 @@ export class SplitRcProbes {
  * What the probe storage holds before the first frame: empty tables, no
  * probe, and every slot free.
  */
-function initialContents(layout: SplitRcLayout): Uint32Array<ArrayBuffer> {
-    const storage = probeStorageLayout(layout);
+function initialContents(layout: SplitRcLayout, storage: SplitRcProbeStorageLayout): Uint32Array<ArrayBuffer> {
     const words = new Uint32Array(storage.words);
     const range = ({ start, words: length }: SplitRcStorageRange) => words.subarray(start, start + length);
     range(storage.tableKeys).fill(EMPTY_KEY);
@@ -540,10 +597,10 @@ export function fitChangeBoxes(boxes: readonly Aabb[], most: number): Aabb[] {
 }
 
 /** Throws when the storage or a pass's dispatch needs more than the device allows. */
-function checkLimits(device: GPUDevice, layout: SplitRcLayout): void {
+function checkLimits(device: GPUDevice, layout: SplitRcLayout, storage: SplitRcProbeStorageLayout): void {
     const { limits } = device;
     // The storage is the store's one storage buffer, bound whole.
-    const storageBytes = probeStorageLayout(layout).words * 4;
+    const storageBytes = storage.words * 4;
     if (storageBytes > limits.maxStorageBufferBindingSize) {
         throw new GILimitError('maxStorageBufferBindingSize', storageBytes, limits.maxStorageBufferBindingSize);
     }

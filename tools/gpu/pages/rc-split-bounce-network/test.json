@@ -1,0 +1,7 @@
+{
+    "description": "pmndrs/gi#152: Split RC's bounce from a small neural network (bounceSource 'network', @pathtracer/mlp) against its own ('cascades'), trained on the irradiance Split RC itself shades on screen, and again with 4,096 training rays a frame from the rays' own hits (networkHitSamples), with a real screen through the platform's screen stage, on rc-split-bounce-world-cache's two scenes whose light is known: the closed glowing box that reflects half the light (settles at 2.002 times the glow with the packed albedo) and the sunlit furnace of a floor and a ceiling. Records, for each run, the light against the settled answer at frames 30 to 960, the network's training loss, steps and gate, the rays Split RC traces a frame, the share of ray lanes the network ran on that asked nothing, the bytes of its buffers, and the training rays' starts, hits and targets. Fails on real faults (device errors, light or loss that is not a finite number, a compared pixel with no light known at the end, the network or its training rays asked for and not used, a training ray off its face or with a wrong normal) and on #152's claims in the box: with the training rays the faces the camera never sees come closer to their exact bounce, the faces it sees get no worse (2 points of slack), and the box's light stays within 3% of exact.",
+    "timeoutMs": 900000,
+    "optionalSiblings": [
+        "@pathtracer/mlp"
+    ]
+}

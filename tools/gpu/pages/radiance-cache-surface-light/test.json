@@ -1,0 +1,4 @@
+{
+    "description": "pmndrs/gi#151: the radiance cache's surface light lookup read by another technique's kernel (stacked with setSurfaceLightSource) in the furnace looking level: its answers at up to 1,024 probe-ray hits match the CPU's reading of the cells' indirect values (at most 1% off, near rounding boundaries), points with no cell answer exactly 0, the floor reads under 5% of the full lookup (no direct light) and the ceiling rho^2 E / pi = 0.3183 within 10%, and the tiles it reads get the frame's decay stamp.",
+    "timeoutMs": 600000
+}

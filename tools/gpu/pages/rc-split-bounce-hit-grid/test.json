@@ -1,0 +1,4 @@
+{
+    "description": "Split RC's bounce from its own hash grid of surface irradiance (bounceSource 'hit-grid', filled from the screen's shaded irradiance and 4,096 training rays a frame from the rays' own hits) against its own cascades, with a real screen through the platform's screen stage: the closed glowing box that reflects half the light (exact answer known, light over exact on the faces the camera sees and never sees), the sunlit furnace (exact), a thin wall between a lit and a dark half (no light through the grid onto the wall's dark face or beyond the cubes the two halves share; the lit half's cells freed once unsampled), a table of 64 cells (samples dropped, no cell holding another's light), and the buffers (one more than with the cascades, the grid). Fails on device errors, light that is not a finite number, unknown pixels at the end, the grid asked for and not used, and the limits listed in the page's LIMITS.",
+    "timeoutMs": 900000
+}

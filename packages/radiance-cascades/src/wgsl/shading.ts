@@ -12,8 +12,9 @@
 import { KEY_OFFSET } from '../cells.ts';
 import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatch.ts';
 import { IRRADIANCE_SIZE, IRRADIANCE_TEXELS } from '../layout.ts';
-import { MIN_LEVEL_WEIGHT } from '../shading-rule.ts';
-import { wgslFloat } from './math.ts';
+import { directionCount, polarResolution, type SplitRcSettings } from '../settings.ts';
+import { irradianceWeight, MIN_LEVEL_WEIGHT } from '../shading-rule.ts';
+import { wgslFloat, wgslFloat32 } from './math.ts';
 import { splitRcPassWgsl, splitRcScreenWgsl } from './probes.ts';
 
 /** The bind groups of the shading passes. Group 0 is the probe storage in every Split RC pass. */
@@ -43,8 +44,97 @@ export const MAX_SHADED = 65504;
 /** Threads along each side of a workgroup of the pass that runs once a pixel. */
 export const SHADE_WORKGROUP_SIDE = 8;
 
-/** The shading passes. Needs the store's shader head (math, layout, probe storage in group 0) before it. */
-export const SPLIT_RC_SHADING_PASSES_WGSL = /* wgsl */ `
+/**
+ * The most weights the irradiance maps' weight table may hold: the most
+ * elements every WGSL implementation must accept in one array constructor
+ * (WGSL, "Limits", 2047). The table holds one weight for each texel of a map
+ * and each first-cascade direction: 36 x 32 = 1,152 with the default
+ * settings, and 36 x 50 = 1,800 at the most, with 5 directions along the
+ * polar axis. With more, the shader works each weight out as it goes, as it
+ * did before the table.
+ */
+export const MAX_IRRADIANCE_WEIGHT_TABLE = 2047;
+
+/**
+ * The weights of the first cascade's directions in each texel of an
+ * irradiance map (`irradianceWeight()` in `shading-rule.ts`), direction by
+ * direction: the 36 texels' weights for direction 0, then for direction 1,
+ * and so on. A probe's threads are its map's texels, side by side, and they
+ * take the same direction at the same step of their loop, so they read
+ * weights side by side.
+ *
+ * Each is worked out in 64-bit floats and rounded to 32 bits once. The GPU
+ * worked them out in 32-bit floats before the table, so a weight may differ
+ * from what it was in its last bits. `rc-split-shade` compares the maps with
+ * the CPU within a tolerance, which covers that.
+ *
+ * Null when the table would hold more than {@link MAX_IRRADIANCE_WEIGHT_TABLE} weights.
+ */
+export function irradianceWeightTable(settings: SplitRcSettings): number[] | null {
+    const directions = directionCount(settings, 0);
+    if (directions * IRRADIANCE_TEXELS > MAX_IRRADIANCE_WEIGHT_TABLE) return null;
+    const theta = polarResolution(settings, 0);
+    const weights: number[] = [];
+    for (let bin = 0; bin < directions; bin++) {
+        for (let texel = 0; texel < IRRADIANCE_TEXELS; texel++) weights.push(Math.fround(irradianceWeight(texel, bin, theta)));
+    }
+    return weights;
+}
+
+/**
+ * How the pass that makes the maps gets a direction's weight in a texel:
+ * `texelWeightsOf(texel)` once a thread, then `irradianceWeight(weights, bin)`
+ * for each direction. From the table where there is one, else worked out.
+ */
+function irradianceWeightsWgsl(settings: SplitRcSettings): string {
+    const table = irradianceWeightTable(settings);
+    if (table) {
+        return /* wgsl */ `
+// The weight of each first-cascade direction in each texel, direction by direction (irradianceWeightTable() in
+// wgsl/shading.ts). The same for every probe, so it is made once, on the CPU, with the shader.
+const IRRADIANCE_WEIGHTS = array<f32, ${table.length}>(${table.map(wgslFloat32).join(', ')});
+
+struct TexelWeights {
+    texel: u32,
+}
+
+fn texelWeightsOf(texel: u32) -> TexelWeights {
+    return TexelWeights(texel);
+}
+
+fn irradianceWeight(weights: TexelWeights, bin: u32) -> f32 {
+    return IRRADIANCE_WEIGHTS[bin * IRRADIANCE_TEXELS + weights.texel];
+}
+`;
+    }
+    return /* wgsl */ `
+// Too many directions for a table of weights (MAX_IRRADIANCE_WEIGHT_TABLE in wgsl/shading.ts): each weight is
+// the cosine between the texel's direction and the direction's, worked out here (irradianceWeight() in
+// shading-rule.ts).
+struct TexelWeights {
+    towards: vec3f,
+    theta: u32,
+}
+
+fn texelWeightsOf(texel: u32) -> TexelWeights {
+    let size = u32(IRRADIANCE_SIZE);
+    let towards = octahedralDecode((vec2f(f32(texel % size), f32(texel / size)) + 0.5) / f32(size));
+    return TexelWeights(towards, splitRcPolarResolution(0u));
+}
+
+fn irradianceWeight(weights: TexelWeights, bin: u32) -> f32 {
+    return max(dot(weights.towards, splitRcBinDirection(bin, weights.theta)), 0.0);
+}
+`;
+}
+
+/**
+ * The shading passes. Needs the store's shader head (math, layout, probe storage in group 0) before it.
+ *
+ * @param settings The store's settings, for the first cascade's directions.
+ */
+export function splitRcShadingPassesWgsl(settings: SplitRcSettings): string {
+    return /* wgsl */ `
 ${splitRcPassWgsl(SHADING_GROUP.pass)}
 ${splitRcScreenWgsl(SHADING_GROUP.screen)}
 ${SPLIT_RC_LINEAR_DISPATCH_WGSL}
@@ -101,7 +191,7 @@ fn octahedralTexel(texel: vec2i) -> u32 {
     }
     return u32(folded.y * IRRADIANCE_SIZE + folded.x);
 }
-
+${irradianceWeightsWgsl(settings)}
 // 1. A first-cascade probe's irradiance map (irradianceMap() in shading-rule.ts). One thread a texel.
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn projectIrradiance(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) workgroups: vec3u) {
@@ -111,16 +201,14 @@ fn projectIrradiance(@builtin(global_invocation_id) id: vec3u, @builtin(num_work
         return;
     }
     let texel = thread % IRRADIANCE_TEXELS;
-    let size = u32(IRRADIANCE_SIZE);
-    let towards = octahedralDecode((vec2f(f32(texel % size), f32(texel / size)) + 0.5) / f32(size));
-    let theta = splitRcPolarResolution(0u);
+    let weights = texelWeightsOf(texel);
     let firstValue = SPLIT_RC_MERGED_OFFSET[0] + slot * SPLIT_RC_MERGED_VALUES[0];
     var sum = vec4f(0.0);
     for (var bin = 0u; bin < SPLIT_RC_BINS[0]; bin++) {
         let light = merged[firstValue + bin];
         // A direction without light is left out, and so is its cosine: the average stays an average.
         if (light.w > 0.0) {
-            sum += vec4f(light.rgb, 1.0) * max(dot(towards, splitRcBinDirection(bin, theta)), 0.0);
+            sum += vec4f(light.rgb, 1.0) * irradianceWeight(weights, bin);
         }
     }
     irradiance[slot * IRRADIANCE_TEXELS + texel] = sum;
@@ -191,3 +279,4 @@ fn shadePixels(@builtin(global_invocation_id) id: vec3u) {
     textureStore(shaded, id.xy, result);
 }
 `;
+}

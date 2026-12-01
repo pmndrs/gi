@@ -43,7 +43,12 @@ const MEASURED_FRAMES = 120;
 const ROUNDS = 3;
 /** How far the probes alive at the largest ratio may stray from native, as a share of native, in any cascade. */
 const PROBE_TOLERANCE = 0.25;
-/** Every pass of the solver itself is named under this prefix; the gallery's own passes are not. */
+/**
+ * Every pass of the technique is named under this prefix, the world positions from depth
+ * (`split-rc/positions`) among them. Until pmndrs/gi#129 the gallery ran the solver without the
+ * platform and that pass was its own (`gallery/world-position`), outside the solver's sum: the
+ * sums from before then are smaller by it.
+ */
 const SOLVER_PREFIX = 'split-rc/';
 
 interface Arm {
@@ -69,7 +74,7 @@ const ARMS: Arm[] = [true, false].flatMap((bounce) => RATIOS.map((ratio): Arm =>
  * gallery's module starts the gallery when it loads.
  */
 const PASS_GROUPS: [label: string, has: (pass: string) => boolean][] = [
-    ['trace', (pass) => pass.includes('/trace/')],
+    ['trace', (pass) => pass.endsWith('/trace') || pass.endsWith('/trace-deposit')],
     ['deposit', (pass) => pass.endsWith('/deposit')],
     ['probes and rays', (pass) => pass.endsWith('/probes') || pass.endsWith('/rays')],
     ['history and merge', (pass) => pass.endsWith('/history') || pass.endsWith('/merge')],
@@ -105,7 +110,7 @@ interface Timed {
     solver: number | null;
     /** Each group's passes added up a frame at a time. */
     groups: Record<string, number | null>;
-    /** Each pass, the gallery's own world-position pass included. */
+    /** Each pass, the world positions from depth (`split-rc/positions`) included. */
     passes: Record<string, number | null>;
     /** Median time between frames on the CPU: shows whether a run went at the display's rate. */
     frameIntervalMs: number | null;

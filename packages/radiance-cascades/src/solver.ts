@@ -18,6 +18,19 @@
  * With the second bounce on (`bounce.ts`, section 6 "Multibounce"), last
  * frame's hits get probes and rays of their own between stages 1 and 2, and
  * every ray that hits a surface also brings the light those probes hold.
+ * With `bounceSource: 'world-cache'` that light comes from another technique
+ * instead (pmndrs/gi#151): no probes at hits, no second trace, and a pass the
+ * host hands each frame adds the light after the trace (`SplitRcSurfaceLight`
+ * in `transport.ts`). With `bounceSource: 'network'` (pmndrs/gi#152) the
+ * pass the host hands is a small neural network's answer instead, on the same
+ * seam (`platform-network-bounce.ts`); with `networkHitSamples` the rays'
+ * buffers hold that many training rays more, from last frame's hits, which
+ * are traced with the frame's and never deposited (`wgsl/hit-samples.ts`).
+ * With `bounceSource: 'hit-grid'` the light comes from a hash grid of surface
+ * irradiance the solver owns and fills itself (`hit-grid.ts`), from the
+ * screen's shaded irradiance and the same training rays: no other technique
+ * and no host pass; its look-up runs where the other sources' passes do, its
+ * fill and resolve after the shading.
  *
  * The host gives it the screen's world positions and normals, the camera's
  * position, a transport, and a texture to write the irradiance to.
@@ -31,20 +44,46 @@
  */
 
 import { SplitRcBounce } from './bounce.ts';
+import { SplitRcHitGrid } from './hit-grid.ts';
+import { hitGridBytes, resolveHitGridSettings, type SplitRcHitGridSettings } from './hit-grid-rule.ts';
 import type { Vec3 } from './directions.ts';
 import { binSumsBytes, binSumsRanges, binSumsSmallestBindingBytes, SplitRcDeposits } from './deposits.ts';
 import { NO_SPLIT_RC_CHANGES, type SplitRcChanges, type SplitRcHistorySettings } from './history.ts';
-import { splitRcLayout } from './layout.ts';
+import { splitRcLayout, type SplitRcLayout } from './layout.ts';
 import { SplitRcMerge } from './merge.ts';
 import { SplitRcProbes, type SplitRcProbeStats, type SplitRcScreen } from './probes.ts';
 import { SplitRcRays } from './rays.ts';
-import { resolveSplitRcSettings, type SplitRcSettings } from './settings.ts';
+import { DEFAULT_SPLIT_RC_SETTINGS, resolveSplitRcSettings, type SplitRcSettings } from './settings.ts';
 import { prefixedTimer, SPLIT_RC_TIMER_PREFIX, type GpuTimerScope } from './timing.ts';
 import { SplitRcShading } from './shading.ts';
-import type { SplitRcFusedTrace, SplitRcTransport } from './transport.ts';
+import type { SplitRcFusedTrace, SplitRcSurfaceLight, SplitRcTransport } from './transport.ts';
 import { MERGED_BYTES } from './wgsl/merge.ts';
 import { probeStorageLayout } from './wgsl/probes.ts';
 import { IRRADIANCE_TEXEL_BYTES } from './wgsl/shading.ts';
+
+/** Where the second bounce's light comes from: see `SplitRcOptions.bounceSource`. */
+export type SplitRcBounceSource = 'cascades' | 'world-cache' | 'network' | 'hit-grid';
+
+/** The bounce sources whose light a pass of the host's adds after the trace (`SplitRcFrameInput.surfaceLight`), with no second trace. */
+const HOST_PASS_SOURCES: readonly SplitRcBounceSource[] = ['world-cache', 'network'];
+
+/** Whether a bounce source is one the host's pass adds (see {@link HOST_PASS_SOURCES}). */
+export function isHostPassBounceSource(source: SplitRcBounceSource | null): boolean {
+    return source !== null && HOST_PASS_SOURCES.includes(source);
+}
+
+/**
+ * Whether a bounce source runs on the separate passes only: every source but
+ * the cascades. The fused kernel has no form that adds another source's
+ * light, and binds all the storage buffers the Mac allows already
+ * (`platform-fused-trace.ts`).
+ */
+export function isSeparatePassBounceSource(source: SplitRcBounceSource | null): boolean {
+    return source !== null && source !== 'cascades';
+}
+
+/** The sources that trace the training rays from hits (`SplitRcOptions.hitSamples`): the two that learn from samples. */
+const HIT_SAMPLE_SOURCES: readonly SplitRcBounceSource[] = ['network', 'hit-grid'];
 
 /** Every setting of the solver. All are optional; the defaults are the paper's. */
 export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitRcHistorySettings> {
@@ -63,6 +102,46 @@ export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitR
      */
     secondBounce?: boolean;
     /**
+     * Where the light a hit reflects comes from, with `secondBounce` on
+     * (pmndrs/gi#151; ignored with it off):
+     * - `'cascades'`, the default: the paper's, the solver's own
+     *   second-bounce probes at last frame's hits, fed by a second trace of
+     *   as many rays from those hits (`bounce.ts`);
+     * - `'world-cache'`: another technique's surface light, added by a pass
+     *   the host hands every frame (`SplitRcFrameInput.surfaceLight`; the GI
+     *   platform's reads the contract's surface light lookup). No probes at
+     *   hits and no second trace: only the screen's rays are traced. Only on
+     *   the separate passes, not with `fusedTrace`;
+     * - `'network'` (pmndrs/gi#152, an experiment): the same, the pass being
+     *   a small neural network's answer (`@pathtracer/mlp`), trained on the
+     *   irradiance the solver itself shades (`platform-network-bounce.ts`);
+     * - `'hit-grid'` (an experiment after #151 and #152): the same quantity
+     *   the network learns, kept in a world-space hash grid the solver owns
+     *   and fills from its own samples (`hit-grid.ts`, `hit-grid-rule.ts`).
+     *   No host pass, no other technique; one buffer more, the grid. Only on
+     *   the separate passes.
+     */
+    bounceSource?: SplitRcBounceSource;
+    /**
+     * With `bounceSource: 'network'` or `'hit-grid'` (ignored with any other
+     * source): rays a frame that sample the light at surfaces the camera does
+     * not see (pmndrs/gi#152, #151; an experiment). Each starts at a hit of
+     * last frame's rays, in a cosine-distributed direction about its normal,
+     * and is traced with the frame's rays in lanes behind theirs
+     * (`wgsl/hit-samples.ts`). It is never deposited. What it brings back is
+     * an irradiance sample at its start: the network trains on it, the hit
+     * grid adds it to the start's cell (`hit-grid.ts`), each as well as the
+     * screen's pixels. 0, the default, traces none: the source learns from
+     * the screen alone.
+     */
+    hitSamples?: number;
+    /**
+     * With `bounceSource: 'hit-grid'` (ignored with any other source): the
+     * hit grid's settings (`SplitRcHitGridSettings`, `hit-grid-rule.ts`);
+     * any left out take `DEFAULT_SPLIT_RC_HIT_GRID`'s.
+     */
+    hitGrid?: Partial<SplitRcHitGridSettings>;
+    /**
      * Whether the frames will be traced by a fused trace
      * (`SplitRcFusedTrace`) rather than a transport. Off by default. On, each
      * lane's ray is kept in its record (no ray buffer: the 'in-lanes'
@@ -72,6 +151,14 @@ export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitR
      * technique does where the device allows it (`SplitRcTechnique`).
      */
     fusedTrace?: boolean;
+    /**
+     * Whether a pixel leaves out the probe requests the pixel to its left
+     * makes too, when the probe tables are rebuilt. On by default. The
+     * tables hold the same probes either way; on trades a second read of the
+     * screen a pixel for fewer atomic inserts, and measured faster
+     * (`SplitRcProbeOptions.skipRepeatedRequests` in `probes.ts`).
+     */
+    skipRepeatedRequests?: boolean;
 }
 
 /** What traces a frame's rays: a transport, or for a solver made with `fusedTrace`, a fused trace. */
@@ -85,7 +172,9 @@ export type SplitRcFrameInput = SplitRcFrameTracer & {
     camera: Vec3;
     /**
      * Where the pixels' irradiance goes: a view of a texture of the screen's
-     * size and of format `SHADED_FORMAT`, with the `STORAGE_BINDING` usage.
+     * size and of format `SHADED_FORMAT`, with the `STORAGE_BINDING` usage,
+     * and for a solver made with `bounceSource: 'hit-grid'` the
+     * `TEXTURE_BINDING` usage too: the grid samples it after the shading.
      * See `SplitRcShading.shade` for what it holds.
      */
     shaded: GPUTextureView;
@@ -95,6 +184,15 @@ export type SplitRcFrameInput = SplitRcFrameTracer & {
      * bounce's rays start with `split-rc/hits/`.
      */
     timer?: GpuTimerScope;
+    /**
+     * For a solver made with `bounceSource: 'world-cache'` or `'network'`, the
+     * pass that adds the other source's light to the rays that hit a surface,
+     * run after the trace. Null when the source has no answer this frame (the host
+     * says why, as the GI platform's technique does while it rebuilds the
+     * pass for a new lookup): the rays then get no bounce. Must be left out
+     * for any other solver.
+     */
+    surfaceLight?: SplitRcSurfaceLight | null;
     /**
      * Where the scene changed this frame, for a solver made with
      * `changeKeptRays` (`history.ts`): the directions whose span crosses a
@@ -113,6 +211,8 @@ export interface SplitRcMemory {
     probes: number;
     /** The rays, their per-probe counts, and the lanes' records with the rays' results. Grows with the screen. */
     rays: number;
+    /** The hit grid (`bounceSource: 'hit-grid'`); 0 with any other source. */
+    hitGrid: number;
     /** Every direction's sums over the frames: the largest part. */
     history: number;
     /** What the merge stores. */
@@ -120,6 +220,12 @@ export interface SplitRcMemory {
     /** The irradiance maps. */
     irradiance: number;
     total: number;
+}
+
+/** The probes' settings of a solver made with these options, defaults filled in (what its shaders' math is compiled from). */
+export function splitRcSettingsOf(options: SplitRcOptions): SplitRcSettings {
+    const picked = Object.fromEntries(Object.keys(DEFAULT_SPLIT_RC_SETTINGS).map((name) => [name, options[name as keyof SplitRcSettings]]));
+    return resolveSplitRcSettings(definedOnly(picked) as Partial<SplitRcSettings>);
 }
 
 /**
@@ -140,7 +246,33 @@ export function splitRcLargestBufferBytes(options: SplitRcOptions = {}): number 
     // Only the probes' settings shape the storage: the other options ride along unread.
     const layout = splitRcLayout(resolveSplitRcSettings(definedOnly(options)));
     // Each stage's own size, as it checks it against the device when it is created.
-    return Math.max(probeStorageLayout(layout).words * 4, binSumsBytes(layout), layout.mergedValues * MERGED_BYTES, layout.irradianceTexels * IRRADIANCE_TEXEL_BYTES);
+    return Math.max(
+        probeStorageBytes(layout, options),
+        binSumsBytes(layout),
+        layout.mergedValues * MERGED_BYTES,
+        layout.irradianceTexels * IRRADIANCE_TEXEL_BYTES,
+        hitGridBufferBytes(options),
+    );
+}
+
+/** Bytes of the probe storage, with the surface light's counts where the bounce comes from another technique. */
+function probeStorageBytes(layout: SplitRcLayout, options: SplitRcOptions): number {
+    return probeStorageLayout(layout, { surfaceLightCounts: countsSurfaceLight(bounceSourceOf(options)) }).words * 4;
+}
+
+/** The bounce source a solver made with these options has: null with the second bounce off. */
+function bounceSourceOf(options: SplitRcOptions): SplitRcBounceSource | null {
+    return (options.secondBounce ?? false) ? (options.bounceSource ?? 'cascades') : null;
+}
+
+/** Whether the probe storage holds the counts of the hits a source knew and missed: the world cache's and the hit grid's. */
+function countsSurfaceLight(source: SplitRcBounceSource | null): boolean {
+    return source === 'world-cache' || source === 'hit-grid';
+}
+
+/** Bytes of the hit grid's buffer for these options, or 0 without the hit grid. */
+function hitGridBufferBytes(options: SplitRcOptions): number {
+    return bounceSourceOf(options) === 'hit-grid' ? hitGridBytes(resolveHitGridSettings(options.hitGrid).cells) : 0;
 }
 
 /**
@@ -156,7 +288,13 @@ export function splitRcLargestBufferBytes(options: SplitRcOptions = {}): number 
  */
 export function splitRcLargestBindingBytes(options: SplitRcOptions = {}): number {
     const layout = splitRcLayout(resolveSplitRcSettings(definedOnly(options)));
-    return Math.max(probeStorageLayout(layout).words * 4, binSumsSmallestBindingBytes(layout), layout.mergedValues * MERGED_BYTES, layout.irradianceTexels * IRRADIANCE_TEXEL_BYTES);
+    return Math.max(
+        probeStorageBytes(layout, options),
+        binSumsSmallestBindingBytes(layout),
+        layout.mergedValues * MERGED_BYTES,
+        layout.irradianceTexels * IRRADIANCE_TEXEL_BYTES,
+        hitGridBufferBytes(options),
+    );
 }
 
 /**
@@ -181,10 +319,14 @@ export class SplitRadianceCascades {
         readonly deposits: SplitRcDeposits,
         readonly merge: SplitRcMerge,
         readonly shading: SplitRcShading,
-        /** Null with the second bounce off. */
+        /** The cascades' own second bounce: null with the second bounce off, and with the bounce from another technique. */
         readonly bounce: SplitRcBounce | null,
         /** Whether it was made for a fused trace (`SplitRcOptions.fusedTrace`). */
         readonly fusedTrace: boolean,
+        /** Where the second bounce comes from (`SplitRcOptions.bounceSource`), or null with the second bounce off. */
+        readonly bounceSource: SplitRcBounceSource | null,
+        /** The hit grid, with `bounceSource: 'hit-grid'`; null otherwise. */
+        readonly hitGrid: SplitRcHitGrid | null,
     ) {}
 
     /** The size of the screen whose rays the ray buffers hold, or null when they hold none worth a bounce. */
@@ -203,7 +345,30 @@ export class SplitRadianceCascades {
      * settings need).
      */
     static async create(device: GPUDevice, options: SplitRcOptions = {}): Promise<SplitRadianceCascades> {
-        const { rayStride, decay, heldRays, changeKeptRays, secondBounce = false, fusedTrace = false, ...settings } = options;
+        const {
+            rayStride,
+            decay,
+            heldRays,
+            changeKeptRays,
+            secondBounce = false,
+            bounceSource: requestedSource = 'cascades',
+            hitSamples: requestedHitSamples = 0,
+            hitGrid: hitGridOptions = {},
+            fusedTrace = false,
+            skipRepeatedRequests = true,
+            ...settings
+        } = options;
+        const bounceSource = secondBounce ? requestedSource : null;
+        if (bounceSource !== null && bounceSource !== 'cascades' && bounceSource !== 'hit-grid' && !isHostPassBounceSource(bounceSource)) {
+            throw new RangeError(`Split RC bounceSource is 'cascades', 'world-cache', 'network' or 'hit-grid', got ${String(bounceSource)}`);
+        }
+        // The fused kernel has no form that reads another source's light: it binds all the storage
+        // buffers the Mac allows already (platform-fused-trace.ts).
+        if (isSeparatePassBounceSource(bounceSource) && fusedTrace) {
+            throw new Error(`Split RC: the bounce from another source (bounceSource '${String(bounceSource)}') runs on the separate passes only, not with fusedTrace`);
+        }
+        // Checked before anything is made: a setting out of its range is the caller's mistake.
+        if (bounceSource === 'hit-grid') resolveHitGridSettings(hitGridOptions);
         // A later stage may refuse (most likely a device limit): the earlier stages' buffers must not be left behind.
         const made: { dispose(): void }[] = [];
         const keep = <T extends { dispose(): void }>(stage: T): T => {
@@ -211,13 +376,17 @@ export class SplitRadianceCascades {
             return stage;
         };
         try {
-            const probes = keep(await SplitRcProbes.create(device, definedOnly(settings)));
-            const rays = keep(await SplitRcRays.create(device, probes, { rayStride, placement: fusedTrace ? 'in-lanes' : 'own-buffer' }));
+            const probes = keep(await SplitRcProbes.create(device, definedOnly(settings), { skipRepeatedRequests, surfaceLightCounts: countsSurfaceLight(bounceSource) }));
+            // The training rays only with the sources that learn from them: no other reads them.
+            const hitSamples = bounceSource !== null && HIT_SAMPLE_SOURCES.includes(bounceSource) ? requestedHitSamples : 0;
+            const rays = keep(await SplitRcRays.create(device, probes, { rayStride, placement: fusedTrace ? 'in-lanes' : 'own-buffer', hitSamples }));
             const deposits = keep(await SplitRcDeposits.create(device, probes, rays, definedOnly({ decay, heldRays, changeKeptRays }), { fusedTrace }));
             const merge = keep(await SplitRcMerge.create(device, probes, deposits));
             const shading = keep(await SplitRcShading.create(device, probes, merge));
-            const bounce = secondBounce ? keep(await SplitRcBounce.create(device, probes, rays, merge, { fusedTrace })) : null;
-            return new SplitRadianceCascades(probes.settings, deposits.history, probes, rays, deposits, merge, shading, bounce, fusedTrace);
+            // Only the cascades' own bounce has passes of the solver's: the other source's pass is the host's.
+            const bounce = bounceSource === 'cascades' ? keep(await SplitRcBounce.create(device, probes, rays, merge, { fusedTrace })) : null;
+            const hitGrid = bounceSource === 'hit-grid' ? keep(await SplitRcHitGrid.create(device, probes, rays, hitGridOptions)) : null;
+            return new SplitRadianceCascades(probes.settings, deposits.history, probes, rays, deposits, merge, shading, bounce, fusedTrace, bounceSource, hitGrid);
         } catch (error) {
             for (const stage of made) stage.dispose();
             throw error;
@@ -234,6 +403,7 @@ export class SplitRadianceCascades {
         const parts = {
             probes: this.probes.bytes,
             rays: this.rays.bytes,
+            hitGrid: this.hitGrid?.bytes ?? 0,
             history: this.deposits.binSums.size,
             merged: this.merge.bytes,
             irradiance: this.shading.bytes,
@@ -256,6 +426,7 @@ export class SplitRadianceCascades {
         const { screen, camera, shaded } = input;
         const { bounce } = this;
         const tracer = this.tracerOf(input);
+        const surfaceLight = this.surfaceLightOf(input);
         const timer = prefixedTimer(input.timer, SPLIT_RC_TIMER_PREFIX);
         // The rays from last frame's hits run the same passes as the rays from the pixels: told apart by name.
         const hitsTimer = prefixedTimer(timer, 'hits/');
@@ -284,12 +455,17 @@ export class SplitRadianceCascades {
             tracer.fused.encode(encoder, { fromHits: false, screen, timer });
         } else {
             this.deposits.trace(encoder, tracer.transport, timer);
+            // One source of the bounce or the other: a solver has the cascades' own pass or takes another's.
             bounce?.addLight(encoder, timer);
+            surfaceLight?.encode(encoder, { timer });
+            this.hitGrid?.addLight(encoder, timer);
             this.deposits.deposit(encoder, screen, timer);
         }
         this.tracedScreen = { width: screen.width, height: screen.height };
         this.merge.merge(encoder, timer);
         this.shading.shade(encoder, screen, shaded, timer);
+        // The grid learns from the irradiance just shaded, and from the training rays traced above.
+        this.hitGrid?.update(encoder, screen, shaded, timer);
     }
 
     /** The frame's tracer, checked against how the solver was made. */
@@ -307,9 +483,26 @@ export class SplitRadianceCascades {
         return { transport: input.transport };
     }
 
+    /**
+     * The frame's surface light pass, checked against how the solver was
+     * made: given (or null, for a frame the source has no answer in) exactly
+     * when the bounce comes from another technique.
+     */
+    private surfaceLightOf(input: SplitRcFrameInput): SplitRcSurfaceLight | null {
+        if (isHostPassBounceSource(this.bounceSource)) {
+            if (input.surfaceLight === undefined) {
+                throw new Error(`Split RC: this solver takes its bounce from another source (bounceSource '${String(this.bounceSource)}'), so its frames need a surfaceLight pass (or null)`);
+            }
+            return input.surfaceLight;
+        }
+        if (input.surfaceLight) throw new Error("Split RC: a surfaceLight pass is for a solver made with bounceSource 'world-cache' or 'network' and the second bounce on");
+        return null;
+    }
+
     /** Forgets every probe and its light. The next {@link encode} is frame 1 again. */
     reset(): void {
         this.probes.reset();
+        this.hitGrid?.reset();
         this.tracedScreen = null;
     }
 
@@ -319,6 +512,7 @@ export class SplitRadianceCascades {
     }
 
     dispose(): void {
+        this.hitGrid?.dispose();
         this.bounce?.dispose();
         this.shading.dispose();
         this.merge.dispose();

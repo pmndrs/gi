@@ -2,9 +2,14 @@
  * `rc-split-technique`'s checks of light on the platform, each against an
  * answer worked out here:
  *
- * 1. **The platform transport ray by ray** (`SplitRcPlatformTransport`), the
- *    way `rc-transport` checks the stand-alone one: hand-made rays in a small
- *    scene, the 32-byte results read back and compared field by field.
+ * 1. **The platform transport ray by ray** (`SplitRcPlatformTransport`):
+ *    hand-made rays in a small scene, the 32-byte results read back and
+ *    compared field by field; then the occluder moved away, so the point it
+ *    shaded is lit. On the platform's default trees, on tinybvh's, and (from
+ *    `main.ts`) on a device without subgroups, where the default is
+ *    tinybvh's: the answers do not depend on the tree. These took over
+ *    `rc-transport`'s checks when the stand-alone transport was removed
+ *    (pmndrs/gi#129).
  * 2. **The second bounce through the platform:** `rc-split-bounce`'s closed
  *    box whose faces glow and reflect half the light, with `secondBounce` on
  *    and off, at that page's frame count and limits.
@@ -14,6 +19,7 @@
  *    reads the panel's light, against the integral over the panel.
  */
 
+import type { InstanceHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
 import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
 import type { SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { binDirection, decodeDirection } from '../../../../packages/radiance-cascades/src/directions.ts';
@@ -54,19 +60,23 @@ const LIGHT_INTENSITY = 4;
  *   single-sided;
  * - the point light at (0, 1, 0) and a sky of one colour.
  */
-function describeRayScene(scene: SceneApi): void {
+function describeRayScene(scene: SceneApi): InstanceHandle {
     const floor = soupMesh(scene, rectangle([-2, 0, -2], [0, 0, 4], [4, 0, 0]), 'floor');
     const occluder = soupMesh(scene, rectangle([0.5, 0.5, -0.2], [0, 0, 0.4], [0.5, 0, 0]), 'occluder');
     const emitterA = soupMesh(scene, rectangle([-1, 2, 5], [0, 1, 0], [2, 0, 0]), 'emitter A');
     const emitterB = soupMesh(scene, rectangle([3, 2, -5], [2, 0, 0], [0, 1, 0]), 'emitter B');
     const material = (label: string, albedo: Vector, emissive: Vector, doubleSided: boolean) => scene.createMaterial({ albedo, emissive, emissiveIntensity: 1, doubleSided, label });
     scene.createInstance({ mesh: floor, materials: [material('floor', FLOOR_ALBEDO, FLOOR_EMISSION, true)], transform: IDENTITY, label: 'floor' });
-    scene.createInstance({ mesh: occluder, materials: [material('occluder', [0, 0, 0], [0, 0, 0], true)], transform: IDENTITY, label: 'occluder' });
+    const occluderInstance = scene.createInstance({ mesh: occluder, materials: [material('occluder', [0, 0, 0], [0, 0, 0], true)], transform: IDENTITY, label: 'occluder' });
     scene.createInstance({ mesh: emitterA, materials: [material('emitter A', [0, 0, 0], EMITTER_A, true)], transform: IDENTITY, label: 'emitter A' });
     scene.createInstance({ mesh: emitterB, materials: [material('emitter B', [0, 0, 0], EMITTER_B, false)], transform: IDENTITY, label: 'emitter B' });
     scene.createLight({ type: 'point', position: LIGHT, color: [1, 1, 1], intensity: LIGHT_INTENSITY, range: 0, label: 'lamp' });
     scene.setEnvironment({ type: 'color', color: SKY, intensity: 1 });
+    return occluderInstance;
 }
+
+/** Meshes in the ray scene: the floor, the occluder and the two emitters. */
+const RAY_SCENE_MESHES = 4;
 
 /** A ray's expected result: radiance, distance, normal, albedo. */
 interface Expected {
@@ -95,7 +105,16 @@ const DISTANCE_TOLERANCE = 1e-5;
 /** Half of a 10-bit albedo step (`packAlbedo`), and a little for the float. */
 const ALBEDO_TOLERANCE = 0.5 / 1023 + 1e-6;
 
-export async function transportChecks(device: GPUDevice, storage: ScreenStorage) {
+/** The trees the platform builds for the ray-by-ray checks (`transportChecks`). */
+export type RayTrees = 'default' | 'tinybvh';
+
+/**
+ * @param trees `default`: the platform's own choice, the GPU's H-PLOC where
+ * the device has subgroups and tinybvh's where it has not; `tinybvh`:
+ * tinybvh's trees whatever the device (the platform's `meshTrees` option for
+ * tools).
+ */
+export async function transportChecks(device: GPUDevice, storage: ScreenStorage, trees: RayTrees = 'default') {
     // The lit floor point P1 = (-0.6, 0, 0.8): the light is (0.6, 1, -0.8) away, d^2 = 2, and the
     // cosine on the floor's normal (0, 1, 0) is 1 / sqrt(2). The platform's falloff is three's,
     // 1 / max(d^2, 0.01) with no window at range 0 (light-falloff.ts): at d^2 = 2 the clamp does
@@ -103,6 +122,10 @@ export async function transportChecks(device: GPUDevice, storage: ScreenStorage)
     // emission + albedo / pi x E.
     const litIrradiance = (LIGHT_INTENSITY * (1 / Math.SQRT2)) / 2;
     const lit = FLOOR_EMISSION.map((emission, channel) => emission + (FLOOR_ALBEDO[channel] / Math.PI) * litIrradiance) as Vector;
+    // P2 = (1.5, 0, 0) once the occluder has moved away: the light is (-1.5, 1, 0) away, d^2 = 3.25,
+    // and the cosine on the floor's normal is 1 / sqrt(3.25).
+    const uncoveredIrradiance = (LIGHT_INTENSITY * (1 / Math.sqrt(3.25))) / 3.25;
+    const uncovered = FLOOR_EMISSION.map((emission, channel) => emission + (FLOOR_ALBEDO[channel] / Math.PI) * uncoveredIrradiance) as Vector;
     const none: Vector = [0, 0, 0];
     const rays: Expected[] = [
         // From 2 m above P1, straight down: distance 2, the floor's normal up, facing the ray.
@@ -125,52 +148,93 @@ export async function transportChecks(device: GPUDevice, storage: ScreenStorage)
         // A lane without a ray (the solver writes tMax 0): its result is left as it was.
         { what: 'a ray with no reach', origin: [-0.6, 2, 0.8], direction: [0, -1, 0], tMax: 0, result: null },
     ];
+    // The ray to P2 again after the occluder has moved 6 m along x, out of the light's way, as a rigid
+    // object moves: the top level changes and the occluder's own tree does not.
+    const afterTheMove: Expected[] = [
+        { what: 'the floor point the occluder no longer shades', origin: [1.5, 2, 0], direction: [0, -1, 0], tMax: RAY_UNBOUNDED, result: { radiance: uncovered, distance: 2, normal: [0, 1, 0], albedo: FLOOR_ALBEDO } },
+    ];
 
     // The transport is the separate passes' trace kernel: the fused path has none. Its function,
     // splitRcTraceAndShade, is the fused kernel's too, and the two paths are compared ray by ray
     // in path-checks.ts.
-    const run = await startRun(device, storage, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 1024, fusedTrace: false }, 8, describeRayScene);
+    let occluder: InstanceHandle | null = null;
+    const meshTrees = trees === 'tinybvh' ? { gpuFirst: false } : undefined;
+    const settings: SplitRcOptions = { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 1024, fusedTrace: false };
+    const run = await startRun(device, storage, settings, 8, (scene) => (occluder = describeRayScene(scene)), meshTrees);
     const rayBuffer = device.createBuffer({ label: 'rc-split-technique hand-made rays', size: rays.length * RAY_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     const results = device.createBuffer({ label: 'rc-split-technique lanes', size: rays.length * LANE_BYTES, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+    const treesName = `${trees} trees${device.features.has('subgroups' as GPUFeatureName) ? '' : ', no subgroups'}`;
     try {
-        await run.settle({ centre: [0, 0, 0], height: 1, pitch: 0.1, side: 8 });
+        const view: DownView = { centre: [0, 0, 0], height: 1, pitch: 0.1, side: 8 };
+        await run.settle(view);
         const transport = run.technique.transport;
         assert(transport, 'the technique should have its transport after prepare');
-        device.queue.writeBuffer(rayBuffer, 0, Float32Array.from(rays.flatMap(({ origin, direction, tMax }) => [...origin, 0, ...direction, tMax])));
-        device.queue.writeBuffer(results, 0, new Uint32Array((rays.length * LANE_BYTES) / 4).fill(UNTOUCHED_WORD));
-        const encoder = device.createCommandEncoder({ label: 'rc-split-technique hand-made rays' });
-        transport.encode(encoder, { rays: rayBuffer, results, count: rays.length });
-        device.queue.submit([encoder.finish()]);
-        const { results: floats, resultWords: words } = await readLanes(device, results, 'own-buffer');
 
-        const found: Record<string, unknown> = {};
-        rays.forEach(({ what, direction, result }, ray) => {
-            const first = (ray * RESULT_BYTES) / 4;
-            if (!result) {
-                for (let word = 0; word < RESULT_BYTES / 4; word++) assert(words[first + word] === UNTOUCHED_WORD, `${what}: its result was written (word ${word} is ${words[first + word].toString(16)})`);
-                found[what] = 'untouched';
-                return;
-            }
-            const radiance = [0, 1, 2].map((channel) => floats[first + RESULT_FLOAT.radiance + channel]);
-            const distance = floats[first + RESULT_FLOAT.distance];
-            const normal = [0, 1, 2].map((axis) => floats[first + RESULT_FLOAT.normal + axis]);
-            const albedo = unpackAlbedo(words[first + RESULT_FLOAT.albedo]);
-            found[what] = { radiance, distance, normal, albedo };
-            const tolerance = result.distance < 0 ? SKY_TOLERANCE : RADIANCE_TOLERANCE;
-            radiance.forEach((value, channel) => {
-                const expected = result.radiance[channel];
-                assert(Math.abs(value - expected) <= tolerance * Math.max(expected, 1e-3), `${what}: radiance channel ${channel} is ${value}, expected ${expected}`);
+        // Which builder made the trees: the platform's own choice, or tinybvh's when asked for.
+        const counts = run.platform.rays.meshTreeCounts;
+        const onGpu = trees === 'default' && device.features.has('subgroups' as GPUFeatureName);
+        const expected = onGpu ? { gpu: RAY_SCENE_MESHES, tinybvh: 0 } : { gpu: 0, tinybvh: RAY_SCENE_MESHES };
+        assert(
+            counts.onGpuTrees === expected.gpu && counts.onTinybvhTrees === expected.tinybvh,
+            `${treesName}: ${counts.onGpuTrees} meshes are on GPU trees and ${counts.onTinybvhTrees} on tinybvh's, expected ${expected.gpu} and ${expected.tinybvh}`,
+        );
+
+        /** Traces the hand-made rays with the platform transport and checks each result against its answer. */
+        const traceAndCheck = async (answers: readonly Expected[]): Promise<Record<string, unknown>> => {
+            device.queue.writeBuffer(rayBuffer, 0, Float32Array.from(answers.flatMap(({ origin, direction, tMax }) => [...origin, 0, ...direction, tMax])));
+            device.queue.writeBuffer(results, 0, new Uint32Array((answers.length * LANE_BYTES) / 4).fill(UNTOUCHED_WORD));
+            const encoder = device.createCommandEncoder({ label: 'rc-split-technique hand-made rays' });
+            transport.encode(encoder, { rays: rayBuffer, results, count: answers.length });
+            device.queue.submit([encoder.finish()]);
+            const { results: floats, resultWords: words } = await readLanes(device, results, 'own-buffer');
+
+            const found: Record<string, unknown> = {};
+            answers.forEach(({ what: ray, direction, result }, index) => {
+                const what = `${treesName}, ${ray}`;
+                const first = (index * RESULT_BYTES) / 4;
+                if (!result) {
+                    for (let word = 0; word < RESULT_BYTES / 4; word++) assert(words[first + word] === UNTOUCHED_WORD, `${what}: its result was written (word ${word} is ${words[first + word].toString(16)})`);
+                    found[ray] = 'untouched';
+                    return;
+                }
+                const radiance = [0, 1, 2].map((channel) => floats[first + RESULT_FLOAT.radiance + channel]);
+                const distance = floats[first + RESULT_FLOAT.distance];
+                const normal = [0, 1, 2].map((axis) => floats[first + RESULT_FLOAT.normal + axis]);
+                const albedo = unpackAlbedo(words[first + RESULT_FLOAT.albedo]);
+                found[ray] = { radiance, distance, normal, albedo };
+                const tolerance = result.distance < 0 ? SKY_TOLERANCE : RADIANCE_TOLERANCE;
+                radiance.forEach((value, channel) => {
+                    const answer = result.radiance[channel];
+                    assert(Math.abs(value - answer) <= tolerance * Math.max(answer, 1e-3), `${what}: radiance channel ${channel} is ${value}, expected ${answer}`);
+                });
+                assert(Math.abs(distance - result.distance) < DISTANCE_TOLERANCE, `${what}: distance ${distance}, expected ${result.distance}`);
+                normal.forEach((value, axis) => assert(Math.abs(value - result.normal[axis]) < 1e-6, `${what}: normal [${normal}], expected [${result.normal}]`));
+                if (result.distance >= 0) {
+                    // The normal faces the ray: it points back along the ray's direction.
+                    const facing = normal[0] * direction[0] + normal[1] * direction[1] + normal[2] * direction[2];
+                    assert(facing < 0, `${what}: the normal [${normal}] does not face the ray`);
+                }
+                albedo.forEach((value, channel) => assert(Math.abs(value - result.albedo[channel]) <= ALBEDO_TOLERANCE, `${what}: albedo channel ${channel} unpacks to ${value}, the material's is ${result.albedo[channel]}`));
             });
-            assert(Math.abs(distance - result.distance) < DISTANCE_TOLERANCE, `${what}: distance ${distance}, expected ${result.distance}`);
-            normal.forEach((value, axis) => assert(Math.abs(value - result.normal[axis]) < 1e-6, `${what}: normal [${normal}], expected [${result.normal}]`));
-            if (result.distance >= 0) {
-                // The normal faces the ray: it points back along the ray's direction.
-                const facing = normal[0] * direction[0] + normal[1] * direction[1] + normal[2] * direction[2];
-                assert(facing < 0, `${what}: the normal [${normal}] does not face the ray`);
-            }
-            albedo.forEach((value, channel) => assert(Math.abs(value - result.albedo[channel]) <= ALBEDO_TOLERANCE, `${what}: albedo channel ${channel} unpacks to ${value}, the material's is ${result.albedo[channel]}`));
-        });
-        return { litIrradiance, litRadiance: lit, results: found };
+            return found;
+        };
+
+        const found = await traceAndCheck(rays);
+        assert(occluder, 'the ray scene should have an occluder');
+        const moved = [...IDENTITY];
+        moved[12] = 6;
+        run.platform.scene.setTransform(occluder, moved);
+        await run.settle(view);
+        const afterTheOccluderMoved = await traceAndCheck(afterTheMove);
+        return {
+            trees: treesName,
+            treeCounts: { onGpuTrees: counts.onGpuTrees, onTinybvhTrees: counts.onTinybvhTrees },
+            litIrradiance,
+            litRadiance: lit,
+            uncoveredRadiance: uncovered,
+            results: found,
+            afterTheOccluderMoved,
+        };
     } finally {
         rayBuffer.destroy();
         results.destroy();
@@ -206,8 +270,8 @@ const FLAT_TOLERANCE = 2e-3;
  * the one the transport packs into its result: `giBounceAlbedo` (the albedo
  * capped at `bounceAlbedoCap`, 1 by default, which leaves 0.5 alone) in 10
  * bits, 0.5 x 1023 = 511.5 rounding to 512, so 512 / 1023 = 0.50049. The
- * exact answer is then 1 / (1 - 0.50049) = 2.00196, not 2: the same packing
- * is in the stand-alone transport, and rc-split-bounce's limit holds either.
+ * exact answer is then 1 / (1 - 0.50049) = 2.00196, not 2, and
+ * rc-split-bounce's limit holds either.
  */
 function settledBoxLight(secondBounce: boolean): number {
     const packed = unpackAlbedo(packAlbedo([BOX_ALBEDO, BOX_ALBEDO, BOX_ALBEDO]))[0];

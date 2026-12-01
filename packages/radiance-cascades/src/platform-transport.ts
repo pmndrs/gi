@@ -1,17 +1,17 @@
 /**
- * A `SplitRcTransport` on the GI platform: the platform's tracer, sky, lights
- * and textured hit shading in place of the stand-alone transport
- * (`../transport.ts`).
+ * A `SplitRcTransport` (`transport.ts`) on the GI platform: the platform's
+ * tracer, sky, lights and textured hit shading. Until pmndrs/gi#129 there was
+ * also a stand-alone transport, on `@pmndrs/raytracer`; this is the only one
+ * now.
  *
  * One kernel a trace, as DDGI traces: each thread takes a ray, finds its
  * nearest hit with `giTraceClosest`, and shades the hit in the same kernel.
  *
  * - A miss sees the sky (`giSkyRadiance`) and has a distance of -1.
  * - A hit sends back `emission + albedo / pi × direct`, the direct light of
- *   every light group with its shadow rays (`giDirectIrradiance`). That is
- *   what the stand-alone transport's four passes give (nearest hit, shade,
- *   shadow rays, add the direct light): emission plus the lights' reflected
- *   light, no bounce. The solver adds the bounce itself (`bounce.ts`).
+ *   every light group with its shadow rays (`giDirectIrradiance`): emission
+ *   plus the lights' reflected light, no bounce. The solver adds the bounce
+ *   itself (`bounce.ts`).
  * - The result also carries the hit's shading normal, on the ray's side, and
  *   its bounce albedo (`giBounceAlbedo`, capped by the platform's
  *   `bounceAlbedoCap`, which is at most 1), for the second bounce; the cap

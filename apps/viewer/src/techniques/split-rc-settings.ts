@@ -1,8 +1,9 @@
 /**
  * Split RC's settings as the viewer exposes them: the ones that trade quality
  * for speed and memory (docs/radiance-cascades/SPEC.md, "Settings"), the
- * choices the panel offers, and how a link writes them. The other settings
- * stay at the solver's defaults.
+ * history's (how long light is remembered, which directions are held, how it
+ * reacts to changes), the choices the panel offers, and how a link writes
+ * them. The other settings stay at the solver's defaults.
  *
  * No engine imports, so the link's parsing (ui/url-state.ts) stays
  * unit-tested.
@@ -10,6 +11,33 @@
 
 // The solver's defaults are not part of the published surface; read by path, as the radiance cache's compare toggles are.
 import { DEFAULT_SPLIT_RC_SETTINGS, MAX_LEVEL_SPAN_CELLS, MAX_LEVELS } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history.ts';
+import type { SplitRcBounceSource } from '../../../../packages/radiance-cascades/src/solver.ts';
+import { DEFAULT_SPLIT_RC_HIT_GRID } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
+
+/**
+ * Where the viewer can take Split RC's second bounce from: the solver's
+ * four sources (its own cascades, the radiance cache's hash grid, a small
+ * neural network, Split RC's own hit grid), and the hash grid again with the radiance cache's
+ * `cacheFeedback` on (`'world-cache-feedback'`). Without feedback the grid holds two bounces
+ * (GI-1.2's): a cell's bounced light is what its second rays found lit
+ * directly by the lamps and the sky. With it, a second ray's cell also hands
+ * back the bounced light that cell already holds, so the grid gains a bounce
+ * a frame until it holds every one (the cache's register E12). Either way it
+ * holds no light from glowing surfaces (register D21). The solver sees
+ * `'world-cache'` for both hash grid choices ({@link solverBounceSource}).
+ */
+export type SplitRcViewerBounceSource = SplitRcBounceSource | 'world-cache-feedback';
+
+/** The solver's bounce source for a viewer choice: both hash grid choices are its `'world-cache'`; the others are the solver's own. */
+export function solverBounceSource(source: SplitRcViewerBounceSource): SplitRcBounceSource {
+    return source === 'world-cache-feedback' ? 'world-cache' : source;
+}
+
+/** Whether the radiance cache run for the bounce has its `cacheFeedback` on. */
+export function bounceCacheFeedback(source: SplitRcViewerBounceSource): boolean {
+    return source === 'world-cache-feedback';
+}
 
 export interface SplitRcViewerSettings {
     /** Distance between first-cascade probes near the camera, in metres. */
@@ -24,10 +52,52 @@ export interface SplitRcViewerSettings {
     rayStride: number;
     /** Light that bounced more than once; doubles the rays traced. */
     secondBounce: boolean;
+    /**
+     * Where that light comes from (the solver's `bounceSource`, pmndrs/gi#151
+     * and #152): Split RC's own cascades, the radiance cache's hash grid, which
+     * the viewer then runs beside it, with or without the cache's
+     * `cacheFeedback`, a small neural network that learns the scene, or a
+     * hash grid Split RC fills itself (`'hit-grid'`)
+     * ({@link SplitRcViewerBounceSource}). An experiment, off by default.
+     */
+    bounceSource: SplitRcViewerBounceSource;
     /** Whether the history forgets old light where the scene changed (`changeKeptRays` in the solver's history); new, and off by default. */
     reactToChanges: boolean;
     /** With `reactToChanges`, the rays' worth of history a direction crossing a change keeps. */
     changeKeptRays: number;
+    /**
+     * Factor a direction's history shrinks by each frame (the solver's `decay`), so it
+     * averages about 1 / (1 - decay) frames of rays.
+     */
+    decay: number;
+    /** A direction holding this many rays or fewer keeps its history unshrunk (the solver's `heldRays`); 0 lets every direction fade. */
+    heldRays: number;
+    /**
+     * Whether a pixel leaves out the probe requests of the pixel to its left
+     * (`skipRepeatedRequests` in the solver): the same probes, a little faster.
+     * Set by a link alone (`splitskip=0` turns it off), for timing one against the other.
+     */
+    skipRepeatedRequests: boolean;
+    /**
+     * With the bounce from the network or the hit grid: rays a frame from the
+     * rays' own hits whose light they also learn from, so they learn surfaces
+     * the camera does not see (the solver's `hitSamples`, pmndrs/gi#152).
+     * Set by a link alone (`splithits=4096`), for measuring; 0 learns from
+     * the screen only.
+     */
+    hitSamples: number;
+    /**
+     * With the bounce from the hit grid: the side of its cells near the camera,
+     * in metres (the solver's `hitGrid.cellSize`; they double with each level
+     * of detail). Set by a link alone (`splitgridcell=0.5`), for measuring.
+     */
+    hitGridCellSize: number;
+    /**
+     * With the bounce from the hit grid: the samples a cell's running mean
+     * holds at most (the solver's `hitGrid.maxSamples`). Set by a link alone
+     * (`splitgridcap=16`), for measuring.
+     */
+    hitGridMaxSamples: number;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -41,11 +111,23 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     rayStride: 4,
     // On, as the technique's default is: scenes lit by emitters need it (DECISIONS 2026-11-28).
     secondBounce: true,
+    // The technique's own default: the hash grid is an experiment (docs/radiance-cascades/PLAN.md, "Another source for the bounce").
+    bounceSource: 'cascades',
     // Off until Dennis picks (DECISIONS 2026-11-30: a change to the history stays behind a setting that is off).
     // On, as the technique's default is (DECISIONS 2026-11-30).
     reactToChanges: true,
     // The design's start (docs/radiance-cascades/PLAN.md, "Reacting to scene changes").
     changeKeptRays: 1,
+    // The solver's own, so a link without `splitdecay` or `splitheld` changes nothing.
+    decay: DEFAULT_SPLIT_RC_HISTORY.decay,
+    heldRays: DEFAULT_SPLIT_RC_HISTORY.heldRays,
+    // On, as the solver's default is since it was timed (DECISIONS 2026-12-01).
+    skipRepeatedRequests: true,
+    // The solver's own: the network and the hit grid learn from the screen alone unless a link asks.
+    hitSamples: 0,
+    // The solver's own: the cascades' second-bounce probes' size.
+    hitGridCellSize: DEFAULT_SPLIT_RC_HIT_GRID.cellSize,
+    hitGridMaxSamples: DEFAULT_SPLIT_RC_HIT_GRID.maxSamples,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -54,8 +136,27 @@ export const SPLIT_RC_PROBE_CHOICES = [4096, 8192, 16384, 32768, 65536, 131072] 
 export const SPLIT_RC_LEVEL_DISTANCE_CHOICES = [1, 2, 4, 8, 16] as const;
 export const SPLIT_RC_LEVEL_CHOICES = [4, 8, 12, 16] as const;
 export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4, 6, 8] as const;
+/** Where the second bounce can come from, as the link writes them (`splitsource`). */
+export const SPLIT_RC_BOUNCE_SOURCE_CHOICES: readonly SplitRcViewerBounceSource[] = ['cascades', 'world-cache', 'world-cache-feedback', 'network', 'hit-grid'];
 /** Rays' worth of history kept after a change: the values the design measures. */
 export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
+/**
+ * How fast the history fades, for re-measuring the solver's 0.97 (Chandra's) against the Three.js
+ * port's 0.94 and the values either side. They average about 10, 17, 33, 67 and 100 frames.
+ */
+export const SPLIT_RC_DECAY_CHOICES = [0.9, 0.94, 0.97, 0.985, 0.99] as const;
+/** Rays at or below which a direction is not faded: 0 fades every direction; 2 is Chandra's. */
+export const SPLIT_RC_HELD_RAYS_CHOICES = [0, 1, 2, 4, 8] as const;
+/**
+ * The training rays from hits a frame a link can ask for (`splithits`), for the network and the hit grid: 4,096 is
+ * #152's experiment. At most half the network's batch (16,384 records a step): a step takes its last records from
+ * the rays, so a count of the whole batch would train it on rays alone and on no pixel of the screen.
+ */
+export const SPLIT_RC_HIT_SAMPLES_CHOICES = [0, 1024, 4096, 8192] as const;
+/** The hit grid's cell sizes near the camera a link can ask for (`splitgridcell`), in metres: powers of two about the default 0.25. */
+export const SPLIT_RC_HIT_GRID_CELL_CHOICES = [0.125, 0.25, 0.5, 1] as const;
+/** The hit grid's sample caps a link can ask for (`splitgridcap`): powers of two about the default 64. */
+export const SPLIT_RC_HIT_GRID_CAP_CHOICES = [8, 16, 32, 64, 128, 256] as const;
 
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
@@ -66,8 +167,15 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.levels === b.levels &&
         a.rayStride === b.rayStride &&
         a.secondBounce === b.secondBounce &&
+        a.bounceSource === b.bounceSource &&
         a.reactToChanges === b.reactToChanges &&
-        a.changeKeptRays === b.changeKeptRays
+        a.changeKeptRays === b.changeKeptRays &&
+        a.decay === b.decay &&
+        a.heldRays === b.heldRays &&
+        a.skipRepeatedRequests === b.skipRepeatedRequests &&
+        a.hitSamples === b.hitSamples &&
+        a.hitGridCellSize === b.hitGridCellSize &&
+        a.hitGridMaxSamples === b.hitGridMaxSamples
     );
 }
 
@@ -85,7 +193,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitchanges', 'splitkept'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -105,10 +213,20 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     const bounce = params.get('splitbounce');
     if (bounce === '1') settings.secondBounce = true;
     if (bounce === '0') settings.secondBounce = false;
+    const source = params.get('splitsource');
+    settings.bounceSource = SPLIT_RC_BOUNCE_SOURCE_CHOICES.find((choice) => choice === source) ?? settings.bounceSource;
     const changes = params.get('splitchanges');
     if (changes === '1') settings.reactToChanges = true;
     if (changes === '0') settings.reactToChanges = false;
     settings.changeKeptRays = pick('splitkept', SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES) ?? settings.changeKeptRays;
+    settings.decay = pick('splitdecay', SPLIT_RC_DECAY_CHOICES) ?? settings.decay;
+    settings.heldRays = pick('splitheld', SPLIT_RC_HELD_RAYS_CHOICES) ?? settings.heldRays;
+    const skip = params.get('splitskip');
+    if (skip === '1') settings.skipRepeatedRequests = true;
+    if (skip === '0') settings.skipRepeatedRequests = false;
+    settings.hitSamples = pick('splithits', SPLIT_RC_HIT_SAMPLES_CHOICES) ?? settings.hitSamples;
+    settings.hitGridCellSize = pick('splitgridcell', SPLIT_RC_HIT_GRID_CELL_CHOICES) ?? settings.hitGridCellSize;
+    settings.hitGridMaxSamples = pick('splitgridcap', SPLIT_RC_HIT_GRID_CAP_CHOICES) ?? settings.hitGridMaxSamples;
     return settings;
 }
 
@@ -121,8 +239,23 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.levels !== defaults.levels) params.set('splitlevels', String(settings.levels));
     if (settings.rayStride !== defaults.rayStride) params.set('splitstride', String(settings.rayStride));
     if (settings.secondBounce !== defaults.secondBounce) params.set('splitbounce', settings.secondBounce ? '1' : '0');
+    if (settings.bounceSource !== defaults.bounceSource) params.set('splitsource', settings.bounceSource);
     if (settings.reactToChanges !== defaults.reactToChanges) params.set('splitchanges', settings.reactToChanges ? '1' : '0');
     if (settings.changeKeptRays !== defaults.changeKeptRays) params.set('splitkept', String(settings.changeKeptRays));
+    if (settings.decay !== defaults.decay) params.set('splitdecay', String(settings.decay));
+    if (settings.heldRays !== defaults.heldRays) params.set('splitheld', String(settings.heldRays));
+    if (settings.skipRepeatedRequests !== defaults.skipRepeatedRequests) params.set('splitskip', settings.skipRepeatedRequests ? '1' : '0');
+    if (settings.hitSamples !== defaults.hitSamples) params.set('splithits', String(settings.hitSamples));
+    if (settings.hitGridCellSize !== defaults.hitGridCellSize) params.set('splitgridcell', String(settings.hitGridCellSize));
+    if (settings.hitGridMaxSamples !== defaults.hitGridMaxSamples) params.set('splitgridcap', String(settings.hitGridMaxSamples));
+}
+
+/**
+ * About how many frames a decay averages over, 1 / (1 - decay), to the nearest frame: 33 for
+ * 0.97 (33.3), 17 for 0.94 (16.7). The panel shows it because a frame count says more than the factor.
+ */
+export function framesAveraged(decay: number): number {
+    return Math.round(1 / (1 - decay));
 }
 
 /** A spacing in centimetres below a metre ("6.25 cm"), else in metres. */

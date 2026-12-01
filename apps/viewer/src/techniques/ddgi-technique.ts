@@ -533,6 +533,11 @@ export class DdgiTechnique extends ScenePassTechnique {
         return this.gi?.platform ?? null;
     }
 
+    /** The platform DDGI runs on once `start` has made it (prepared), for tools that read its shading module; null before. */
+    get giPlatform(): GIPlatform | null {
+        return this.platform;
+    }
+
     private get threeGI(): ThreeGI | null {
         return this.gi?.threeGI ?? null;
     }

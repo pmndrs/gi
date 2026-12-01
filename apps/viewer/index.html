@@ -194,15 +194,46 @@
                 color: var(--muted);
                 font-size: 12px;
             }
+            /* A control's help: beside the panel and level with the control
+               (side-help.ts sets --help-top), so it never covers the controls. */
             .help-box {
-                position: sticky;
-                bottom: 0;
-                margin: 12px -14px 0;
-                padding: 10px 14px 12px;
-                min-height: 58px;
+                position: fixed;
+                top: var(--help-top, 8px);
+                right: calc(var(--panel-width) + 10px);
+                width: 280px;
+                max-width: calc(100vw - var(--panel-width) - 20px);
+                box-sizing: border-box;
+                padding: 10px 12px;
                 background: #121820;
-                border-top: 1px solid #2f3a48;
+                border: 1px solid #2f3a48;
+                border-radius: 6px;
                 color: #c9d6e4;
+                font-size: 12px;
+                line-height: 1.45;
+                /* Above the picture's overlays, and never in the mouse's way. */
+                z-index: 30;
+                pointer-events: none;
+            }
+            .help-box[hidden] {
+                display: none;
+            }
+            /* No room beside the panel (it fills a phone's width): a strip along the bottom. */
+            @media (max-width: 640px) {
+                .help-box {
+                    top: auto;
+                    right: 0;
+                    bottom: 0;
+                    left: 0;
+                    width: auto;
+                    max-width: none;
+                    border-radius: 0;
+                    border-width: 1px 0 0;
+                }
+            }
+            .panel .help-hint {
+                margin: 12px 0;
+                color: var(--muted);
+                font-size: 12px;
             }
 
             .panel section[hidden],

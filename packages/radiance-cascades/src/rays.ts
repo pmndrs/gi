@@ -7,6 +7,13 @@
  * ray passes write each lane's source there, and the transport its result.
  * A solver made for the fused kernel keeps each lane's ray in its record too
  * (`SplitRcRayPlacement` 'in-lanes'), and then there is no ray buffer.
+ *
+ * With training rays from hits (`hitSamples`, for the network bounce,
+ * pmndrs/gi#152, and the hit grid) both buffers hold that many lanes more,
+ * behind the screen's: the tail (`wgsl/hit-samples.ts`). The transport and
+ * the source's pass that adds the bounce cover every lane (`tracedLanes`);
+ * the deposit and the other passes that run a thread a screen lane stop at
+ * `grid.lanes`.
  */
 
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
@@ -14,6 +21,8 @@ import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import { rayGrid, type RayGrid } from './ray-grid.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
 import { laneBytes, type SplitRcRayPlacement } from './transport.ts';
+import { linearDispatch } from './dispatch.ts';
+import { checkHitSamples, splitRcHitSampleRaysWgsl } from './wgsl/hit-samples.ts';
 import {
     LANE_WORKGROUP_SIDE,
     PROBE_RAYS_BYTES,
@@ -39,6 +48,13 @@ export interface SplitRcRayOptions {
      * default, for a transport; 'in-lanes' for the fused kernel.
      */
     placement?: SplitRcRayPlacement;
+    /**
+     * Training rays a frame from last frame's hits, for the network bounce
+     * or the hit grid (`hitSamples`, `wgsl/hit-samples.ts`): lanes behind the
+     * screen's, traced with them and never deposited. 0, the default, adds
+     * none. Only on the 'own-buffer' placement.
+     */
+    hitSamples?: number;
 }
 
 /** The buffers of a screen size's rays. Replaced when the screen size changes. */
@@ -65,6 +81,8 @@ interface RayPipelines {
     sumRaysIntoParents: GPUComputePipeline;
     assignRuns: GPUComputePipeline;
     generateRays: GPUComputePipeline;
+    /** Null without training rays. */
+    generateHitSampleRays: GPUComputePipeline | null;
 }
 
 interface SizedForScreen {
@@ -85,6 +103,8 @@ export class SplitRcRays {
         readonly rayStride: number,
         /** Where each lane's ray is kept: its own buffer, or the lane's record. */
         readonly placement: SplitRcRayPlacement,
+        /** The training rays from hits a frame, in the tail behind the screen's lanes (0 for none). */
+        readonly hitSamples: number,
         /** `SplitRcRayGrid`: the blocks of the current screen size. */
         private readonly gridConstants: GPUBuffer,
         /** `SplitRcProbeRays` a probe slot: its rays this frame and its run of the R2 sequence. Can be copied from. */
@@ -99,11 +119,21 @@ export class SplitRcRays {
     static async create(device: GPUDevice, probes: SplitRcProbes, options: SplitRcRayOptions = {}): Promise<SplitRcRays> {
         const rayStride = options.rayStride ?? 1;
         const placement = options.placement ?? 'own-buffer';
-        // Checks the stride before anything is created.
+        const hitSamples = options.hitSamples ?? 0;
+        // Checks the stride and the training rays before anything is created.
         rayGrid(1, 1, rayStride);
+        checkHitSamples(hitSamples);
+        if (hitSamples > 0 && placement !== 'own-buffer') throw new Error('Split RC: the training rays from hits run on the separate passes only, where the rays are a buffer of their own');
 
         const storage = GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC;
-        const gridConstants = device.createBuffer({ label: 'Split RC ray grid', size: RAY_GRID_BYTES, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST });
+        // Also bound as storage, read only, by the network bounce (pmndrs/gi#152): `@pathtracer/mlp`
+        // reads its record count from a storage buffer, and the lane count here is that count. A
+        // usage flag, not another buffer (`laneCount`).
+        const gridConstants = device.createBuffer({
+            label: 'Split RC ray grid',
+            size: RAY_GRID_BYTES,
+            usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST,
+        });
         const probeRays = device.createBuffer({ label: 'Split RC probe rays', size: probes.layout.slots * PROBE_RAYS_BYTES, usage: storage });
         const runCursor = device.createBuffer({ label: 'Split RC run cursor', size: 4, usage: storage });
 
@@ -128,25 +158,64 @@ export class SplitRcRays {
         const module = device.createShaderModule({ label: 'Split RC ray passes', code: probes.shaderHead + splitRcRayPassesWgsl(placement) });
         const pipeline = (entryPoint: keyof RayPipelines) =>
             device.createComputePipelineAsync({ label: `Split RC ${entryPoint}`, layout, compute: { module, entryPoint } });
-        const [clearProbeRays, countRays, sumRaysIntoParents, assignRuns, generateRays] = await Promise.all([
+        // Its own module, compiled only when asked for: without training rays the ray passes are as they were.
+        const hitSampleRays = () =>
+            device.createComputePipelineAsync({
+                label: 'Split RC generateHitSampleRays',
+                layout,
+                compute: { module: device.createShaderModule({ label: 'Split RC training rays from hits', code: probes.shaderHead + splitRcHitSampleRaysWgsl() }), entryPoint: 'generateHitSampleRays' },
+            });
+        const [clearProbeRays, countRays, sumRaysIntoParents, assignRuns, generateRays, generateHitSampleRays] = await Promise.all([
             pipeline('clearProbeRays'),
             pipeline('countRays'),
             pipeline('sumRaysIntoParents'),
             pipeline('assignRuns'),
             pipeline('generateRays'),
+            hitSamples > 0 ? hitSampleRays() : null,
         ]);
-        return new SplitRcRays(device, probes, rayStride, placement, gridConstants, probeRays, runCursor, groupLayout, {
+        return new SplitRcRays(device, probes, rayStride, placement, hitSamples, gridConstants, probeRays, runCursor, groupLayout, {
             clearProbeRays,
             countRays,
             sumRaysIntoParents,
             assignRuns,
             generateRays,
+            generateHitSampleRays,
         });
+    }
+
+    /**
+     * Where the GPU holds the current screen's traced lane count, the
+     * screen's lanes and the training rays' tail ({@link tracedLanes}): a
+     * word of the ray grid's constants, a buffer with the `STORAGE` usage,
+     * for a pass that takes its record count from a buffer rather than from
+     * the CPU (the network bounce's inference and training,
+     * `platform-network-bounce.ts`).
+     */
+    get tracedLaneCount(): { readonly buffer: GPUBuffer; readonly word: number } {
+        return { buffer: this.gridConstants, word: RAY_GRID_OFFSET.tracedLanes / 4 };
+    }
+
+    /**
+     * The ray grid's constants (`SplitRcRayGrid` in `wgsl/rays.ts`): the
+     * screen's lanes and the traced lanes, for a pass that binds them as a
+     * uniform (the hit grid's, `hit-grid.ts`).
+     */
+    get gridBuffer(): GPUBuffer {
+        return this.gridConstants;
     }
 
     /** The blocks of the screen size last passed to {@link generate}, or null before the first call. */
     get grid(): RayGrid | null {
         return this.sized?.grid ?? null;
+    }
+
+    /**
+     * The lanes the transport traces: the screen's (`grid.lanes`), then the
+     * training rays' tail ({@link hitSamples}). 0 before the first
+     * {@link generate}.
+     */
+    get tracedLanes(): number {
+        return this.sized ? this.sized.grid.lanes + this.hitSamples : 0;
     }
 
     /** The ray buffers of the screen size last passed to {@link generate}, or null before the first call. */
@@ -166,7 +235,9 @@ export class SplitRcRays {
      * probes that rebuild set up.
      *
      * Afterwards {@link buffers} holds a ray for every lane whose pixel has a
-     * probe, and a ray of no reach for the others.
+     * probe, and a ray of no reach for the others; with training rays, the
+     * tail behind them holds a ray from a hit of the frame before for every
+     * tail lane that found one (`wgsl/hit-samples.ts`).
      *
      * One screen size per submit: a new size replaces the buffers and the
      * grid constants at once, so passes encoded for the old size, or a bind
@@ -179,6 +250,17 @@ export class SplitRcRays {
         const sized = this.sizeFor(screen.width, screen.height);
         const { cascades, slots } = this.probes.layout;
         const pass = beginPass(encoder, 'Split RC rays', timer, 'rays');
+        pass.setBindGroup(RAY_GROUP.probes, this.probes.probeGroup);
+        pass.setBindGroup(RAY_GROUP.pass, this.probes.passGroups[0]);
+        pass.setBindGroup(RAY_GROUP.rays, sized.group);
+        pass.setBindGroup(RAY_GROUP.screen, this.probes.screenGroup(screen));
+        // The training rays first: they start at last frame's hits, which the screen's rays below
+        // overwrite. A dispatch's writes are seen by the next one in the same pass.
+        const hitSampleRays = this.pipelines.generateHitSampleRays;
+        if (hitSampleRays) {
+            pass.setPipeline(hitSampleRays);
+            pass.dispatchWorkgroups(...linearDispatch(this.hitSamples, this.device.limits.maxComputeWorkgroupsPerDimension));
+        }
         const perSlot = (pipeline: GPUComputePipeline, slotCount: number) => {
             pass.setPipeline(pipeline);
             pass.dispatchWorkgroups(Math.ceil(slotCount / RAY_SLOT_WORKGROUP_SIZE));
@@ -187,10 +269,6 @@ export class SplitRcRays {
             pass.setPipeline(pipeline);
             pass.dispatchWorkgroups(Math.ceil(sized.grid.columns / LANE_WORKGROUP_SIDE), Math.ceil(sized.grid.rows / LANE_WORKGROUP_SIDE));
         };
-        pass.setBindGroup(RAY_GROUP.probes, this.probes.probeGroup);
-        pass.setBindGroup(RAY_GROUP.pass, this.probes.passGroups[0]);
-        pass.setBindGroup(RAY_GROUP.rays, sized.group);
-        pass.setBindGroup(RAY_GROUP.screen, this.probes.screenGroup(screen));
 
         // The longest of these dispatches is shorter than the store's clear of its tables, which the store checked against the device.
         perSlot(this.pipelines.clearProbeRays, slots);
@@ -227,8 +305,10 @@ export class SplitRcRays {
         if (this.sized && this.sized.width === width && this.sized.height === height) return this.sized;
         const grid = rayGrid(width, height, this.rayStride);
         const { limits } = this.device;
-        const rayBytes = grid.lanes * RAY_BYTES;
-        const recordBytes = grid.lanes * laneBytes(this.placement);
+        // The training rays' tail is behind the screen's lanes in both buffers.
+        const tracedLanes = grid.lanes + this.hitSamples;
+        const rayBytes = tracedLanes * RAY_BYTES;
+        const recordBytes = tracedLanes * laneBytes(this.placement);
         // The lanes' records are the larger of the two buffers: if they fit, so do the rays.
         if (recordBytes > limits.maxStorageBufferBindingSize) {
             throw new GILimitError('maxStorageBufferBindingSize', recordBytes, limits.maxStorageBufferBindingSize);
@@ -240,6 +320,7 @@ export class SplitRcRays {
         constants[RAY_GRID_OFFSET.stride / 4] = grid.stride;
         constants[RAY_GRID_OFFSET.columns / 4] = grid.columns;
         constants[RAY_GRID_OFFSET.lanes / 4] = grid.lanes;
+        constants[RAY_GRID_OFFSET.tracedLanes / 4] = tracedLanes;
         this.device.queue.writeBuffer(this.gridConstants, 0, constants);
 
         const storage = GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC;

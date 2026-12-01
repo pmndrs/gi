@@ -4,11 +4,18 @@
  * Runs the gallery's moving rail on the rebuilt solver with every compute
  * pass timed on the GPU, with the second bounce on and off, and on the
  * Three.js port, whose solver three times as one group. The rebuilt solver
- * also runs on two other forms of the scene's ray tracing trees (`trees`
- * below): on tinybvh's tree, the default until 2026-11-29, its walk loses to
- * the port's (NOTES). Each arm runs in a
- * fresh copy of the gallery, several rounds over, in an order that changes
- * every round so no arm always runs first or last.
+ * also runs on tinybvh's trees (`trees` below), the GI platform's fallback
+ * builder. Each arm runs in a fresh copy of the gallery, several rounds
+ * over, in an order that changes every round so no arm always runs first or
+ * last.
+ *
+ * Since pmndrs/gi#129 the rebuilt solver runs as a technique on the GI
+ * platform, which holds the gallery as the three.js adapter copies it in: a
+ * tree a mesh geometry (the blocks share one) under a top level of every
+ * object. Until then it ran on the stand-alone transport, over one tree of
+ * all the fixed meshes, and this page also timed a tree an object; neither
+ * form exists on the platform, so the rows from before then are not
+ * comparable with these.
  *
  * Each arm is timed twice: back to back, every frame drawn as soon as the GPU
  * finished the one before, and at the display's rate. Back to back is the
@@ -40,13 +47,11 @@ const MEASURED_FRAMES = 120;
 const ROUNDS = 3;
 
 /**
- * How the rebuilt solver's scene is held for ray tracing (the gallery's `trees` parameter):
- * - `default`: the fixed meshes as one tree from the tree package's GPU H-PLOC builder, as the
- *   gallery ships (DECISIONS 2026-11-29; before that day its tree was tinybvh's);
- * - `tinybvh`: the same one tree from tinybvh's default builder, on the CPU;
- * - `objects`: every mesh its own tree (the GPU's builder) under the top level.
+ * Which builder makes the platform's trees of the gallery (the gallery's `trees` parameter):
+ * - `default`: the platform's own, the GPU's H-PLOC on a device with subgroups (#26);
+ * - `tinybvh`: tinybvh's default builder in the platform's worker, its fallback.
  */
-type Trees = 'default' | 'tinybvh' | 'objects';
+type Trees = 'default' | 'tinybvh';
 
 interface Arm {
     name: string;
@@ -56,21 +61,20 @@ interface Arm {
     trees?: Trees;
 }
 
-// The first four names are the ones earlier runs recorded. Rows named "rebuilt, bounce on / off" from
-// before 2026-11-29 ran on tinybvh's tree: compare those with the "tinybvh tree" arms.
+// The first four names are the ones earlier runs recorded. Rows from before pmndrs/gi#129 ran on the
+// stand-alone transport's one merged tree (see the file comment); those from before 2026-11-29 on
+// tinybvh's.
 const ARMS: Arm[] = [
     { name: 'rebuilt, bounce on', backend: 'split', bounce: true, trees: 'default' },
     { name: 'rebuilt, bounce off', backend: 'split', bounce: false, trees: 'default' },
     { name: 'port, bounce on', backend: 'three', bounce: true },
     { name: 'port, bounce off', backend: 'three', bounce: false },
-    { name: 'rebuilt, tinybvh tree, bounce on', backend: 'split', bounce: true, trees: 'tinybvh' },
-    { name: 'rebuilt, tinybvh tree, bounce off', backend: 'split', bounce: false, trees: 'tinybvh' },
-    { name: 'rebuilt, a tree per mesh, bounce on', backend: 'split', bounce: true, trees: 'objects' },
-    { name: 'rebuilt, a tree per mesh, bounce off', backend: 'split', bounce: false, trees: 'objects' },
+    { name: 'rebuilt, tinybvh trees, bounce on', backend: 'split', bounce: true, trees: 'tinybvh' },
+    { name: 'rebuilt, tinybvh trees, bounce off', backend: 'split', bounce: false, trees: 'tinybvh' },
 ];
 
-/** The builder every tree of an arm must come from. */
-const TREE_BUILDER: Record<Trees, string> = { default: 'gpu-hploc', tinybvh: 'tinybvh', objects: 'gpu-hploc' };
+/** The builder every tree of an arm must come from, as the gallery names it (`treesBuiltBy`). */
+const TREE_BUILDER: Record<Trees, string> = { default: 'gpu-hploc', tinybvh: 'tinybvh' };
 
 /**
  * How far an arm's last picture may be from the default trees' at the same tick, as a mean over
@@ -117,6 +121,8 @@ interface ArmRun {
     capacities: number[];
     /** The rebuilt solver's ray tracing trees by builder. */
     treesBuiltBy?: Record<string, number>;
+    /** Which of the technique's paths traced the rebuilt solver's rays: one fused kernel, or the separate passes. */
+    tracePath?: string | null;
 }
 
 /** Each run's picture after its measured frames, kept out of the report: only compared between arms. */
@@ -164,11 +170,11 @@ async function runArm(arm: Arm, round: number): Promise<ArmRun> {
             assert(builders.length === 1 && builders[0] === TREE_BUILDER[arm.trees],
                 `${arm.name}: its trees should all come from ${TREE_BUILDER[arm.trees]}, the gallery built ${JSON.stringify(treesBuiltBy)}`);
             const trees = Object.values(treesBuiltBy!)[0];
-            assert(arm.trees === 'objects' ? trees > 1 : trees === 1, `${arm.name}: the gallery built ${trees} trees`);
+            assert(trees > 0, `${arm.name}: the gallery built no trees`);
         }
         const run: ArmRun = {
             arm: arm.name, round, backToBack, atDisplayRate, probes: after.occupancy?.peakProbes ?? [], capacities: after.occupancy?.capacities ?? [],
-            treesBuiltBy,
+            treesBuiltBy, tracePath: after.occupancy?.tracePath,
         };
         pictures.set(run, after.pixels);
         return run;
