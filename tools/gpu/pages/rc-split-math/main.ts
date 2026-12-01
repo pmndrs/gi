@@ -228,8 +228,8 @@ const TOLERANCE = {
     levelIndex: 1e-4,
     /** A blend weight: a level index's error over log2(blendingRadius), at least 0.1375 at the default. */
     weight: 2e-3,
-    /** A component of a unit direction. */
-    direction: 2e-5,
+    /** A component of a unit direction. Intel's D3D12 shaders are up to 3.4e-5 off (DECISIONS 2026-12-01, #138). */
+    direction: 5e-5,
     /** A coordinate of a point of the unit square. */
     point: 2e-6,
     /** A position, relative to its size. */

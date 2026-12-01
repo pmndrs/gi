@@ -159,14 +159,24 @@ export async function startRun(device: GPUDevice, storage: ScreenStorage, settin
         },
         async settle(view) {
             const camera = asPageView(view).frameCamera(reversed);
-            for (let round = 0; round < 2; round++) {
+            // An update starts what the scene's changes need (mesh trees, a top-level shape) and
+            // places what has arrived, and placing trees can ask for another shape. So: update,
+            // and wait, until an update leaves nothing building. `building` is read right after
+            // an update and not after a wait: between updates the top level's quality check can
+            // bring a better shape, which counts as building until the next update swaps it in,
+            // while rays trace the current shape as before. On the Intel adapter that happened in
+            // every run, on the RTX 3060 in one of five (pmndrs/gi#138).
+            const MOST_ROUNDS = 8;
+            let built = false;
+            for (let round = 0; round < MOST_ROUNDS && !built; round++) {
                 const encoder = device.createCommandEncoder({ label: 'rc-split-technique settle' });
                 platform.encode(encoder, input(camera));
                 device.queue.submit([encoder.finish()]);
-                await platform.rays.whenBuilt();
+                built = round > 0 && !platform.rays.building;
+                if (!built) await platform.rays.whenBuilt();
             }
             await device.queue.onSubmittedWorkDone();
-            assert(!platform.rays.building, 'the platform still reports trees building');
+            assert(built, `the platform still reports trees building after ${MOST_ROUNDS} updates: ${JSON.stringify(platform.rays.meshTreeCounts)} ${JSON.stringify(platform.rays.topLevelCounters)}`);
         },
         dispose() {
             screen.dispose();
