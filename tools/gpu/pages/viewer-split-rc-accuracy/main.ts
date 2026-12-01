@@ -96,7 +96,20 @@ import { SplitRcViewerTechnique } from '../../../../apps/viewer/src/techniques/s
 import { HIT_GRID_CELL_WORD, HIT_GRID_CELL_WORDS, HIT_GRID_HEADER_WORDS } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 import type { CameraBookmark, SceneManifest } from '../../../../scenes/src/manifest.ts';
 import type { AccuracyNumbers } from '../radiance-cache-accuracy/accuracy.ts';
-import { againstReference, badValues, blockPixels, luminance, materialRows, matchShares, SAMPLE_STATUS, type MaterialRow, type SampleGrid } from './numbers.ts';
+import {
+    againstReference,
+    badValues,
+    blockPixels,
+    distanceRings,
+    luminance,
+    materialRows,
+    matchShares,
+    normalAxisGroups,
+    NORMAL_AXIS_NAMES,
+    SAMPLE_STATUS,
+    type MaterialRow,
+    type SampleGrid,
+} from './numbers.ts';
 import { SurfaceReference, type MatchedSamples, type MatchTolerance, type ReferenceIrradiance } from './reference.ts';
 import { ShadingModuleProbe, type ProbeAverages, type ProbePoint } from './shading-probe.ts';
 import { parseCappedBounces, parseViewChoice, pickViews, viewChoiceProblems } from './views.ts';
@@ -138,6 +151,20 @@ const STATS_FRAMES = 8;
 /** Pixels between samples, each way: 4 gives 320 × 180 = 57,600 samples. */
 const STRIDE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_STRIDE', 4);
 const WITH_DDGI = textFromEnv('VITE_SPLIT_RC_ACCURACY_DDGI') !== '0';
+/**
+ * A world point (`x,y,z`) to group the samples around by distance, in rings of
+ * `VITE_SPLIT_RC_ACCURACY_RING_WIDTH` metres (1): how the light falls off away
+ * from a doorway, say. None by default.
+ */
+const RINGS_FROM = parsePoint(textFromEnv('VITE_SPLIT_RC_ACCURACY_RINGS_FROM'));
+const RING_WIDTH = numberFromEnv('VITE_SPLIT_RC_ACCURACY_RING_WIDTH', 1);
+
+function parsePoint(text: string | null): [number, number, number] | null {
+    if (text === null) return null;
+    const values = text.split(',').map((entry) => Number(entry.trim()));
+    if (values.length !== 3 || !values.every(Number.isFinite)) throw new Error(`VITE_SPLIT_RC_ACCURACY_RINGS_FROM: '${text}' is not a point x,y,z`);
+    return [values[0], values[1], values[2]];
+}
 /** A material needs this many compared samples for a row of its own: below it the row is mostly the reference's noise. */
 const MIN_MATERIAL_SAMPLES = 100;
 /** Material rows written to the log per view (the data has all of them). */
@@ -271,6 +298,16 @@ function maskedSum(rgb: Float32Array, mask: Uint8Array): number {
     for (let sample = 0; sample < mask.length; sample++) if (mask[sample]) sum += rgb[sample * 3] + rgb[sample * 3 + 1] + rgb[sample * 3 + 2];
     return sum;
 }
+
+const roundedRow = (row: MaterialRow): Record<string, unknown> => ({
+    slot: row.slot,
+    name: row.name,
+    samples: row.samples,
+    share: round(row.share),
+    albedo: significant(row.albedo, 3),
+    reference: significant(row.reference),
+    techniques: Object.fromEntries(Object.entries(row.techniques).map(([name, numbers]) => [name, { mean: significant(numbers.mean), bias: round(numbers.bias) }])),
+});
 
 const roundedNumbers = (numbers: AccuracyNumbers): Record<string, number> => ({
     bias: round(numbers.bias),
@@ -567,6 +604,20 @@ try {
                 const halves = againstReference(grid, referenceIrradiance.evenHalf, referenceIrradiance.oddHalf, mask);
                 const names = (slot: number): string | undefined => splitRun.platform.sceneCopy.materialLabelAt(slot);
                 const materials: MaterialRow[] = materialRows({ slots: matched.slots, mask, albedo: matched.albedo, reference: referenceIrradiance.total, techniques: techniqueImages, name: names }, MIN_MATERIAL_SAMPLES);
+                // Breakdowns for finding where a technique's light goes missing: the compared samples grouped
+                // by material, by the axis their normal faces, and (with a point given) by distance from it,
+                // each against the full reference and against every capped one.
+                const referenceLevels = [{ bounces: BOUNCES, irradiance: referenceIrradiance }, ...cappedReferences];
+                const breakdown = (keys: Uint32Array, name: (key: number) => string | undefined) =>
+                    referenceLevels.map(({ bounces, irradiance }) => ({
+                        bounces,
+                        rows: materialRows({ slots: keys, mask, albedo: matched.albedo, reference: irradiance.total, techniques: techniqueImages, name }, MIN_MATERIAL_SAMPLES),
+                    }));
+                const breakdowns = {
+                    materials: breakdown(matched.slots, names),
+                    normalAxis: breakdown(normalAxisGroups(matched.normals), (key) => NORMAL_AXIS_NAMES[key]),
+                    rings: RINGS_FROM ? breakdown(distanceRings(matched.positions, RINGS_FROM, RING_WIDTH), (key) => `${key * RING_WIDTH} to ${(key + 1) * RING_WIDTH} m`) : null,
+                };
 
                 const newErrors = core.gpuErrors.slice(errorsBefore);
                 if (newErrors.length > 0) failures.push(`${label}: device errors: ${newErrors.slice(0, 3).join(' | ')}`);
@@ -618,15 +669,12 @@ try {
                             },
                         ]),
                     ),
-                    materials: materials.map((row) => ({
-                        slot: row.slot,
-                        name: row.name,
-                        samples: row.samples,
-                        share: round(row.share),
-                        albedo: significant(row.albedo, 3),
-                        reference: significant(row.reference),
-                        techniques: Object.fromEntries(Object.entries(row.techniques).map(([name, numbers]) => [name, { mean: significant(numbers.mean), bias: round(numbers.bias) }])),
-                    })),
+                    materials: materials.map(roundedRow),
+                    // Each grouping against the full reference (its first entry) and each capped one.
+                    breakdowns: Object.fromEntries(
+                        Object.entries(breakdowns).map(([grouping, levels]) => [grouping, levels?.map(({ bounces, rows }) => ({ bounces, rows: rows.map(roundedRow) })) ?? null]),
+                    ),
+                    ringsFrom: RINGS_FROM,
                     deviceErrors: newErrors.length,
                 };
                 results.push(result);
@@ -653,6 +701,22 @@ try {
                         .map(([name, numbers]) => `${name} ${significant(numbers.mean, 3)} (${percent(numbers.bias)})`)
                         .join(', ');
                     log(`  ${row.name}: ${row.samples} samples, albedo ${significant(row.albedo, 2)}, reference ${significant(row.reference, 3)}; ${columns}`);
+                }
+                // One line a group: each technique's bias against the full reference, then against each capped one.
+                for (const [grouping, levels] of Object.entries(breakdowns)) {
+                    if (!levels) continue;
+                    for (const row of levels[0].rows) {
+                        const columns = Object.keys(row.techniques)
+                            .map((name) => {
+                                const biases = levels.map(({ bounces, rows }) => {
+                                    const bias = rows.find((candidate) => candidate.slot === row.slot)?.techniques[name]?.bias ?? Number.NaN;
+                                    return `${bounces}: ${percent(bias)}`;
+                                });
+                                return `${name} ${biases.join(', ')}`;
+                            })
+                            .join('; ');
+                        log(`  ${grouping} ${row.name}: ${row.samples} samples, reference ${significant(row.reference, 3)}; bias against paths of n rays, ${columns}`);
+                    }
                 }
             }
         } finally {

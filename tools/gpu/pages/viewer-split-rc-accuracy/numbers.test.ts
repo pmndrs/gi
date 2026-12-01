@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { againstReference, badValues, blockPixels, materialRows, matchShares, SAMPLE_STATUS, type SampleGrid } from './numbers.ts';
+import { againstReference, badValues, blockPixels, distanceRings, materialRows, matchShares, normalAxisGroups, NORMAL_AXIS_NAMES, SAMPLE_STATUS, type SampleGrid } from './numbers.ts';
 
 /** A 16 × 8 sample grid: two 8 × 8 blocks side by side. */
 const GRID: SampleGrid = { columns: 16, rows: 8, stride: 4 };
@@ -78,5 +78,17 @@ describe('viewer-split-rc-accuracy numbers', () => {
 
     it('finds values irradiance cannot have', () => {
         expect(badValues(new Float32Array([0, 1, Number.NaN, -0.5, Number.POSITIVE_INFINITY]))).toEqual({ nonFinite: 2, negative: 1 });
+    });
+
+    it('groups samples by the axis their normal is nearest, with its sign', () => {
+        const normals = new Float32Array([0.1, 0.9, 0.2, -0.8, 0.1, 0.3, 0, 0, -1, 0.6, -0.7, 0, 0.5, 0.2, 0.55]);
+        const groups = Array.from(normalAxisGroups(normals), (group) => NORMAL_AXIS_NAMES[group]);
+        expect(groups).toEqual(['+y', '-x', '-z', '-y', '+z']);
+    });
+
+    it('puts samples in rings of a width by their distance from a point', () => {
+        const positions = new Float32Array([1, 0, 0, 0, 2.5, 0, 0, 0, 0.99, 3, 4, 0]);
+        expect(Array.from(distanceRings(positions, [0, 0, 0], 1))).toEqual([1, 2, 0, 5]);
+        expect(Array.from(distanceRings(positions, [0, 0, 0], 2))).toEqual([0, 1, 0, 2]);
     });
 });

@@ -188,3 +188,40 @@ export function badValues(values: Float32Array): { nonFinite: number; negative: 
     }
     return { nonFinite, negative };
 }
+
+/**
+ * The names of the six groups `normalAxisGroups` puts samples in: the axis the
+ * normal is nearest and its sign. Split RC's directions are laid out around
+ * world z (`directions.ts`), so a surface facing ±z has its half of the
+ * sphere split along rows of directions and one facing ±x or ±y along
+ * columns: the two read light near the normal differently, which is why a
+ * view is split this way.
+ */
+export const NORMAL_AXIS_NAMES = ['+x', '-x', '+y', '-y', '+z', '-z'] as const;
+
+/** Each sample's group by its normal's largest component (an index into `NORMAL_AXIS_NAMES`); normals interleaved xyz. */
+export function normalAxisGroups(normals: Float32Array): Uint32Array {
+    const groups = new Uint32Array(normals.length / 3);
+    for (let sample = 0; sample < groups.length; sample++) {
+        let axis = 0;
+        for (let candidate = 1; candidate < 3; candidate++) {
+            if (Math.abs(normals[sample * 3 + candidate]) > Math.abs(normals[sample * 3 + axis])) axis = candidate;
+        }
+        groups[sample] = axis * 2 + (normals[sample * 3 + axis] < 0 ? 1 : 0);
+    }
+    return groups;
+}
+
+/**
+ * Each sample's ring by its distance from `centre`: ring k holds distances
+ * from k × width up to (k + 1) × width. Positions interleaved xyz. For telling
+ * how a room's light falls off away from a doorway.
+ */
+export function distanceRings(positions: Float32Array, centre: readonly [number, number, number], width: number): Uint32Array {
+    const rings = new Uint32Array(positions.length / 3);
+    for (let sample = 0; sample < rings.length; sample++) {
+        const distance = Math.hypot(positions[sample * 3] - centre[0], positions[sample * 3 + 1] - centre[1], positions[sample * 3 + 2] - centre[2]);
+        rings[sample] = Math.floor(distance / width);
+    }
+    return rings;
+}
