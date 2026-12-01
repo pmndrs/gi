@@ -1,6 +1,6 @@
 /**
  * Node-by-node check of the tracer's top level as the GPU holds it, shared by
- * the B1a pages (tlas-oracle, tlas-bench):
+ * the B1a page (tlas-oracle):
  *
  * - every inner child box is exactly the union of that child's own two boxes
  *   (unions of f32 values are exact, so a correct refit matches bit for bit);
@@ -8,13 +8,17 @@
  *   around its object box's eight transformed corners (what an instance box
  *   is, on both the GPU and the CPU path), and isn't much looser;
  * - instances that are hidden, gone or singular have the empty box no ray reaches;
- * - every record's world-to-object rows match the double-precision inverse.
+ * - every record's world-to-object rows match the double-precision inverse;
+ * - every traced record's flags say visible and contributing, and mirrored
+ *   exactly when the transform's determinant is negative (the walk's front
+ *   faces depend on it).
  */
 
 import { BVH_FLOAT_MAX } from '@pmndrs/bvh';
 import {
     BVH_NODE_WORDS,
     EMPTY_CHILD_INDEX,
+    INSTANCE_FLAG,
     INSTANCE_RECORD_WORDS,
     INSTANCE_WORD,
     invertAffine,
@@ -133,6 +137,12 @@ export async function checkTopLevel(
                 const highGap = box[axis + 3] - exact[axis + 3];
                 if (lowGap < 0 || highGap < 0) failures.push(`instance ${instance.id}: box ${box.join(',')} doesn't contain the exact box ${exact.join(',')}`);
                 else if (lowGap > BOX_SLACK * size || highGap > BOX_SLACK * size) failures.push(`instance ${instance.id}: box ${box.join(',')} is loose around ${exact.join(',')}`);
+            }
+            const flags = words[recordBase + INSTANCE_WORD.flags];
+            const traced = INSTANCE_FLAG.contributesToGi | INSTANCE_FLAG.visible;
+            if ((flags & traced) !== traced) failures.push(`instance ${instance.id}: record flags ${flags.toString(16)} lack the traced bits`);
+            if (((flags & INSTANCE_FLAG.mirrored) !== 0) !== inverse.determinant < 0) {
+                failures.push(`instance ${instance.id}: record flags ${flags.toString(16)} say mirrored ${(flags & INSTANCE_FLAG.mirrored) !== 0}, the determinant is ${inverse.determinant}`);
             }
             const rowWords = [INSTANCE_WORD.worldToObjectRow0, INSTANCE_WORD.worldToObjectRow1, INSTANCE_WORD.worldToObjectRow2];
             rowWords.forEach((rowWord, row) => {

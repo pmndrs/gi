@@ -208,7 +208,7 @@ describe('bench walks', () => {
         for (const tieBreak of TIE_BREAKS.filter((entry) => entry !== 'none')) {
             const broken = codeOnly(benchWalkWgsl({ kind: 'closest', name: 'walk', counters: false, tieBreak }));
             expect(broken).not.toBe(plain);
-            expect(broken.replace(/if \(leftEntry < rightEntry \|\| \(leftEntry == rightEntry && [^{]*\) \{/, 'if (leftEntry < rightEntry || leftEntry == ray.tMin) {')).toBe(plain);
+            expect(broken.replace(/if \(leftEntry < rightEntry \|\| \(leftEntry == rightEntry && [^{]*\) \{/, 'if (leftEntry < rightEntry || leftEntry == boxNearest) {')).toBe(plain);
         }
     });
 

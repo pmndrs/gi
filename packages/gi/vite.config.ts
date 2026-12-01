@@ -59,7 +59,8 @@ function inlineWorkers(): Plugin {
 // `.` (the same as `/three`). The private workspace packages (@pmndrs/gi-core,
 // -three, -ddgi, -ddgi-three, -cache, -radiance-cascades) are bundled in. The npm
 // dependencies stay external: @pmndrs/bvh (the platform's tree builders and
-// workers), denoiser, @pmndrs/motion-vectors, and the peer three.
+// workers), denoiser, @pmndrs/motion-vectors and @pmndrs/downsampler (the radiance
+// cache's), and the peer three.
 //
 // Each module lands in exactly one chunk, so every entry sees the same classes
 // (an `instanceof` across subpaths must hold). The chunks are cut by layer
@@ -111,9 +112,10 @@ export default defineConfig({
         },
         rollupOptions: {
             // three and its addons (the composite uses three's own GTAO) stay the user's copy;
-            // the npm dependencies (the BVH with its workers, the radiance cache's denoiser and its cut
-            // detection, @pmndrs/motion-vectors) are installed with the package.
-            external: [/^@pmndrs\/bvh(\/|$)/, /^@pmndrs\/motion-vectors(\/|$)/, /^denoiser(\/|$)/, /^three(\/|$)/],
+            // the npm dependencies (the BVH with its workers, the radiance cache's denoiser, its cut
+            // detection, @pmndrs/motion-vectors, and its probe-mask mips, @pmndrs/downsampler) are
+            // installed with the package.
+            external: [/^@pmndrs\/bvh(\/|$)/, /^@pmndrs\/downsampler(\/|$)/, /^@pmndrs\/motion-vectors(\/|$)/, /^denoiser(\/|$)/, /^three(\/|$)/],
             output: {
                 manualChunks: layerChunk,
                 chunkFileNames: 'chunks/[name]-[hash].js',

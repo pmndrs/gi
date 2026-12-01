@@ -178,6 +178,8 @@ function fakeTexture(descriptor: GPUTextureDescriptor): unknown {
         height: size.height ?? 1,
         depthOrArrayLayers: size.depthOrArrayLayers ?? 1,
         mipLevelCount: descriptor.mipLevelCount ?? 1,
+        // @pmndrs/downsampler checks it (the radiance cache's probe-mask mips, pmndrs/gi#101).
+        sampleCount: descriptor.sampleCount ?? 1,
         format: descriptor.format,
         usage: descriptor.usage,
         dimension: descriptor.dimension ?? '2d',

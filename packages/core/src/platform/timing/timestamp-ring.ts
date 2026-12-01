@@ -17,6 +17,9 @@
 
 export type TimestampSlotState = 'idle' | 'encoding' | 'pending';
 
+/** The name a pass taken back with {@link TimestampRing.dropPass} keeps while later passes follow it; results leave it out. */
+export const DROPPED_PASS = '';
+
 export interface TimestampSlot {
     readonly index: number;
     state: TimestampSlotState;
@@ -103,6 +106,19 @@ export class TimestampRing {
         const passNumber = slot.passNames.length;
         slot.passNames.push(name);
         return { beginIndex: passNumber * 2, endIndex: passNumber * 2 + 1 };
+    }
+
+    /**
+     * Takes back a pass handed out by {@link addPass} that was never recorded.
+     * Passes at the end of the slot are removed, so their queries are free
+     * again; one with later passes after it keeps its two queries (they can't
+     * move: those passes are recorded with their indices) and is named
+     * {@link DROPPED_PASS}, which the results leave out.
+     */
+    dropPass(slot: TimestampSlot, passNumber: number): void {
+        if (slot.state !== 'encoding' || passNumber < 0 || passNumber >= slot.passNames.length) return;
+        slot.passNames[passNumber] = DROPPED_PASS;
+        while (slot.passNames.length > 0 && slot.passNames[slot.passNames.length - 1] === DROPPED_PASS) slot.passNames.pop();
     }
 
     /**

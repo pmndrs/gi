@@ -8,19 +8,20 @@
  * GPUs (tools/gpu/pages/trace-oracle).
  */
 
-import type { GpuMeshTreeRange } from '@pmndrs/bvh';
+import { SceneTrees, GpuTreeOutputs, type FirstTreeBuilder, type GpuTopLevelInstanceSource, type GpuMeshTreeRange, type GpuTreeBatchResult, type GpuTreeBuilds, type GpuTreeRequest } from '@pmndrs/bvh';
+import { createBvhWorkerPool } from '@pmndrs/bvh/worker';
 import { describe, expect, it } from 'vitest';
 import { PlatformKernelBuilder } from '../kernel-builder.ts';
 import { PlatformScene } from '../scene/platform-scene.ts';
 import { createFakeGpu, type FakeBuffer, type FakeGpu } from '../scene/testing/fake-gpu.ts';
 import { createCpuTracer } from './cpu-traversal.ts';
-import { GpuTreeOutputs, type FirstTreeBuilder, type GpuTreeBatchResult, type GpuTreeBuilds, type GpuTreeRequest } from './gpu-mesh-trees.ts';
 import { TOP_HEADER_WORD } from './layout.ts';
 import { buildMeshBvhAsync } from './mesh-bvh-build.ts';
 import type { MeshGeometry } from './mesh-bvh.ts';
 import { PlatformRayQueries, type MeshTreeOptions } from './ray-queries.ts';
 import type { TraceSceneData } from './scene-assembly.ts';
 import type { TopLevelBvh } from './top-level.ts';
+import { traceModuleWgsl, type TraceLevers } from './wgsl.ts';
 
 /** The fake GPU plus what the tracer needs: features (none, so the top level is the CPU fallback) and layouts. */
 function createGpu(): FakeGpu {
@@ -76,9 +77,9 @@ class StandInGpuBuilder implements FirstTreeBuilder {
             });
         const fail = this.failNextBatch;
         this.failNextBatch = false;
-        if (members.length === 0) return { notBuilt, batches: [] };
+        if (members.length === 0) return { notBuilt, batches: [], buildingBytes: 0 };
         const batch = new Promise<GpuTreeBatchResult>((resolve) => this.pending.push({ members, fail, resolve }));
-        return { notBuilt, batches: [batch] };
+        return { notBuilt, batches: [batch], buildingBytes: 1000 };
     }
 
     get waiting(): number {
@@ -185,9 +186,9 @@ function traceScene(rays: PlatformRayQueries): TraceSceneData {
     };
 }
 
-/** Rays straight down onto every mesh: which instance and triangle each hits (or -1). */
+/** Rays straight down onto every mesh: which instance and triangle each hits (or -1). The CPU walk reads the trees as the levers made them. */
 function hitsDown(rays: PlatformRayQueries, meshes: number): string[] {
-    const tracer = createCpuTracer(traceScene(rays));
+    const tracer = createCpuTracer(traceScene(rays), { levers: rays.traceLevers });
     const hits: string[] = [];
     for (let mesh = 0; mesh < meshes; mesh++) {
         for (const [dx, dy] of [[0.1, 0.2], [-0.3, 0.37], [0.41, -0.13]]) {
@@ -247,13 +248,16 @@ describe('mesh trees from the GPU, tinybvh only as the fallback (T2.12, #26)', (
         rays.dispose();
     });
 
-    it('sizes the node buffer by what fits when GPU trees make it jump, with no headroom', async () => {
+    it("places every big mesh's GPU tree when the trees outgrow the starting buffers, with no node headroom, keeping the hits", async () => {
         // Meshes big enough that their trees outgrow the starting buffer several times over.
         const setup = await setUp({ cells: 48 });
         await gpuTreesIn(setup);
-        expect(setup.rays.meshTreeCounts.onGpuTrees).toBe(3);
+        expect(setup.rays.meshTreeCounts).toMatchObject({ onGpuTrees: 3, onTinybvhTrees: 0, waitingForFirstTree: 0 });
         const memory = setup.rays.memory;
+        expect(memory.nodesInUse).toBeGreaterThan(0);
+        // No headroom: the GPU's trees are final, so no swap needs room (#26).
         expect(memory.nodes).toBe(memory.nodesInUse);
+        expect(hitsDown(setup.rays, 3).filter((hit) => hit === '-1')).toHaveLength(0);
         setup.rays.dispose();
     });
 
@@ -306,7 +310,7 @@ describe('mesh trees from the GPU, tinybvh only as the fallback (T2.12, #26)', (
         await failing.rays.whenBuilt();
         failing.frame();
         expect(failing.rays.meshTreeCounts).toMatchObject({ onGpuTrees: 0, onTinybvhTrees: 3 });
-        expect(failing.warnings).toEqual([expect.stringContaining('fall back to tinybvh')]);
+        expect(failing.warnings).toEqual([expect.stringContaining('wait for tinybvh')]);
         failing.rays.dispose();
     });
 
@@ -390,17 +394,17 @@ describe('runtime mesh trees: meshes added or replaced while the scene runs (T3.
         rays.dispose();
     });
 
-    it('keeps one fallback build per mesh: a mesh replaced every frame queues only its newest version', async () => {
+    it('gives a mesh replaced every frame the fallback tree of its newest version only', async () => {
         const { rays, gpuBuilder, frame, scene, meshes } = await settledScene({ meshTrees: { gpuFirst: false } });
         // Five new shapes in five frames, with no await between them, so the first build is still running.
+        // Each reshape cancels the previous version's tinybvh build (SceneTrees.replaceMesh; how many run
+        // at once is @pmndrs/bvh's to keep, checked by its scene-trees-replace-mesh test).
         let last = grid(3);
         for (let version = 1; version <= 5; version++) {
             last = grid(3, 1 + version * 0.1);
             for (let at = 2; at < last.positions.length; at += 3) last.positions[at] = -version * 0.25;
             scene.updateMesh(meshes[1], last);
             frame();
-            // Running plus at most one waiting, however many uploads came.
-            expect(rays.meshTreeCounts.tinybvhBuilding).toBeLessThanOrEqual(2);
         }
         expect(gpuBuilder.requests).toHaveLength(0);
         await rays.whenBuilt();
@@ -413,18 +417,19 @@ describe('runtime mesh trees: meshes added or replaced while the scene runs (T3.
         rays.dispose();
     });
 
-    it('drops the waiting fallback build of a mesh removed meanwhile', async () => {
+    it('drops the fallback builds of a mesh removed while they run', async () => {
         const { rays, frame, scene, meshes, instances } = await settledScene({ meshTrees: { gpuFirst: false } });
         scene.updateMesh(meshes[2], grid(6, 1.2));
         frame();
         scene.updateMesh(meshes[2], grid(6, 1.4));
         frame();
-        expect(rays.meshTreeCounts.tinybvhBuilding).toBe(2);
+        expect(rays.meshTreeCounts.tinybvhBuilding).toBeGreaterThan(0);
         scene.destroyInstance(instances[2]);
         scene.destroyMesh(meshes[2]);
         frame();
-        // Only the running build is left, and it ends by itself.
-        expect(rays.meshTreeCounts.tinybvhBuilding).toBe(1);
+        // Its builds are cancelled (or end by themselves and are ignored): nothing waits for them.
+        expect(rays.meshTreeCounts.waitingForFirstTree).toBe(0);
+        expect(rays.building).toBe(false);
         await tinybvhIdle(rays);
         frame();
         expect(rays.meshTreeCounts).toMatchObject({ onTinybvhTrees: 2, waitingForFirstTree: 0, tinybvhBuilding: 0 });
@@ -472,7 +477,7 @@ describe('runtime mesh trees: meshes added or replaced while the scene runs (T3.
         const broken = createGpu();
         const brokenScene = new PlatformScene(broken.device);
         const warnings: string[] = [];
-        const failing: FirstTreeBuilder = { prepare: () => Promise.reject(new Error('no compile')), build: () => ({ notBuilt: [], batches: [] }) };
+        const failing: FirstTreeBuilder = { prepare: () => Promise.reject(new Error('no compile')), build: () => ({ notBuilt: [], batches: [], buildingBytes: 0 }) };
         const brokenRays = new PlatformRayQueries(broken.device, brokenScene, { buildIn: 'main', warn: (message) => warnings.push(message), meshTrees: { firstTreeBuilder: failing } });
         await brokenRays.prepare(new PlatformKernelBuilder(broken.device, 'test'), { batches: false });
         expect(brokenRays.gpuFirstTrees).toBe(false);
@@ -497,5 +502,100 @@ describe('runtime mesh trees: meshes added or replaced while the scene runs (T3.
         off.frame();
         expect(off.rays.meshTreeCounts.onTinybvhTrees).toBe(3);
         off.rays.dispose();
+    });
+});
+
+describe("step E's trace levers on the platform's trees (pmndrs/gi#99)", () => {
+    /** The tinybvh path on the fake GPU (no subgroups: CPU top level), with these levers. */
+    async function hitsWith(traceLevers: TraceLevers | undefined): Promise<{ rays: PlatformRayQueries; hits: string[]; nodes: number }> {
+        const gpu = createGpu();
+        const scene = new PlatformScene(gpu.device);
+        const rays = new PlatformRayQueries(gpu.device, scene, { buildIn: 'main', ...(traceLevers ? { traceLevers } : {}) });
+        await rays.prepare(new PlatformKernelBuilder(gpu.device, 'test'), { batches: false });
+        const material = scene.createMaterial({});
+        for (let index = 0; index < 3; index++) scene.createInstance({ mesh: scene.createMesh(grid(index * 3, 1, 6)), materials: [material], transform: IDENTITY });
+        const frame = () => {
+            const encoder = gpu.createEncoder();
+            rays.update(encoder, scene.encode(encoder));
+            gpu.submit(encoder);
+        };
+        frame();
+        await rays.whenBuilt();
+        frame();
+        return { rays, hits: hitsDown(rays, 3), nodes: rays.memory.nodesInUse };
+    }
+
+    it('are off by default, and the walk the module compiles is the one it was before step E', async () => {
+        const { rays } = await hitsWith(undefined);
+        expect(rays.traceLevers).toEqual({ quantizedNodes: false, rayMasks: false });
+        const slot = { group: 0, firstBinding: 0 };
+        expect(rays.module.code(slot)).toBe(traceModuleWgsl(slot));
+        rays.dispose();
+    });
+
+    it('quantized nodes: the trees and the walk switch together, half the node bytes, the same hits', async () => {
+        const plain = await hitsWith(undefined);
+        const quantized = await hitsWith({ quantizedNodes: true });
+        const slot = { group: 0, firstBinding: 0 };
+        expect(quantized.rays.module.code(slot)).toBe(traceModuleWgsl(slot, { quantizedNodes: true }));
+        expect(quantized.hits.filter((hit) => hit === '-1')).toHaveLength(0);
+        expect(quantized.hits).toEqual(plain.hits);
+        expect(quantized.nodes).toBeLessThan(plain.nodes);
+        plain.rays.dispose();
+        quantized.rays.dispose();
+    });
+
+    it('ray masks: compiled in, every record carries every mask, the same hits', async () => {
+        const plain = await hitsWith(undefined);
+        const masked = await hitsWith({ rayMasks: true });
+        const slot = { group: 0, firstBinding: 0 };
+        expect(masked.rays.module.code(slot)).toBe(traceModuleWgsl(slot, { rayMasks: true }));
+        expect(masked.hits.filter((hit) => hit === '-1')).toHaveLength(0);
+        expect(masked.hits).toEqual(plain.hits);
+        plain.rays.dispose();
+        masked.rays.dispose();
+    });
+});
+
+/**
+ * Why step E's merged statics (#53) are not wired: what `@pmndrs/bvh` 0.1.2
+ * does with them, pinned here so a release that changes it fails this test
+ * and the lever can be looked at again (DECISIONS 2026-12-01).
+ */
+describe("step E: @pmndrs/bvh 0.1.2's merged static instances, and why gi can't use them yet", () => {
+    async function trees(options: { merge: boolean; instanceSource?: boolean }) {
+        const gpu = createGpu();
+        // gi's instance source, as ray-queries.ts gives it (only its presence matters here).
+        const instanceSource: GpuTopLevelInstanceSource | undefined = options.instanceSource ? { wgsl: '', bindGroupLayouts: [], bindGroups: () => [], snapshot: () => ({ slots: new Uint32Array(0), meshSlots: new Uint32Array(0), objectToWorld: new Float64Array(0), flags: new Uint32Array(0), instanceIndices: new Uint32Array(0) }) } : undefined;
+        const created = SceneTrees.create(gpu.device, {
+            nodeFormat: 'f32',
+            refine: false,
+            gpuFirstTrees: false,
+            mergeStaticInstances: options.merge,
+            workers: createBvhWorkerPool({ size: 1, worker: 'never' }),
+            ...(instanceSource ? { instanceSource } : {}),
+        });
+        return { gpu, created };
+    }
+
+    it('refuses to merge with an instance source, which gi has used since step D', async () => {
+        const { created } = await trees({ merge: true, instanceSource: true });
+        await expect(created).rejects.toThrow(/instanceSource can't merge static instances/);
+    });
+
+    it('merges an instance marked static at the first update, and then refuses to move it: there is no way back', async () => {
+        const { gpu, created } = await trees({ merge: true });
+        const sceneTrees = await created;
+        const mesh = sceneTrees.addMesh(grid(0, 1, 2));
+        const still = sceneTrees.addInstance({ mesh, objectToWorld: IDENTITY, static: true });
+        const encoder = gpu.createEncoder();
+        sceneTrees.update(encoder);
+        gpu.submit(encoder);
+        expect(sceneTrees.instanceStatus(still).mergedInto).not.toBeNull();
+        // A "static" object the host later moves: the package throws rather than un-merging it.
+        expect(() => sceneTrees.setTransform(still, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1])).toThrow(/merged/);
+        expect(() => sceneTrees.setInstance(still, { visible: false })).toThrow(/merged/);
+        expect(() => sceneTrees.removeInstance(still)).toThrow(/merged/);
+        sceneTrees.dispose();
     });
 });

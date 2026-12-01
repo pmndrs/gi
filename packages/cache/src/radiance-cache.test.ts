@@ -27,8 +27,10 @@ describe('settings (gi1.h)', () => {
         // SSGI (off by default, D61) reads the host's lit image and albedo when on (RC4.2, register D51).
         // 10 storage buffers per stage at most in any pass (Apple GPUs' limit, pmndrs/gi#49; storage-buffers.test.ts).
         const limits = { maxStorageBuffersPerShaderStage: 10 };
-        expect(technique.requirements).toEqual({ queries: ['rays'], screen: { velocity: true, albedo: false, lighting: false }, limits });
-        expect(new RadianceCacheTechnique({ ssgi: true }).requirements).toEqual({ queries: ['rays'], screen: { velocity: true, albedo: true, lighting: true }, limits });
+        // The velocity is needed; a screen without it is refused with a pointer to motionFromDepth (depth-motion.test.ts).
+        const missingScreenChannelHelp = expect.stringContaining('motionFromDepth');
+        expect(technique.requirements).toEqual({ queries: ['rays'], screen: { velocity: true, albedo: false, lighting: false }, limits, missingScreenChannelHelp });
+        expect(new RadianceCacheTechnique({ ssgi: true }).requirements).toEqual({ queries: ['rays'], screen: { velocity: true, albedo: true, lighting: true }, limits, missingScreenChannelHelp });
     });
 
     it('size the probes as Capsaicin does (gi1.cpp:113-129)', () => {

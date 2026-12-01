@@ -45,8 +45,10 @@ export const TRACE_MODULE_ENTRIES: readonly ModuleBindingEntry[] = [
  *   package's default is 32-byte quantized nodes, which would read gi's
  *   buffers wrongly.
  * - `rayMasks: false`: no mask test in the walk, and instance masks are
- *   ignored. gi's top-level gather doesn't write masks (bits 8-15 of the
- *   instance flags stay 0), so a masked walk would hit nothing.
+ *   ignored. Since step D the top level's records carry every ray's mask
+ *   (bits 8-15 all ones: the instance source in ray-queries.ts and the CPU
+ *   top level both write it), so a masked walk would see every instance;
+ *   masks stay off until a technique uses them (step E).
  * - `triangleFilter: null`: the filter is gi's, {@link TRIANGLE_FILTER_WGSL}.
  */
 export const TRACE_WALK_OPTIONS = {
@@ -54,6 +56,41 @@ export const TRACE_WALK_OPTIONS = {
     rayMasks: false,
     triangleFilter: null,
 } as const satisfies TraceModuleOptions;
+
+/**
+ * Step E's measured levers on the walk and the trees it reads (pmndrs/gi#99,
+ * DECISIONS 2026-12-01). Each is off by default, and with every one off the
+ * walk's text is exactly {@link TRACE_WALK_OPTIONS}' (wgsl.test.ts checks it).
+ * Read once, when the platform is made: they change the walk's text and the
+ * trees' format. Tools-facing (`GIPlatformImplOptions.traceLevers`) until
+ * Dennis picks defaults from the RTX and M5 numbers.
+ */
+export interface TraceLevers {
+    /**
+     * The package's 32-byte quantized mesh nodes (`nodeFormat: 'quantized'`,
+     * its own default) for the trees and the walk, instead of 64-byte f32
+     * nodes. Half the node memory; the walk decodes each node's planes
+     * against a frame read once per instance entered. Quantized boxes only
+     * grow, so the hits are the same.
+     */
+    readonly quantizedNodes?: boolean;
+    /**
+     * Ray masks compiled into the walk (`rayMasks: true`): the instance mask
+     * test on every instance entered. gi's records all carry every ray's mask
+     * and `giTraceClosest` / `giTraceAny` trace with all ones, so nothing is
+     * skipped: this measures what the feature costs before anyone uses it.
+     */
+    readonly rayMasks?: boolean;
+}
+
+/** The walk's options for these levers: {@link TRACE_WALK_OPTIONS} with each lever that is on applied. */
+export function traceWalkOptions(levers: TraceLevers = {}): TraceModuleOptions {
+    return {
+        ...TRACE_WALK_OPTIONS,
+        ...(levers.quantizedNodes === true ? { nodeFormat: 'quantized' as const } : {}),
+        ...(levers.rayMasks === true ? { rayMasks: true } : {}),
+    };
+}
 
 /**
  * gi's side of the trace module: the contract types, the two contract
@@ -111,9 +148,13 @@ fn giTraceAny(ray: GiRay) -> bool {
  * calls `giMaterialPasses`, which the kernel gets from elsewhere: the
  * material test module over the scene copy, or `NO_MATERIALS_WGSL` for a
  * tracer without one (material-test-wgsl.ts).
+ *
+ * `levers` (step E, {@link TraceLevers}) must match the trees the module
+ * binds: the platform passes its own; gi's f32 scenes assembled on the CPU
+ * (trace-gpu.ts) take none.
  */
-export function traceModuleWgsl(slot: BindingSlot): string {
-    return `${bvhTraceModuleWgsl({ ...TRACE_WALK_OPTIONS, traceSlot: slot })}
+export function traceModuleWgsl(slot: BindingSlot, levers: TraceLevers = {}): string {
+    return `${bvhTraceModuleWgsl({ ...traceWalkOptions(levers), traceSlot: slot })}
 ${TRIANGLE_FILTER_WGSL}
 ${CONTRACT_WGSL}`;
 }

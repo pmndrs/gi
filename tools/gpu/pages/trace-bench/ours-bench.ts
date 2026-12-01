@@ -3,6 +3,7 @@
  * rebuild, upload, and time the batch kernels.
  */
 
+import type { MeshBvhBuilder } from '@pmndrs/bvh/worker';
 import {
     assembleTraceScene,
     buildTopLevel,
@@ -12,7 +13,6 @@ import {
     TraceBatchKernel,
     uploadTraceScene,
     type MeshBvh,
-    type MeshBvhBuilder,
     type TraceInstance,
     type TraceSceneData,
 } from '../../../../packages/core/src/platform/trace/index.ts';

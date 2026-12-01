@@ -523,6 +523,49 @@ export function interpolateScreenProbes(inputs: InterpolationInputs, x: number, 
     return { irradiance, hint, probes, weights };
 }
 
+/** One level of the probe mask: row-major texels (packed seeds or {@link INVALID_ID}). */
+export interface ProbeMaskLevel {
+    readonly width: number;
+    readonly height: number;
+    readonly texels: Uint32Array;
+}
+
+/**
+ * `FilterProbeMask` (gi1.comp:248-284) on the CPU: the mask's mip chain from
+ * its level 0, `mipCount` levels in all. Each texel of a level holds the first
+ * of its 2 × 2 children (`2x`, `2x + 1`; row order: top left, top right, bottom
+ * left, bottom right) that has a probe, or {@link INVALID_ID}; a child outside
+ * the level above counts as none. Levels are ⌊n / 2⌋ (at least 1), so an odd
+ * size's last row or column reaches no parent. The twin of the kernel
+ * (`FILTER_PROBE_MASK_WGSL`) and of the downsampler chain that replaced it
+ * (probe-mask-mips.ts, pmndrs/gi#101).
+ */
+export function probeMaskMipChain(level0: ArrayLike<number>, width: number, height: number, mipCount: number): ProbeMaskLevel[] {
+    if (level0.length !== width * height) throw new Error(`probeMaskMipChain: ${level0.length} texels for a ${width} × ${height} level`);
+    const levels: ProbeMaskLevel[] = [{ width, height, texels: Uint32Array.from(level0) }];
+    for (let level = 1; level < mipCount; level++) {
+        const above = levels[level - 1];
+        const next = { width: Math.max(above.width >> 1, 1), height: Math.max(above.height >> 1, 1) };
+        const texels = new Uint32Array(next.width * next.height).fill(INVALID_ID);
+        for (let y = 0; y < next.height; y++) {
+            for (let x = 0; x < next.width; x++) {
+                for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+                    const cx = 2 * x + dx;
+                    const cy = 2 * y + dy;
+                    if (cx >= above.width || cy >= above.height) continue;
+                    const probe = above.texels[cy * above.width + cx];
+                    if (probe !== INVALID_ID) {
+                        texels[y * next.width + x] = probe;
+                        break;
+                    }
+                }
+            }
+        }
+        levels.push({ ...next, texels });
+    }
+    return levels;
+}
+
 /**
  * `ScreenProbes_FindClosestProbe(pos, offset)` (screen_probes.hlsl:110-166) on
  * the CPU: the probe of `pos`'s tile (with `offset` tiles added at every

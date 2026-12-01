@@ -22,6 +22,7 @@
  * host makes a new platform on its new device.
  */
 
+import { GpuMeshRefit } from '@pmndrs/bvh';
 import { GINotReadyError } from './contract/errors.ts';
 import type { InstanceHandle, LightHandle, MaterialHandle, MeshHandle, TextureHandle } from './contract/handles.ts';
 import type { Aabb, Mat4 } from './contract/math.ts';
@@ -55,8 +56,8 @@ import { checkComputeLimits, checkLimitNeeds, mergeLimitNeeds } from './device-r
 import { PlatformHitShading } from './shade/hit-shading.ts';
 import { PlatformTextureStore } from './textures/texture-store.ts';
 import { GpuTimer } from './timing/gpu-timer.ts';
-import { DeformingTrees } from './trace/deforming-trees.ts';
 import { PlatformRayQueries, type MeshTreeOptions } from './trace/ray-queries.ts';
+import type { TraceLevers } from './trace/wgsl.ts';
 import { UnitCostMeter, WorkBudget, type BudgetReport, type Calibration, type CalibrationMemory, type UnitCostModel } from './work-budget.ts';
 
 
@@ -97,6 +98,13 @@ export interface GIPlatformImplOptions extends GIPlatformOptions {
      * trees.
      */
     readonly meshTrees?: MeshTreeOptions;
+    /**
+     * Step E's measured trace levers (pmndrs/gi#99; trace/wgsl.ts `TraceLevers`):
+     * quantized nodes and ray masks, each off by default, read when the
+     * platform is made. Tools-facing until Dennis picks defaults from the RTX
+     * and M5 numbers (DECISIONS 2026-12-01).
+     */
+    readonly traceLevers?: TraceLevers;
 }
 
 export function createGI(device: GPUDevice, options: GIPlatformOptions = {}): GIPlatform {
@@ -173,7 +181,7 @@ export class GIPlatformImpl implements GIPlatform {
             textureStore: this.textures,
             warn: (message) => this.warnOnce(message),
             // Deforming meshes' trees are refit on the GPU, which needs subgroups; without them they stay in their rest pose.
-            posesTraced: DeformingTrees.isSupported(device),
+            posesTraced: GpuMeshRefit.isSupported(device),
         });
         this.scene = new GuardedScene(this.sceneCopy, () => this.checkUsable());
         this.rays = new PlatformRayQueries(ownDevice, this.sceneCopy, {
@@ -184,6 +192,7 @@ export class GIPlatformImpl implements GIPlatform {
             diagnostics: options.gpuTiming === true,
             warn: (message) => this.warnOnce(message),
             meshTrees: options.meshTrees,
+            traceLevers: options.traceLevers,
         });
         this.kernels = new PlatformKernelBuilder(ownDevice, this.label);
         this.compute = new PlatformGpuCompute(ownDevice, { label: this.label });
@@ -335,7 +344,7 @@ export class GIPlatformImpl implements GIPlatform {
         }
 
         // A deforming mesh's pose goes into the scene copy here, and the tracer refits its tree from it in
-        // the same encoder (trace/deforming-trees.ts): rays see each pose in the frame it is applied, and a
+        // the same encoder (`SceneTrees.setPose`, trace/ray-queries.ts): rays see each pose in the frame it is applied, and a
         // pose never waits for a tree build.
         const upload = this.sceneCopy.encode(encoder, this.timer ?? undefined);
         this.rays.update(encoder, upload, this.timer ?? undefined);
@@ -412,10 +421,14 @@ export class GIPlatformImpl implements GIPlatform {
         if (!this.prepared) throw new GINotReadyError('preparing');
         for (const technique of this.encodeOrder()) {
             if (!technique.encodeScreen) continue;
-            // A technique that asked for a channel would otherwise bind nothing and fail inside WebGPU.
+            // A technique that needs a channel would otherwise bind nothing and fail inside WebGPU.
+            // A channel it only prefers may be missing: the technique checks the screen itself.
             const missing = missingScreenChannels(screenNeedsOf(technique.requirements), screen);
             if (missing.length > 0) {
-                throw new Error(`@pmndrs/gi: technique '${technique.id}' reads the screen's ${missing.join(', ')}, which the host's FrameScreen doesn't have (see GIPlatform.screenNeeds)`);
+                const help = technique.requirements.missingScreenChannelHelp;
+                throw new Error(
+                    `@pmndrs/gi: technique '${technique.id}' reads the screen's ${missing.join(', ')}, which the host's FrameScreen doesn't have (see GIPlatform.screenNeeds)${help ? `. ${help}` : ''}`,
+                );
             }
             technique.encodeScreen(encoder, {
                 frame: this.frame,

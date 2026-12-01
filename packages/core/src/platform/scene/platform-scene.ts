@@ -31,6 +31,7 @@
  * frame whose commands copied out of it has been submitted.
  */
 
+import { invertAffineInto } from '@pmndrs/bvh';
 import { DEFAULT_TURBIDITY } from '../sky/calibrated-sky.ts';
 import { GILimitError, GINotReadyError } from '../contract/errors.ts';
 import type { InstanceHandle, LightHandle, MaterialHandle, MeshHandle, TextureHandle } from '../contract/handles.ts';
@@ -53,7 +54,6 @@ import { PlatformTextureStore, type TextureLayerRequest, type TextureLayerResult
 import type { SceneChanges, SceneCopy, SceneFingerprint } from '../contract/scene-copy.ts';
 import type { GpuTimerScope } from '../contract/timing.ts';
 import type { BindingSlot, WgslModule } from '../contract/wgsl.ts';
-import { invertAffineInto } from '../trace/top-level.ts';
 import { ChangeLog, copyLight, toAabb, type LightLookup } from './change-log.ts';
 import { boxDiagonal, boxInside, checkedDeformBounds, copyCheckedPositions, DeformState, growBox, largestScale, scanPose } from './deformed-positions.ts';
 import { checkedGpuPose, GpuPoseCopier, type PoseCopy } from './gpu-pose-copy.ts';

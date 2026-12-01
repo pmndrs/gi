@@ -3,7 +3,7 @@
  * the GPU, the node array and the tree-ordered triangle array the walk reads.
  *
  * tinybvh (WASM, `@pmndrs/bvh`) builds every mesh tree and writes this layout
- * itself (`mesh-bvh-build.ts`); `mesh-bvh-async.ts` runs it in a worker. Trees
+ * itself (`mesh-bvh-build.ts`); `@pmndrs/bvh/worker`'s builders run it in a worker. Trees
  * built elsewhere (three-mesh-bvh's) come in through `mesh-bvh-topology.ts`.
  */
 
