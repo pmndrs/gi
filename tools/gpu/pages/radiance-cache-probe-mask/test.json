@@ -1,0 +1,4 @@
+{
+    "description": "pmndrs/gi#101: the radiance cache's probe-mask mips (FilterProbeMask) on @pmndrs/downsampler's ordered fold with floor footprints against gi's own kernel, every texel of every level: the cache's real masks (floor, step and wall under a sky; 1280x720 and 1366x771, four frames each) and adversarial masks (empty, full, single probes, edge values, checkerboard, last child only, random) at every grid with sides 1-33 and screen grids, with the CPU twin as a third opinion. Also: no synchronous downsampler pipeline after create, and encodeScreen submits and maps nothing. Correctness only.",
+    "timeoutMs": 300000
+}
