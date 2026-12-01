@@ -14,6 +14,29 @@ import { DEFAULT_SPLIT_RC_SETTINGS, MAX_LEVEL_SPAN_CELLS, MAX_LEVELS } from '../
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history.ts';
 import type { SplitRcBounceSource } from '../../../../packages/radiance-cascades/src/solver.ts';
 
+/**
+ * Where the viewer can take Split RC's second bounce from: the solver's two
+ * sources, and the hash grid again with the radiance cache's `cacheFeedback`
+ * on (`'world-cache-feedback'`). Without feedback the grid holds two bounces
+ * (GI-1.2's): a cell's bounced light is what its second rays found lit
+ * directly by the lamps and the sky. With it, a second ray's cell also hands
+ * back the bounced light that cell already holds, so the grid gains a bounce
+ * a frame until it holds every one (the cache's register E12). Either way it
+ * holds no light from glowing surfaces (register D21). The solver sees
+ * `'world-cache'` for both ({@link solverBounceSource}).
+ */
+export type SplitRcViewerBounceSource = SplitRcBounceSource | 'world-cache-feedback';
+
+/** The solver's bounce source for a viewer choice: both hash grid choices are its `'world-cache'`. */
+export function solverBounceSource(source: SplitRcViewerBounceSource): SplitRcBounceSource {
+    return source === 'cascades' ? 'cascades' : 'world-cache';
+}
+
+/** Whether the radiance cache run for the bounce has its `cacheFeedback` on. */
+export function bounceCacheFeedback(source: SplitRcViewerBounceSource): boolean {
+    return source === 'world-cache-feedback';
+}
+
 export interface SplitRcViewerSettings {
     /** Distance between first-cascade probes near the camera, in metres. */
     spacing: number;
@@ -30,9 +53,10 @@ export interface SplitRcViewerSettings {
     /**
      * Where that light comes from (the solver's `bounceSource`, pmndrs/gi#151):
      * Split RC's own cascades, or the radiance cache's hash grid, which the
-     * viewer then runs beside it. An experiment, off by default.
+     * viewer then runs beside it, with or without the cache's `cacheFeedback`
+     * ({@link SplitRcViewerBounceSource}). An experiment, off by default.
      */
-    bounceSource: SplitRcBounceSource;
+    bounceSource: SplitRcViewerBounceSource;
     /** Whether the history forgets old light where the scene changed (`changeKeptRays` in the solver's history); new, and off by default. */
     reactToChanges: boolean;
     /** With `reactToChanges`, the rays' worth of history a direction crossing a change keeps. */
@@ -84,7 +108,7 @@ export const SPLIT_RC_LEVEL_DISTANCE_CHOICES = [1, 2, 4, 8, 16] as const;
 export const SPLIT_RC_LEVEL_CHOICES = [4, 8, 12, 16] as const;
 export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4, 6, 8] as const;
 /** Where the second bounce can come from, as the link writes them (`splitsource`). */
-export const SPLIT_RC_BOUNCE_SOURCE_CHOICES: readonly SplitRcBounceSource[] = ['cascades', 'world-cache'];
+export const SPLIT_RC_BOUNCE_SOURCE_CHOICES: readonly SplitRcViewerBounceSource[] = ['cascades', 'world-cache', 'world-cache-feedback'];
 /** Rays' worth of history kept after a change: the values the design measures. */
 export const SPLIT_RC_CHANGE_KEPT_RAYS_CHOICES = [0, 1, 2] as const;
 /**

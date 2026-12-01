@@ -65,7 +65,8 @@
  * toggles do: its history starts over.
  *
  * **Bounce from the radiance cache** (the setting "Bounce from", link
- * `splitsource=world-cache`; pmndrs/gi#151, an experiment): a
+ * `splitsource=world-cache`, or `world-cache-feedback` for the cache with its
+ * `cacheFeedback` on; pmndrs/gi#151, an experiment): a
  * `RadianceCacheTechnique` with GI-1.2's hash grid runs on the same
  * platform, named as Split RC's surface light source, and Split RC adds the
  * cache's light at its rays' hits instead of tracing a second bounce. The
@@ -106,7 +107,7 @@ import { splitRcPassTimes } from '../stats/split-rc-stats';
 import { applyViewLayers, LAYER_SPLIT_RC, type GiMode } from '../scene/layers';
 import { environmentFor } from './radiance-cache-technique';
 import { UPSCALER_QUALITY } from './scene-pass-technique';
-import { DEFAULT_SPLIT_RC_VIEWER_SETTINGS, formatMetres, splitRcSettingsProblem, type SplitRcViewerSettings } from './split-rc-settings';
+import { bounceCacheFeedback, DEFAULT_SPLIT_RC_VIEWER_SETTINGS, formatMetres, solverBounceSource, splitRcSettingsProblem, type SplitRcViewerSettings } from './split-rc-settings';
 import type { GiTechnique, TechniqueContext, TechniqueId, UpscaleSettings } from './types';
 import { copyViewerCamera, createViewCamera } from './view-camera';
 
@@ -187,7 +188,11 @@ export class SplitRcViewerTechnique implements GiTechnique {
         // (`encodeScreen` runs every attached technique, the output or not). Configured for the one
         // world cache that offers a lookup: GI-1.2's hash grid with its multibounce (the cache's
         // `worldCache: 'auto'` picks SHaRC with no DDGI under it, and SHaRC offers none).
-        const cache = this.settings.secondBounce && this.settings.bounceSource === 'world-cache' ? platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', useMultibounce: true })) : null;
+        // `cacheFeedback` for the third choice: a second ray's cell also hands back the bounced light
+        // it holds, so the grid carries every bounce rather than two (split-rc-settings.ts).
+        const cacheFeedback = bounceCacheFeedback(this.settings.bounceSource);
+        const wantsCache = this.settings.secondBounce && solverBounceSource(this.settings.bounceSource) === 'world-cache';
+        const cache = wantsCache ? platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', useMultibounce: true, cacheFeedback })) : null;
         this.bounceCache = cache;
         const technique = platform.addTechnique(new SplitRcTechnique(techniqueSettings(this.settings)));
         this.technique = technique;
@@ -368,7 +373,8 @@ export class SplitRcViewerTechnique implements GiTechnique {
             case 'ready': {
                 const { spacing, rayStride, maxProbes, secondBounce } = this.settings;
                 const rays = rayStride === 1 ? 'one ray a pixel' : `one ray per ${rayStride} × ${rayStride} pixels`;
-                const bounce = secondBounce ? (this.technique?.bounceSource === 'world-cache' ? ", second bounce from the radiance cache's hash grid" : ', second bounce on') : '';
+                const fromGrid = bounceCacheFeedback(this.settings.bounceSource) ? "the radiance cache's hash grid, every bounce (cache feedback)" : "the radiance cache's hash grid";
+                const bounce = secondBounce ? (this.technique?.bounceSource === 'world-cache' ? `, second bounce from ${fromGrid}` : ', second bounce on') : '';
                 const memory = ((this.technique?.memoryBytes ?? 0) / 2 ** 20).toFixed(0);
                 // The cache runs whole to feed the bounce: its memory is part of what this costs.
                 const cacheMemory = this.bounceCache ? ` (and ${(this.bounceCache.memoryBytes / 2 ** 20).toFixed(0)} MiB for the radiance cache)` : '';
@@ -401,7 +407,9 @@ export class SplitRcViewerTechnique implements GiTechnique {
             levels: this.settings.levels,
             ray_stride_px: this.settings.rayStride,
             second_bounce: this.settings.secondBounce ? 1 : 0,
-            bounce_source: this.technique?.bounceSource ?? this.settings.bounceSource,
+            bounce_source: this.technique?.bounceSource ?? solverBounceSource(this.settings.bounceSource),
+            // The stacked radiance cache's `cacheFeedback` (the choice 'world-cache-feedback'); 0 without the cache.
+            cache_feedback: this.bounceCache && bounceCacheFeedback(this.settings.bounceSource) ? 1 : 0,
             react_to_changes: this.settings.reactToChanges ? 1 : 0,
             change_kept_rays: this.settings.changeKeptRays,
             decay: this.settings.decay,
@@ -479,7 +487,7 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
         levels: settings.levels,
         rayStride: settings.rayStride,
         secondBounce: settings.secondBounce,
-        bounceSource: settings.bounceSource,
+        bounceSource: solverBounceSource(settings.bounceSource),
         // Null is the solver's "no response to changes".
         changeKeptRays: settings.reactToChanges ? settings.changeKeptRays : null,
         decay: settings.decay,

@@ -279,7 +279,7 @@ try {
                 bounceSource: splitRc.bounceSource,
                 surfaceLight: stats.surfaceLight,
             });
-            if (SETTINGS.secondBounce && SETTINGS.bounceSource === 'world-cache' && (splitRc.bounceSource !== 'world-cache' || !stats.surfaceLight)) {
+            if (SETTINGS.secondBounce && SETTINGS.bounceSource !== 'cascades' && (splitRc.bounceSource !== 'world-cache' || !stats.surfaceLight)) {
                 failures.push(`${sceneId} frame ${frame}: the link asks for the bounce from the radiance cache, and Split RC runs '${splitRc.bounceSource}'`);
             }
             if (irradiance.nonFinite > 0 || irradiance.negative > 0) failures.push(`${sceneId} frame ${frame}: the irradiance has ${irradiance.nonFinite} values not finite and ${irradiance.negative} negative`);

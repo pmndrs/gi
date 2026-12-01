@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_URL_STATE, parseUrlState, serializeUrlState } from './url-state';
 import { capsaicinCompareValues, RADIANCE_CACHE_COMPARE_TOGGLES } from '../../../../packages/cache/src/compare-toggles';
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history';
-import { framesAveraged, SPLIT_RC_DECAY_CHOICES, SPLIT_RC_HELD_RAYS_CHOICES } from '../techniques/split-rc-settings';
+import { bounceCacheFeedback, framesAveraged, solverBounceSource, SPLIT_RC_DECAY_CHOICES, SPLIT_RC_HELD_RAYS_CHOICES } from '../techniques/split-rc-settings';
 
 describe('url state', () => {
     it("keeps each radiance-cache compare toggle (RC4.5) through a link, and doesn't take it for a scene setting", () => {
@@ -52,6 +52,19 @@ describe('url state', () => {
         // Anything else is the default, and the default writes nothing.
         expect(parseUrlState('?splitsource=network').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
         expect(parseUrlState('?splitsource=cascades').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+    });
+
+    it('reads the hash grid with cache feedback as the solver\'s world cache with the cache\'s feedback on', () => {
+        const feedback = parseUrlState('?technique=split-rc&splitsource=world-cache-feedback');
+        expect(feedback.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, bounceSource: 'world-cache-feedback' });
+        expect(feedback.sceneSettings).toEqual({});
+        expect(serializeUrlState(feedback)).toBe('technique=split-rc&splitsource=world-cache-feedback');
+        // The solver knows two sources: both hash grid choices are its 'world-cache'; only the third turns the feedback on.
+        expect(solverBounceSource('cascades')).toBe('cascades');
+        expect(solverBounceSource('world-cache')).toBe('world-cache');
+        expect(solverBounceSource('world-cache-feedback')).toBe('world-cache');
+        expect(bounceCacheFeedback('world-cache')).toBe(false);
+        expect(bounceCacheFeedback('world-cache-feedback')).toBe(true);
     });
 
     it("keeps Split RC's history settings at the solver's defaults unless the link sets them", () => {
