@@ -32,7 +32,10 @@
  *                level's reach (m), levels, pixels per ray along a side, `1` for the second bounce, `1` to react
  *                to scene changes, the rays' worth of history kept after a change, the history's decay a frame,
  *                and the rays at or below which a direction is not faded (techniques/split-rc-settings.ts),
- *                written only when they differ from the defaults. Changing one starts Split RC over
+ *                written only when they differ from the defaults. Changing one starts Split RC over.
+ *                For measuring, with no control: `splitsource`, `splithits`, `splitgridcell`, `splitgridcap`,
+ *                `splitgridkept` and `splitseed` (the hit grid's response to changes and its seeding of
+ *                new probes; `off` for none)
  * - `probecolor` `history` colours DDGI's probe spheres by how settled they are, `irradiance` by each
  *                probe's own light (RTXGI's probe view) (default: by state)
  * - `atlas`      `irradiance` or `distance`: that probe atlas drawn over the picture

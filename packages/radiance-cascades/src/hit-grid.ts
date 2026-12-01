@@ -4,7 +4,7 @@
  * and reads at its rays' hits. `hit-grid-rule.ts` explains what it holds and
  * why; `wgsl/hit-grid.ts` holds the passes.
  *
- * It owns one buffer, the grid (`cells`, 10 MiB at the default 2^18 cells),
+ * It owns one buffer, the grid (`cells`, 12 MiB at the default 2^18 cells),
  * made only for a solver with this source: no other source's buffers or
  * shaders change. The look-up's counts are two words of the probe storage,
  * as the world cache's are (`surfaceLightCounts`), so `readStats()` reports
@@ -12,17 +12,29 @@
  *
  * A frame, on the separate passes only (the fused kernel has no storage
  * buffer to spare, as with the other sources that are not the cascades):
+ * `seedNewProbes` after the history's ageing (with `newProbeSeedRays` only),
  * `addLight` after the trace and before the deposit, `update` after the
- * shading, which the solver calls itself (`solver.ts`).
+ * shading, which the solver calls itself (`solver.ts`). The response to
+ * changes (`changeKeptSamples`) is in `update`'s resolve.
  */
 
-import { linearDispatch } from './dispatch.ts';
+import { binSumsEntries, binSumsLayoutEntries } from './deposits.ts';
+import { LINEAR_WORKGROUP_SIZE, linearDispatch } from './dispatch.ts';
 import { GPU_BUFFER_USAGE, GPU_MAP_MODE, GPU_SHADER_STAGE } from './gpu-constants.ts';
 import { HIT_GRID_HEADER, HIT_GRID_HEADER_WORDS, hitGridBytes, resolveHitGridSettings, type SplitRcHitGridSettings } from './hit-grid-rule.ts';
 import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import type { SplitRcRays } from './rays.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
-import { HIT_GRID_BINDING, HIT_GRID_GROUP, HIT_GRID_SCREEN_BINDING, splitRcHitGridLookupWgsl, splitRcHitGridUpdateWgsl } from './wgsl/hit-grid.ts';
+import {
+    HIT_GRID_BINDING,
+    HIT_GRID_GROUP,
+    HIT_GRID_SCREEN_BINDING,
+    HIT_GRID_SEED_BINDING,
+    HIT_GRID_SEED_GROUP,
+    splitRcHitGridLookupWgsl,
+    splitRcHitGridSeedWgsl,
+    splitRcHitGridUpdateWgsl,
+} from './wgsl/hit-grid.ts';
 
 const COMPUTE = GPU_SHADER_STAGE.COMPUTE;
 
@@ -46,11 +58,65 @@ interface HitGridPipelines {
     resolveHitGrid: GPUComputePipeline;
 }
 
+/** The history a grid that seeds new probes writes their first sums into: the deposits' buffer, and how it is bound. */
+export interface SplitRcSeedHistory {
+    binSums: GPUBuffer;
+    /** The first direction of the history's second range, or null when it is bound whole (`SplitRcDeposits.cutBin`). */
+    cutBin: number | null;
+}
+
+/** The pass that seeds new probes (`newProbeSeedRays`), and its group over the history and the grid. */
+interface SeedPass {
+    pipeline: GPUComputePipeline;
+    group: GPUBindGroup;
+}
+
 /** The bind groups made for the current ray buffers and screen textures, made again when either is replaced. */
 interface HitGridGroups {
     lanes: GPUBuffer;
     lookup: GPUBindGroup;
     update: GPUBindGroup;
+}
+
+/** The history's two bindings in the seeding pass's group. */
+const SEED_SUMS_BINDINGS = { binding: HIT_GRID_SEED_BINDING.binSums, highBinding: HIT_GRID_SEED_BINDING.binSumsHigh };
+
+/**
+ * Compiles the pass that seeds new probes (`wgsl/hit-grid.ts`,
+ * `splitRcHitGridSeedWgsl`). Groups 0 and 1 are the probe storage and the
+ * pass's cascade, as in the history's ageing; its own group holds the
+ * history and the grid, made once the grid's buffer is (`groupFor`).
+ */
+async function compileSeedPass(
+    device: GPUDevice,
+    probes: SplitRcProbes,
+    settings: SplitRcHitGridSettings,
+    seedRays: number,
+    history: SplitRcSeedHistory,
+): Promise<{ pipeline: GPUComputePipeline; groupFor(cells: GPUBuffer): GPUBindGroup }> {
+    const groupLayout = device.createBindGroupLayout({
+        label: 'Split RC hit grid seed',
+        entries: [...binSumsLayoutEntries(history.cutBin, SEED_SUMS_BINDINGS, 'storage'), { binding: HIT_GRID_SEED_BINDING.cells, visibility: COMPUTE, buffer: { type: 'read-only-storage' } }],
+    });
+    const groups: GPUBindGroupLayout[] = [];
+    groups[HIT_GRID_SEED_GROUP.probes] = probes.probeGroupLayout;
+    groups[HIT_GRID_SEED_GROUP.pass] = probes.passGroupLayout;
+    groups[HIT_GRID_SEED_GROUP.seed] = groupLayout;
+    const module = device.createShaderModule({ label: 'Split RC hit grid seed', code: probes.shaderHead + splitRcHitGridSeedWgsl({ grid: settings, seedRays, cutBin: history.cutBin }) });
+    const pipeline = await device.createComputePipelineAsync({
+        label: 'Split RC seedNewProbes',
+        layout: device.createPipelineLayout({ label: 'Split RC hit grid seed', bindGroupLayouts: groups }),
+        compute: { module, entryPoint: 'seedNewProbes' },
+    });
+    return {
+        pipeline,
+        groupFor: (cells) =>
+            device.createBindGroup({
+                label: 'Split RC hit grid seed',
+                layout: groupLayout,
+                entries: [...binSumsEntries(history.binSums, history.cutBin, SEED_SUMS_BINDINGS), { binding: HIT_GRID_SEED_BINDING.cells, resource: { buffer: cells } }],
+            }),
+    };
 }
 
 export class SplitRcHitGrid {
@@ -70,20 +136,26 @@ export class SplitRcHitGrid {
         private readonly pipelines: HitGridPipelines,
         /** The look-up's two counts' first byte within the probe storage, and their bytes. */
         private readonly counts: { offset: number; bytes: number },
+        /** With `newProbeSeedRays`, the pass that seeds new probes; null without. */
+        private readonly seed: SeedPass | null,
     ) {}
 
     /**
      * Makes the grid and compiles its passes, for a probe store made with
      * `surfaceLightCounts` and rays in a buffer of their own.
      *
+     * With `newProbeSeedRays` it also compiles the pass that seeds new
+     * probes, which writes into `history` (the deposits' sums).
+     *
      * @throws RangeError for settings outside their ranges.
-     * @throws Error for a store without the counts, or rays kept in the lanes' records.
+     * @throws Error for a store without the counts, rays kept in the lanes' records, or seeding without the history.
      */
-    static async create(device: GPUDevice, probes: SplitRcProbes, rays: SplitRcRays, partialSettings: Partial<SplitRcHitGridSettings> = {}): Promise<SplitRcHitGrid> {
+    static async create(device: GPUDevice, probes: SplitRcProbes, rays: SplitRcRays, partialSettings: Partial<SplitRcHitGridSettings> = {}, history?: SplitRcSeedHistory): Promise<SplitRcHitGrid> {
         const settings = resolveHitGridSettings(partialSettings);
         const counts = probes.storageLayout.surfaceLightCounts;
         if (!counts) throw new Error("Split RC: the hit grid counts its look-ups in the probe storage, which needs a store made with surfaceLightCounts (bounceSource 'hit-grid')");
         if (rays.placement !== 'own-buffer') throw new Error("Split RC: the hit grid runs on the separate passes only, where the rays are a buffer of their own");
+        if (settings.newProbeSeedRays !== null && !history) throw new Error('Split RC: a hit grid that seeds new probes (newProbeSeedRays) needs the history it writes their sums into');
 
         const lookup = device.createBindGroupLayout({
             label: 'Split RC hit grid look-up',
@@ -125,6 +197,8 @@ export class SplitRcHitGrid {
             pipeline('fillHitGrid', fillLayout, updateModule),
             pipeline('resolveHitGrid', resolveLayout, updateModule),
         ]);
+        // Compiled before the buffer is made, as the others are; its group needs the buffer.
+        const seedPass = settings.newProbeSeedRays !== null && history ? await compileSeedPass(device, probes, settings, settings.newProbeSeedRays, history) : null;
 
         const bytes = hitGridBytes(settings.cells);
         const { limits } = device;
@@ -133,10 +207,18 @@ export class SplitRcHitGrid {
         }
         // Made last, so a failed compile leaves nothing behind. A new buffer is zeroed: every slot empty.
         const cells = device.createBuffer({ label: 'Split RC hit grid', size: bytes, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC | GPU_BUFFER_USAGE.COPY_DST });
-        return new SplitRcHitGrid(device, probes, rays, settings, cells, { lookup, update, screen }, { addHitGridLight, fillHitGrid, resolveHitGrid }, {
-            offset: counts.start * 4,
-            bytes: counts.words * 4,
-        });
+        const seed = seedPass ? { pipeline: seedPass.pipeline, group: seedPass.groupFor(cells) } : null;
+        return new SplitRcHitGrid(
+            device,
+            probes,
+            rays,
+            settings,
+            cells,
+            { lookup, update, screen },
+            { addHitGridLight, fillHitGrid, resolveHitGrid },
+            { offset: counts.start * 4, bytes: counts.words * 4 },
+            seed,
+        );
     }
 
     /** Bytes of GPU memory the grid holds. */
@@ -192,6 +274,34 @@ export class SplitRcHitGrid {
         resolve.setBindGroup(HIT_GRID_GROUP.grid, groups.update);
         resolve.dispatchWorkgroups(...linearDispatch(this.settings.cells, limit));
         resolve.end();
+    }
+
+    /** Whether the grid seeds new probes (`newProbeSeedRays`). */
+    get seedsNewProbes(): boolean {
+        return this.seed !== null;
+    }
+
+    /**
+     * With `newProbeSeedRays`, starts every probe new this frame from the
+     * grid's light at its place (`seedNewProbes` in `wgsl/hit-grid.ts`); does
+     * nothing without. Call it after the history's ageing, which empties the
+     * new probes' directions, and before the frame's rays are added.
+     */
+    seedNewProbes(encoder: GPUCommandEncoder, timer?: GpuTimerScope): void {
+        if (!this.seed) return;
+        // A grid emptied by a reset this frame has nothing to seed from yet: its clear comes with the look-up.
+        if (this.clearPending) return;
+        const pass = beginPass(encoder, 'Split RC hit grid seed', timer, 'hit-grid-seed');
+        pass.setPipeline(this.seed.pipeline);
+        pass.setBindGroup(HIT_GRID_SEED_GROUP.probes, this.probes.probeGroup);
+        pass.setBindGroup(HIT_GRID_SEED_GROUP.seed, this.seed.group);
+        const limit = this.device.limits.maxComputeWorkgroupsPerDimension;
+        for (const [index, cascade] of this.probes.layout.cascades.entries()) {
+            pass.setBindGroup(HIT_GRID_SEED_GROUP.pass, this.probes.passGroups[index]);
+            // One workgroup a probe slot.
+            pass.dispatchWorkgroups(...linearDispatch(cascade.capacity * LINEAR_WORKGROUP_SIZE, limit));
+        }
+        pass.end();
     }
 
     /** Forgets every cell: the grid is emptied in the next frame's encoder, before its look-up. */

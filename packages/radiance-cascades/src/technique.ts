@@ -229,7 +229,8 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     private treesPending = true;
     /**
      * The scene's changes as events (platform contract), for the history's
-     * response to them (`changeKeptRays`). Fed in `encode`, where the
+     * response to them (`changeKeptRays`) and the hit grid's
+     * (`hitGrid.changeKeptSamples`). Fed in `encode`, where the
      * platform hands over the frame's changes (the screen stage gets none),
      * read in `encodeScreen`. At most `SPLIT_RC_MAX_CHANGE_BOXES` events with
      * a box, the most the solver's frame constants hold: past that the
@@ -533,9 +534,13 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         prepared.network?.train(encoder, { worldPosition, worldNormal, shaded: shaded.view, timer: prefixedTimer(context.timer, SPLIT_RC_TIMER_PREFIX) });
     }
 
-    /** Whether the prepared solver responds to scene changes (`changeKeptRays`): read from the solver, since settings take effect at `prepare`. */
+    /**
+     * Whether the prepared solver responds to scene changes (the history's
+     * `changeKeptRays` or the hit grid's `changeKeptSamples`): read from the
+     * solver, since settings take effect at `prepare`.
+     */
     private get reactsToChanges(): boolean {
-        return (this.prepared?.solver.history.changeKeptRays ?? null) !== null;
+        return this.prepared?.solver.respondsToChanges ?? false;
     }
 
     /**

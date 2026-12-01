@@ -62,6 +62,20 @@
  * error, an error logged, the technique failing or being replaced, or
  * irradiance that is not finite or negative.
  *
+ * **A camera turn** (pmndrs/gi#153, a newly shown area): a case
+ * `scene:turn:degrees` turns the camera at the jump instead of moving
+ * anything, by that many degrees about the vertical through its place, from
+ * the scene's first bookmark. Every pixel then shows surfaces the probes did
+ * not cover a frame before (at 180°), and the question is how long their
+ * light takes to arrive. `before` is then another view's light and means
+ * nothing; the case reports instead the picture's light over settled at
+ * REPORTED_FRAMES (`shareOfSettled`), and the first frame from which it stays
+ * within 10% of settled (`framesToNinetyPercent`). The changed region is not
+ * picked for a turn (every pixel changed).
+ *
+ * For every case, `framesToNinetyPercent` of a step is the first frame from
+ * which the share still to go stays within 10% (of the whole picture's step).
+ *
  * DDGI is not offered as a comparison row (`VITE_SPLIT_RC_RESPONSE_TECHNIQUES`
  * takes `split-rc`; `ddgi` is recorded as left out): what DDGI offers to read
  * is `DdgiTechnique.readRegionMean`, one mean of its GI-only picture (albedo
@@ -101,7 +115,11 @@ const AFTER_FRAMES = 600;
 /** `before` and `settled` are means over the last this many frames of their phase, to average out Split RC's frame-to-frame noise. */
 const AVERAGED_FRAMES = 30;
 /** Frames after the step at which the share still to go is reported (frame 1 is the jump's own). */
-const REPORTED_FRAMES = [1, 2, 4, 8, 16, 32, 64, 100, 150, 200, 300];
+const REPORTED_FRAMES = [1, 2, 4, 8, 10, 16, 30, 32, 64, 100, 150, 200, 300];
+/** "Most of the way": a curve within this share of its step (of settled, for a turn) counts as arrived, for `framesToNinetyPercent`. */
+const NINETY_PERCENT_TOLERANCE = 0.1;
+/** The motion name of a camera turn case, `scene:turn:degrees`. */
+const TURN = 'turn';
 /** The changed region: this share of the pixels lit in every averaged frame, those whose light changed most. */
 const REGION_SHARE = 0.1;
 /** A step smaller than this share of the larger of before and settled is flagged too small to time. */
@@ -147,9 +165,35 @@ function median(values: readonly number[]): number {
 interface ResponseCase {
     readonly text: string;
     readonly scene: string;
+    /** A motion of the scene, or `turn` for a camera turn. */
     readonly motion: string;
-    /** From keyframe `jump` to keyframe `jump + 1`. */
+    /** From keyframe `jump` to keyframe `jump + 1`; for a turn, the degrees it turns. */
     readonly jump: number;
+}
+
+/** The first frame (1-based) from which every value of `shares` is within NINETY_PERCENT_TOLERANCE of 0, or null if the last is not. */
+function framesToNinetyPercent(shares: readonly number[]): number | null {
+    let last = -1;
+    for (let index = 0; index < shares.length; index++) if (!(Math.abs(shares[index]) <= NINETY_PERCENT_TOLERANCE)) last = index;
+    return last + 1 < shares.length ? last + 2 : null;
+}
+
+/** A turn's curve: the picture's light over settled at the reported frames, and the frame from which it stays within 10% of settled. */
+function describeTurn(curve: readonly number[], settled: number): { shareOfSettled: Record<number, number | null>; framesToNinetyPercent: number | null; curve: Array<number | null> } {
+    const shareOfSettled: Record<number, number | null> = {};
+    for (const frame of REPORTED_FRAMES) if (frame <= curve.length) shareOfSettled[frame] = round(curve[frame - 1] / settled, 4);
+    return { shareOfSettled, framesToNinetyPercent: framesToNinetyPercent(curve.map((value) => value / settled - 1)), curve: curve.map((value) => significant(value)) };
+}
+
+/** The camera turned by `degrees` about the vertical through its place. */
+function turnCamera(core: ViewerCore, bookmark: CameraBookmark, degrees: number): void {
+    const [x, y, z] = bookmark.position;
+    const forward = [bookmark.target[0] - x, bookmark.target[1] - y, bookmark.target[2] - z];
+    const angle = (degrees * Math.PI) / 180;
+    // Turned about +y: x' = x cos + z sin, z' = -x sin + z cos.
+    const turned = [forward[0] * Math.cos(angle) + forward[2] * Math.sin(angle), forward[1], -forward[0] * Math.sin(angle) + forward[2] * Math.cos(angle)];
+    core.camera.lookAt(x + turned[0], y + turned[1], z + turned[2]);
+    core.camera.updateMatrixWorld(true);
 }
 
 function parseCases(text: string): ResponseCase[] {
@@ -342,6 +386,8 @@ interface CurveSummary {
     tooSmallToTime: boolean;
     /** (value − settled) / (before − settled) at each of REPORTED_FRAMES: 1 is none of the step done, 0 all of it. */
     stillToGo: Record<number, number | null>;
+    /** The first frame from which the share still to go stays within 10%. */
+    framesToNinetyPercent: number | null;
     marks: StepMarks;
     enteredFrame: number | null;
     settledFrame: number | null;
@@ -359,6 +405,7 @@ function describeCurve(curve: readonly number[], frameMs: readonly number[], bef
         stepShare: round(marks.stepShare, 4),
         tooSmallToTime: !(marks.stepShare >= TOO_SMALL_STEP),
         stillToGo,
+        framesToNinetyPercent: framesToNinetyPercent(curve.map((value) => (value - settled) / (before - settled))),
         marks,
         enteredFrame: marks.enteredFrame,
         settledFrame: marks.settledFrame,
@@ -426,7 +473,8 @@ try {
         core.layout = { left: 'split-rc', right: null, giMode: 'on', split: 0.5 };
         await core.loadScene(manifest, () => {});
         core.setExposureEv(defaultExposureEv(manifest));
-        const view = viewFor(manifest, responseCase.motion);
+        const isTurn = responseCase.motion === TURN;
+        const view = isTurn ? { bookmark: manifest.cameras[0], chosenBy: 'first bookmark (a camera turn)' } : viewFor(manifest, responseCase.motion);
         core.camera.position.set(...view.bookmark.position);
         core.camera.fov = view.bookmark.fovYDeg;
         core.camera.lookAt(...view.bookmark.target);
@@ -434,16 +482,21 @@ try {
         core.camera.updateMatrixWorld(true);
 
         const player = new MotionPlayer(core.loaded!);
-        const motion = player.motions.find((candidate) => candidate.id === responseCase.motion);
-        if (!motion) throw new Error(`${responseCase.text}: ${manifest.id} has no motion '${responseCase.motion}' this viewer can play`);
-        if (responseCase.jump > motion.keyframes.length - 2) throw new Error(`${responseCase.text}: '${motion.id}' has ${motion.keyframes.length} keyframes, so jumps 0 to ${motion.keyframes.length - 2}`);
-        const fromSeconds = motion.keyframes[responseCase.jump].t;
-        const toSeconds = motion.keyframes[responseCase.jump + 1].t;
+        // A turn moves nothing in the scene: no motion is played.
+        const motion = isTurn ? null : player.motions.find((candidate) => candidate.id === responseCase.motion);
+        if (motion === undefined) throw new Error(`${responseCase.text}: ${manifest.id} has no motion '${responseCase.motion}' this viewer can play`);
+        if (motion && responseCase.jump > motion.keyframes.length - 2) throw new Error(`${responseCase.text}: '${motion.id}' has ${motion.keyframes.length} keyframes, so jumps 0 to ${motion.keyframes.length - 2}`);
+        const fromSeconds = motion ? motion.keyframes[responseCase.jump].t : 0;
+        const toSeconds = motion ? motion.keyframes[responseCase.jump + 1].t : 0;
         // The drivers bring world matrices up to date at once (motion-drivers.ts), and the adapter checks the
         // scene's first 64 lights every frame and hears moved meshes and added props through three's hooks and
         // events, so Split RC's platform gets each pose in the next frame's update without a `markChanged`.
-        const savedTarget = player.save(motion);
-        player.pose(motion, fromSeconds);
+        const savedTarget = motion ? player.save(motion) : null;
+        if (motion) player.pose(motion, fromSeconds);
+        const restore = (): void => {
+            if (motion && savedTarget !== null) player.restore(motion, savedTarget);
+            player.dispose();
+        };
 
         await showReady(core, { left: 'split-rc', right: null, giMode: 'on' });
         const technique = core.getTechnique('split-rc');
@@ -452,8 +505,7 @@ try {
         if (technique.failed || !splitRc) {
             failures.push(`${responseCase.text}: Split RC failed: ${technique.failed ?? 'no core technique'}`);
             results.push({ case: responseCase.text, failed: technique.failed });
-            player.restore(motion, savedTarget);
-            player.dispose();
+            restore();
             continue;
         }
         // Nothing is traced while the platform builds the scene's first mesh trees; the settle frames count from the first traced one.
@@ -489,7 +541,8 @@ try {
         const totalsMs: number[] = [];
         const passSamples = new Map<string, number[]>();
         const jumpedAt = performance.now();
-        player.pose(motion, toSeconds);
+        if (motion) player.pose(motion, toSeconds);
+        else turnCamera(core, view.bookmark, responseCase.jump);
         let jumpFrameDeviceErrors: string[] = [];
         for (let frame = 0; frame < RECORD_FRAMES; frame++) {
             frameMs.push((await core.renderThroughLoop()) - jumpedAt);
@@ -527,7 +580,8 @@ try {
             settledWindow.add(await readIrradiance(device, irradianceTexture(), bad));
         }
 
-        const region = changedRegion(beforeWindow, settledWindow);
+        // Not for a turn: its pixels show other surfaces than before, so none has a step of its own.
+        const region = isTurn ? { pixels: new Uint32Array(0), eligible: 0, before: Number.NaN, settled: Number.NaN, smallestChange: Number.NaN } : changedRegion(beforeWindow, settledWindow);
         const regionCurve: number[] = [];
         for (let frame = 0; frame < RECORD_FRAMES; frame++) regionCurve.push(region.pixels.length > 0 ? recorded.regionMean(frame, region.pixels) : Number.NaN);
 
@@ -542,10 +596,12 @@ try {
         const beforeSpread = Math.sqrt(mean(beforeWindow.wholeMeans.map((value) => (value - wholeBefore) ** 2)));
         const passes: Record<string, number | null> = {};
         for (const [name, list] of passSamples) passes[name] = round(median(list));
+        // The slowest frame of each pass: the step's or the turn's own frame shows here (a turn seeds every new probe in one frame).
+        const slowest: Record<string, number | null> = {};
+        for (const [name, list] of passSamples) slowest[name] = round(Math.max(...list));
 
         // The target back as the scene had it (a model's nodes may outlive the scene in a loader's cache), and any prop let go.
-        player.restore(motion, savedTarget);
-        player.dispose();
+        restore();
         const sameTechnique = core.getTechnique('split-rc') === technique;
         const newErrors = core.gpuErrors.slice(errorsBefore);
         if (newErrors.length > 0) failures.push(`${responseCase.text}: device errors: ${newErrors.slice(0, 3).join(' | ')}`);
@@ -557,14 +613,16 @@ try {
         const result = {
             case: responseCase.text,
             scene: manifest.id,
-            motion: motion.id,
+            motion: motion?.id ?? TURN,
             jump: responseCase.jump,
-            step: { from: motionState(motion, fromSeconds), to: motionState(motion, toSeconds), target: motion.target },
+            step: motion ? { from: motionState(motion, fromSeconds), to: motionState(motion, toSeconds), target: motion.target } : { turnDegrees: responseCase.jump },
+            turn: isTurn ? describeTurn(wholeCurve, wholeSettled) : null,
             view: { bookmark: view.bookmark.name, chosenBy: view.chosenBy },
             solverFrameAtJump,
             decay,
             heldRays: splitRc.solver?.history.heldRays ?? null,
             changeKeptRays: splitRc.solver?.history.changeKeptRays ?? null,
+            hitGrid: splitRc.solver?.hitGrid?.settings ?? null,
             decayPrediction,
             whole: {
                 ...whole,
@@ -580,7 +638,7 @@ try {
                 eligiblePixels: region.eligible,
                 smallestChange: significant(region.smallestChange),
             },
-            gpuMs: { medianTotal: round(median(totalsMs)), passes, framesTimed: totalsMs.length },
+            gpuMs: { medianTotal: round(median(totalsMs)), passes, slowest, framesTimed: totalsMs.length },
             jumpFrameDeviceErrors,
             deviceErrors: newErrors.length,
             badValues: bad,

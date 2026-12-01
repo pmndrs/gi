@@ -98,6 +98,20 @@ export interface SplitRcViewerSettings {
      * (`splitgridcap=16`), for measuring.
      */
     hitGridMaxSamples: number;
+    /**
+     * With the bounce from the hit grid and `reactToChanges`: the samples' worth
+     * of its running mean a cell a scene change touches keeps (the solver's
+     * `hitGrid.changeKeptSamples`), or null for no response in the grid. Set by
+     * a link alone (`splitgridkept=1`, `splitgridkept=off`), for measuring.
+     */
+    hitGridChangeKeptSamples: number | null;
+    /**
+     * With the bounce from the hit grid: the rays' worth of the grid's light a
+     * new probe's directions start with (the solver's
+     * `hitGrid.newProbeSeedRays`), or null for none. Set by a link alone
+     * (`splitseed=1`), for measuring.
+     */
+    hitGridNewProbeSeedRays: number | null;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -128,6 +142,9 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     // The solver's own: the cascades' second-bounce probes' size.
     hitGridCellSize: DEFAULT_SPLIT_RC_HIT_GRID.cellSize,
     hitGridMaxSamples: DEFAULT_SPLIT_RC_HIT_GRID.maxSamples,
+    // The solver's own: neither the grid's response to changes nor the seeding of new probes.
+    hitGridChangeKeptSamples: DEFAULT_SPLIT_RC_HIT_GRID.changeKeptSamples,
+    hitGridNewProbeSeedRays: DEFAULT_SPLIT_RC_HIT_GRID.newProbeSeedRays,
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -157,6 +174,12 @@ export const SPLIT_RC_HIT_SAMPLES_CHOICES = [0, 1024, 4096, 8192] as const;
 export const SPLIT_RC_HIT_GRID_CELL_CHOICES = [0.125, 0.25, 0.5, 1] as const;
 /** The hit grid's sample caps a link can ask for (`splitgridcap`): powers of two about the default 64. */
 export const SPLIT_RC_HIT_GRID_CAP_CHOICES = [8, 16, 32, 64, 128, 256] as const;
+/** The samples a hit grid cell a change touches keeps that a link can ask for (`splitgridkept`; `off` for none), as the history's rays kept. */
+export const SPLIT_RC_HIT_GRID_CHANGE_KEPT_CHOICES = [0, 1, 2, 4] as const;
+/** The rays' worth of the grid's light a new probe starts with that a link can ask for (`splitseed`; `off` for none). */
+export const SPLIT_RC_HIT_GRID_SEED_CHOICES = [1, 2, 4] as const;
+/** The word a link gives for a setting that can be off (`splitgridkept=off`, `splitseed=off`). */
+const OFF = 'off';
 
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
@@ -175,7 +198,9 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.skipRepeatedRequests === b.skipRepeatedRequests &&
         a.hitSamples === b.hitSamples &&
         a.hitGridCellSize === b.hitGridCellSize &&
-        a.hitGridMaxSamples === b.hitGridMaxSamples
+        a.hitGridMaxSamples === b.hitGridMaxSamples &&
+        a.hitGridChangeKeptSamples === b.hitGridChangeKeptSamples &&
+        a.hitGridNewProbeSeedRays === b.hitGridNewProbeSeedRays
     );
 }
 
@@ -193,7 +218,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept', 'splitseed'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -227,6 +252,10 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     settings.hitSamples = pick('splithits', SPLIT_RC_HIT_SAMPLES_CHOICES) ?? settings.hitSamples;
     settings.hitGridCellSize = pick('splitgridcell', SPLIT_RC_HIT_GRID_CELL_CHOICES) ?? settings.hitGridCellSize;
     settings.hitGridMaxSamples = pick('splitgridcap', SPLIT_RC_HIT_GRID_CAP_CHOICES) ?? settings.hitGridMaxSamples;
+    // 'off' turns a setting that can be off off; a number outside the choices leaves the default.
+    const pickOrOff = <T extends number>(name: string, choices: readonly T[], current: T | null): T | null => (params.get(name) === OFF ? null : (pick(name, choices) ?? current));
+    settings.hitGridChangeKeptSamples = pickOrOff('splitgridkept', SPLIT_RC_HIT_GRID_CHANGE_KEPT_CHOICES, settings.hitGridChangeKeptSamples);
+    settings.hitGridNewProbeSeedRays = pickOrOff('splitseed', SPLIT_RC_HIT_GRID_SEED_CHOICES, settings.hitGridNewProbeSeedRays);
     return settings;
 }
 
@@ -248,6 +277,8 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.hitSamples !== defaults.hitSamples) params.set('splithits', String(settings.hitSamples));
     if (settings.hitGridCellSize !== defaults.hitGridCellSize) params.set('splitgridcell', String(settings.hitGridCellSize));
     if (settings.hitGridMaxSamples !== defaults.hitGridMaxSamples) params.set('splitgridcap', String(settings.hitGridMaxSamples));
+    if (settings.hitGridChangeKeptSamples !== defaults.hitGridChangeKeptSamples) params.set('splitgridkept', String(settings.hitGridChangeKeptSamples ?? OFF));
+    if (settings.hitGridNewProbeSeedRays !== defaults.hitGridNewProbeSeedRays) params.set('splitseed', String(settings.hitGridNewProbeSeedRays ?? OFF));
 }
 
 /**

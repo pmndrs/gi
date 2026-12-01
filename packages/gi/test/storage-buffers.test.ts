@@ -341,11 +341,11 @@ async function splitRcTechniquePipelines(secondBounce: boolean, fusedTrace: bool
     });
 }
 
-/** Split RC as a technique with its own hit grid as the bounce's source and training rays from hits (separate passes only). */
+/** Split RC as a technique with its own hit grid as the bounce's source, training rays from hits, the grid's response to changes and its seeding of new probes (separate passes only). */
 async function splitRcHitGridPipelines(features: readonly string[]): Promise<InventoryPipeline[]> {
     return inventory(features, async (device) => {
         const platform = new GIPlatformImpl(device);
-        const technique = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_RC_PROBES, bounceSource: 'hit-grid', hitSamples: 4096 }));
+        const technique = platform.addTechnique(new SplitRcTechnique({ ...SPLIT_RC_PROBES, bounceSource: 'hit-grid', hitSamples: 4096, hitGrid: { changeKeptSamples: 1, newProbeSeedRays: 1 } }));
         await platform.prepare();
         expect(technique.bounceSource).toBe('hit-grid');
         expect(technique.tracePath).toBe('separate');
@@ -382,7 +382,7 @@ const PIPELINE_SOURCES: Readonly<Record<string, RegExp | 'no storage buffers'>> 
     'ddgi/src/irradiance-sh.ts': /export-sh/,
     'radiance-cascades/src/bounce.ts': /^Split RC (requestHitProbes|generateHitRays|addBounceLight)$/,
     'radiance-cascades/src/deposits.ts': /^Split RC (ageHistory|depositRays|depositHitRays)$/,
-    'radiance-cascades/src/hit-grid.ts': /^Split RC (addHitGridLight|fillHitGrid|resolveHitGrid)$/,
+    'radiance-cascades/src/hit-grid.ts': /^Split RC (addHitGridLight|fillHitGrid|resolveHitGrid|seedNewProbes)$/,
     'radiance-cascades/src/merge.ts': /^Split RC mergeCascade$/,
     'radiance-cascades/src/positions.ts': /^Split RC world positions$/,
     'radiance-cascades/src/probes.ts': /^Split RC (clearTables|request(Kept|Pixel|Parent)Probes|assignSlots|listFreeSlots)$/,
@@ -533,6 +533,8 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
             expect(byLabel.get('Split RC addHitGridLight')).toBe(4);
             expect(byLabel.get('Split RC fillHitGrid')).toBe(4);
             expect(byLabel.get('Split RC resolveHitGrid')).toBe(4);
+            // Seeding new probes: the probe storage, the history (whole here) and the grid.
+            expect(byLabel.get('Split RC seedNewProbes')).toBe(3);
             expect(byLabel.get('Split RC generateHitSampleRays')).toBe(5);
             expect(describeOver(pipelines, DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
         }

@@ -199,8 +199,10 @@ export type SplitRcFrameInput = SplitRcFrameTracer & {
      * box, or every direction with `everywhere`, keep at most that many rays
      * of their history. Up to `SPLIT_RC_MAX_CHANGE_BOXES` (8) boxes go to the
      * GPU as they are; more are merged into 8 on the CPU
-     * (`fitChangeBoxes()` in `probes.ts`), none dropped. Ignored by a solver
-     * made without `changeKeptRays`. None when left out.
+     * (`fitChangeBoxes()` in `probes.ts`), none dropped. With the hit grid's
+     * `changeKeptSamples` the grid's cells a box touches are cut the same way
+     * (`hit-grid-rule.ts`). Ignored by a solver that responds to neither
+     * ({@link SplitRadianceCascades.respondsToChanges}). None when left out.
      */
     changes?: SplitRcChanges;
 };
@@ -385,12 +387,22 @@ export class SplitRadianceCascades {
             const shading = keep(await SplitRcShading.create(device, probes, merge));
             // Only the cascades' own bounce has passes of the solver's: the other source's pass is the host's.
             const bounce = bounceSource === 'cascades' ? keep(await SplitRcBounce.create(device, probes, rays, merge, { fusedTrace })) : null;
-            const hitGrid = bounceSource === 'hit-grid' ? keep(await SplitRcHitGrid.create(device, probes, rays, hitGridOptions)) : null;
+            // The grid seeds new probes into the deposits' history, when its settings ask.
+            const hitGrid = bounceSource === 'hit-grid' ? keep(await SplitRcHitGrid.create(device, probes, rays, hitGridOptions, { binSums: deposits.binSums, cutBin: deposits.cutBin })) : null;
             return new SplitRadianceCascades(probes.settings, deposits.history, probes, rays, deposits, merge, shading, bounce, fusedTrace, bounceSource, hitGrid);
         } catch (error) {
             for (const stage of made) stage.dispose();
             throw error;
         }
+    }
+
+    /**
+     * Whether anything in the solver responds to scene changes: the history
+     * (`changeKeptRays`) or the hit grid (`hitGrid.changeKeptSamples`). Only
+     * then do a frame's changes reach the frame constants.
+     */
+    get respondsToChanges(): boolean {
+        return this.history.changeKeptRays !== null || (this.hitGrid?.settings.changeKeptSamples ?? null) !== null;
     }
 
     /** The frame the last {@link encode} was for. Counts from 1; 0 before the first and after a reset. */
@@ -434,10 +446,13 @@ export class SplitRadianceCascades {
         // a new size replaces the buffers, and a first frame or a reset leaves nothing to bounce off.
         const hasLastHits = bounce !== null && this.tracedScreen?.width === screen.width && this.tracedScreen.height === screen.height;
 
-        // Without the response to changes the frame's constants say none, so the ageing does what it always did.
-        const changes = this.history.changeKeptRays !== null ? (input.changes ?? NO_SPLIT_RC_CHANGES) : NO_SPLIT_RC_CHANGES;
+        // Without a response to changes the frame's constants say none, so the ageing (and the grid's
+        // resolve) do what they always did.
+        const changes = this.respondsToChanges ? (input.changes ?? NO_SPLIT_RC_CHANGES) : NO_SPLIT_RC_CHANGES;
         this.probes.rebuild(encoder, screen, camera, hasLastHits ? (pass) => bounce.requestProbes(pass) : undefined, timer, changes);
         this.deposits.startFrame(encoder, timer);
+        // After the ageing has emptied the new probes, before any ray is added to them.
+        this.hitGrid?.seedNewProbes(encoder, timer);
         ('fused' in tracer ? tracer.fused : tracer.transport).beginFrame();
         if (hasLastHits) {
             // The lanes still hold last frame's rays: they become the rays from its hits, in place.

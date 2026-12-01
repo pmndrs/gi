@@ -61,6 +61,34 @@
  * still scene settles, then a moving average, so a light change still shows.
  * A cell without a sample for `maxAge` frames is freed.
  *
+ * **Reacting to scene changes** (`changeKeptSamples`, off by default). The cap
+ * is the only thing that lets a cell follow a change, and a long cap follows
+ * slowly (a lamp step: 186 frames to 90% at 64, PROGRESS 2026-12-01). With
+ * the setting on, the resolve of a frame with change events (the boxes the
+ * history's response reads, `SplitRcChanges`) cuts the held samples of every
+ * cell a box may touch to at most that many: its mean stays what it was but
+ * weighs as little as that many samples against the frame's, so the cell
+ * follows the new light at once while every other cell keeps its long mean.
+ * Which cells a box touches is `hitGridCellTouchedByBox`: a cell holds the
+ * light arriving at a surface from the whole half space in front of it, so
+ * a box counts wherever it is in front of the cell, at any distance. A
+ * light's box is everything it reaches, so the cells that see anything the
+ * light lit are cut too, not only those inside its reach. To test a cell the
+ * resolve needs its place, which the key's hashes do not give back: the
+ * record keeps its cube, level and normal direction (`place`, two words,
+ * `hitGridPackPlace`).
+ *
+ * **Seeding new probes** (`newProbeSeedRays`, off by default, pmndrs/gi#153).
+ * A probe exists only where the screen shows a surface, so an area the
+ * camera has just turned to has only new probes, whose directions start
+ * empty. The grid often knows the light there already: the training rays
+ * reach surfaces the camera never saw. With the setting on, a pass after the
+ * history's ageing looks the grid up at each new probe's place
+ * (`hitGridSeedPoints`) and starts every direction with that many rays'
+ * worth of E / π (`seedRadiance`, `seedBin`): even light that gives the
+ * surface the grid's irradiance. The shape of the light over the half space
+ * is lost; the probe's own rays bring it back as they arrive.
+ *
  * **Bounces.** The training rays' own hits look up the grid too, so their
  * light holds the grid's bounce there, and the samples they give carry it on:
  * a bounce more a frame. Each step multiplies by an albedo below 1, so the
@@ -68,13 +96,15 @@
  * closed glowing box to its exact answer).
  */
 
+import type { Aabb } from '@pmndrs/gi-core/platform/contract/math';
 import { hashKey, KEY_OFFSET, levelOf } from './cells.ts';
 import type { Vec3 } from './directions.ts';
+import { NO_SPLIT_RC_CHANGES, type BinSums, type SplitRcChanges } from './history.ts';
 import type { SplitRcSettings } from './settings.ts';
 
 /** The hit grid's settings. */
 export interface SplitRcHitGridSettings {
-    /** Cells of the table: a power of two. Each is `HIT_GRID_CELL_BYTES` (40) of GPU memory. */
+    /** Cells of the table: a power of two. Each is `HIT_GRID_CELL_BYTES` (48) of GPU memory. */
     cells: number;
     /** Side of a cell in metres within Split RC's first level of detail; each further level doubles it. */
     cellSize: number;
@@ -84,10 +114,28 @@ export interface SplitRcHitGridSettings {
     maxAge: number;
     /** Random screen pixels whose shaded irradiance is sampled a frame. */
     screenSamples: number;
+    /**
+     * The response to scene changes, or null for none (the default): in a
+     * frame with change events, a cell a change box may touch
+     * (`hitGridCellTouchedByBox`) keeps at most this many samples' worth of
+     * its running mean, so the frame's samples outweigh the old light at
+     * once. Its mean is unchanged; only its weight is cut. 0 forgets such a
+     * cell outright (the look-up then knows nothing there until its next
+     * sample). The grid's twin of the history's `changeKeptRays`.
+     */
+    changeKeptSamples: number | null;
+    /**
+     * Seeding a new probe from the grid (pmndrs/gi#153), or null for none (the
+     * default): a probe new in its slot starts each direction with this many
+     * rays' worth of the grid's light at its place (`seedRadiance`) instead of
+     * empty, so an area the camera just turned to does not start dark. Its
+     * own rays then outweigh the seed as they arrive.
+     */
+    newProbeSeedRays: number | null;
 }
 
 /**
- * The defaults. 2^18 cells are 10 MiB. The cell size is the cascades' own
+ * The defaults. 2^18 cells are 12 MiB. The cell size is the cascades' own
  * second-bounce probes' (see the file's comment). The cap of 64 samples
  * settles a cell that gets one screen sample a frame in about 64 frames, near
  * Split RC's own history (about 33 frames at its default decay), and keeps a
@@ -102,6 +150,8 @@ export const DEFAULT_SPLIT_RC_HIT_GRID: Readonly<SplitRcHitGridSettings> = Objec
     maxSamples: 64,
     maxAge: 240,
     screenSamples: 16384,
+    changeKeptSamples: null,
+    newProbeSeedRays: null,
 });
 
 /** The most cells a table may have: 2^26 cells are 2.5 GiB, more than any device binds. */
@@ -114,7 +164,7 @@ const MAX_CELLS_LOG2 = 26;
  */
 export function resolveHitGridSettings(partial: Partial<SplitRcHitGridSettings> = {}): SplitRcHitGridSettings {
     const settings = { ...DEFAULT_SPLIT_RC_HIT_GRID, ...definedOnly(partial) };
-    const { cells, cellSize, maxSamples, maxAge, screenSamples } = settings;
+    const { cells, cellSize, maxSamples, maxAge, screenSamples, changeKeptSamples, newProbeSeedRays } = settings;
     if (!Number.isInteger(cells) || cells < 1 || cells > 2 ** MAX_CELLS_LOG2 || (cells & (cells - 1)) !== 0) {
         throw new RangeError(`Split RC hitGrid.cells must be a power of two up to 2^${MAX_CELLS_LOG2}, got ${cells}`);
     }
@@ -122,6 +172,12 @@ export function resolveHitGridSettings(partial: Partial<SplitRcHitGridSettings> 
     if (!(maxSamples >= 1) || !Number.isFinite(maxSamples)) throw new RangeError(`Split RC hitGrid.maxSamples must be 1 or more, got ${maxSamples}`);
     if (!Number.isInteger(maxAge) || maxAge < 1) throw new RangeError(`Split RC hitGrid.maxAge must be a whole number of frames, 1 or more, got ${maxAge}`);
     if (!Number.isInteger(screenSamples) || screenSamples < 0) throw new RangeError(`Split RC hitGrid.screenSamples must be a whole number, 0 or more, got ${screenSamples}`);
+    if (changeKeptSamples !== null && !(changeKeptSamples >= 0 && Number.isFinite(changeKeptSamples))) {
+        throw new RangeError(`Split RC hitGrid.changeKeptSamples must be null (no response to changes) or 0 or more, got ${changeKeptSamples}`);
+    }
+    if (newProbeSeedRays !== null && !(newProbeSeedRays > 0 && Number.isFinite(newProbeSeedRays))) {
+        throw new RangeError(`Split RC hitGrid.newProbeSeedRays must be null (no seeding) or above 0, got ${newProbeSeedRays}`);
+    }
     return settings;
 }
 
@@ -156,16 +212,19 @@ export const HIT_GRID_HEADER_WORDS = Object.keys(HIT_GRID_HEADER).length;
  * - `frameCount`: this frame's samples;
  * - `heldSamples`: an f32, the samples the running mean holds (at most `maxSamples`);
  * - `frameSum`: three f32, this frame's samples added up;
- * - `irradiance`: three f32, the resolved E.
+ * - `irradiance`: three f32, the resolved E;
+ * - `place`: two words, the key's cube, level and normal direction, written
+ *   by the sample that claims the cell (`hitGridPackPlace`), so the resolve
+ *   can tell which cells a change box touches.
  */
-export const HIT_GRID_CELL_WORD = { checksum: 0, lastSampled: 1, frameCount: 2, heldSamples: 3, frameSum: 4, irradiance: 7 } as const;
+export const HIT_GRID_CELL_WORD = { checksum: 0, lastSampled: 1, frameCount: 2, heldSamples: 3, frameSum: 4, irradiance: 7, place: 10 } as const;
 
-export const HIT_GRID_CELL_WORDS = 10;
+export const HIT_GRID_CELL_WORDS = 12;
 
-/** Bytes of a cell: 40. */
+/** Bytes of a cell: 48. */
 export const HIT_GRID_CELL_BYTES = HIT_GRID_CELL_WORDS * 4;
 
-/** Bytes of the grid's buffer for a table of `cells` cells: the header and the cells. 10 MiB at the default 2^18. */
+/** Bytes of the grid's buffer for a table of `cells` cells: the header and the cells. 12 MiB at the default 2^18. */
 export function hitGridBytes(cells: number): number {
     return (HIT_GRID_HEADER_WORDS + cells * HIT_GRID_CELL_WORDS) * 4;
 }
@@ -230,6 +289,190 @@ export function hitGridHashes(key: HitGridKey): { index: number; checksum: numbe
     return { index: hashChain(HIT_GRID_INDEX_SEED, key), checksum: checksum === HIT_GRID_EMPTY ? 1 : checksum };
 }
 
+// ---------------------------------------------------------------------------
+// A cell's place, and which cells a change touches
+// ---------------------------------------------------------------------------
+
+/**
+ * Bits of a packed place a cube coordinate keeps: its low 16. A coordinate is
+ * read back as the one with those bits nearest the camera's cube in the same
+ * level (`hitGridUnpackPlace`), which is right while the cell is within 2^15
+ * cubes of the camera: 8 km at 25 cm, more in the coarser levels. A cell is
+ * filled only from points in its own level, so near the camera's distance
+ * for it, and is freed `maxAge` frames after its last sample: no cell lives
+ * that far from the camera.
+ */
+export const HIT_GRID_PLACE_COORDINATE_BITS = 16;
+
+const PLACE_COORDINATE_MASK = (1 << HIT_GRID_PLACE_COORDINATE_BITS) - 1;
+const PLACE_COORDINATE_HALF = 1 << (HIT_GRID_PLACE_COORDINATE_BITS - 1);
+
+/**
+ * A key's place in the two `place` words of its cell: the cube's x and y in
+ * the first (16 bits each, x low), its z and the key's last hash word
+ * (`level << 3 | bin`, as `hashChain` reads it) in the second.
+ */
+export function hitGridPackPlace(key: HitGridKey): [number, number] {
+    const [x, y, z] = key.cell;
+    const low = ((x & PLACE_COORDINATE_MASK) | ((y & PLACE_COORDINATE_MASK) << HIT_GRID_PLACE_COORDINATE_BITS)) >>> 0;
+    const high = ((z & PLACE_COORDINATE_MASK) | (((key.level << 3) | key.bin) << HIT_GRID_PLACE_COORDINATE_BITS)) >>> 0;
+    return [low, high];
+}
+
+/** The coordinate whose low 16 bits are `stored`'s, nearest to `near`. */
+function unwrapCoordinate(stored: number, near: number): number {
+    const difference = (stored - near) & PLACE_COORDINATE_MASK;
+    return near + (difference >= PLACE_COORDINATE_HALF ? difference - (PLACE_COORDINATE_MASK + 1) : difference);
+}
+
+/** The key a cell's two `place` words hold, its cube read back near the camera's cube in its level ({@link HIT_GRID_PLACE_COORDINATE_BITS}). */
+export function hitGridUnpackPlace(place: readonly [number, number], grid: SplitRcHitGridSettings, camera: Vec3): HitGridKey {
+    const levelAndBin = place[1] >>> HIT_GRID_PLACE_COORDINATE_BITS;
+    const level = levelAndBin >>> 3;
+    const size = hitGridCellSize(grid, level);
+    const stored = [place[0] & PLACE_COORDINATE_MASK, place[0] >>> HIT_GRID_PLACE_COORDINATE_BITS, place[1] & PLACE_COORDINATE_MASK];
+    const cell = [0, 1, 2].map((axis) => unwrapCoordinate(stored[axis], Math.floor(camera[axis] / size))) as [number, number, number];
+    return { cell, level, bin: levelAndBin & 7 };
+}
+
+/**
+ * The widest angle from a normal direction's axis (`hitGridNormalBin`) at
+ * which a surface of that cell still gathers light: a right angle from its
+ * normal, plus how far the normal can lean from the axis. A normal's main
+ * component is the largest of three, so at least 1/√3 of its length, and it
+ * leans at most acos(1/√3) = 54.7° from its axis: 144.7° in all. Only a cone
+ * of 35.3° straight behind the surface is out of its reach.
+ */
+export const HIT_GRID_GATHER_HALF_ANGLE = Math.PI / 2 + Math.acos(1 / Math.sqrt(3));
+
+/** The unit axis of a normal direction (`hitGridNormalBin`): +x for 0, −x for 1, +y for 2 and so on. */
+export function hitGridBinAxis(bin: number): Vec3 {
+    const axis: [number, number, number] = [0, 0, 0];
+    axis[bin >> 1] = (bin & 1) === 1 ? -1 : 1;
+    return axis;
+}
+
+/**
+ * Whether a change in a box may change a cell's light, that is whether the
+ * box may lie in front of a surface the cell holds. A cell holds the
+ * irradiance arriving at its surfaces from their whole half space, at any
+ * distance, so that is the test. It is the history's (`spanCrossesBox` in
+ * `history.ts`) with one cone for the whole cell, `HIT_GRID_GATHER_HALF_ANGLE`
+ * wide, and no interval. Spheres again: the cell's surfaces lie within its
+ * cube moved back along their normal by at most the key's lift (`KEY_OFFSET`
+ * of the cube's side), so within `(√3/2 + KEY_OFFSET) × side` of the cube's
+ * centre, and that radius widens the box's sphere (half its diagonal) as the
+ * history widens it by a probe's origin spread. With c the box's centre, R
+ * the widened radius, v = c − the cube's centre and d = |v|, the box counts
+ * when d ≤ R, or when the angle between v and the bin's axis is at most the
+ * gather angle plus asin(R / d).
+ *
+ * It says yes more often than it must: the spheres are larger than the box
+ * and the cube, and the cone takes every normal of the bin at once; in a
+ * room, a box inside the room touches every cell of it. What it does not
+ * see: a surface outside every box whose light changed because something
+ * moved (a shadow that falls far from the object's box). A light's box is
+ * everything it reaches (the platform's `influenceRadius`), so what a lamp
+ * lit is inside it, and every cell that sees any of that is cut; light the
+ * lamp sent on by a bounce past its reach is not.
+ */
+export function hitGridCellTouchedByBox(key: HitGridKey, grid: SplitRcHitGridSettings, box: Aabb): boolean {
+    const size = hitGridCellSize(grid, key.level);
+    const cellCentre = key.cell.map((coordinate) => (coordinate + 0.5) * size);
+    const boxCentre = [0, 1, 2].map((axis) => (box.min[axis] + box.max[axis]) / 2);
+    const radius = Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]) / 2 + (Math.sqrt(3) / 2 + KEY_OFFSET) * size;
+    const towards = [0, 1, 2].map((axis) => boxCentre[axis] - cellCentre[axis]);
+    const distance = Math.hypot(towards[0], towards[1], towards[2]);
+    if (distance <= radius) return true;
+    const widest = HIT_GRID_GATHER_HALF_ANGLE + Math.asin(Math.min(1, radius / distance));
+    if (widest >= Math.PI) return true;
+    const axis = hitGridBinAxis(key.bin);
+    const cosine = (towards[0] * axis[0] + towards[1] * axis[1] + towards[2] * axis[2]) / distance;
+    return cosine >= Math.cos(widest);
+}
+
+/** Whether a frame's changes may change a cell's light: always with a change that has no bounds. */
+export function hitGridCellTouchedByChanges(key: HitGridKey, grid: SplitRcHitGridSettings, changes: SplitRcChanges): boolean {
+    return changes.everywhere || changes.boxes.some((box) => hitGridCellTouchedByBox(key, grid, box));
+}
+
+/**
+ * A cell's held samples after a change touched it: at most `keptSamples`.
+ * Its mean is kept; it only weighs less against the samples to come. Within
+ * a resolve the cut comes first, then the frame's samples are blended in
+ * (`blendFrameMean`), so they count in full, as the history shortens a
+ * direction before the frame's rays are added (`shortenBin` in `history.ts`).
+ */
+export function cutHeldSamples(heldSamples: number, keptSamples: number): number {
+    return Math.min(heldSamples, keptSamples);
+}
+
+// ---------------------------------------------------------------------------
+// Seeding a new probe from the grid (pmndrs/gi#153)
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a new probe looks for the grid's cell of one normal direction: its
+ * centre, then half a cube behind it and half a cube ahead along the
+ * direction's axis, the first found wins. A probe's centre is not on the
+ * surface that asked for it: it is the centre of the cell holding a point
+ * just in front of the surface (`surfaceCell()` in `cells.ts`), up to half
+ * the cascade's spacing from it along the normal, while the grid's cube is
+ * picked a quarter of a cube in front of the surface (`hitGridKeyOf`). So the
+ * surface's cube is the centre's, or the one behind or ahead of it. Within a
+ * cascade whose cells are no larger than the grid's cubes (the first three
+ * at the defaults) the three tries find it but for a few surfaces on a
+ * cube's edge (`hit-grid.test.ts` counts them); a larger cell's centre can
+ * be anywhere in it, and its probe mostly finds nothing.
+ */
+export function hitGridSeedPoints(probe: Vec3, bin: number, cubeSide: number): Vec3[] {
+    const axis = hitGridBinAxis(bin);
+    const along = (step: number): Vec3 => [probe[0] + axis[0] * step, probe[1] + axis[1] * step, probe[2] + axis[2] * step];
+    return [along(0), along(-cubeSide / 2), along(cubeSide / 2)];
+}
+
+/**
+ * The radiance a new probe's direction starts with, from the irradiance E of
+ * the cells it found, one for each normal direction (null where none): E / π
+ * of the cell whose normal direction is the probe direction's own, else of
+ * the mean of those found; null where it found none.
+ *
+ * Why E / π: the grid holds irradiance at a surface, and a probe direction
+ * needs radiance. Light that arrives evenly from every direction at radiance
+ * L gives E = πL, so E / π is the even light that would give the surface's
+ * irradiance. Seeding every direction of the probe with it makes the probe
+ * shade that surface with exactly the grid's E (`hit-grid.test.ts`), and the
+ * shape of the light over its half space is lost: a bright window to one
+ * side reads as an even glow. Using the cell of the direction's own normal
+ * keeps a little of the shape where a probe holds several surfaces (a floor
+ * and a wall meeting it: light from above is the floor's, from the side the
+ * wall's).
+ */
+export function seedRadiance(found: ReadonlyArray<Vec3 | null>, direction: Vec3): [number, number, number] | null {
+    const own = found[hitGridNormalBin(direction)];
+    if (own) return [own[0] / Math.PI, own[1] / Math.PI, own[2] / Math.PI];
+    const known = found.filter((irradiance): irradiance is Vec3 => irradiance !== null);
+    if (known.length === 0) return null;
+    const mean = [0, 1, 2].map((channel) => known.reduce((sum, irradiance) => sum + irradiance[channel], 0) / known.length);
+    return [mean[0] / Math.PI, mean[1] / Math.PI, mean[2] / Math.PI];
+}
+
+/**
+ * The sums a new probe's direction starts with: `seedRays` rays that ended
+ * inside its interval with the seed's radiance, none passed (empty where
+ * there is no seed, as without seeding). An interval that stops every ray
+ * hides what lies beyond it, so until its own rays arrive the direction
+ * reads the seed whatever the cascades above it hold, and a newly shown
+ * area does not start dark for want of light from beyond. Its own rays then
+ * blend in as rays always do, each counting one against the seed's
+ * `seedRays`; with `seedRays` at the history's `heldRays` or below, the seed
+ * is held until they arrive (`ageBin` in `history.ts`).
+ */
+export function seedBin(radiance: Vec3 | null, seedRays: number): BinSums {
+    if (!radiance) return { radiance: [0, 0, 0], passed: 0, rays: 0 };
+    return { radiance: [radiance[0] * seedRays, radiance[1] * seedRays, radiance[2] * seedRays], passed: 0, rays: seedRays };
+}
+
 /**
  * A cell's running mean after a frame's samples: the frame's mean is blended
  * in with the weight of its samples among those the mean then holds, at most
@@ -264,6 +507,8 @@ export class HitGridTable {
     readonly heldSamples: Float32Array;
     readonly frameSum: Float32Array;
     readonly irradiance: Float32Array;
+    /** Two words a cell: its key's place (`hitGridPackPlace`). */
+    readonly place: Uint32Array;
     /** This frame's counts, as the header holds them. */
     readonly counts = { dropped: 0, born: 0, live: 0, freed: 0 };
 
@@ -275,6 +520,7 @@ export class HitGridTable {
         this.heldSamples = new Float32Array(cells);
         this.frameSum = new Float32Array(cells * 3);
         this.irradiance = new Float32Array(cells * 3);
+        this.place = new Uint32Array(cells * 2);
     }
 
     /** The slots a key walks, in order. */
@@ -298,6 +544,7 @@ export class HitGridTable {
         const empty = this.walk(key).find((slot) => this.checksums[slot] === HIT_GRID_EMPTY);
         if (empty === undefined) return -1;
         this.checksums[empty] = checksum;
+        this.place.set(hitGridPackPlace(key), empty * 2);
         this.counts.born += 1;
         return empty;
     }
@@ -323,10 +570,26 @@ export class HitGridTable {
         return 'added';
     }
 
-    /** The frame's resolve: blends each sampled cell's mean in, frees the cells too long without one. */
-    resolve(frame: number): void {
+    /** A cell's key, read back from its place near the camera (`hitGridUnpackPlace`). */
+    keyAt(slot: number, camera: Vec3): HitGridKey {
+        return hitGridUnpackPlace([this.place[slot * 2], this.place[slot * 2 + 1]], this.settings, camera);
+    }
+
+    /**
+     * The frame's resolve: with the response to changes on and changes this
+     * frame, first cuts the held samples of the cells they touch
+     * (`cutHeldSamples`); then blends each sampled cell's mean in, and frees
+     * the cells too long without one. `camera` places the cells' cubes
+     * (`hitGridUnpackPlace`).
+     */
+    resolve(frame: number, changes: SplitRcChanges = NO_SPLIT_RC_CHANGES, camera: Vec3 = [0, 0, 0]): void {
+        const kept = this.settings.changeKeptSamples;
+        const frameHasChanges = changes.everywhere || changes.boxes.length > 0;
         for (let slot = 0; slot < this.settings.cells; slot++) {
             if (this.checksums[slot] === HIT_GRID_EMPTY) continue;
+            if (kept !== null && frameHasChanges && hitGridCellTouchedByChanges(this.keyAt(slot, camera), this.settings, changes)) {
+                this.heldSamples[slot] = cutHeldSamples(this.heldSamples[slot], kept);
+            }
             const count = this.frameCount[slot];
             if (count > 0) {
                 const sum: Vec3 = [this.frameSum[slot * 3], this.frameSum[slot * 3 + 1], this.frameSum[slot * 3 + 2]];
@@ -343,6 +606,7 @@ export class HitGridTable {
                 this.lastSampled[slot] = 0;
                 this.heldSamples[slot] = 0;
                 this.irradiance.fill(0, slot * 3, slot * 3 + 3);
+                this.place.fill(0, slot * 2, slot * 2 + 2);
                 this.counts.freed += 1;
             } else {
                 this.counts.live += 1;

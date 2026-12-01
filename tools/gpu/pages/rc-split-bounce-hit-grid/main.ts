@@ -65,6 +65,25 @@
  * screen's rays on the floor (the panel, reflecting nothing, is never a
  * start).
  *
+ * **7. The response to scene changes** (`hitGrid.changeKeptSamples`): the
+ * glowing panel's floor with a small lamp above the panel, its reach 0.5 m,
+ * so its change box lies in front of the floor's cells and behind some of
+ * the panel's. After 100 frames (the cells at the cap of 64) the lamp gets
+ * brighter. Every cell that held the cap before that frame is judged against
+ * the CPU's rule (`hitGridCellTouchedByChanges`, on the cell's place read
+ * back and the boxes the frame constants held): with the response on (1
+ * sample kept), a cell the rule says the box touches must be below the cap
+ * after the frame and every other cell at it, within `LIMITS.changeMismatch`
+ * of the compared cells; some of each are required. With the response off,
+ * no cell may drop below the cap.
+ *
+ * **8. Seeding new probes** (`hitGrid.newProbeSeedRays`, pmndrs/gi#153): the
+ * box at one ray per 4 × 4 pixels, the camera turned half a turn after 240
+ * frames, to the box's other corner, which no probe covered. The faces' light
+ * over exact in the turn's frame and the few after it, seeding (1 ray's
+ * worth) and not. Seeding must give the turn's own frame its exact light
+ * within `LIMITS.seededFirstFrame`.
+ *
  * Fails on real faults (device errors, light that is not a finite number, a
  * compared pixel with no light known at the end, the hit grid asked for and
  * not used, no hit looked up) and on the limits in `LIMITS`, each said there
@@ -73,11 +92,15 @@
  * `node tools/reference/bench-lock.ts run --no-cool-wait --what "151 rc-split-bounce-hit-grid" -- node tools/gpu/run.ts --filter rc-split-bounce-hit-grid`.
  */
 
+import type { LightHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
+import type { Aabb } from '../../../../packages/core/src/platform/contract/math.ts';
 import type { LightDescriptor, SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
 import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
-import type { SplitRcHitGridSettings } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
+import type { SplitRcChanges } from '../../../../packages/radiance-cascades/src/history.ts';
+import { HIT_GRID_CELL_WORD, HIT_GRID_CELL_WORDS, HIT_GRID_HEADER_WORDS, hitGridCellTouchedByChanges, hitGridUnpackPlace, type SplitRcHitGridSettings } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 import type { SplitRcHitGridStats } from '../../../../packages/radiance-cascades/src/hit-grid.ts';
+import { CHANGE_BOX_BYTES, CHANGE_BOX_OFFSET, FRAME_OFFSET, SPLIT_RC_MAX_CHANGE_BOXES } from '../../../../packages/radiance-cascades/src/wgsl/probes.ts';
 import type { SplitRcBounceSource, SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { SplitRcTechnique } from '../../../../packages/radiance-cascades/src/technique.ts';
 import { packAlbedo, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/radiance-cascades/src/transport.ts';
@@ -165,6 +188,17 @@ const LIMITS = {
      * the screen; the grid's own leak must not add to that. The grid measured 0.001 to 0.024 less.
      */
     darkOverCascades: 0.01,
+    /**
+     * The response to changes (7): the share of the compared cells whose cut on the GPU may differ from
+     * the CPU's rule. The GPU tests in f32 and the CPU in f64, so a cell right on the edge of the cone
+     * may go either way; a broken test or a missing cut differs on many.
+     */
+    changeMismatch: 0.005,
+    /**
+     * Seeding new probes (8): the box's faces in the turn's own frame, with seeding, over exact, within
+     * this of 1. Placeholder until measured: the grid holds the box's light within 0.01 (section 1).
+     */
+    seededFirstFrame: 0.05,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -844,6 +878,196 @@ async function runGlowingWall(device: GPUDevice, failures: string[], arm: Arm): 
 }
 
 // ---------------------------------------------------------------------------
+// 7. The response to scene changes: which cells a change cuts
+// ---------------------------------------------------------------------------
+
+/** A lamp above the glowing panel, with a short reach, so its change box is small: some cells see it, some have it behind them. */
+const CHANGE_LAMP: LightDescriptor = { type: 'point', position: [0, 4, 0], color: [1, 1, 1], intensity: 1, range: 0.5, label: 'change lamp' };
+/** Frames before the lamp changes: enough for the floor's cells to hold the cap. */
+const CHANGE_WARM_FRAMES = 100;
+/** The cap of the arms here: the default. A cell holding it before the change and less after it was cut. */
+const CHANGE_CAP = 64;
+/** The samples a cut cell keeps in the arm that reacts. */
+const CHANGE_KEPT = 1;
+
+/** The grid's cells as read back: per cell its checksum, held samples and place (`HIT_GRID_CELL_WORD`). */
+interface GridCells {
+    checksum: Uint32Array;
+    held: Float32Array;
+    place: Uint32Array;
+}
+
+async function readGridCells(device: GPUDevice, buffer: GPUBuffer, cells: number): Promise<GridCells> {
+    const words = new Uint32Array(await readBuffer(device, buffer));
+    const floats = new Float32Array(words.buffer);
+    const checksum = new Uint32Array(cells);
+    const held = new Float32Array(cells);
+    const place = new Uint32Array(cells * 2);
+    for (let cell = 0; cell < cells; cell++) {
+        const base = HIT_GRID_HEADER_WORDS + cell * HIT_GRID_CELL_WORDS;
+        checksum[cell] = words[base + HIT_GRID_CELL_WORD.checksum];
+        held[cell] = floats[base + HIT_GRID_CELL_WORD.heldSamples];
+        place[cell * 2] = words[base + HIT_GRID_CELL_WORD.place];
+        place[cell * 2 + 1] = words[base + HIT_GRID_CELL_WORD.place + 1];
+    }
+    return { checksum, held, place };
+}
+
+/** The frame's change boxes as the solver's frame constants hold them (`SplitRcFrame`). */
+async function readFrameChanges(device: GPUDevice, frameBuffer: GPUBuffer): Promise<SplitRcChanges> {
+    const bytes = await readBuffer(device, frameBuffer);
+    const count = new Uint32Array(bytes, FRAME_OFFSET.changeCount, 1)[0];
+    const everywhere = new Uint32Array(bytes, FRAME_OFFSET.changeEverywhere, 1)[0] !== 0;
+    const boxes: Aabb[] = [];
+    for (let index = 0; index < Math.min(count, SPLIT_RC_MAX_CHANGE_BOXES); index++) {
+        const start = FRAME_OFFSET.changeBoxes + index * CHANGE_BOX_BYTES;
+        const min = new Float32Array(bytes, start + CHANGE_BOX_OFFSET.min, 3);
+        const max = new Float32Array(bytes, start + CHANGE_BOX_OFFSET.max, 3);
+        boxes.push({ min: [min[0], min[1], min[2]], max: [max[0], max[1], max[2]] });
+    }
+    return { boxes, everywhere };
+}
+
+interface ChangeResponseRecord {
+    arm: string;
+    changeKeptSamples: number | null;
+    /** The change the frame constants held in the lamp's frame. */
+    changes: SplitRcChanges;
+    /** Cells holding the cap before the change and the same key after it. */
+    compared: number;
+    /** Of those, the ones the CPU's rule says a change box touches, and the ones it says it does not. */
+    touched: number;
+    untouched: number;
+    /** Cells whose held samples fell below the cap in the lamp's frame: touched, and untouched. */
+    cutTouched: number;
+    cutUntouched: number;
+}
+
+/**
+ * The glowing panel's floor with a lamp above the panel: after CHANGE_WARM_FRAMES
+ * the lamp gets brighter. Read back before and after that frame, every cell
+ * that held the cap and kept its key is compared with the CPU's rule
+ * (`hitGridCellTouchedByChanges` on its place, with the boxes the frame
+ * constants held): with the response on a touched cell must have been cut
+ * below the cap and an untouched one not; with it off, none.
+ */
+async function runChangeResponse(device: GPUDevice, failures: string[], keptSamples: number | null): Promise<ChangeResponseRecord> {
+    const arm: Arm = { ...ARMS.gridHits, name: keptSamples === null ? 'hit grid + hits, no response' : `hit grid + hits, keeping ${keptSamples}`, hitGrid: { maxSamples: CHANGE_CAP, changeKeptSamples: keptSamples } };
+    const what = `change response, '${arm.name}'`;
+    // Made inside the scene's description, which the run calls.
+    const made: { lamp: LightHandle | null } = { lamp: null };
+    const run = await startRun(device, what, arm, (scene) => {
+        describeGlowingWall(scene);
+        made.lamp = scene.createLight(CHANGE_LAMP);
+    }, WALL_CAMERA);
+    try {
+        const solver = run.split.solver;
+        const hitGrid = solver?.hitGrid;
+        const lamp = made.lamp;
+        if (!solver || !hitGrid || !lamp) throw new Error(`${what}: no solver, hit grid or lamp`);
+        for (let index = 0; index < CHANGE_WARM_FRAMES; index++) run.frame(WALL_CAMERA);
+        await device.queue.onSubmittedWorkDone();
+        const cells = hitGrid.settings.cells;
+        const before = await readGridCells(device, hitGrid.cells, cells);
+        run.platform.scene.updateLight(lamp, { intensity: 3 });
+        run.frame(WALL_CAMERA);
+        await device.queue.onSubmittedWorkDone();
+        const changes = await readFrameChanges(device, solver.probes.buffers.frame);
+        const after = await readGridCells(device, hitGrid.cells, cells);
+        const record: ChangeResponseRecord = { arm: arm.name, changeKeptSamples: keptSamples, changes, compared: 0, touched: 0, untouched: 0, cutTouched: 0, cutUntouched: 0 };
+        const camera = WALL_CAMERA.position;
+        for (let cell = 0; cell < cells; cell++) {
+            if (before.checksum[cell] === 0 || before.checksum[cell] !== after.checksum[cell] || !(before.held[cell] >= CHANGE_CAP)) continue;
+            record.compared += 1;
+            const key = hitGridUnpackPlace([after.place[cell * 2], after.place[cell * 2 + 1]], hitGrid.settings, camera);
+            const touched = hitGridCellTouchedByChanges(key, hitGrid.settings, changes);
+            const cut = after.held[cell] < CHANGE_CAP;
+            if (touched) {
+                record.touched += 1;
+                if (cut) record.cutTouched += 1;
+            } else {
+                record.untouched += 1;
+                if (cut) record.cutUntouched += 1;
+            }
+        }
+        if (record.compared === 0) failures.push(`${what}: no cell held the cap of ${CHANGE_CAP} after ${CHANGE_WARM_FRAMES} frames`);
+        if (keptSamples === null) {
+            if (record.cutTouched + record.cutUntouched > 0) failures.push(`${what}: ${record.cutTouched + record.cutUntouched} cells were cut with the response off`);
+        } else {
+            if (changes.boxes.length === 0 && !changes.everywhere) failures.push(`${what}: the lamp's frame brought no change box into the frame constants`);
+            if (record.touched === 0 || record.untouched === 0) failures.push(`${what}: the lamp's box touches ${record.touched} of the compared cells and misses ${record.untouched} (some of each needed to judge the cut)`);
+            // f32 on the GPU against f64 here: a cell right on the cone's edge may go either way.
+            const allowed = Math.ceil(LIMITS.changeMismatch * record.compared);
+            const mismatched = record.touched - record.cutTouched + record.cutUntouched;
+            if (mismatched > allowed) {
+                failures.push(`${what}: ${record.touched - record.cutTouched} of ${record.touched} touched cells were not cut and ${record.cutUntouched} of ${record.untouched} untouched ones were (at most ${allowed} in all)`);
+            }
+        }
+        return record;
+    } finally {
+        run.dispose();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 8. Seeding new probes: the box, the camera turned
+// ---------------------------------------------------------------------------
+
+/** The box's camera turned half a turn about the vertical: the box's other corner, faces no probe covered. */
+const TURNED_BOX_CAMERA: PageCamera = { ...BOX.camera, target: [1.54, 0, 1.58] };
+/** Frames before the turn: the grid knows every face by then, from the training rays. */
+const TURN_WARM_FRAMES = 240;
+/** Frames after the turn at which the light is read (1 is the turn's own). */
+const TURN_RECORD_AT = [1, 2, 4, 8, 16, 32] as const;
+/** One ray per 4 × 4 pixels, the viewer's default: a new probe gets few rays a frame, so it starts from what it is given. */
+const TURN_RAY_STRIDE = 4;
+/** The rays' worth a seed counts as in the arm that seeds. */
+const TURN_SEED_RAYS = 1;
+
+interface TurnRecord {
+    arm: string;
+    newProbeSeedRays: number | null;
+    /** The face middles' light over exact at each recorded frame after the turn. */
+    afterTurn: { frame: number; lightOverExact: number }[];
+}
+
+/**
+ * The glowing box, the camera turned to the box's other corner after
+ * TURN_WARM_FRAMES: every probe there is new. With seeding, a new probe
+ * starts from the grid's light, which the training rays have learnt on the
+ * faces the camera never saw (section 1 judges it), so the turn's own frame
+ * is lit as it settles; without, it starts empty.
+ */
+async function runTurn(device: GPUDevice, failures: string[], seedRays: number | null): Promise<TurnRecord> {
+    const arm: Arm = { ...ARMS.gridHits, name: seedRays === null ? 'hit grid + hits, not seeding' : `hit grid + hits, seeding ${seedRays}`, hitGrid: { newProbeSeedRays: seedRays } };
+    const what = `camera turn, '${arm.name}'`;
+    const run = await startRun(device, what, arm, (scene) => BOX.describe(scene), BOX.camera, { rayStride: TURN_RAY_STRIDE });
+    try {
+        const { split } = run;
+        if (split.solver?.hitGrid?.seedsNewProbes !== (seedRays !== null)) failures.push(`${what}: the grid ${seedRays === null ? 'seeds' : 'does not seed'} new probes`);
+        for (let index = 0; index < TURN_WARM_FRAMES; index++) run.frame(BOX.camera);
+        const afterTurn: TurnRecord['afterTurn'] = [];
+        for (let index = 1; index <= TURN_RECORD_AT[TURN_RECORD_AT.length - 1]; index++) {
+            run.frame(TURNED_BOX_CAMERA);
+            if (!(TURN_RECORD_AT as readonly number[]).includes(index)) continue;
+            await device.queue.onSubmittedWorkDone();
+            const { shaded, positions } = await readScreen(device, split, what, failures);
+            let sum = 0;
+            let pixels = 0;
+            for (let pixel = 0; pixel < SIDE * SIDE; pixel++) {
+                if (positions[pixel * 4 + 3] <= 0 || BOX.groupOf(positions.subarray(pixel * 4, pixel * 4 + 3)) === null) continue;
+                for (let channel = 0; channel < 3; channel++) sum += shaded[pixel * 4 + channel] / Math.PI / BOX.scale[channel] / 3;
+                pixels += 1;
+            }
+            afterTurn.push({ frame: index, lightOverExact: round(pixels > 0 ? sum / pixels / BOX.settled('face middles') : 0) });
+        }
+        return { arm: arm.name, newProbeSeedRays: seedRays, afterTurn };
+    } finally {
+        run.dispose();
+    }
+}
+
+// ---------------------------------------------------------------------------
 // The page
 // ---------------------------------------------------------------------------
 
@@ -937,6 +1161,16 @@ try {
         );
     }
 
+    // 7: the response to scene changes, on and off.
+    const changeResponse = { reacting: await runChangeResponse(device, failures, CHANGE_KEPT), still: await runChangeResponse(device, failures, null) };
+
+    // 8: seeding new probes, on and off.
+    const turn = { seeded: await runTurn(device, failures, TURN_SEED_RAYS), unseeded: await runTurn(device, failures, null) };
+    const seededFirst = turn.seeded.afterTurn[0].lightOverExact;
+    if (!(Math.abs(seededFirst - 1) <= LIMITS.seededFirstFrame)) {
+        failures.push(`camera turn: with seeding the turn's own frame has ${seededFirst} of the exact light on the box's faces (within ${LIMITS.seededFirstFrame} of 1 expected; ${turn.unseeded.afterTurn[0].lightOverExact} without seeding)`);
+    }
+
     // 5: the buffers.
     const buffers = await bufferLists(device);
     const added = buffers.hitGrid.filter((label) => !buffers.cascades.includes(label));
@@ -958,6 +1192,8 @@ try {
         thinWall,
         buffers: { cascades: buffers.cascades.length, hitGrid: buffers.hitGrid.length, added },
         glowingWall,
+        changeResponse,
+        turn,
     };
     console.log(JSON.stringify(data));
     await drainDevice(device);
