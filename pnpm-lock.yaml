@@ -17,6 +17,9 @@ importers:
       '@pmndrs/bvh':
         specifier: 0.1.2
         version: 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/downsampler':
+        specifier: 0.1.1
+        version: 0.1.1(three@0.187.0)
       '@pmndrs/motion-vectors':
         specifier: 0.1.1
         version: 0.1.1(three@0.187.0)
@@ -100,6 +103,9 @@ importers:
 
   packages/cache:
     dependencies:
+      '@pmndrs/downsampler':
+        specifier: 0.1.1
+        version: 0.1.1(three@0.187.0)
       '@pmndrs/gi-core':
         specifier: workspace:*
         version: link:../core
@@ -146,6 +152,9 @@ importers:
       '@pmndrs/bvh':
         specifier: 0.1.2
         version: 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/downsampler':
+        specifier: 0.1.1
+        version: 0.1.1(three@0.187.0)
       '@pmndrs/motion-vectors':
         specifier: 0.1.1
         version: 0.1.1(three@0.187.0)
