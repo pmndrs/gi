@@ -21,7 +21,13 @@
  * the last level the last level's size is kept (`hitGridLevel`). As with
  * Split RC's probes, the cube is picked from a point a quarter of a cell in
  * front of the surface (`KEY_OFFSET`), so a floor lying on a cube's face does
- * not pick the cubes on both sides from one point to the next.
+ * not pick the cubes on both sides from one point to the next. The offset
+ * only moves where that happens: a plane three quarters of a cell past a
+ * cube face (at (k + 0.75) × the size, facing the next face) is lifted onto
+ * that face, and its points then split between the two cubes from one to the
+ * next by rounding. Both cells are filled and both answer, each with the
+ * same surface's light, so the look-up is not wrong there, only spread over
+ * two cells with half the samples each.
  *
  * Cells grow with the distance from the camera, so a surface's cell changes
  * when the camera moves across a level's edge: it starts again in a cell of

@@ -410,7 +410,8 @@ fn fillHitGrid(
 
 // One thread a cell (HitGridTable.resolve in hit-grid-rule.ts): a cell that got samples blends their
 // mean into its running mean (blendFrameMean()); one without a sample for HIT_GRID_MAX_AGE frames is
-// freed, every word zeroed. Counts the cells still holding a key and those freed. Nothing else touches the grid in this pass, so plain atomic loads and stores do.
+// freed, every word zeroed. Counts the cells still holding a key and those freed. Nothing else
+// touches the grid in this pass, so plain atomic loads and stores do.
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn resolveHitGrid(
     @builtin(global_invocation_id) id: vec3u,

@@ -14,6 +14,7 @@
  * technique's timer is asked for, the names the platform's timer reports.
  */
 
+import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MlpEngineOptions } from '@pathtracer/mlp';
 import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surface-light';
@@ -621,5 +622,57 @@ describe("Split RC bounce source: its own hit grid ('hit-grid')", () => {
         expect(splitRcLargestBindingBytes(small)).toBe(hitGridBytes(2 ** 22));
         expect(splitRcLargestBufferBytes(small)).toBe(hitGridBytes(2 ** 22));
         expect(splitRcLargestBindingBytes({ ...small, bounceSource: 'cascades' })).toBeLessThan(hitGridBytes(2 ** 22));
+    });
+});
+
+/**
+ * What every source but the hit grid compiles and makes, as a fingerprint: a SHA-256 of its shader
+ * modules (label and code), the platform kernels it asks for, the network's hooks and its buffers
+ * (label, size and usage), over 20 frames of the fake device. The hit grid was added without
+ * touching any of them; this keeps it so. The test above compares one build with another and would
+ * not see a change both share; this one would.
+ *
+ * When one of these sources changes on purpose (a shader of the cascades, a buffer of the network),
+ * this test fails and prints the new fingerprint: check that the change is the one meant, then put
+ * the printed value in `FINGERPRINTS`, in the same commit.
+ */
+const FINGERPRINTS: Record<string, string> = {
+    'second bounce off': '4c1a61cbc80981d0927a9b3bc48f89a673767b29f2e7f3da653a4422c108599b',
+    'cascades, fused': 'ed973d61e78a44b8e5a92dcd3358931bf68ab3bcc748467ee2aa89ee11de8ef9',
+    'cascades, separate passes': '8b24c59e898ae1172ac9c02f89c057002fd95864d24c1a27714df68ab4914041',
+    'world cache': 'd9e817e052e6619fc1843c97d13c4abafdfb2469e3d6069a34c692abc9acdfc9',
+    network: '2136bdc2e5ec058d3685f0c4be2ba6df4337fa4e40d7272d9abc3ffc2df4c66d',
+    'network with 4,096 training rays': '77acbe595b3441a5b3e4d0b670c04e4d18260adaa48f783a053ab5a7f11769fd',
+};
+
+describe("Split RC bounce source: the other sources' shaders and buffers, fingerprinted", () => {
+    const configurations: Record<string, SplitRcOptions> = {
+        'second bounce off': { secondBounce: false },
+        'cascades, fused': {},
+        'cascades, separate passes': { fusedTrace: false },
+        'world cache': { bounceSource: 'world-cache' },
+        network: { bounceSource: 'network' },
+        'network with 4,096 training rays': { bounceSource: 'network', hitSamples: 4096 },
+    };
+
+    it('compiles and makes what it made when the fingerprints were taken', async () => {
+        const found: Record<string, string> = {};
+        for (const [name, settings] of Object.entries(configurations)) {
+            const calls: EngineCalls = { options: null, infer: [], trainSteps: 0, uploads: 0 };
+            vi.mocked(loadMlp).mockReset();
+            vi.mocked(loadMlp).mockResolvedValue(fakeMlp(calls));
+            const lookup = { current: settings.bounceSource === 'world-cache' ? fakeLookup('cache') : null };
+            const prepared = await preparedTechnique(settings, lookup);
+            for (let frame = 0; frame < 20; frame++) prepared.runFrame();
+            const made = {
+                shaders: prepared.device.shaders,
+                kernels: prepared.recorded.kernels.map((kernel) => kernel.code),
+                hooks: [calls.options?.trainHooks ?? null, calls.options?.inferHooks ?? null],
+                buffers: prepared.device.bufferShapes,
+            };
+            // Line ends as \n whatever the checkout's: the code is read from source files.
+            found[name] = createHash('sha256').update(JSON.stringify(made).replaceAll('\\r\\n', '\\n')).digest('hex');
+        }
+        expect(found).toEqual(FINGERPRINTS);
     });
 });

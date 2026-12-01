@@ -82,6 +82,12 @@ describe("Split RC's hit grid: keys", () => {
         // Points of one face within a cube share its cell; the next cube along is another.
         expect(sameCell(key([0.01, 0, 0.01], [0, 1, 0]), key([0.24, 0, 0.24], [0, 1, 0]))).toBe(true);
         expect(sameCell(key([0.01, 0, 0.01], [0, 1, 0]), key([0.26, 0, 0.01], [0, 1, 0]))).toBe(false);
+        // What the offset cannot help: a plane three quarters of a cell past a cube face, facing up, is
+        // lifted onto the next face, and rounding splits its points between the two cubes. Both cells are
+        // the same surface's, so both hold its light (the file's comment); only the samples are shared out.
+        const onFace = (1 + 0.75) * size;
+        const cubes = new Set([onFace - 1e-6, onFace, onFace + 1e-6].map((y) => key([0.3, y, 0.4], [0, 1, 0]).cell[1]));
+        expect([...cubes].sort()).toEqual([1, 2]);
     });
 
     it('never shares a cell between the two sides of a thin wall, nor between a floor and the wall meeting it', () => {
