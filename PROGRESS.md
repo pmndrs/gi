@@ -22,6 +22,12 @@ Rules:
 
 ---
 
+## 2026-12-01 · SRC.4 (#138): the direction limits for Intel, phase 1 done · Windows run (Fable 5.2)
+Did: on Dennis's yes (DECISIONS 2026-12-01), four direction checks are 5e-5: `rc-split-math` (`TOLERANCE.direction`, was 2e-5), `rc-split-rays` (length, was 1e-5; a ray against its place of the run, was 2e-5) and `rc-split-bounce` (was 3e-5). The fourth was hidden behind the length check and showed once that passed; it is the same quantity. SRC.4 is `done`; docs/radiance-cascades/PLAN.md says so.
+Verified (Intel UHD gen-12lp and RTX 3060 Laptop, Chrome headless, bench lock, no cool wait): `rc-split-math`, `rc-split-rays`, `rc-split-bounce` PASS on both. With the entry below, all 18 pages pass on both adapters. lint, typecheck.
+Not verified: the Mac with the wider limits (they only widen); `pnpm test` (no package code changed).
+Next: #147 is phase 2's Windows run.
+
 ## 2026-12-01 · SRC.4 (#138): Split RC phase 1 on Windows · Windows run (Fable 5.2)
 Did: worktree `gi-138-windows`, branch `split-rc-windows-run` from main 8b45865c. Ran every `rc-split-*` page, `rc-rail`, `rc-transport`, `examples-site` and the manual `rc-split-gallery`, `rc-backends`, `rc-door-response`, `rc-reconstruction`, `rc-split-timing`, `rc-split-upscale` on both adapters. One change: `tools/gpu/pages/rc-split-technique/run.ts`, `settle` reads `rays.building` right after an update and takes up to 8 updates (it read it after a wait, and took 2).
 Verified (RTX 3060 Laptop, `vendor=nvidia architecture=ampere`, Chrome headless, D3D12, bench lock each hold, no cool wait but for the two timing pages): all 18 pages PASS. `rc-split-technique` failed 1 run in 5 before the change ("still reports trees building"); after it, 2 of 2 pass (and 4 of 4 on a first form of the change).
