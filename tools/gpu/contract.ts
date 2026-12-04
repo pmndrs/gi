@@ -84,6 +84,12 @@ export interface RunSummary {
     pages: PageSummary[];
     /** The runner's own checks, which only the full (unfiltered) run performs. */
     selfTests: Array<{ name: string; ok: boolean; durationMs: number; message: string }>;
+    /**
+     * Each time a page left the browser unusable (device lost, hang, crash) and the
+     * next page got a freshly launched one (tools/gpu/batch.ts, pmndrs/gi#7). The page
+     * named is a failure in `pages` with its full reasons. Missing in runs from before it.
+     */
+    browserReplacements?: Array<{ afterPage: string; reason: string }>;
 }
 
 export interface PageSummary {
