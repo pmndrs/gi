@@ -5,7 +5,7 @@ This handoff moves the work from Dennis's Windows laptop (RTX 3060 Laptop 6 GB +
 Read in order:
 1. this file;
 2. `docs/handoff/M3.md` and `docs/handoff/M4.md`, the per-milestone state written by each lead;
-3. `CLAUDE.md`, `SPEC.md`, `PLAN.md`, `TASKS.md` and `docs/DECISIONS.md`.
+3. `CLAUDE.md`, `SPEC.md`, `PLAN.md`, `TASKS.md`, and the decisions: `docs/decisions/` and the archive `docs/DECISIONS.md`.
 
 ## Where things stand
 
@@ -50,7 +50,7 @@ Then M5 (tiers and release prep) is outlined in `PLAN.md` and `SPEC.md`.
 - Don't stop processes you didn't start; other GI projects share the GPU.
 - Merge task branches into the milestone integration branches after review. Only Dennis merges into `main`.
 - Outward-facing actions, such as PRs to other repos like the three.js ExternalBufferAttribute idea, need Dennis to see the text first.
-- Write Dennis's decisions into `docs/DECISIONS.md` with his exact words.
+- Write Dennis's decisions with his exact words, each as a new file in `docs/decisions/` (`docs/decisions/README.md`).
 
 ## Open decisions for Dennis
 

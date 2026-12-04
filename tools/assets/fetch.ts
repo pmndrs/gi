@@ -65,7 +65,9 @@
  * non-skipped asset needs `redistributable`, sha256 plus bytes for every
  * download and every output, and a license on the allow list (CC0 or plain
  * CC-BY). Any other license needs a `licenseApproval` that names Dennis's
- * entry in docs/DECISIONS.md, and that entry must exist. To add an asset, get
+ * decision, and that entry must exist: a file in docs/decisions/ for one made
+ * from 2026-12-05 on, docs/DECISIONS.md (the archive) for one made before.
+ * To add an asset, get
  * the numbers with `node tools/assets/fetch.ts --hash <file>`.
  * Downloads give up after 60 s without an answer or without new data.
  * Everything here is one file so it runs under plain Node type
@@ -208,11 +210,15 @@ export interface AssetOutput {
 
 /**
  * Dennis's go-ahead for a license that is not on the allow list. The tool
- * checks that docs/DECISIONS.md has a `## <date>` section with an entry whose
+ * checks that the `record` file has a `## <date>` section with an entry whose
  * bold title is exactly `title`.
  */
 export interface LicenseApproval {
-    /** Must be "docs/DECISIONS.md". */
+    /**
+     * The decision's file: one file in docs/decisions/ (like
+     * "docs/decisions/2026-12-05-<what>.md") for a decision made from
+     * 2026-12-05 on, or "docs/DECISIONS.md", the archive, for one made before.
+     */
     record: string;
     /** The date heading of the entry, like "2026-11-04". */
     date: string;
@@ -294,16 +300,28 @@ const KEBAB_CASE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/i;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-/** Where license approvals must point. */
+/**
+ * Where license approvals point. Decisions up to 2026-12-05 are in one file,
+ * now the archive; later ones are one file each in docs/decisions/, so two
+ * pull requests never edit the same file (docs/decisions/README.md).
+ */
 export const DECISIONS_FILE = 'docs/DECISIONS.md';
+/** One decision's own file: `docs/decisions/<date>-<kebab-case words>.md`. */
+const DECISION_ENTRY_FILE = /^docs\/decisions\/\d{4}-\d{2}-\d{2}-[a-z0-9]+(-[a-z0-9]+)*\.md$/;
+const DECISION_RECORD_RULE = `"${DECISIONS_FILE}" or a file in docs/decisions/ named like "docs/decisions/2026-12-05-<what>.md"`;
+
+/** Whether a `licenseApproval.record` names a place decisions are written. */
+export function isDecisionRecord(record: unknown): record is string {
+    return record === DECISIONS_FILE || (typeof record === 'string' && DECISION_ENTRY_FILE.test(record));
+}
 /** glTF attribute names: POSITION, NORMAL, TEXCOORD_0, _CUSTOM. */
 const GLTF_ATTRIBUTE = /^_?[A-Z][A-Z0-9_]*$/;
 
 /**
  * Licenses we are willing to download and show without asking: CC0 and plain
  * CC-BY (any version). Share-alike, non-commercial, custom licenses and
- * CC-BY with extra terms are not on the list; each needs Dennis's decision in
- * docs/DECISIONS.md and a `licenseApproval` pointing at it.
+ * CC-BY with extra terms are not on the list; each needs Dennis's decision,
+ * written as a decisions entry, and a `licenseApproval` pointing at it.
  */
 export function isAllowedLicense(license: string): boolean {
     return license === 'CC0-1.0' || /^CC-BY-\d\.\d$/.test(license);
@@ -326,41 +344,79 @@ function generatedProblems(value: unknown): string[] {
     return problems;
 }
 
-/** Problems with a `licenseApproval` value's shape (not whether DECISIONS.md has it: see `checkLicenseApprovals`). */
+/** Problems with a `licenseApproval` value's shape (not whether its record has the entry: see `checkLicenseApprovals`). */
 function licenseApprovalProblems(value: unknown): string[] {
     if (!isRecord(value)) return ['must be an object with record, date and title'];
     const problems: string[] = [];
-    if (value.record !== DECISIONS_FILE) problems.push(`record must be "${DECISIONS_FILE}"`);
+    if (!isDecisionRecord(value.record)) problems.push(`record must be ${DECISION_RECORD_RULE}`);
     if (!(typeof value.date === 'string' && DATE.test(value.date))) problems.push('date must look like "2026-11-04"');
     if (!isNonEmptyString(value.title)) problems.push('title must be the entry\'s bold title, exactly as written');
     return problems;
 }
 
-/**
- * Checks that every approved non-allow-list license points at a real entry:
- * a `## <date>` section of DECISIONS.md holding a `- **<title>**` line.
- * Returns one line per approval that does not.
- */
-export function checkLicenseApprovals(assets: readonly AssetEntry[], decisionsMarkdown: string): string[] {
-    // Split the file into its date sections: "## 2026-11-04" up to the next "## ".
+/** The approvals `checkLicenseApprovals` looks up: skipped and allow-listed assets need none. */
+function approvalsToCheck(assets: readonly AssetEntry[]): { asset: AssetEntry; approval: LicenseApproval }[] {
+    const found: { asset: AssetEntry; approval: LicenseApproval }[] = [];
+    for (const asset of assets) {
+        if (asset.skip || isAllowedLicense(asset.license) || !asset.licenseApproval) continue;
+        found.push({ asset, approval: asset.licenseApproval });
+    }
+    return found;
+}
+
+/** Splits a decisions file into its date sections: "## 2026-11-04" up to the next "## ". */
+function dateSections(decisionsMarkdown: string): Map<string, string> {
     const sections = new Map<string, string>();
     for (const section of decisionsMarkdown.split(/^## /m).slice(1)) {
         const newline = section.indexOf('\n');
         const heading = (newline === -1 ? section : section.slice(0, newline)).trim();
         sections.set(heading, (sections.get(heading) ?? '') + section);
     }
+    return sections;
+}
+
+/**
+ * Checks that every approved non-allow-list license points at a real entry:
+ * a `## <date>` section of its record file holding a `- **<title>**` line.
+ * The archive and a one-decision file have the same shape, so one check
+ * reads both. `records` maps each record path to its text; a path missing
+ * from it is a file that does not exist. Returns one line per approval that
+ * does not point at a real entry.
+ */
+export function checkLicenseApprovals(assets: readonly AssetEntry[], records: ReadonlyMap<string, string>): string[] {
     const problems: string[] = [];
-    for (const asset of assets) {
-        if (asset.skip || isAllowedLicense(asset.license) || !asset.licenseApproval) continue;
-        const { date, title } = asset.licenseApproval;
-        const section = sections.get(date);
+    for (const { asset, approval } of approvalsToCheck(assets)) {
+        const { record, date, title } = approval;
+        const markdown = records.get(record);
+        if (markdown === undefined) {
+            problems.push(`${asset.id}: licenseApproval names ${record}, which does not exist`);
+            continue;
+        }
+        const section = dateSections(markdown).get(date);
         if (section === undefined) {
-            problems.push(`${asset.id}: licenseApproval names the ${date} section of ${DECISIONS_FILE}, which does not exist`);
+            problems.push(`${asset.id}: licenseApproval names the ${date} section of ${record}, which does not exist`);
         } else if (!section.split('\n').some((line) => line.trim() === `- **${title}**`)) {
-            problems.push(`${asset.id}: the ${date} section of ${DECISIONS_FILE} has no entry titled "${title}"`);
+            problems.push(`${asset.id}: the ${date} section of ${record} has no entry titled "${title}"`);
         }
     }
     return problems;
+}
+
+/**
+ * Reads every file the license approvals name, for `checkLicenseApprovals`.
+ * A file that can't be read is left out, which that check reports.
+ */
+export async function readDecisionRecords(assets: readonly AssetEntry[], repoRoot: string): Promise<Map<string, string>> {
+    const records = new Map<string, string>();
+    for (const { approval } of approvalsToCheck(assets)) {
+        if (records.has(approval.record) || !isDecisionRecord(approval.record)) continue;
+        try {
+            records.set(approval.record, await readFile(join(repoRoot, approval.record), 'utf8'));
+        } catch {
+            // Missing: checkLicenseApprovals names it.
+        }
+    }
+    return records;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -504,7 +560,7 @@ export function validateSources(value: unknown): string[] {
             if (entry.licenseApproval === undefined) {
                 errors.push(
                     `${where}.license: "${entry.license}" is not on the allow list (CC0-1.0, CC-BY-<version>), so it needs a licenseApproval ` +
-                        `that points at Dennis's entry in ${DECISIONS_FILE} (record, date, title). Ask Dennis before adding another license.`,
+                        `that points at Dennis's decision (record, date, title; record is ${DECISION_RECORD_RULE}). Ask Dennis before adding another license.`,
                 );
             } else {
                 for (const problem of licenseApprovalProblems(entry.licenseApproval)) errors.push(`${where}.licenseApproval: ${problem}`);
@@ -2362,7 +2418,7 @@ async function main(): Promise<number> {
     if (problems.length > 0) throw new Error(`${sourcesPath} has problems:\n  ${problems.join('\n  ')}`);
 
     const sources = parsed as SourcesFile;
-    const approvalProblems = checkLicenseApprovals(sources.assets, await readFile(join(repoRoot, DECISIONS_FILE), 'utf8'));
+    const approvalProblems = checkLicenseApprovals(sources.assets, await readDecisionRecords(sources.assets, repoRoot));
     if (approvalProblems.length > 0) throw new Error(`${sourcesPath} has license approvals that point nowhere:\n  ${approvalProblems.join('\n  ')}`);
 
     if (sources.assets.length === 0) {

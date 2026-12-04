@@ -1,24 +1,6 @@
-# Progress log
+# Progress log: the archive, up to 2026-12-05
 
-Newest entries go at the top. One entry per work session on a task, under 15 lines. This is how agents hand work to each other across contexts, so write for someone with no memory of the conversation.
-
-Template:
-
-```
-
-## YYYY-MM-DD · T0.x · agent (model)
-Did: what changed, with file paths.
-Verified: the command or check, and its result. Say which device and browser.
-Not verified: anything not checked, and why.
-Numbers: the measurements, or a link to the CSV rows.
-Next: what's left or blocked, and who should take it.
-```
-
-Rules:
-
-- "Verified" means you ran it and saw it pass. "It builds" is not "it works".
-- Keep numbers here or in `bench/results/*.csv`. Don't create report files.
-- If you learned something that will matter again, add it to `docs/NOTES.md` too.
+**New entries go in [progress/](progress/), one file each. The template and the rules are in [progress/README.md](progress/README.md).** This file keeps every entry up to 2026-12-05, newest first, unchanged, and gets no new ones: when every pull request added its entry at the top of this file, each merge put every other open pull request into conflict ([docs/decisions/2026-12-05-one-file-per-log-entry.md](docs/decisions/2026-12-05-one-file-per-log-entry.md)).
 
 ---
 

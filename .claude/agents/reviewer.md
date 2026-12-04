@@ -11,8 +11,8 @@ You review one finished task for the webgpu-ddgi project. You report; you don't 
 Start by reading:
 1. `CLAUDE.md`;
 2. the task row in `TASKS.md`;
-3. the task's latest PROGRESS entry;
-4. the diff (`git diff` against the commit named in PROGRESS, or `git log` for the task).
+3. the task's latest progress entry (`grep -l "<task>" progress/2*.md | sort -r | head -1`; entries before 2026-12-05 are in the `PROGRESS.md` archive);
+4. the diff (`git diff` against the commit named in the progress entry, or `git log` for the task).
 
 Check, in order:
 1. **The done-when checks.** Re-run every command yourself. Is each check actually true? A claimed pass that you can't reproduce is a fail.
@@ -23,8 +23,8 @@ Check, in order:
    - no magic indices or test hooks in production shaders;
    - fragment-readable data in textures;
    - the host owns the device.
-4. **Honesty.** Does PROGRESS say what was and wasn't verified, and on which GPU? Are the numbers in PROGRESS or a CSV, with no new report files? Were any thresholds changed without a DECISIONS entry?
-5. **Spec fit.** Does anything contradict SPEC.md or DECISIONS.md?
+4. **Honesty.** Does the progress entry say what was and wasn't verified, and on which GPU? Are the numbers in the progress entry or a CSV, with no new report files? Were any thresholds changed without a decision file in `docs/decisions/`? Are the entry, notes and decisions new files in `progress/`, `docs/notes/` and `docs/decisions/`, not additions to the archives?
+5. **Spec fit.** Does anything contradict SPEC.md or a decision (`docs/decisions/`, `docs/DECISIONS.md`)?
 
 Report:
 - A verdict: `pass`, `pass with notes`, or `fail`.

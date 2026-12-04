@@ -1,6 +1,8 @@
-# Decisions
+# Decisions: the archive, up to 2026-12-05
 
-Settled choices, newest first. Each entry is short: the decision, why, and what would make us revisit it. Changing a threshold or target counts as a decision and goes here.
+**New decisions go in [docs/decisions/](decisions/), one file each; how to add one is in [docs/decisions/README.md](decisions/README.md).** This file keeps every decision up to 2026-12-05 and gets no new entries: when every pull request added to it, each merge put every other open pull request into conflict ([the decision](decisions/2026-12-05-one-file-per-log-entry.md)). Search both: `grep -ri "<word>" docs/DECISIONS.md docs/decisions/`. An entry here that a later decision replaces ends with "Replaced by docs/decisions/<file>".
+
+Settled choices, newest first. Each entry is short: the decision, why, and what would make us revisit it.
 
 ## 2026-12-02
 
