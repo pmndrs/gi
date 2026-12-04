@@ -23,6 +23,14 @@ Rules:
 ---
 
 
+## 2026-12-05 · #7 · GPU runner: a fresh browser after a page loses the device · implementer (opus)
+
+Did: branch `fix/issue-7` from main ffc5f6f3. New `tools/gpu/batch.ts` runs the pages and, after a page that lost the GPU device (DXGI hung/removed/reset, "device was lost", but not `Device lost (destroyed)`), hung past its timeout, crashed the tab, stopped Chrome answering or got no adapter, records that page as failed with its reasons, closes that Chrome and opens a fresh one (new profile, Intel LUID looked up again, adapter checked again) for the next page. Ordinary failures keep the browser; nothing is reopened after the last page; if the fresh browser can't open, the run stops naming the pages not run. `session.ts` records how each page ended (`ending`), and a failed blank-page navigation is now that page's failure, not a crash of the run. `run.ts` uses the batch; `--json` gains `browserReplacements`. README and NOTES updated. One mechanism, no Intel batch cap.
+Verified: `tools/gpu/batch.test.ts` (11 tests, a pretend browser that cascades to "no usable GPU" after a loss, as the real one did; the batch gives the next page a fresh one) and all `tools/gpu` tests pass; `pnpm lint`, `pnpm typecheck` clean. Intel UHD (gen-12lp, headless Chrome 158): `platform-features,smoke` both PASS (4.1 s, 0.5 s); the same with `--timeout 1500` forced `platform-features` to time out, the runner replaced the browser ("fresh browser ready: vendor=intel"), and `smoke` PASSED in it; `browserReplacements` in the JSON. RTX 3060: `platform-features,smoke` PASS; `--filter wgsl-error` fails as before with no replacement; `--no-webgpu` fails with the same "WebGPU is not available" message. Run without the bench lock (correctness only; the RTX was in use by another agent's run).
+Not verified: a real `DXGI_ERROR_DEVICE_HUNG` (not reproduced on purpose; the loss is simulated in the unit test, the replacement path is real via the forced timeout); the whole repo's `pnpm test` (only `tools/gpu`'s tests, the only code touched). The hang's cause stays open (#7).
+Next: if a fresh browser right after a real hang still gets no adapter (Windows' TDR recovery still running), a short wait before the relaunch may be needed; not seen, not built. Chrome also blocks 3D APIs for a site that caused a GPU reset (`--disable-domain-blocking-for-3d-apis` turns that off); a fresh browser process should start without that block.
+
+
 ## 2026-12-02 · #146, #144, bounce sources · timings on a quiet machine · lead (main session, Fable 5.2)
 
 Did: with everything else on the Mac closed (Dennis), ran 37 timing runs one at a time through the bench lock, on main at f8a255ce (branch `split-rc-quiet-timings`). No code changed. Rows: `bench/results/split-rc-quiet-timings.csv`.

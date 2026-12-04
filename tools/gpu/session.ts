@@ -1,6 +1,8 @@
 /**
  * One Chrome instance, one tab. Checks WebGPU and the adapter, then runs test
  * pages in it one after another, collecting browser messages and screenshots.
+ * When a page leaves the browser unusable (device lost, hang, crash), batch.ts
+ * closes this session and opens a fresh one for the next page.
  */
 
 import { mkdtempSync } from 'node:fs';
@@ -43,8 +45,19 @@ export interface SessionOptions {
     limitCaps?: Readonly<Record<string, number>> | null;
 }
 
+/**
+ * How a page's run ended, as the runner saw it. A page that ended any way but
+ * `reported` may have left the browser unusable (batch.ts decides what to do).
+ *  - `reported`: the page wrote its report (pass or fail);
+ *  - `timeout`: no report by the deadline (a hung GPU queue looks like this);
+ *  - `crash`: the tab's renderer crashed;
+ *  - `browser-error`: a DevTools call or a navigation failed (Chrome stopped answering).
+ */
+export type PageEnding = 'reported' | 'timeout' | 'crash' | 'browser-error';
+
 export interface PageResult {
     page: TestPage;
+    ending: PageEnding;
     verdict: PageVerdict;
     report: GpuTestReport | null;
     messages: BrowserMessage[];
@@ -190,29 +203,41 @@ export class BrowserSession {
         const { timeoutMs, screenshotDir, gpuLabel } = run;
         const startTime = Date.now();
         const token = `${process.pid}-${startTime}-${page.name}`;
-        // Start every page from a blank document, so the previous page's GPU objects are released.
-        await this.navigate('about:blank');
+        let ending: PageEnding = 'reported';
+        let runnerProblem: string | null = null;
+        let report: GpuTestReport | null = null;
+        try {
+            // Start every page from a blank document, so the previous page's GPU objects are released.
+            await this.navigate('about:blank');
+        } catch (error) {
+            ending = 'browser-error';
+            runnerProblem = `The browser did not open a blank page before the test: ${error instanceof Error ? error.message : String(error)}`;
+        }
         this.messages = [];
         this.crashed = false;
 
         const query = new URLSearchParams({ [QUERY_TOKEN]: token });
         if (this.options.gpu) query.set(QUERY_GPU, this.options.gpu);
-        let runnerProblem: string | null = null;
-        let report: GpuTestReport | null = null;
-        try {
-            await this.navigate(`${this.options.serverOrigin}${page.urlPath}?${query}`);
-            const deadline = Date.now() + timeoutMs;
-            while (report === null && runnerProblem === null) {
-                if (this.crashed) runnerProblem = 'The page crashed.';
-                else if (Date.now() > deadline) {
-                    runnerProblem = `Timed out after ${timeoutMs} ms without a report (the page hung, or its script failed to load).`;
-                } else {
-                    report = await this.readReport(token);
-                    if (report === null) await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+        if (runnerProblem === null) {
+            try {
+                await this.navigate(`${this.options.serverOrigin}${page.urlPath}?${query}`);
+                const deadline = Date.now() + timeoutMs;
+                while (report === null && runnerProblem === null) {
+                    if (this.crashed) {
+                        ending = 'crash';
+                        runnerProblem = 'The page crashed.';
+                    } else if (Date.now() > deadline) {
+                        ending = 'timeout';
+                        runnerProblem = `Timed out after ${timeoutMs} ms without a report (the page hung, or its script failed to load).`;
+                    } else {
+                        report = await this.readReport(token);
+                        if (report === null) await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+                    }
                 }
+            } catch (error) {
+                ending = 'browser-error';
+                runnerProblem = error instanceof Error ? error.message : String(error);
             }
-        } catch (error) {
-            runnerProblem = error instanceof Error ? error.message : String(error);
         }
 
         // Let late console messages (device errors arrive after the report) land before judging.
@@ -228,7 +253,7 @@ export class BrowserSession {
             expectMessage: page.expectMessage,
             wantedGpu: this.options.gpu,
         });
-        return { page, verdict, report, messages, durationMs: Date.now() - startTime, screenshotPath };
+        return { page, ending, verdict, report, messages, durationMs: Date.now() - startTime, screenshotPath };
     }
 
     async close(): Promise<void> {
