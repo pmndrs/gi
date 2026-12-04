@@ -23,6 +23,13 @@ Rules:
 ---
 
 
+## 2026-12-05 · #23 (T3.16): GPU tests of the packing fallbacks · implementer (Opus 5.5)
+Did (branch `fix/issue-23-packing-gpu`): new GPU page `tools/gpu/pages/scene-gpu-packing-fallbacks` runs each of the scene copy's packing fallbacks on the real device and compares every packed word with the same mesh packed by `gi/pack-mesh`: (1) six meshes created before `prepareGpuPacking` (every index job kind: copy, narrow, widen; odd counts; optional parts present and absent) against the same six created after it, in one encode; (2) "too large to stage": the page's default-limit device (128 MiB binding) gets a 5.6 M-vertex mesh (134.3 MB raw, 89.6 MB packed) beside a small staged one, and a second device from a new adapter with a 256 MiB binding packs both on the kernel; (3) a mesh replaced and another destroyed before upload, against a clean scene with only the kept and replacement meshes, and the staging bytes back to 0 two encodes later. Which path ran is checked through `scene.memory.stagingBuffers`. No production code changed. Integers compare exactly; CPU-packed normals may be one octahedral step off (f64 against f32), kernel against kernel must be exact. The shared comparison and readback moved to `scene-gpu-packing/packed-words.ts`, which `scene-gpu-packing` now uses too.
+Verified: `pnpm test:gpu --filter scene-gpu-packing` (both pages) PASS on the RTX 3060 (`nvidia/ampere`) and on the Intel UHD (`intel/gen-12lp`, `--gpu intel`), Chrome headless, D3D12, run without the bench lock (correctness only). Three temporary mutations each failed the page on the RTX: `forget` not decrementing (4,194,304 staging bytes left), the CPU packer dropping material slots (words differ in cases 1 and 2), `fits` always true (large mesh staged, a device error and a normal 32,767 steps off). `pnpm lint`, `pnpm typecheck`, vitest on `tools/gpu` and `packages/core/src/platform/scene` (268 tests) pass.
+Not verified: the Mac. (`pnpm test` in full also passes: 2,268 tests, 14 skipped.)
+Numbers: CPU-packed normals one step off: large mesh 9,147 of 5,596,502 (RTX), 9,256 (Intel UHD); no word other than normals differed anywhere.
+Next: #23 stays open for H-PLOC reading the staging buffers (step E, #99) and the main-thread bar (needs a quiet timing run).
+
 ## 2026-12-02 · #146, #144, bounce sources · timings on a quiet machine · lead (main session, Fable 5.2)
 
 Did: with everything else on the Mac closed (Dennis), ran 37 timing runs one at a time through the bench lock, on main at f8a255ce (branch `split-rc-quiet-timings`). No code changed. Rows: `bench/results/split-rc-quiet-timings.csv`.
