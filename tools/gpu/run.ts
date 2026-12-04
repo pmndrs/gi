@@ -21,6 +21,7 @@ import { storageBufferCaps } from './device-limit-caps.ts';
 import { BrowserSession, WebGpuUnavailableError, WrongAdapterError, type PageResult } from './session.ts';
 import { SITE_ROOT, startTestSite, type TestSiteServer } from './server.ts';
 import { summarizePage } from './summary.ts';
+import { BrowserReplacementError, runPageBatch } from './batch.ts';
 
 function describeAdapter(adapter: AdapterSummary): string {
     const parts = [`vendor=${adapter.vendor}`, `architecture=${adapter.architecture}`];
@@ -147,7 +148,8 @@ async function main(): Promise<number> {
     // Created on first use by the first screenshot, so a run that fails at startup leaves no empty folder.
     const screenshotDir = options.outDir ?? join(tmpdir(), `ddgi-gpu-shots-${Date.now()}`);
     const gpuLabel = options.gpu ?? 'default';
-    const summary: RunSummary = {
+    // browserReplacements is optional in the file format (older runs lack it); this run always writes it.
+    const summary: RunSummary & Required<Pick<RunSummary, 'browserReplacements'>> = {
         schema: 1,
         startedAt: new Date(runStart).toISOString(),
         commit: recordedCommit(),
@@ -158,9 +160,9 @@ async function main(): Promise<number> {
         error: null,
         pages: [],
         selfTests: [],
+        browserReplacements: [],
     };
     let failures = 0;
-    let session: BrowserSession | null = null;
     let server: TestSiteServer | null = null;
     let closeServer: () => Promise<void> = async () => {};
 
@@ -169,40 +171,67 @@ async function main(): Promise<number> {
         closeServer = registerCleanup(server.close);
         console.log(`test site: ${server.origin}   gpu requested: ${options.gpu ?? 'any'}`);
 
-        // BrowserSession.launch registers its own cleanup as soon as Chrome exists.
-        session = await BrowserSession.launch({
-            serverOrigin: server.origin,
-            chromePath: options.chromePath,
-            gpu: options.gpu,
-            withoutGpu: options.withoutWebGpu,
-            limitCaps: options.maxStorageBuffers === null ? null : storageBufferCaps(options.maxStorageBuffers),
-        });
+        // Opens Chrome and checks its adapter. Called for the first page, and again for the page
+        // after one that left the browser unusable (batch.ts). Every browser is checked the
+        // same way, so a replacement on the wrong GPU fails the run like the first one would.
+        const origin = server.origin;
+        let browsersOpened = 0;
+        const openCheckedSession = async (): Promise<BrowserSession> => {
+            // BrowserSession.launch registers its own cleanup as soon as Chrome exists.
+            const fresh = await BrowserSession.launch({
+                serverOrigin: origin,
+                chromePath: options.chromePath,
+                gpu: options.gpu,
+                withoutGpu: options.withoutWebGpu,
+                limitCaps: options.maxStorageBuffers === null ? null : storageBufferCaps(options.maxStorageBuffers),
+            });
+            try {
+                const adapter = await fresh.preflight();
+                browsersOpened++;
+                if (browsersOpened === 1) {
+                    summary.adapter = adapter;
+                    console.log(`adapter: ${describeAdapter(adapter)}`);
+                    if (options.maxStorageBuffers !== null) {
+                        console.log(`device limits capped: at most ${options.maxStorageBuffers} storage buffers per shader stage (checked on a requested device)`);
+                    }
+                    console.log(`pages: ${pages.map((page) => page.name).join(', ')}`);
+                } else {
+                    console.log(`      fresh browser ready: ${describeAdapter(adapter)}`);
+                }
+                return fresh;
+            } catch (error) {
+                await fresh.close();
+                throw error;
+            }
+        };
 
-        summary.adapter = await session.preflight();
-        console.log(`adapter: ${describeAdapter(summary.adapter)}`);
-        if (options.maxStorageBuffers !== null) {
-            console.log(`device limits capped: at most ${options.maxStorageBuffers} storage buffers per shader stage (checked on a requested device)`);
-        }
-        console.log(`pages: ${pages.map((page) => page.name).join(', ')}`);
-
-        for (const page of pages) {
+        const batch = await runPageBatch({
+            pages,
+            openSession: openCheckedSession,
             // A self-test page counts as "expected to fail" only in the full run. Asked for by name,
             // it is judged like any other page, so `--filter wgsl-error` fails and shows the error.
-            const result = await session.runPage(page, {
+            runOptions: (page) => ({
                 timeoutMs: options.timeoutMs ?? page.timeoutMs,
                 expectFailure: page.expectFailure && options.filters.length === 0,
                 screenshotDir,
                 gpuLabel,
-            });
-            printPageResult(result, options.verbose);
-            summary.pages.push(summarizePage(result));
-            if (!result.verdict.acceptable) failures++;
+            }),
+            onPageResult: (result) => {
+                printPageResult(result, options.verbose);
+                summary.pages.push(summarizePage(result));
+                if (!result.verdict.acceptable) failures++;
+            },
+            onReplaceBrowser: ({ afterPage, reason }) => {
+                summary.browserReplacements.push({ afterPage, reason });
+                console.log(`      ${afterPage}: ${reason}; closing this browser and opening a fresh one for the next page`);
+            },
+        });
+        if (batch.browserReplacements.length > 0) {
+            console.log(`browser replaced ${batch.browserReplacements.length} time(s) after a page left it unusable`);
         }
 
         // The runner's own self-test belongs to the full run only; a --filter run is about one page.
         if (options.filters.length === 0 && !options.withoutWebGpu) {
-            await session.close();
-            session = null;
             const selfTest = await selfTestWebGpuDisabled(options, server);
             summary.selfTests.push(selfTest);
             if (!selfTest.ok) failures++;
@@ -211,14 +240,14 @@ async function main(): Promise<number> {
         // Ctrl-C closed Chrome under our feet; the shutdown handler is already exiting the process.
         if (shutdownSignal.aborted) return EXIT_CODE_INTERRUPTED;
         summary.error = error instanceof Error ? error.message : String(error);
-        if (error instanceof WebGpuUnavailableError || error instanceof WrongAdapterError) {
+        if (error instanceof WebGpuUnavailableError || error instanceof WrongAdapterError || error instanceof BrowserReplacementError) {
             console.error(`\nFAILED: ${error.message}`);
         } else {
             console.error(`\nFAILED: ${error instanceof Error ? (error.stack ?? error.message) : error}`);
         }
         failures++;
     } finally {
-        await session?.close();
+        // The batch closes its own browsers, also when it throws.
         await closeServer();
     }
 
