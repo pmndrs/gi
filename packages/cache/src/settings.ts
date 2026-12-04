@@ -16,7 +16,7 @@
  */
 
 import { DEFAULT_SCREEN_SPACE_GI_SETTINGS } from '@pmndrs/gi-core/platform/contract/compute';
-import type { HashGridCacheSize, SecondBounceSource } from './world-cache/capacity.ts';
+import type { CellSampleSums, HashGridCacheSize, SecondBounceSource } from './world-cache/capacity.ts';
 import type { SharcSettings } from './world-cache/sharc/sharc-settings.ts';
 
 /**
@@ -291,6 +291,15 @@ export interface RadianceCacheSettings {
      */
     cellChangeResetIndirect: 'one-sample' | 'replace';
     /**
+     * pmndrs/gi#60 (not Capsaicin's): how a world-cache cell adds up a frame's
+     * samples before blending them in. `'fixed-point'` (the default, GI-1.0's):
+     * each sample rounded to 1/1,000 and added as a whole number. `'float'`:
+     * added as floats by compare-and-swap, with no rounding and no wrap past
+     * 4,295 a channel a frame. Same memory and bindings either way
+     * (`CellSampleSums`). A lever for measuring, with no UI. Read at `prepare`.
+     */
+    cellSampleSums: CellSampleSums;
+    /**
      * Experiment E10 (P6.3; not Capsaicin's): where the world cache's second
      * bounce comes from with `useMultibounce` on. `'auto'` (default; lead
      * decision 2026-11-19): from the technique stacked under this one
@@ -434,6 +443,7 @@ export const SCREEN_HISTORY_SETTINGS: readonly (keyof RadianceCacheSettings)[] =
 export const PREPARE_SETTINGS: readonly (keyof RadianceCacheSettings)[] = [
     'worldCache',
     'hashGridCacheSize',
+    'cellSampleSums',
     'ssgi',
     'neuralCache',
     'useTemporalFeedback',
@@ -481,6 +491,7 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     cellChangeReset: true,
     cellChangeResetHistory: 0,
     cellChangeResetIndirect: 'replace',
+    cellSampleSums: 'fixed-point',
     secondBounce: 'auto',
     fallbackIndirectSampleCount: 4,
     cacheFeedback: false,

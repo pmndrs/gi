@@ -1,0 +1,4 @@
+{
+    "description": "pmndrs/gi#60: a world-cache cell's update scratch, with GI-1.0's fixed-point sums and with float sums by compare-and-swap (cellSampleSums), through the production add, write and take functions. 65,536 samples into one cell lose none; varied samples sum within the float rounding bound (fixed-point exactly); NaN, negative and infinite samples leave the float sums finite and add only their count; a write and a take read back and clear. VITE_RC_CELL_SUMS_TIMING=1 also times the add with 65,536 samples spread from 1 to 65,536 cells (a measurement, no gate; run it through the bench lock).",
+    "timeoutMs": 180000
+}

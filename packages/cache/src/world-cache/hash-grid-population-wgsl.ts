@@ -827,20 +827,13 @@ fn ${POPULATION_ENTRY_POINT.populateCells}(
     }
 
     // And update the hash-grid cell payload
-    let cell_index         = HashGridCache_RayListWord(g_HashGridCache_RayLists.visibility_cell_buffer, visibility_index);
-    let quantized_radiance = HashGridCache_QuantizeRadiance(lighting);
-    let scratch            = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * cell_index;
+    let cell_index = HashGridCache_RayListWord(g_HashGridCache_RayLists.visibility_cell_buffer, visibility_index);
 
     // Lever E8 (cells lit on a budget): only rays shorter than their cell have shadow rays here, and
     // their samples stay with their rays; the cell's sample is ShadeCells', and until ClaimCells the
     // scratch's first words hold the entries' keys.
     if (!HashGridCache_CellShadingBudgeted()) {
-        if (dot(lighting, lighting) > 0.0) {
-            atomicAdd(&g_HashGridCache_TileWords[scratch + 0u], quantized_radiance.x);
-            atomicAdd(&g_HashGridCache_TileWords[scratch + 1u], quantized_radiance.y);
-            atomicAdd(&g_HashGridCache_TileWords[scratch + 2u], quantized_radiance.z);
-        }
-        atomicAdd(&g_HashGridCache_TileWords[scratch + 3u], quantized_radiance.w);
+        HashGridCache_AddCellSample(HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * cell_index, lighting);
     }
 
     // In some cases, we want to bypass the cache to avoid light leaks;
@@ -923,21 +916,6 @@ fn UpdateTiles_Accumulate(previous_radiance: vec4f, new_samples: vec4f, max_coun
     return radiance;
 }
 
-// This frame's quantised samples of a cell (an update scratch array at 'scratch'), recovered,
-// and the scratch cleared for the next frame (gi1.comp:2164-2168, 2210-2224).
-fn UpdateTiles_TakeScratch(scratch: u32) -> vec4f {
-    let quantized = vec4u(atomicLoad(&g_HashGridCache_TileWords[scratch + 0u]),
-                          atomicLoad(&g_HashGridCache_TileWords[scratch + 1u]),
-                          atomicLoad(&g_HashGridCache_TileWords[scratch + 2u]),
-                          atomicLoad(&g_HashGridCache_TileWords[scratch + 3u]));
-    // Clear scratch
-    atomicStore(&g_HashGridCache_TileWords[scratch + 0u], 0u);
-    atomicStore(&g_HashGridCache_TileWords[scratch + 1u], 0u);
-    atomicStore(&g_HashGridCache_TileWords[scratch + 2u], 0u);
-    atomicStore(&g_HashGridCache_TileWords[scratch + 3u], 0u);
-    return HashGridCache_RecoverRadiance(quantized);
-}
-
 // The box filter of a coarser level (gi1.comp:2230-2348): the sum of a 2 x 2 block of the level
 // below, read from the group's memory 'step' threads apart.
 fn UpdateTiles_SumDirect(position: vec2u, step: u32) -> vec4f {
@@ -1017,7 +995,7 @@ fn ${POPULATION_ENTRY_POINT.updateTiles}(
         let direct_scratch = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * cell_index;
         let change_reset = (atomicAnd(&g_HashGridCache_TileWords[direct_scratch + 3u], ~HASHGRIDCACHE_CHANGE_RESET_BIT) & HASHGRIDCACHE_CHANGE_RESET_BIT) != 0u;
         let previous_direct_radiance = HashGridCache_UnpackRadiance(g_HashGridCache_CellValues[HASHGRIDCACHE_VALUEBUFFER + cell_index]);
-        let new_direct_samples = UpdateTiles_TakeScratch(direct_scratch);
+        let new_direct_samples = HashGridCache_TakeCellSamples(direct_scratch);
         var direct_radiance = previous_direct_radiance;
         if (change_reset && new_direct_samples.w <= 0.0) {
             // Marked, and every hit in it had no light to draw (a light switched off): its light is none now.
@@ -1055,7 +1033,7 @@ fn ${POPULATION_ENTRY_POINT.updateTiles}(
             if (change_reset && !indirect_replace && previous_indirect_radiance.w > 1.0) {
                 previous_indirect_radiance = vec4f(previous_indirect_radiance.rgb / previous_indirect_radiance.w, 1.0);
             }
-            let new_indirect_samples = UpdateTiles_TakeScratch(HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell_index);
+            let new_indirect_samples = HashGridCache_TakeCellSamples(HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell_index);
             var indirect_radiance = previous_indirect_radiance;
             let max_indirect = g_HashGridCacheConstants.max_multibounce_sample_count;
             if (change_reset && indirect_replace) {
@@ -1571,16 +1549,8 @@ fn ${POPULATION_ENTRY_POINT.updateMultibounceCells}(
         radiance = (second_radiance * brdf) / pdf;
     }
     // No 1 / (1 - p): the cell's mean is over the kept rays, every one of which counts (register D37).
-    let quantized_radiance = HashGridCache_QuantizeRadiance(radiance);
-    let scratch = HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell_index_base;
-
     if (adds_sample) {
-        if (dot(radiance, radiance) > 0.0) {
-            atomicAdd(&g_HashGridCache_TileWords[scratch + 0u], quantized_radiance.x);
-            atomicAdd(&g_HashGridCache_TileWords[scratch + 1u], quantized_radiance.y);
-            atomicAdd(&g_HashGridCache_TileWords[scratch + 2u], quantized_radiance.z);
-        }
-        atomicAdd(&g_HashGridCache_TileWords[scratch + 3u], quantized_radiance.w);
+        HashGridCache_AddCellSample(HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell_index_base, radiance);
     }
 
     // The first bounce's probe ray reads no cell when it is shorter than its cell (register D38):

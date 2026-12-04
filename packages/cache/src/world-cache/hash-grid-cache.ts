@@ -456,7 +456,8 @@ export class HashGridCache implements WorldCache {
         // Capsaicin's USE_MULTI_BOUNCE: without it the indirect arrays aren't made (gi1.cpp:497-552)
         // and the kernels are compiled without them (gi1.cpp:1428-1431; register D67).
         const multibounce = this.options.useMultibounce;
-        const layout = hashGridCacheBufferLayout(capacity, multibounce);
+        // pmndrs/gi#60: how the scratch adds samples is built into the kernels, so it is read here.
+        const layout = hashGridCacheBufferLayout(capacity, multibounce, this.options.cellSampleSums ?? 'fixed-point');
         // Before anything is made: a device that can't hold the cache gets the limit's name (register D14).
         checkHashGridCacheLimits(layout, device.limits);
         const tilesPerUpdateGroup = updateTilesPerWorkgroup(this.options.hashGridCacheTileCellRatio);

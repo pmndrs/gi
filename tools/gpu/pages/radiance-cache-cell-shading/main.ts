@@ -104,6 +104,7 @@ import { multibounceSettledIndirect } from '../../../../packages/cache/src/world
 import { WORLD_CACHE_PROBE_RAY_BYTES, WORLD_CACHE_PROBE_RAYS_HEADER_BYTES } from '../../../../packages/cache/src/world-cache/world-cache.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
 import { releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
+import { PAGE_CELL_SAMPLE_SUMS } from '../radiance-cache-cell-sums/page-setting.ts';
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 import { readSecondBounceLandings } from '../radiance-cache-world-cache/second-bounce-landings.ts';
 
@@ -279,7 +280,8 @@ interface Scenario {
 
 async function startScenario(device: GPUDevice, name: string, kind: SceneKind, lights: readonly LightDescriptor[], settings: Partial<RadianceCacheSettings>): Promise<Scenario> {
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-cell-shading ${name}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
+    // VITE_RC_CELL_SAMPLE_SUMS=float: the world cache's float sums (pmndrs/gi#60).
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', cellSampleSums: PAGE_CELL_SAMPLE_SUMS, ...settings }));
     platform.setOutput(technique);
     await platform.prepare();
     describe(platform, kind);

@@ -434,11 +434,7 @@ fn ${CELL_SHADING_ENTRY_POINT.shadeCells}(
     }
 
     // The cell's one sample, over the key and the claim.
-    let quantized_radiance = HashGridCache_QuantizeRadiance(lighting);
-    atomicStore(&g_HashGridCache_TileWords[scratch + 0u], quantized_radiance.x);
-    atomicStore(&g_HashGridCache_TileWords[scratch + 1u], quantized_radiance.y);
-    atomicStore(&g_HashGridCache_TileWords[scratch + 2u], quantized_radiance.z);
-    atomicStore(&g_HashGridCache_TileWords[scratch + 3u], quantized_radiance.w);
+    HashGridCache_StoreCellSample(scratch, lighting);
 }
 `;
 }
@@ -488,12 +484,8 @@ fn SharedCellBounce(@builtin(workgroup_id) group: vec3u, @builtin(num_workgroups
     let entry = HashGridCache_CellListWord(g_HashGridCache_RayLists.cell_shade_buffer, index) & HASHGRIDCACHE_CELL_ENTRY_MASK;
     let cell = HashGridCache_RayListWord(g_HashGridCache_RayLists.visibility_cell_buffer, entry);
     var random = rcMakeRandom(cell ^ 0xb487261du, g_HashGridCacheConstants.frame_index);
-    let value = HashGridCache_QuantizeRadiance(sharedIndirect(HashGridCache_ProbeSurface(HashGridCache_VisibilityRay(entry)), &random));
-    let scratch = HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell;
-    atomicStore(&g_HashGridCache_TileWords[scratch], value.x);
-    atomicStore(&g_HashGridCache_TileWords[scratch + 1u], value.y);
-    atomicStore(&g_HashGridCache_TileWords[scratch + 2u], value.z);
-    atomicStore(&g_HashGridCache_TileWords[scratch + 3u], value.w);
+    let value = sharedIndirect(HashGridCache_ProbeSurface(HashGridCache_VisibilityRay(entry)), &random);
+    HashGridCache_StoreCellSample(HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell, value);
 }
 
 @compute @workgroup_size(32)

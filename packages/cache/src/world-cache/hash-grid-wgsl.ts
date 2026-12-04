@@ -47,8 +47,8 @@ THE SOFTWARE.
  *   constant block.
  */
 
-import type { HashGridCacheBufferLayout } from './capacity.ts';
-import { HASH_GRID_COUNTER } from './capacity.ts';
+import type { CellSampleSums, HashGridCacheBufferLayout } from './capacity.ts';
+import { HASH_GRID_COUNTER, MAX_CELL_SAMPLE_RADIANCE } from './capacity.ts';
 import { FLOAT_QUANTIZE, INVALID_ID, SIZE_FACTOR, STEP_FACTOR, TILE_DECAY } from './hash-grid-cpu.ts';
 
 /** `GPUShaderStage.COMPUTE` (the global doesn't exist in Node, where the tests import this file). */
@@ -130,6 +130,139 @@ export const HASH_GRID_CONSTANTS_BYTES = 144;
 function floatLiteral(value: number): string {
     const text = String(value);
     return /[.e]/.test(text) ? text : `${text}.0`;
+}
+
+/**
+ * A cell's update scratch (four words at word `scratch` of the tile words:
+ * rgb sums, then a count): adding a sample (`HashGridCache_AddCellSample`,
+ * the per-hit passes), writing a cell's one sample (`..._StoreCellSample`,
+ * lever E8's passes, over the key and claim they kept there) and taking the
+ * frame's samples (`..._TakeCellSamples`, `UpdateTiles`, which clears it).
+ * The count is a whole number added with `atomicAdd` either way, since it
+ * also holds experiment E9's mark. The rgb sums are as `sampleSums` says
+ * (pmndrs/gi#60, `CellSampleSums`). Zeroed words read as no samples in both
+ * forms (0.0's bits are 0), so clearing and a new buffer need no change.
+ */
+function cellSampleScratchWgsl(sampleSums: CellSampleSums): string {
+    if (sampleSums === 'fixed-point') {
+        return /* wgsl */ `
+// Quantizes the radiance value so it can be blended atomically (:300-306). WGSL's round, like
+// the HLSL round DXC compiles (Round_ne), rounds halfway cases to even.
+fn HashGridCache_QuantizeRadiance(radiance: vec3f) -> vec4u {
+    return vec4u(u32(round(kHashGridCache_FloatQuantize * radiance.x)),
+                 u32(round(kHashGridCache_FloatQuantize * radiance.y)),
+                 u32(round(kHashGridCache_FloatQuantize * radiance.z)), 1u);
+}
+
+// Recovers the previously quantized radiance value (:308-315).
+fn HashGridCache_RecoverRadiance(quantized_radiance: vec4u) -> vec4f {
+    return vec4f(f32(quantized_radiance.x) / kHashGridCache_FloatQuantize,
+                 f32(quantized_radiance.y) / kHashGridCache_FloatQuantize,
+                 f32(quantized_radiance.z) / kHashGridCache_FloatQuantize,
+                 f32(quantized_radiance.w));
+}
+
+// One sample into a cell's scratch, as PopulateCells adds it: its quantised rgb where it has
+// light, and a count of 1 either way (a sample of no light still counts).
+fn HashGridCache_AddCellSample(scratch: u32, radiance: vec3f) {
+    let quantized_radiance = HashGridCache_QuantizeRadiance(radiance);
+    if (dot(radiance, radiance) > 0.0) {
+        atomicAdd(&g_HashGridCache_TileWords[scratch + 0u], quantized_radiance.x);
+        atomicAdd(&g_HashGridCache_TileWords[scratch + 1u], quantized_radiance.y);
+        atomicAdd(&g_HashGridCache_TileWords[scratch + 2u], quantized_radiance.z);
+    }
+    atomicAdd(&g_HashGridCache_TileWords[scratch + 3u], quantized_radiance.w);
+}
+
+// A cell's one sample, written over whatever the scratch held (lever E8).
+fn HashGridCache_StoreCellSample(scratch: u32, radiance: vec3f) {
+    let quantized_radiance = HashGridCache_QuantizeRadiance(radiance);
+    atomicStore(&g_HashGridCache_TileWords[scratch + 0u], quantized_radiance.x);
+    atomicStore(&g_HashGridCache_TileWords[scratch + 1u], quantized_radiance.y);
+    atomicStore(&g_HashGridCache_TileWords[scratch + 2u], quantized_radiance.z);
+    atomicStore(&g_HashGridCache_TileWords[scratch + 3u], quantized_radiance.w);
+}
+
+// The frame's samples of a cell, recovered (rgb sums and their count), and the scratch cleared
+// for the next frame (gi1.comp:2164-2168, 2210-2224).
+fn HashGridCache_TakeCellSamples(scratch: u32) -> vec4f {
+    let quantized = vec4u(atomicLoad(&g_HashGridCache_TileWords[scratch + 0u]),
+                          atomicLoad(&g_HashGridCache_TileWords[scratch + 1u]),
+                          atomicLoad(&g_HashGridCache_TileWords[scratch + 2u]),
+                          atomicLoad(&g_HashGridCache_TileWords[scratch + 3u]));
+    // Clear scratch
+    atomicStore(&g_HashGridCache_TileWords[scratch + 0u], 0u);
+    atomicStore(&g_HashGridCache_TileWords[scratch + 1u], 0u);
+    atomicStore(&g_HashGridCache_TileWords[scratch + 2u], 0u);
+    atomicStore(&g_HashGridCache_TileWords[scratch + 3u], 0u);
+    return HashGridCache_RecoverRadiance(quantized);
+}
+`;
+    }
+    return /* wgsl */ `
+// pmndrs/gi#60: the scratch's rgb sums are floats, kept as their bits in the words.
+const HASHGRIDCACHE_MAX_SAMPLE_RADIANCE: f32 = ${floatLiteral(MAX_CELL_SAMPLE_RADIANCE)};
+
+// What a sample adds to each channel's sum: its radiance, bounded by MAX_CELL_SAMPLE_RADIANCE
+// so the sum stays finite, and 0 for a channel that is not a positive number. A NaN fails the
+// comparison, so one bad sample can't poison the cell's sum for the frame (the fixed-point
+// form's u32() conversion has no NaN to keep either); a negative value, which no light should
+// be, takes no light away, as the fixed-point form clamps it to 0.
+fn HashGridCache_SampleSumRadiance(radiance: vec3f) -> vec3f {
+    return select(vec3f(0.0), min(radiance, vec3f(HASHGRIDCACHE_MAX_SAMPLE_RADIANCE)), radiance > vec3f(0.0));
+}
+
+// Adds to one float sum. Other threads may be adding to it at this moment, so the new bits are
+// written only if the word still holds the bits that were read; a write that loses, or that
+// WGSL's weak exchange refuses although the bits matched, is tried again with the bits now there.
+// Adding the float's bits with the integer atomicAdd would not add the floats.
+fn HashGridCache_AddToSum(word: u32, value: f32) {
+    var held = atomicLoad(&g_HashGridCache_TileWords[word]);
+    loop {
+        let exchange = atomicCompareExchangeWeak(&g_HashGridCache_TileWords[word], held, bitcast<u32>(bitcast<f32>(held) + value));
+        if (exchange.exchanged) {
+            break;
+        }
+        held = exchange.old_value;
+    }
+}
+
+// One sample into a cell's scratch: each channel with light into its float sum (an add of 0
+// still costs a compare-and-swap, so it is skipped), and a count of 1 either way with the
+// integer add, which never retries however many threads share the cell.
+fn HashGridCache_AddCellSample(scratch: u32, radiance: vec3f) {
+    let added = HashGridCache_SampleSumRadiance(radiance);
+    for (var channel = 0u; channel < 3u; channel++) {
+        if (added[channel] > 0.0) {
+            HashGridCache_AddToSum(scratch + channel, added[channel]);
+        }
+    }
+    atomicAdd(&g_HashGridCache_TileWords[scratch + 3u], 1u);
+}
+
+// A cell's one sample, written over whatever the scratch held (lever E8).
+fn HashGridCache_StoreCellSample(scratch: u32, radiance: vec3f) {
+    let stored = HashGridCache_SampleSumRadiance(radiance);
+    atomicStore(&g_HashGridCache_TileWords[scratch + 0u], bitcast<u32>(stored.x));
+    atomicStore(&g_HashGridCache_TileWords[scratch + 1u], bitcast<u32>(stored.y));
+    atomicStore(&g_HashGridCache_TileWords[scratch + 2u], bitcast<u32>(stored.z));
+    atomicStore(&g_HashGridCache_TileWords[scratch + 3u], 1u);
+}
+
+// The frame's samples of a cell (rgb sums and their count), and the scratch cleared for the
+// next frame.
+fn HashGridCache_TakeCellSamples(scratch: u32) -> vec4f {
+    let samples = vec4f(bitcast<f32>(atomicLoad(&g_HashGridCache_TileWords[scratch + 0u])),
+                        bitcast<f32>(atomicLoad(&g_HashGridCache_TileWords[scratch + 1u])),
+                        bitcast<f32>(atomicLoad(&g_HashGridCache_TileWords[scratch + 2u])),
+                        f32(atomicLoad(&g_HashGridCache_TileWords[scratch + 3u])));
+    atomicStore(&g_HashGridCache_TileWords[scratch + 0u], 0u);
+    atomicStore(&g_HashGridCache_TileWords[scratch + 1u], 0u);
+    atomicStore(&g_HashGridCache_TileWords[scratch + 2u], 0u);
+    atomicStore(&g_HashGridCache_TileWords[scratch + 3u], 0u);
+    return samples;
+}
+`;
 }
 
 const HASH_GRID_CONSTANTS_STRUCT_WGSL = /* wgsl */ `
@@ -531,22 +664,7 @@ fn HashGridCache_ListTileForUpdate(tile_index: u32) -> bool {
     return atomicExchange(&g_HashGridCache_TileWords[HASHGRIDCACHE_UPDATELISTEDTILEBUFFER + tile_index], listed) != listed;
 }
 
-// Quantizes the radiance value so it can be blended atomically (:300-306). WGSL's round, like
-// the HLSL round DXC compiles (Round_ne), rounds halfway cases to even.
-fn HashGridCache_QuantizeRadiance(radiance: vec3f) -> vec4u {
-    return vec4u(u32(round(kHashGridCache_FloatQuantize * radiance.x)),
-                 u32(round(kHashGridCache_FloatQuantize * radiance.y)),
-                 u32(round(kHashGridCache_FloatQuantize * radiance.z)), 1u);
-}
-
-// Recovers the previously quantized radiance value (:308-315).
-fn HashGridCache_RecoverRadiance(quantized_radiance: vec4u) -> vec4f {
-    return vec4f(f32(quantized_radiance.x) / kHashGridCache_FloatQuantize,
-                 f32(quantized_radiance.y) / kHashGridCache_FloatQuantize,
-                 f32(quantized_radiance.z) / kHashGridCache_FloatQuantize,
-                 f32(quantized_radiance.w));
-}
-
+${cellSampleScratchWgsl(layout.updateScratch.sampleSums)}
 // The largest finite half.
 const HASHGRIDCACHE_LARGEST_HALF: f32 = 65504.0;
 
