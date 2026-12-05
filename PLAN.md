@@ -3,9 +3,11 @@
 How we build what [SPEC.md](SPEC.md) describes. The spec says *what* and *why*. This file says *in what order* and *how we know each piece is done*.
 
 - [TASKS.md](TASKS.md) is the live board.
-- [PROGRESS.md](PROGRESS.md) is the running log.
-- [docs/NOTES.md](docs/NOTES.md) holds facts worth not relearning.
-- [docs/DECISIONS.md](docs/DECISIONS.md) holds settled choices.
+- [progress/](progress/README.md) is the running log, one file per entry.
+- [docs/notes/](docs/notes/README.md) holds facts worth not relearning, one file per fact.
+- [docs/decisions/](docs/decisions/README.md) holds settled choices, one file per decision.
+
+Entries up to 2026-12-05 are in the archives [PROGRESS.md](PROGRESS.md), [docs/NOTES.md](docs/NOTES.md) and [docs/DECISIONS.md](docs/DECISIONS.md), which get no new ones ([why](docs/decisions/2026-12-05-one-file-per-log-entry.md)).
 
 M0 is planned in detail below. Later milestones are outlined, and each one is broken into tasks in the last task of the milestone before it, once we know what that milestone taught us.
 
@@ -28,12 +30,12 @@ M0 is planned in detail below. Later milestones are outlined, and each one is br
    - `CLAUDE.md`;
    - its task row in `TASKS.md`;
    - the files that row links;
-   - the last few `PROGRESS.md` entries for that task.
+   - the last few progress entries for that task (`progress/`, then the `PROGRESS.md` archive).
 
-   It ends by writing back:
-   - one `PROGRESS.md` entry;
+   It ends by writing back, each as a new file so that pull requests don't conflict:
+   - one progress entry in `progress/`;
    - its task row's status;
-   - any new durable fact in `docs/NOTES.md`.
+   - any new durable fact as a note in `docs/notes/`.
 
    Nothing important lives only in a conversation.
 4. **The main session reviews before a task is marked done,** with a `reviewer` pass for anything non-trivial, and checks the result itself. Subagent reports are claims, not proof.
@@ -43,11 +45,11 @@ M0 is planned in detail below. Later milestones are outlined, and each one is br
 Every task row has four parts:
 
 - **Done when:** 1–4 checks that are objectively true or false. Each one is a command that passes, a number under a stated limit, or something visible in the viewer at a named scene and camera. A check is never "a report exists".
-- **Show:** what you can look at to judge it yourself: a viewer URL with a scene and camera, a screenshot path, or a table in `PROGRESS.md`.
-- **Record:** the numbers to write down, and where. Numbers go in `PROGRESS.md` and, for benchmarks, one row per run in `bench/results/<benchmark>.csv` (date, commit, device, browser, scene, metric, value). There are no per-task JSON evidence bundles and no validators that check other reports.
+- **Show:** what you can look at to judge it yourself: a viewer URL with a scene and camera, a screenshot path, or a table in a progress entry.
+- **Record:** the numbers to write down, and where. Numbers go in a progress entry and, for benchmarks, one row per run in `bench/results/<benchmark>.csv` (date, commit, device, browser, scene, metric, value). There are no per-task JSON evidence bundles and no validators that check other reports.
 - **Size:** S (under a few hours of agent work), M (a day), or L (split it). L tasks are split before they start.
 
-A task is **done** when its checks pass, the reviewer found no blocking issue, and its `PROGRESS.md` entry says plainly what was verified and what wasn't. A milestone is **done** when its tasks are done, its milestone note is written and you've signed off in the viewer.
+A task is **done** when its checks pass, the reviewer found no blocking issue, and its progress entry says plainly what was verified and what wasn't. A milestone is **done** when its tasks are done, its milestone note is written and you've signed off in the viewer.
 
 ## M0: Clean start, tools, and the risky questions
 
@@ -167,7 +169,7 @@ Each is broken into tasks at the end of the previous milestone. The likely shape
 ## Guardrails (lessons from the audit)
 
 - **Product checks only.** No checks that only prove other checks ran, and no byte-identical-repeat requirements, since temporal DDGI is stochastic by design.
-- **Threshold changes are a decision,** written in `docs/DECISIONS.md`, never a quiet edit to make something pass.
+- **Threshold changes are a decision,** written as a decision in `docs/decisions/`, never a quiet edit to make something pass.
 - **"It builds" is not "it works".** GPU-touching tasks are verified in a real browser on a real GPU and say which device.
 - **The viewer is for a human.** It opens on lit, useful views at normal exposure. Dark leak tests are a mode you pick, not the default.
 - **Keep it readable.** If a file gets hard to read, split it.

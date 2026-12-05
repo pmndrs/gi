@@ -20,6 +20,7 @@ import {
     downloadFile,
     downloadsOf,
     generatedConvert,
+    isDecisionRecord,
     downloadWithCurl,
     endedByGuardKill,
     extractWithCache,
@@ -42,6 +43,7 @@ import {
     parseBlenderVersion,
     platformKey,
     platformViewsPath,
+    readDecisionRecords,
     readGlbJson,
     readGlbStructure,
     readGlbViewRecord,
@@ -192,11 +194,12 @@ describe('licenses', () => {
         expect(validateSources({ assets: [asset({ license: 'CC-BY-4.0' })] })).toEqual([]);
     });
 
-    it('needs a licenseApproval pointing at DECISIONS.md for any other license, CC-BY with extra terms included', () => {
+    it('needs a licenseApproval pointing at a decision for any other license, CC-BY with extra terms included', () => {
         const text = validateSources({ assets: [asset({ license: 'CC-BY-4.0+intel-preface' })] }).join('\n');
         expect(text).toContain('"CC-BY-4.0+intel-preface" is not on the allow list');
         expect(text).toContain('licenseApproval');
         expect(text).toContain('docs/DECISIONS.md');
+        expect(text).toContain('docs/decisions/');
         expect(text).toContain('Ask Dennis');
         expect(validateSources({ assets: [asset({ license: 'CC-BY-4.0+intel-preface', licenseApproval: approval })] })).toEqual([]);
     });
@@ -204,10 +207,20 @@ describe('licenses', () => {
     it('checks the shape of an approval', () => {
         const wrong = { record: 'somewhere.md', date: 'last week', title: ' ' };
         const text = validateSources({ assets: [rawAsset({ license: 'Custom', licenseApproval: wrong })] }).join('\n');
-        expect(text).toContain('licenseApproval: record must be "docs/DECISIONS.md"');
+        expect(text).toContain('licenseApproval: record must be "docs/DECISIONS.md" or a file in docs/decisions/');
         expect(text).toContain('licenseApproval: date must look like');
         expect(text).toContain('licenseApproval: title must be');
         expect(validateSources({ assets: [rawAsset({ license: 'Custom', licenseApproval: 'yes' })] }).join('\n')).toContain('must be an object');
+    });
+
+    it('accepts the archive or one decision file in docs/decisions/ as the record, nothing else', () => {
+        expect(isDecisionRecord('docs/DECISIONS.md')).toBe(true);
+        expect(isDecisionRecord('docs/decisions/2026-12-05-new-scene-license.md')).toBe(true);
+        for (const wrong of ['docs/decisions/README.md', 'docs/decisions/new-scene.md', 'docs/decisions/../NOTES.md', 'decisions/2026-12-05-x.md', 'PROGRESS.md']) {
+            expect(isDecisionRecord(wrong), wrong).toBe(false);
+        }
+        const newRecord = { record: 'docs/decisions/2026-12-05-new-scene-license.md', date: '2026-12-05', title: 'A title.' };
+        expect(validateSources({ assets: [asset({ license: 'Custom', licenseApproval: newRecord })] })).toEqual([]);
     });
 
     it('finds the approved entry in DECISIONS.md, by date section and exact bold title', () => {
@@ -224,22 +237,36 @@ describe('licenses', () => {
             '',
             '- **Older entry.**',
         ].join('\n');
+        const records = new Map([['docs/DECISIONS.md', decisions]]);
         const approved = asset({ id: 'sponza-intel', license: 'CC-BY-4.0+intel-preface', licenseApproval: approval });
-        expect(checkLicenseApprovals([approved], decisions)).toEqual([]);
+        expect(checkLicenseApprovals([approved], records)).toEqual([]);
         // The right title under the wrong date does not count.
         const wrongDate = asset({ ...approved, licenseApproval: { ...approval, date: '2026-10-30' } });
-        expect(checkLicenseApprovals([wrongDate], decisions)[0]).toContain('has no entry titled');
+        expect(checkLicenseApprovals([wrongDate], records)[0]).toContain('has no entry titled');
         const missingDate = asset({ ...approved, licenseApproval: { ...approval, date: '2025-01-01' } });
-        expect(checkLicenseApprovals([missingDate], decisions)[0]).toContain('does not exist');
+        expect(checkLicenseApprovals([missingDate], records)[0]).toContain('does not exist');
         // Plain licenses need no entry at all.
-        expect(checkLicenseApprovals([asset({ license: 'CC-BY-4.0' })], '')).toEqual([]);
+        expect(checkLicenseApprovals([asset({ license: 'CC-BY-4.0' })], new Map())).toEqual([]);
     });
 
-    it('the real sources.json is valid, and its license approvals point at real DECISIONS.md entries', async () => {
+    it('finds an approval in its own decision file, which has the same shape as the archive', () => {
+        const record = 'docs/decisions/2026-12-05-new-scene-license.md';
+        const title = 'The new scene may be downloaded under its custom license.';
+        const decision = ['## 2026-12-05', '', `- **${title}** (#1, Dennis). Why it is fine.`].join('\n');
+        // The title line holds more than the bold title here, so the check needs the bold title alone on its line.
+        const approved = asset({ id: 'new-scene', license: 'Custom', licenseApproval: { record, date: '2026-12-05', title } });
+        expect(checkLicenseApprovals([approved], new Map([[record, decision]]))[0]).toContain('has no entry titled');
+        const exact = ['## 2026-12-05', '', `- **${title}**`, '  Why it is fine.'].join('\n');
+        expect(checkLicenseApprovals([approved], new Map([[record, exact]]))).toEqual([]);
+        // A record file that is not there.
+        expect(checkLicenseApprovals([approved], new Map())[0]).toContain(`names ${record}, which does not exist`);
+    });
+
+    it('the real sources.json is valid, and its license approvals point at real decision entries', async () => {
         const repo = resolve(__dirname, '..', '..');
         const sources = JSON.parse(await readFile(join(repo, 'tools', 'assets', 'sources.json'), 'utf8')) as SourcesFile;
         expect(validateSources(sources)).toEqual([]);
-        expect(checkLicenseApprovals(sources.assets, await readFile(join(repo, 'docs', 'DECISIONS.md'), 'utf8'))).toEqual([]);
+        expect(checkLicenseApprovals(sources.assets, await readDecisionRecords(sources.assets, repo))).toEqual([]);
         // Intel's Sponza carries a use restriction on top of CC BY, so it must not pass as plain CC-BY.
         const sponza = sources.assets.find((entry) => entry.id === 'sponza-intel');
         expect(sponza && isAllowedLicense(sponza.license)).toBe(false);
