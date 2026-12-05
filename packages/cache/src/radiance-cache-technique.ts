@@ -40,6 +40,12 @@
  * (`max_ray_count`, gi1.cpp:2323-2542) with an early return past the probe
  * count, and so do we: they are not sized on the GPU in Capsaicin.
  *
+ * After each `prepare` it traces nothing until the platform's first mesh
+ * trees are built (`waitingForTrees`, pmndrs/gi#159): rays miss a mesh that
+ * has no tree yet, so a frame traced then sees the sky where the scene is,
+ * and the screen probes' history, the world cache and the denoiser carry it
+ * for dozens of frames (Sponza opened at 6.4 times its settled light).
+ *
  * Resources that depend on the screen's size are made when the size changes,
  * as Capsaicin's `ensureMemoryIsAllocated` does (gi1.cpp:113); that makes
  * buffers and textures, never pipelines. Everything the spawn tiles need is
@@ -320,6 +326,11 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     private depthMotionCurrent = false;
     /** Frames whose screen motion was camera motion from depth, for `stats.counters` and the GPU page. */
     private framesMovedByDepth = 0;
+    /**
+     * Set by `prepare`, cleared at the first `encodeScreen` that finds the platform's mesh trees
+     * built (see `waitingForTrees`).
+     */
+    private treesPending = true;
     /** The SCREEN_HISTORY_SETTINGS values the history was made under (null before the first frame). */
     private historyRules: string | null = null;
     private disposed = false;
@@ -409,6 +420,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.depthMotionCurrent = false;
         this.cache = cache;
         this.previousCamera = null;
+        // A prepared technique has its pipelines, which says nothing about the scene's trees.
+        this.treesPending = true;
         this.prepared = {
             kernels,
             spawnTileCapacity,
@@ -445,6 +458,20 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const context = this.context;
         const prepared = this.prepared;
         if (!context || !prepared) throw new Error('@pmndrs/gi: prepare the radiance cache before encodeScreen');
+        // Rays miss a mesh that has no tree yet, so a frame traced while the platform still builds
+        // the first trees sees the sky where the scene is (black indoors), and the probes' history,
+        // the world cache's cells and the denoiser keep it for dozens of frames. Until the trees are
+        // there nothing runs: no screen resources are made, and the shading module reads its
+        // placeholders (no irradiance), as before the first frame. DDGI's warm-up and Split RC wait
+        // the same way. Only the first trees after `prepare`: a mesh added later never stops the light.
+        //
+        // Changes heard while it waits concern a history that is still empty: they are dropped when
+        // the wait ends, so the first traced frame does not start by forgetting what it has just begun.
+        if (this.treesPending) {
+            if (context.queries.rays.building) return;
+            this.treesPending = false;
+            this.changeEvents.clear();
+        }
         // Sized by the host's depth and normals (neither reads velocity).
         const resources = this.resourcesFor(context, prepared, hostFrame.screen);
         const groups = this.inputGroupsFor(context.device, prepared, resources, hostFrame.screen);
@@ -718,7 +745,16 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         pass.end();
     }
 
-    /** The latest screen's probe resources, for debug views and tests; null before the first `encodeScreen`. */
+    /**
+     * Whether the technique is still waiting for the platform's first mesh
+     * trees since its last `prepare`, so its screens trace nothing and the
+     * shading module reads no irradiance. For tools and tests.
+     */
+    get waitingForTrees(): boolean {
+        return this.treesPending;
+    }
+
+    /** The latest screen's probe resources, for debug views and tests; null before the first `encodeScreen` that traced. */
     get probes(): RadianceCacheProbes | null {
         const prepared = this.prepared;
         const resources = this.screenResources;
