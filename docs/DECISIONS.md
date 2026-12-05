@@ -4,6 +4,12 @@
 
 Settled choices, newest first. Each entry is short: the decision, why, and what would make us revisit it.
 
+## 2026-12-05
+
+- **X3's Sponza copy keeps the source's geometry and near-lossless normal maps, 70.8 MiB instead of 34.2 MiB; `examples-site`'s Sponza cap goes from 36 to 72 MiB** (issue #92, part 1; the size is for Dennis to judge in the PR). `tools/assets/sponza-web.ts` no longer joins or simplifies the meshes, writes the normal maps as near-lossless WebP (level 60), and keeps lossy WebP for the other maps and meshopt for the geometry. 5.75 M triangles in 448 draws, from 2.44 M in 76.
+  - *Why:* both dropped steps changed how surfaces reflect. `join` bakes each node's rotation into its vertices and `@gltf-transform/functions` 4.5.1 rotates tangents wrongly (`applyTangentMatrix` overwrites x before it computes y and z): 62% of the curtains' tangents came out more than 1° off, median 32°. `simplify` only looks at positions: on the main package it moved the interpolated normals by 32° and texture coordinates by 3.5 texels at the 95th percentile. Lossy WebP always halves colour resolution, which smears a normal map's X and Y at any quality. Renders against the uncompressed 1k conversion (three.js, no GI, five views, RTX 3060): mean difference 5.5-10.0 of 255 levels with 20-39% of pixels off by more than 8 for the old copy, 1.5-2.8 with 1.4-6.4% for this one.
+  - *Revisit if:* KTX2 normal maps (the other half of #92, not done) make the copy smaller, or X3's frame time suffers from the extra draws and triangles (not measured yet).
+
 ## 2026-12-02
 
 - **Split RC's fused trace kernel stays the default where the device allows it** (#146, lead). On a quiet M5 Pro, three runs of 30 back-to-back rounds: the whole solver frame is 2.6 to 3.6% shorter fused (1.43 against 1.48 ms at 262,144 rays), the passes that differ 8 to 10% shorter. The gain is small but it repeated in every run, and the separate passes have to exist anyway: a device with WebGPU's default 8 storage buffers a stage takes them with the bounce, and every bounce source other than the cascades runs on them only. So both paths stay, and `rc-split-technique` keeps checking them against each other on the same rays. *Revisit when:* a source other than the cascades becomes the default bounce (the fused kernel would then be unused by default and could go), or a device shows the fused kernel slower.
@@ -179,6 +185,7 @@ Settled choices, newest first. Each entry is short: the decision, why, and what 
   - This reverses the 2026-11-04 entry "Sponza is Intel's New Sponza (base package), download-only" for this web copy only: the full packages, the other add-ons and every other asset stay download-only, and Intel's written OK, which that entry asked for before a public examples site shows Sponza, wasn't sought.
   - It replaces the first X3 plan, which fetched Khronos's Crytek copy from GitHub in the visitor's browser. That copy is dropped; `sources.json` keeps `sponza-khronos` skipped.
   - *Revisit if:* the copy looks poor next to the 1k conversion ("if it sucks we can switch": the same copy without simplification is 57.5 MB, and lossless WebP normal maps, which keep the fabric's fine weave that lossy WebP smears, add about 50 MB), the simplification's effect on reflections needs a fix (a follow-up issue), or Intel objects.
+  - *Update 2026-12-05:* the copy is now unsimplified and unjoined with near-lossless WebP normal maps, 70.8 MiB (see that day's entry; issue #92).
 
 ## 2026-11-28
 

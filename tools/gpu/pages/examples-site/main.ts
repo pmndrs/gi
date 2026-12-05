@@ -36,12 +36,13 @@ import { imageMean, waitForRailControl } from '../rc-rail/frame.ts';
 /** The built site may be at most this big (docs/design/m5-release.md). */
 const MAX_SITE_BYTES = 50 * 2 ** 20;
 /**
- * X3's compressed copy of Intel's Sponza (DECISIONS 2026-11-29) is counted
- * on its own, against its own cap a little above its size, so it can't use
- * up the rest of the site's 50 MB.
+ * X3's compressed copy of Intel's Sponza (DECISIONS 2026-11-29 and
+ * 2026-12-05) is counted on its own, against its own cap a little above its
+ * size (70.8 MiB since issue #92), so it can't use up the rest of the site's
+ * 50 MB.
  */
 const SPONZA_FOLDER = 'assets/sponza/';
-const MAX_SPONZA_BYTES = 36 * 2 ** 20;
+const MAX_SPONZA_BYTES = 72 * 2 ** 20;
 /** GI frames an example must have run before it's judged. */
 const MIN_GI_FRAMES = 60;
 /**
