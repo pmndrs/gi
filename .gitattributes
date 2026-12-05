@@ -3,8 +3,6 @@
 *.png binary
 *.exr binary
 
-# Logs that every PR adds an entry to. When two branches both add lines at the same place, git keeps
-# both sides (ours first) and reports no conflict. Check the order after a merge that touched both.
-PROGRESS.md merge=union
-docs/DECISIONS.md merge=union
-docs/NOTES.md merge=union
+# No merge=union for the logs: GitHub's merge button ignores merge drivers, so it never stopped the
+# conflicts. Each progress entry, note and decision is now its own file instead
+# (docs/decisions/2026-12-05-one-file-per-log-entry.md).

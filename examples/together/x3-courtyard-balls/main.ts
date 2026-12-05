@@ -76,9 +76,9 @@ const placeNote = (html: string): void => void (note.innerHTML = html);
 // The place: Sponza's atrium, from the site's compressed copy; the repo's procedural courtyard if that fails (or with `?place=courtyard`).
 let place: Place;
 if (params.get('place') !== 'courtyard') {
-    placeNote('Loading Sponza (about 36 MB)…');
+    placeNote('Loading Sponza (about 74 MB)…');
     try {
-        place = await loadSponza(renderer, (share) => placeNote(`Loading Sponza (about 36 MB)… ${Math.round(share * 100)}%`));
+        place = await loadSponza(renderer, (share) => placeNote(`Loading Sponza (about 74 MB)… ${Math.round(share * 100)}%`));
         placeNote(`${SPONZA_CREDIT.text} <a href="${SPONZA_CREDIT.href}">Licence and changes</a>`);
     } catch (error) {
         console.warn('x3: Sponza could not be loaded; using the procedural courtyard.', error);

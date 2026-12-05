@@ -1,24 +1,6 @@
-# Progress log
+# Progress log: the archive, up to 2026-12-05
 
-Newest entries go at the top. One entry per work session on a task, under 15 lines. This is how agents hand work to each other across contexts, so write for someone with no memory of the conversation.
-
-Template:
-
-```
-
-## YYYY-MM-DD · T0.x · agent (model)
-Did: what changed, with file paths.
-Verified: the command or check, and its result. Say which device and browser.
-Not verified: anything not checked, and why.
-Numbers: the measurements, or a link to the CSV rows.
-Next: what's left or blocked, and who should take it.
-```
-
-Rules:
-
-- "Verified" means you ran it and saw it pass. "It builds" is not "it works".
-- Keep numbers here or in `bench/results/*.csv`. Don't create report files.
-- If you learned something that will matter again, add it to `docs/NOTES.md` too.
+**New entries go in [progress/](progress/), one file each. The template and the rules are in [progress/README.md](progress/README.md).** This file keeps every entry up to 2026-12-05, newest first, unchanged, and gets no new ones: when every pull request added its entry at the top of this file, each merge put every other open pull request into conflict ([docs/decisions/2026-12-05-one-file-per-log-entry.md](docs/decisions/2026-12-05-one-file-per-log-entry.md)).
 
 ---
 
@@ -51,6 +33,14 @@ Numbers (mean GI term the composite reads over the screen's surfaces, over its v
 | Furnished room, `whenBuilt()` first | 0.554 | 0.591 | 0.671 | 0.810 | 0.950 | 0.985 |
 On both scenes one frame was traced during the build (the GPU-first trees were placed at the second frame's update).
 Next: `radiance-cache-viewer` with all three scenes, on a cool GPU (owed; above). Its run time per scene (350 to 750 s here) leaves little room under its 900 s limit when the GPU is shared or throttled.
+## 2026-12-05 · #92 part 1: X3's Sponza copy keeps its normals and normal-map detail · implementer (Opus 5.5)
+Did: `tools/assets/sponza-web.ts` runs `optimize` with `--join false --simplify false` (textures and compression off), then near-lossless WebP (level 60) on the normal maps only, lossy WebP on the other PNGs, then `meshopt`. Regenerated `examples/public/assets/sponza/` from `assets/downloads` (junction, removed after). `MAX_SPONZA_BYTES` 36 → 72 MiB (DECISIONS 2026-12-05), X3's loading note says 74 MB, LICENSE.md and examples/README updated, NOTES on gltf-transform's steps.
+Found: `join` is what breaks the tangents (`applyTangentMatrix` in @gltf-transform/functions 4.5.1 overwrites x before y and z; curtains: 62% of tangents over 1° off, median 32°, normals exact). `simplify` moves interpolated normals (main: p95 31.8°, p99 65.7°) and UVs (p95 3.5 texels, p99 24). `flatten` and `weld` change nothing (flatten + weld: every tangent and normal exact against the source; weld alone: renders identical to the source's, 0.00 mean difference). meshopt's 8-bit octahedral normals/tangents: mean 0.31°, p95 0.64°, no handedness flips. Near-lossless 60 moves no normal-map channel by more than 2 of 255.
+Verified (RTX 3060, Chrome headless, three r187 WebGPU, plain lighting, no GI; a scratch render page, five views): mean difference against the uncompressed 1k conversion, old copy → new: curtain 8.93 → 2.16, colonnade 6.68 → 1.80, gallery 5.49 → 1.47, floor 6.70 → 2.09, column 10.02 → 2.83 (of 255; pixels off by more than 8: 20-39% → 1.4-6.4%). Crops of the curtain weave and the column's stone match the source by eye; the old copy's weave is smeared and its highlights land in the wrong places. `examples-site` PASS on the RTX (nvidia ampere), Sponza counted at 70.8 MiB, X3 562 GI frames; two later reruns (after only X3's "Loading Sponza (about 74 MB)" text changed) failed on other examples (c3-doorway, 06 glass-wall: "GI ran only 6/8 frames in a second") while other programs held the GPU at 100%. The built X3 page, opened on its own, shows "Sponza" in its stats line with DDGI running. `pnpm lint`, `pnpm typecheck` pass; `pnpm test` 2279 passed, one untouched cache test timed out under that load and passes alone.
+Numbers: old copy 35,874,156 B (25,349,992 + 10,524,164), 2.44 M triangles, 76 draws; new 74,233,320 B (59,968,316 + 14,265,004), 5.75 M triangles, 448 draws. Normal maps are 31.9 MB of it (25 maps), geometry 32.5 MB.
+Not verified: X3's frame time with 2.4× the triangles and 6× the draws (needs a quiet machine; owed). The Intel GPU. The cameras of `gi-ex-x3-sponza-compare/` (their script wasn't found; the scratch page's views cover the same curtains, atrium and gallery).
+GPUTex trial (scratch page only, nothing committed): gputex 0.14.0's BC5 on the 25 normal maps at load, as apps/viewer does, takes their GPU memory from 133.3 MiB (RGBA8 + mips) to 33.3 MiB but softens the weave visibly: mean difference against the uncompressed copy: curtain 5.20, colonnade 3.72, gallery 2.13, floor 3.54, column 5.78 (13-22% of pixels off by more than 8), against 2.16 / 1.80 / 1.47 / 2.09 / 2.83 without it. The download doesn't change (the WebP still has to arrive).
+Next: the compressed-texture half of #92. KTX2 was not tried: running KTX-Software's `ktx` was refused by this session's permission settings, so Dennis has to allow it directly. Notes for it are in the PR.
 
 ## 2026-12-02 · #146, #144, bounce sources · timings on a quiet machine · lead (main session, Fable 5.2)
 
