@@ -7,9 +7,11 @@
  *
  * Nothing is called on a change: the adapter sees the light switched, the
  * flashlight moved with the camera and the box moved, and the cache resets
- * its history near them. The panel turns the world cache's reset,
- * `cellChangeReset` (on by default, register E9), off and on: it is read
- * every frame.
+ * its history near them. The panel turns its three change resets off and on,
+ * each on by default and read every frame: the world cache's
+ * `cellChangeReset` (register E9), the screen probes' `probeChangeResetAll`
+ * and the world cache's second bounce, `cellChangeResetIndirect: 'replace'`
+ * (both TASKS P6.5b). Off, each shows the lag it removes.
  *
  * The chart and the ghost view are this page's own: each frame it copies the
  * cache's irradiance (`cache.probes.denoisedIrradiance`), reads back a few
@@ -91,6 +93,10 @@ pipeline.outputNode = screen.encodeBefore(select(ghost.greaterThan(0.5), ghostVi
 // The chart: the mean irradiance of a few rows of the screen, read back every frame.
 const timeline = createTimeline({ label: 'Mean GI light on screen (E)', frames: 120, settleTolerance: 0.05 });
 const ROWS = 16;
+// Readback buffers in flight at most. A frame that finds none free leaves a gap in the chart, and the settle
+// reading counts only from the last gap, so gaps every few frames keep it "settling…" for good. Six ran out
+// in the dark after a switch-off (RTX 3060, headless: 395 readbacks over 450 frames); 16 leave room.
+const MAX_READBACKS = 16;
 const readbacks: Array<{ buffer: GPUBuffer; busy: boolean }> = [];
 let queue = Promise.resolve();
 let pendingMark: string | null = null;
@@ -115,7 +121,7 @@ function afterFrame(frame: number): void {
     }
     const bytesPerRow = Math.ceil((width * 8) / 256) * 256;
     let readback = readbacks.find((candidate) => !candidate.busy);
-    if (!readback && readbacks.length < 6) {
+    if (!readback && readbacks.length < MAX_READBACKS) {
         readback = { buffer: device.createBuffer({ label: 'c4: mean readback', size: bytesPerRow * ROWS, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), busy: false };
         readbacks.push(readback);
     }
@@ -160,8 +166,16 @@ function afterFrame(frame: number): void {
     });
 }
 
-// The panel: switches change the scene itself; that is all GI needs.
-const settings = { flashlight: true, lamp: true, resets: true, ghost: false };
+// The panel: switches change the scene itself; that is all GI needs. The three resets start
+// from the cache's own defaults (all on), so the page opens as an app would run.
+const settings = {
+    flashlight: true,
+    lamp: true,
+    cellResets: cache.settings.cellChangeReset,
+    probeResetsAll: cache.settings.probeChangeResetAll,
+    secondBounceReplaced: cache.settings.cellChangeResetIndirect === 'replace',
+    ghost: false,
+};
 const gui = new GUI({ title: 'Fast changes' });
 gui.add(settings, 'flashlight').name('flashlight').onChange((on: boolean) => {
     flashlight.visible = on;
@@ -171,8 +185,23 @@ gui.add(settings, 'lamp').name('room light').onChange((on: boolean) => {
     lamp.visible = on;
     changed(on ? 'light on' : 'light off');
 });
-gui.add(settings, 'resets').name('change resets').onChange((on: boolean) => (cache.settings.cellChangeReset = on));
 gui.add(settings, 'ghost').name('ghost view').onChange((on: boolean) => (ghost.value = on ? 1 : 0));
+// The cache's three change resets, each on by default. Off, each shows the lag it removes.
+const resets = gui.addFolder('Change resets');
+resets
+    .add(settings, 'cellResets')
+    .name('world cache cells')
+    .onChange((on: boolean) => {
+        cache.settings.cellChangeReset = on;
+        // The second-bounce reset is part of the cells' reset: with it off, that one does nothing.
+        secondBounce.enable(on);
+    });
+const secondBounce = resets
+    .add(settings, 'secondBounceReplaced')
+    .name('second bounce')
+    // Off is E9's 'one-sample': a reset cell's old second bounce is cut to one sample and fades out over about 46 frames.
+    .onChange((on: boolean) => (cache.settings.cellChangeResetIndirect = on ? 'replace' : 'one-sample'));
+resets.add(settings, 'probeResetsAll').name('all screen probes').onChange((on: boolean) => (cache.settings.probeChangeResetAll = on));
 
 // Drag the box across the floor. Taken before the orbit controls see the press.
 const canvas = renderer.domElement;
@@ -212,7 +241,16 @@ canvas.addEventListener('pointerup', () => {
 });
 controls.addEventListener('end', () => flashlight.visible && changed('flashlight moved'));
 
-showCacheStats(device, gi, cache, () => (settings.resets ? 'change resets on' : 'change resets off'));
+/** The stats line's note: which change resets are off, if any. */
+function resetsNote(): string {
+    const off = [
+        settings.cellResets ? null : 'cells',
+        settings.probeResetsAll ? null : 'all probes',
+        settings.cellResets && !settings.secondBounceReplaced ? 'second bounce' : null,
+    ].filter((name) => name !== null);
+    return off.length === 0 ? 'change resets on' : `change resets off: ${off.join(', ')}`;
+}
+showCacheStats(device, gi, cache, resetsNote);
 let frame = 0;
 renderer.setAnimationLoop(() => {
     threeGI.update(camera); // the frame's GI work; the screen stage runs inside the pipeline
