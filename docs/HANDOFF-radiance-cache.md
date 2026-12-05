@@ -1,6 +1,6 @@
 # Radiance-cache track: handoff (2026-11-10)
 
-Written on the Windows laptop for the next lead, a new agent on Dennis's Mac (M5 Pro) with no memory of this work. Read this first, then `CLAUDE.md`, the RC rows in `TASKS.md`, the newest RC entries in `PROGRESS.md`, and `docs/design/radiance-cache.md`, which holds the design and the divergence register.
+Written on the Windows laptop for the next lead, a new agent on Dennis's Mac (M5 Pro) with no memory of this work. Read this first, then `CLAUDE.md`, the RC rows in `TASKS.md`, the newest RC entries in `progress/` and the `PROGRESS.md` archive, and `docs/design/radiance-cache.md`, which holds the design and the divergence register.
 
 ## What this track is
 
