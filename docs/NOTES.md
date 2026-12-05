@@ -1,6 +1,8 @@
-# Notes: facts worth not relearning
+# Notes: the archive, up to 2026-12-05
 
-One bullet per fact, each with its source. Add a bullet when something cost you time. Fix or delete bullets that turn out wrong. Group by topic.
+**New notes go in [docs/notes/](notes/), one file per fact; how to add one is in [docs/notes/README.md](notes/README.md).** This file keeps every note up to 2026-12-05 and gets no new bullets: when every pull request added to it, each merge put every other open pull request into conflict ([the decision](decisions/2026-12-05-one-file-per-log-entry.md)). Search both: `grep -ri "<word>" docs/NOTES.md docs/notes/`. A bullet here that turns out wrong may still be fixed in place.
+
+One bullet per fact, each with its source, grouped by topic: [three.js (r187)](#threejs-r187) · [Babylon.js (9.33.2, checked 2026-11-04)](#babylonjs-9332-checked-2026-11-04) · [three-mesh-bvh (checked 2026-11-04)](#three-mesh-bvh-checked-2026-11-04) · [WebGPU](#webgpu) · [Tooling and environment](#tooling-and-environment) · [Test assets](#test-assets) · [Ground-truth renderers (T0.7)](#ground-truth-renderers-t07) · [Sky (T1.1)](#sky-t11) · [Platform scene copy (T1.2)](#platform-scene-copy-t12) · [Texture store (T4.1)](#texture-store-t41) · [Tracing (measured)](#tracing-measured) · [DDGI (measured lessons)](#ddgi-measured-lessons) · [Split Radiance Cascades](#split-radiance-cascades) · [Radiance cache (measured lessons)](#radiance-cache-measured-lessons).
 
 ## three.js (r187)
 
