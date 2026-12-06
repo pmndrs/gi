@@ -780,7 +780,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 
 **Bugs**
 - [#6](https://github.com/pmndrs/gi/issues/6) sponza-full's blended cypress foliage draws nearly black (TU.4's verdict).
-- [#7](https://github.com/pmndrs/gi/issues/7) Intel UHD: `DXGI_ERROR_DEVICE_HUNG` in multi-page GPU batches (T3.19).
+- [#7](https://github.com/pmndrs/gi/issues/7) Intel UHD: `DXGI_ERROR_DEVICE_HUNG` in multi-page GPU batches (T3.19). Cause found, review (2026-12-07): Dawn's blob cache carried DDGI's compiled kernels from one page to the next, and the next page's first DDGI frame hung; Intel runs now start Chrome with the cache off (`docs/notes/2026-12-07-webgpu-intel-hang-blob-cache.md`). Still open: where the fault is (Intel driver or Dawn), and whether users' Chrome on such an Intel hits it.
 
 **Accuracy and tuning**
 - [#10](https://github.com/pmndrs/gi/issues/10) Sponza is 22–25% brighter than Cycles (the curtains; nested finer volumes; DV-01 ruled out).

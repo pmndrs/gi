@@ -27,7 +27,7 @@ describe('GPU LUID lookup', () => {
 });
 
 describe('buildChromeArgs', () => {
-    const base = { profileDir: 'C:/tmp/profile', luid: null, withoutGpu: false };
+    const base = { profileDir: 'C:/tmp/profile', luid: null, withoutGpu: false, withoutBlobCache: false };
 
     it('is headless with a throwaway profile and a free DevTools port', () => {
         const args = buildChromeArgs(base);
@@ -44,6 +44,12 @@ describe('buildChromeArgs', () => {
     it('disables the GPU only when asked', () => {
         expect(buildChromeArgs(base)).not.toContain('--disable-gpu');
         expect(buildChromeArgs({ ...base, withoutGpu: true })).toContain('--disable-gpu');
+    });
+
+    it('turns off the WebGPU blob cache only when asked (the Intel UHD, pmndrs/gi#7)', () => {
+        const toggle = '--enable-dawn-features=disable_blob_cache';
+        expect(buildChromeArgs(base)).not.toContain(toggle);
+        expect(buildChromeArgs({ ...base, withoutBlobCache: true })).toContain(toggle);
     });
 });
 
