@@ -1,0 +1,18 @@
+## 2026-12-06 · #10 · X3: a finer DDGI volume round Sponza's curtains, opt-in, with a compare toggle · implementer (opus)
+
+Did: `examples/together/x3-courtyard-balls/curtain-volume.ts`: one box round every curtain mesh (x −8.4 to 9.35, y 0 to 6.5, z −4.25 to 4.25), 0.25 m on x and z and 0.5 m on y, priority 1, nested in the manifest's 1 m volume through `DDGISettings.volumes`. X3 (`main.ts`): `finer probes round the curtains` in the panel (DDGI on Sponza only, off by default, `?curtains=fine`) starts DDGI again with or without it; a `view` choice between the manifest's two bookmarks (the Cycles reference views); the stats line names each volume's probes and each technique's memory (`readouts.ts`). Explainer and examples README updated. `m4-textured-accuracy`: `run.ts --curtain-volume` (and the page's `extraVolumes`), counting every volume's probes, and DDGI's own memory. No library change; the library's defaults and the 1 m volume are as they were.
+Why 0.5 m up the cloth: the volumes share one atlas whose y rows are array layers, each as wide as the widest volume, so the first box (0.25 m on every axis, 68,040 probes) cost 259 MB of DDGI; the folds hang vertically, and 0.5 m on y measured no worse (table) at 192 MB.
+Numbers (RTX 3060 desktop, headless Chrome, `m4-textured-accuracy`, the shipping composite without GTAO through the upscaler, GI term against `cycles-textured-gi.exr`; mean error, FLIP 8×8):
+
+| Sponza view | 1 m volume alone (off) | + curtains' volume (on) | 0.25 m on every axis |
+| --- | --- | --- | --- |
+| colonnade-from-the-floor | +27.86% / +27.78%, 0.374 | +9.30% / +9.29%, 0.294 | +9.44%, 0.290 |
+| upper-gallery | +23.62% / +23.62%, 0.407 | +17.86% / +17.87%, 0.356 | +19.12%, 0.356 |
+| probes | 19,425 | 54,705 (35,280 + 19,425) | 87,465 |
+| DDGI memory | 54.9 MB | 191.7 MB | 258.7 MB |
+
+- The upper gallery's merged reference isn't in `bench/references` (only the parts); it was measured against `cycles-textured-gi-part0.exr` (128 samples) copied into a scratch references folder, colonnade against the merged 256-sample one. The colonnade baseline (+27.8%) is higher than the issue's +25.5% (M4's run).
+- GPU time, rough and **unreliable** (X3 at 1280×720, still camera, no bench lock, other agents on the GPU): GI passes 2.2–2.8 ms both ways (DDGI's 2 ms budget caps the updates); frame 10.3–12.5 ms off, 12.2–13.7 ms on. The stats line's platform total (729 against 1,306 MB in the screenshots) also holds the tree memory in Next (1), which moves with the balls, not the toggle. The 0.25 m-everywhere box read 10.9–13.9 ms of GI passes under heavier contention.
+Verified: `pnpm test:gpu --gpu nvidia --filter examples-site` PASS (built with `PAGES_BASE=/gi/`, X3 with the toggle off), no bench lock; the toggle on in X3 through a scratch Chrome script: DDGI starts, no page error, GI mean above 0, both views; screenshot pairs (toggle off and on, both views) in the main checkout's `bench/screenshots/issue-10/` (git-ignored). `pnpm lint`, `pnpm typecheck`, `pnpm test` (160 files, 2,293 passed).
+Not verified: the Intel UHD; a timed cost under the bench lock on a quiet GPU (owed); flipping the toggle in the panel by hand (the script used `?curtains=fine`); the cache variants with the curtains' volume (the toggle is DDGI only).
+Next: (1) X3's tree memory (`stats.memory.acceleration`) goes from 441 to 882 MB once the balls are thrown, toggle or not; worth a look by whoever owns the scene trees. (2) Re-merge the upper gallery's textured reference (`bench/references/sponza/upper-gallery` has only the parts). (3) A layout that doesn't widen every layer to the widest volume would make nested volumes much cheaper (NOTES); a core change, not this issue's.

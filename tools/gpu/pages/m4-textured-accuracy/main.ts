@@ -51,6 +51,7 @@ import { vec4 } from 'three/tsl';
 import { assert } from '../../client.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import { DDGITechnique } from '../../../../packages/ddgi/src/ddgi-technique.ts';
+import type { DDGIVolumeSettings } from '../../../../packages/ddgi/src/settings.ts';
 import { IRRADIANCE_BYTES_PER_TEXEL, type IrradianceFormat } from '../../../../packages/ddgi/src/layout.ts';
 import { ThreeGI } from '../../../../packages/three/src/three-gi.ts';
 import { DDGICompositeNode, DEFAULT_GI_OCCLUSION_RADIUS, type GIOcclusionSettings } from '../../../../packages/three/src/composite.ts';
@@ -121,6 +122,12 @@ export interface TexturedAccuracyJob {
     /** How DDGI stores its irradiance atlas (DV-05, issue #17; `run.ts --irradiance-storage`). */
     readonly irradianceStorage: IrradianceFormat;
     /**
+     * More DDGI volumes beside the manifest's, nested in it at a higher priority (issue #10: X3's finer
+     * volume round Sponza's curtains, `run.ts --curtain-volume`). Empty (the default): the manifest's
+     * volume alone, as the shipping path has it.
+     */
+    readonly extraVolumes: readonly DDGIVolumeSettings[];
+    /**
      * A diagnostic (issue #11): the volume's probe spacing in metres instead of the manifest's, over the same
      * bounds, or null for the manifest's. If an error shrinks as the spacing does, it comes from where the
      * probes sit (too few for the geometry between them), not from the field's light or the reference.
@@ -145,6 +152,7 @@ const DEFAULT_JOB: TexturedAccuracyJob = {
     upscaleFrames: 32,
     giTerm: 'everything',
     diagnose: false,
+    extraVolumes: [],
     irradianceStorage: 'rgba16float',
     probeSpacing: null,
 };
@@ -321,7 +329,10 @@ async function measure(context: ThreePageContext): Promise<void> {
     const platform = new GIPlatformImpl(device, { label: `m4 textured accuracy ${job.scene}` });
     const volume = manifest.volume;
     const spacing = job.probeSpacing ?? volume.probeSpacing;
-    const ddgi = platform.addTechnique(new DDGITechnique({ volume: { center: volume.center, size: volume.size, spacing }, warmUpPasses: 0, irradianceStorage: job.irradianceStorage }));
+    const sceneVolume: DDGIVolumeSettings = { center: volume.center, size: volume.size, spacing };
+    const ddgi = platform.addTechnique(
+        new DDGITechnique(job.extraVolumes.length > 0 ? { volumes: [...job.extraVolumes, sceneVolume], warmUpPasses: 0, irradianceStorage: job.irradianceStorage } : { volume: sceneVolume, warmUpPasses: 0, irradianceStorage: job.irradianceStorage }),
+    );
     platform.setOutput(ddgi);
     await platform.prepare();
     const environment = manifest.environment.type === 'procedural' ? platformSkyEnvironment(manifest) : null;
@@ -332,8 +343,10 @@ async function measure(context: ThreePageContext): Promise<void> {
 
     const field = ddgi.field;
     assert(field, 'DDGI has no field');
-    const probeCount = field.grid.probeCount;
-    // Whole passes split into equal frames, as the M1 accuracy pages do.
+    // Every volume's probes: with several, `field.grid` is only the first (highest priority) one's.
+    const probeCount = field.volumes.reduce((total, placed) => total + placed.grid.probeCount, 0);
+    // Whole passes split into equal frames, as the M1 accuracy pages do. With several volumes the frame's
+    // probes are shared in proportion to their counts (volumes.ts, UnitSharer), so a pass still updates each probe once.
     const framesPerPass = Math.ceil(probeCount / MAX_PROBES_PER_FRAME);
     threeGI.budget = { units: Math.ceil(probeCount / framesPerPass) };
     const normalHysteresis = ddgi.settings.hysteresis;
@@ -347,8 +360,16 @@ async function measure(context: ThreePageContext): Promise<void> {
     await runPasses(job.passes);
     threeGI.budget = { paused: true };
     const textureBytes = platform.stats.memory.textures;
-    log(`${job.scene}: ${probeCount} probes at ${spacing} m spacing, ${job.warmupPasses} + ${job.passes} passes, then frozen; texture store ${(textureBytes / 2 ** 20).toFixed(1)} MB`);
+    const ddgiBytes = platform.stats.memory.techniques[ddgi.id] ?? 0;
+    const volumeProbes = field.volumes.map((placed) => `${placed.grid.probeCount} at ${placed.grid.spacing[0]} m`).join(', ');
+    log(
+        `${job.scene}: ${probeCount} probes (${volumeProbes}), ${job.warmupPasses} + ${job.passes} passes, then frozen; DDGI ${(ddgiBytes / 2 ** 20).toFixed(1)} MB, texture store ${(textureBytes / 2 ** 20).toFixed(1)} MB`,
+    );
     data.probeCount = probeCount;
+    data.volumeProbeCounts = field.volumes.map((placed) => placed.grid.probeCount);
+    data.ddgiMemoryBytes = ddgiBytes;
+    data.platformMemoryBytes = platform.stats.memory.total;
+    data.accelerationMemoryBytes = platform.stats.memory.acceleration;
     data.textureStoreBytes = textureBytes;
     // The irradiance atlas as stored (a device without texture-formats-tier1 falls back to half floats).
     const irradianceAtlas = field.layout.layeredIrradiance;
