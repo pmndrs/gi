@@ -136,6 +136,24 @@ export interface GIPlatform {
      */
     encodeScreen(encoder: GPUCommandEncoder, screen: FrameScreen): void;
     /**
+     * Resolves once the ray-tracing trees are built (pmndrs/gi#30): every
+     * mesh with instances that an `encode` has sent so far has its first
+     * tree (or none is coming, as for a mesh destroyed while its tree was
+     * building), and no top-level shape is building. The trees are built off
+     * the frame (on the GPU, or by the fallback builder in a worker), so
+     * until then rays miss new meshes and see a reshaped mesh's old shape.
+     * The finished trees reach rays at the next `encode`. So a host that
+     * wants a frame with every mesh traced (a screenshot, the end of a
+     * loading screen) encodes once with the scene, awaits this, then encodes
+     * the frame it wants.
+     *
+     * Meshes reach the trees in `encode`, not when they are created: before
+     * the first `encode` that sends them, nothing is building and it
+     * resolves at once. A frame loop that is already running needs nothing
+     * extra.
+     */
+    whenTreesBuilt(): Promise<void>;
+    /**
      * What the attached techniques read from `encodeScreen`, so a host
      * renders only those channels. Changes when techniques are added or
      * removed. `encodeScreen` throws if a channel some technique needs

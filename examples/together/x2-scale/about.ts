@@ -53,7 +53,7 @@ showExplainer({
         `Each probe costs memory wherever it is. M3's design estimated about 1.5 KB a probe, so 19 MB for a 32 × 12 × 32 window of 12,288 probes; the memory readout shows what the volumes cost here. Its updates come out of a GPU budget, 2 ms by default ([${GUIDE.label}](${GUIDE.href})): 132 probe updates a frame on Bistro exterior at 2 ms. A camera at 5 m/s through a 32 × 12 × 32 window at 1.5 m needs about 43 of them a frame for the planes entering. Source: [${CAMERA_VOLUME.label}](${CAMERA_VOLUME.href}).`,
         `The radiance cache keeps no probes in the world. Screen probes, one per 16 × 16 pixels ([${API_PAGES.radianceCache.label}](${API_PAGES.radianceCache.href})), trace rays, and each hit adds its light to a cell of SHaRC's hash table. A cell is named by its position, its size and which way its surface faces, hashed into 1M slots, so cells exist wherever rays land. There is no box to place and no edge to fly past.`,
         `SHaRC's levels of detail: a cell's size is set by its distance from the camera, so it covers about 16 pixels on screen (\`cellPixels\`), and it is never smaller than 2 cm (\`minCell\`). Near walls fall into small cells and far streets into big ones. A cell with fewer than 16 samples (\`minSamples\`) is read from a coarser level instead, up to 3 levels up (\`fallbackLevels\`), and each sample is also added to those coarser cells (\`pyramid\`). A cell no ray has reached for 64 frames is freed (\`staleFrames\`). Source: [${SHARC_SETTINGS.label}](${SHARC_SETTINGS.href}).`,
-        "The cache can't draw its cells in the world yet, so this page can't show their size by distance: that is the greyed-out `show cells`.",
+        "`Show cells` (with the radiance cache) draws SHaRC's cells where they sit instead of the picture: each surface coloured by its cell's samples, blue few, green half, red full, grey where there is no cell yet, with dark lines at the cell edges. Fly along a street and the grid stays about the same size on screen, so the cells far away are metres across.",
         "Which suits which world? DDGI suits a world you can cover with boxes, even a big one with a coarse box and a window that follows the camera, when you want memory you can predict and a GPU budget you set. Its probes also keep the light behind the camera. The cache suits a world with no shape to put a box around, or detail finer than a probe grid holds, on a device with the memory. Its cost follows the screen, not the size of the world.",
     ],
     diagram: DIAGRAM,
@@ -63,6 +63,7 @@ showExplainer({
         'Press `jump above the town`: the yellow near window rises with you, because it follows the camera on every axis, and the blue town volume alone lights the streets below.',
         'Set `count` to `1: the town`, then `3: + middle window`: the memory follows the probe count. Then set `town spacing` to 4 and see what a finer coarse box costs over the whole town.',
         "Pick `Radiance cache: SHaRC` and fly out past the edge of the town: nothing has to be placed or moved. Compare its memory and GPU time with DDGI's rows on the right.",
+        "With the radiance cache, tick `show cells` and press `jump above the town`: the cells on the far streets are many times larger than the near ones, since a cell's size follows its distance from the camera.",
     ],
     tradeOffs: {
         pros: [

@@ -167,11 +167,6 @@ export class ThreeGILimitError extends GILimitError {
     }
 }
 
-/** The parts of the platform the warm-up reads that the contract doesn't name yet (reported for the platform). */
-interface TreesBuiltSignal {
-    rays?: { whenBuilt?: () => Promise<void> };
-}
-
 function camerasAt(volume: DDGIVolume): Camera {
     // The warm-up updates every probe, so its camera only orders the work; any view will do
     // (a camera-following volume excepted: `DDGIVolumeStartOptions.camera`).
@@ -293,7 +288,7 @@ export async function startVolume(volume: DDGIVolume, renderer: WebGPURenderer, 
         options.onCreated?.(started);
         // The first GI frame uploads the scene and starts the tree builds; the one after them sends the finished trees.
         threeGI.update(camera, 0);
-        await (platform as unknown as TreesBuiltSignal).rays?.whenBuilt?.();
+        await platform.whenTreesBuilt();
         threeGI.update(camera, 0);
         const budget = options.budget ?? (preset ? { ...preset.budget } : DEFAULT_GI_BUDGET);
         if (options.warmUp === false) {

@@ -7,7 +7,7 @@ import { createReadStream, existsSync, readdirSync, readFileSync, realpathSync, 
 import { extname, join, relative, resolve, sep } from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { createServer, searchForWorkspaceRoot, type Connect, type ViteDevServer } from 'vite';
-import { EXAMPLES_SITE_BASE, EXAMPLES_SITE_FILES, REFERENCE_FILES } from './contract.ts';
+import { EXAMPLES_SITE_BASE, EXAMPLES_SITE_DOWNLOADS, EXAMPLES_SITE_DOWNLOADS_LIST, EXAMPLES_SITE_FILES, REFERENCE_FILES } from './contract.ts';
 import { optionalSiblings, optionalSiblingsPlugin } from '../optional-siblings.ts';
 import { linkedSiblingEntries } from '../sibling-manifests.ts';
 
@@ -38,6 +38,9 @@ const LINKED_SIBLINGS = [
 /** Where `pnpm examples:build` writes the examples site. */
 const EXAMPLES_DIST = resolve(SITE_ROOT, '../../examples/dist');
 
+/** The downloaded models (gitignored; `pnpm assets:fetch`), for the built viewer's `?assets=` (contract.ts, EXAMPLES_SITE_DOWNLOADS). */
+const DOWNLOADS_ROOT = resolve(SITE_ROOT, '../../assets/downloads');
+
 /** The Cycles references (gitignored; `tools/reference/README.md`). */
 const REFERENCES_ROOT = resolve(SITE_ROOT, '../../bench/references');
 
@@ -50,6 +53,8 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
     '.svg': 'image/svg+xml',
+    '.gltf': 'model/gltf+json',
+    '.glb': 'model/gltf-binary',
 };
 
 /** Every file under `directory`, with its size; empty when the directory doesn't exist. */
@@ -71,10 +76,12 @@ function listFiles(directory: string): Array<{ path: string; bytes: number }> {
  * Serves the files of `directory` as a static host does: a folder's
  * index.html for a path ending in `/`, 404 for anything missing (which the
  * browser logs, so the runner fails the page). No vite transforms: the
- * built files are served as they are.
+ * built files are served as they are. `anyOrigin` lets pages on other
+ * origins read them (CORS), as a host for a viewer's `?assets=` must.
  */
-function serveStatic(directory: string): Connect.NextHandleFunction {
+function serveStatic(directory: string, { anyOrigin = false } = {}): Connect.NextHandleFunction {
     return (request, response: ServerResponse) => {
+        if (anyOrigin) response.setHeader('Access-Control-Allow-Origin', '*');
         const urlPath = decodeURIComponent((request.url ?? '/').split('?')[0]);
         const path = resolve(directory, `.${urlPath.endsWith('/') ? `${urlPath}index.html` : urlPath}`);
         if (!path.startsWith(directory + sep) || !existsSync(path) || !statSync(path).isFile()) {
@@ -148,6 +155,13 @@ export async function startTestSite(): Promise<TestSiteServer> {
                         response.end(JSON.stringify(listFiles(EXAMPLES_DIST)));
                     });
                     devServer.middlewares.use(EXAMPLES_SITE_BASE, serveStatic(EXAMPLES_DIST));
+                    // The downloads, as a host a built viewer's `?assets=` names would serve them.
+                    devServer.middlewares.use(EXAMPLES_SITE_DOWNLOADS_LIST, (_request, response) => {
+                        const folders = existsSync(DOWNLOADS_ROOT) ? readdirSync(DOWNLOADS_ROOT, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : [];
+                        response.setHeader('Content-Type', 'application/json');
+                        response.end(JSON.stringify(folders));
+                    });
+                    devServer.middlewares.use(EXAMPLES_SITE_DOWNLOADS, serveStatic(DOWNLOADS_ROOT, { anyOrigin: true }));
                 },
             },
             {

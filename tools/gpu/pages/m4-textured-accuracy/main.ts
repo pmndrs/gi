@@ -120,6 +120,12 @@ export interface TexturedAccuracyJob {
     readonly diagnose: boolean;
     /** How DDGI stores its irradiance atlas (DV-05, issue #17; `run.ts --irradiance-storage`). */
     readonly irradianceStorage: IrradianceFormat;
+    /**
+     * A diagnostic (issue #11): the volume's probe spacing in metres instead of the manifest's, over the same
+     * bounds, or null for the manifest's. If an error shrinks as the spacing does, it comes from where the
+     * probes sit (too few for the geometry between them), not from the field's light or the reference.
+     */
+    readonly probeSpacing: number | null;
 }
 
 const DEFAULT_JOB: TexturedAccuracyJob = {
@@ -140,6 +146,7 @@ const DEFAULT_JOB: TexturedAccuracyJob = {
     giTerm: 'everything',
     diagnose: false,
     irradianceStorage: 'rgba16float',
+    probeSpacing: null,
 };
 
 declare global {
@@ -313,7 +320,8 @@ async function measure(context: ThreePageContext): Promise<void> {
 
     const platform = new GIPlatformImpl(device, { label: `m4 textured accuracy ${job.scene}` });
     const volume = manifest.volume;
-    const ddgi = platform.addTechnique(new DDGITechnique({ volume: { center: volume.center, size: volume.size, spacing: volume.probeSpacing }, warmUpPasses: 0, irradianceStorage: job.irradianceStorage }));
+    const spacing = job.probeSpacing ?? volume.probeSpacing;
+    const ddgi = platform.addTechnique(new DDGITechnique({ volume: { center: volume.center, size: volume.size, spacing }, warmUpPasses: 0, irradianceStorage: job.irradianceStorage }));
     platform.setOutput(ddgi);
     await platform.prepare();
     const environment = manifest.environment.type === 'procedural' ? platformSkyEnvironment(manifest) : null;
@@ -339,7 +347,7 @@ async function measure(context: ThreePageContext): Promise<void> {
     await runPasses(job.passes);
     threeGI.budget = { paused: true };
     const textureBytes = platform.stats.memory.textures;
-    log(`${job.scene}: ${probeCount} probes, ${job.warmupPasses} + ${job.passes} passes, then frozen; texture store ${(textureBytes / 2 ** 20).toFixed(1)} MB`);
+    log(`${job.scene}: ${probeCount} probes at ${spacing} m spacing, ${job.warmupPasses} + ${job.passes} passes, then frozen; texture store ${(textureBytes / 2 ** 20).toFixed(1)} MB`);
     data.probeCount = probeCount;
     data.textureStoreBytes = textureBytes;
     // The irradiance atlas as stored (a device without texture-formats-tier1 falls back to half floats).

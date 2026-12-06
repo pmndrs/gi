@@ -272,6 +272,16 @@ function ConvertTo-Vec([object[]]$Values, [int]$Digits = 4) {
 #                 its flat equivalent. Empty (default): the flat sky, as before. Vulkan only.
 #   KeepLights  : labels of lights to keep even at intensity 0 (a motion's target: Sponza's arcade lamp)
 #   AppLines    : extra app.* ini lines (fork options: the motion and recording keys, see Motion.h in the fork)
+#   BaseColor   : (fork, T3.17) 'srgb' (default): base colour textures are decoded from sRGB, as glTF stores
+#                 them and as three and Cycles read them (fork option shaders.srgbBaseColor=1). 'upstream': the
+#                 harness's own behaviour, which multiplies the sRGB-encoded bytes in as linear reflectance
+#                 (about 2.5x too bright on Sponza's stone, and squared after one bounce). Rows and pictures
+#                 from before T3.17 were taken with 'upstream'.
+#   Falloff     : (fork, T3.17, diagnosis only) 'upstream' (default): 1 / max(d, 1)^2. 'inverse-square':
+#                 three's 1 / d^2 (shaders.inverseSquareFalloff=1).
+#   FloatProbeRays : (fork, T3.17, diagnosis only) probe rays keep radiance above 1 and the irradiance atlas
+#                 is half float: ray data format 6 and irradiance format 3 instead of the packed 10-bit 5
+#                 and 0, and shaders.unclampedProbeRays=1 (upstream saturates each ray's radiance).
 function New-HarnessIni {
     param(
         $Manifest,
@@ -292,7 +302,10 @@ function New-HarnessIni {
         [ValidateSet('cells', 'ddgi')][string]$GridRule = 'cells',
         [string]$SkyTexture = '',
         [string[]]$KeepLights = @(),
-        [string[]]$AppLines = @()
+        [string[]]$AppLines = @(),
+        [ValidateSet('srgb', 'upstream')][string]$BaseColor = 'srgb',
+        [ValidateSet('upstream', 'inverse-square')][string]$Falloff = 'upstream',
+        [switch]$FloatProbeRays
     )
     $root = Get-RepoRoot
     $harness = "$root/native/rtxgi-ddgi/samples/test-harness"
@@ -359,6 +372,10 @@ function New-HarnessIni {
     $ini.Add('shaders.disableValidation=0')
     $ini.Add('shaders.shaderSymbols=0')
     $ini.Add('shaders.lifetimeMarkers=0')
+    # Fork options (T3.17): how the harness reads base colour, its point-light falloff and its probe-ray clamp
+    $ini.Add("shaders.srgbBaseColor=$(if ($BaseColor -eq 'srgb') { 1 } else { 0 })")
+    $ini.Add("shaders.inverseSquareFalloff=$(if ($Falloff -eq 'inverse-square') { 1 } else { 0 })")
+    $ini.Add("shaders.unclampedProbeRays=$(if ($FloatProbeRays) { 1 } else { 0 })")
     $ini.Add('')
     $ini.Add('# scene')
     $ini.Add("scene.name=$($Manifest.title -replace '[#%=]', '')")
@@ -448,8 +465,9 @@ function New-HarnessIni {
     $ini.Add('ddgi.volume.0.probeVariability.threshold=0.4')
     if ($UpdateEveryFrame) { $ini.Add('ddgi.volume.0.probeVariability.skipConverged=0') }
     $ini.Add('ddgi.volume.0.infiniteScrolling.enabled=0')
-    $ini.Add('ddgi.volume.0.textures.rayData.format=5')
-    $ini.Add('ddgi.volume.0.textures.irradiance.format=0')
+    # 5 and 0 pack ray radiance and irradiance in 10 bits each, so neither can go above 1
+    $ini.Add("ddgi.volume.0.textures.rayData.format=$(if ($FloatProbeRays) { 6 } else { 5 })")
+    $ini.Add("ddgi.volume.0.textures.irradiance.format=$(if ($FloatProbeRays) { 3 } else { 0 })")
     $ini.Add('ddgi.volume.0.textures.distance.format=2')
     $ini.Add('ddgi.volume.0.textures.data.format=3')
     $ini.Add('ddgi.volume.0.textures.variability.format=1')
@@ -507,7 +525,7 @@ function Start-Harness {
         [hashtable]$Environment = @{},
         [string]$WindowStyle = 'Normal'
     )
-    $names = @('DDGI_CAPTURE_FRAMES', 'DDGI_CAPTURE_CAMERA', 'DDGI_CAPTURE_MODE', 'DDGI_CAPTURE_LINEAR', 'DDGI_CAPTURE_FIELD') + @($Environment.Keys)
+    $names = @('DDGI_CAPTURE_FRAMES', 'DDGI_CAPTURE_CAMERA', 'DDGI_CAPTURE_MODE', 'DDGI_CAPTURE_LINEAR', 'DDGI_CAPTURE_FIELD', 'DDGI_CAPTURE_CORRECT_RECEIVER_CODEC') + @($Environment.Keys)
     # Remove-Item is the reliable way to unset a variable; setting it to $null leaves an empty
     # value behind, and the harness treats "set but empty" as "set".
     $previous = @{}

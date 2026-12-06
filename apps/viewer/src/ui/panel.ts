@@ -157,6 +157,7 @@ const RADIANCE_CACHE_VIEW_LABELS: Record<RadianceCacheScreenViewName | 'none', s
     'probe-atlas': 'Probe atlas (each probe, 8 × 8 directions)',
     'probe-mask': 'Probe mask (where the probes are)',
     'probe-sh': 'Probe SH (each probe as nine numbers)',
+    'world-cache-cells': 'World-cache cells (coloured by samples)',
 };
 
 /** The quality presets, cheapest first, as the picker names them. */
@@ -740,6 +741,21 @@ export class Panel {
 
     get hidden(): boolean {
         return this.element.classList.contains('hidden');
+    }
+
+    /**
+     * Greys out the scenes this page can't load (the published viewer without
+     * `?assets=`: the scenes made from downloads), each marked in its name,
+     * with a line under the list saying how to load them.
+     */
+    markScenesUnavailable(sceneIds: ReadonlySet<string>, howToLoad: string): void {
+        if (sceneIds.size === 0) return;
+        for (const option of this.sceneSelect.options) {
+            if (!sceneIds.has(option.value)) continue;
+            option.disabled = true;
+            option.textContent = `${option.textContent} (not on this site)`;
+        }
+        this.sceneSelect.after(h('p', { className: 'muted small note', text: howToLoad }));
     }
 
     setScene(manifest: SceneManifest): void {

@@ -15,6 +15,11 @@
  * The volumes and the world cache are read at `prepare`, so a change of
  * method, count or spacing makes the platform again (as C3 does), while the
  * scene, the camera and three's renderer stay.
+ *
+ * "Show cells" draws the cache's world-cache cells view
+ * (`RADIANCE_CACHE_DEBUG_VIEW.worldCacheCells`, EX.1) in place of the
+ * picture: each surface coloured by its SHaRC cell's samples, with the cell
+ * edges, so the cells' growth with distance shows as you fly.
  */
 
 import * as THREE from 'three/webgpu';
@@ -22,10 +27,11 @@ import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { mrt, normalView, output, packNormalToRGB, pass } from 'three/tsl';
 import { createGI } from '@pmndrs/gi/core';
 import { DDGITechnique, type DDGIVolumeSettings } from '@pmndrs/gi/ddgi';
-import { RadianceCacheTechnique } from '@pmndrs/gi/radiance-cache';
+import { RADIANCE_CACHE_DEBUG_VIEW, RadianceCacheTechnique } from '@pmndrs/gi/radiance-cache';
 import { ddgi, giAlbedo, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT, screenInputs, ThreeGI } from '@pmndrs/gi/three';
 import { createRendererAndDevice } from '../../shared/renderer.ts';
 import { loadScene } from '../../shared/scene.ts';
+import { CacheDebugOverlay } from '../../shared/cache-debug-overlay.ts';
 import { FlyCamera } from './fly.ts';
 import { VolumeOutlines } from './outlines.ts';
 import { showReadouts, type Running } from './readouts.ts';
@@ -37,7 +43,7 @@ const { scene, camera, controls } = loadScene('block-world', renderer);
 controls.dispose(); // the fly camera instead of orbiting
 const fly = new FlyCamera(camera, renderer.domElement);
 
-const settings = { method: 'ddgi' as 'ddgi' | 'sharc', volumes: 2, near: 1.5, far: 8, showVolumes: true, tour: true };
+const settings = { method: 'ddgi' as 'ddgi' | 'sharc', volumes: 2, near: 1.5, far: 8, showVolumes: true, showCells: false, tour: true };
 
 /** The DDGI volumes: the whole town at `far`, then camera-following windows, finer and nearer, at higher priority. */
 function townVolumes(count: number, near: number, far: number): DDGIVolumeSettings[] {
@@ -57,6 +63,10 @@ function townVolumes(count: number, near: number, far: number): DDGIVolumeSettin
 interface Rig extends Running {
     readonly threeGI: ThreeGI;
     readonly pipeline: THREE.RenderPipeline;
+    /** The cache's cells view (the cache only); `showCells` picks whether the pipeline shows it. */
+    readonly cells: CacheDebugOverlay | null;
+    /** Shows the lit picture or the cells view, as `settings.showCells` says. */
+    applyShowCells(): void;
     dispose(): void;
 }
 
@@ -77,7 +87,18 @@ async function makeRig(): Promise<Rig> {
     const screen = technique instanceof RadianceCacheTechnique ? screenInputs(scenePass, threeGI) : null;
     scenePass.setMRT(mrt({ output, [GI_ALBEDO_OUTPUT]: giAlbedo, [GI_NORMAL_OUTPUT]: packNormalToRGB(normalView), ...screen?.outputs }));
     const composite = ddgi(scenePass, threeGI);
-    pipeline.outputNode = screen ? screen.encodeBefore(composite) : composite;
+    const lit = screen ? screen.encodeBefore(composite) : composite;
+    const cells = technique instanceof RadianceCacheTechnique ? new CacheDebugOverlay(device, technique) : null;
+    // The screen stage runs ahead of the cells view too, so the cache keeps updating while it shows.
+    const cellsOutput = cells && screen ? screen.encodeBefore(cells.node) : null;
+    const applyShowCells = (): void => {
+        const showing = settings.showCells && cellsOutput !== null;
+        if (cells) cells.view = showing ? RADIANCE_CACHE_DEBUG_VIEW.worldCacheCells : null;
+        pipeline.outputNode = showing ? cellsOutput : lit;
+        pipeline.outputColorTransform = !showing; // the cells view is display colour already
+        pipeline.needsUpdate = true;
+    };
+    applyShowCells();
 
     const probes = technique instanceof DDGITechnique ? (technique.field?.volumes ?? []).map((volume) => `${volume.grid.probeCount.toLocaleString('en')} at ${volume.grid.spacing[0]} m`) : [];
     return {
@@ -87,7 +108,10 @@ async function makeRig(): Promise<Rig> {
         technique,
         threeGI,
         pipeline,
+        cells,
+        applyShowCells,
         dispose() {
+            cells?.dispose();
             pipeline.dispose();
             screen?.dispose();
             scenePass.dispose();
@@ -120,8 +144,11 @@ volumesFolder.add(settings, 'near', [1, 1.5, 2, 3]).name('near spacing (m)').onC
 volumesFolder.add(settings, 'far', [4, 8, 12]).name('town spacing (m)').onChange(rebuildDDGI);
 volumesFolder.add(settings, 'showVolumes').name('show volumes');
 const cellsFolder = gui.addFolder('Radiance cache');
-const showCells = cellsFolder.add({ showCells: false }, 'showCells').name('show cells: not in the library yet').disable();
-showCells.domElement.title = 'The cache has no view of its cells in world space yet, so their size by distance cannot be shown (a TASKS row).';
+const showCells = cellsFolder
+    .add(settings, 'showCells')
+    .name('show cells')
+    .onChange(() => rig?.applyShowCells());
+showCells.domElement.title = "SHaRC's cells where they sit, coloured by their samples (blue few, red full), with their edges: see them grow with distance.";
 cellsFolder.hide();
 gui.add(settings, 'tour')
     .name('tour the streets')
@@ -151,4 +178,5 @@ renderer.setAnimationLoop(() => {
     outlines.update(rig.technique instanceof DDGITechnique ? rig.technique : null, settings.showVolumes);
     rig.threeGI.update(camera); // the frame's GI work; the cache's screen stage runs inside the pipeline
     rig.pipeline.render();
+    rig.cells?.draw(); // the cells of this frame, shown next frame
 });
