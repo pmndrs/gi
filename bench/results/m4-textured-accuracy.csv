@@ -260,3 +260,9 @@ date,commit,device,browser,adapter,scene,camera,setting,metric,value,unit
 2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,issue #11: probes 0.125 m apart instead of 0.5 (--probe-spacing 0.125; 57800 probes),mean_error,17.00,percent
 2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,issue #11: share of the mean error from the four grid cells (of 6 x 4) holding the checker wall,mean_error_share,15.23,points
 2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,issue #11: share of the mean error from the rest of the view,mean_error_share,-4.26,points
+2026-12-06,bdfd65d,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,bisect: the merge before #127 (multi-scatter specular from GI),mean_error,10.31,percent
+2026-12-06,bdfd65d,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,bisect: the merge before #127 (multi-scatter specular from GI),mean_error,4.43,percent
+2026-12-06,649fcb4,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,bisect: #127's merge (multi-scatter specular from GI),mean_error,12.06,percent
+2026-12-06,649fcb4,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,bisect: #127's merge (multi-scatter specular from GI),mean_error,6.62,percent
+2026-12-06,718275a,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,main with #127's two multi-scatter additions switched off locally (not shipped),mean_error,10.31,percent
+2026-12-06,718275a,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,main with #127's two multi-scatter additions switched off locally (not shipped),mean_error,4.43,percent

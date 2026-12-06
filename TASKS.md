@@ -780,7 +780,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 
 **Bugs**
 - [#6](https://github.com/pmndrs/gi/issues/6) sponza-full's blended cypress foliage draws nearly black (TU.4's verdict).
-- [#7](https://github.com/pmndrs/gi/issues/7) Intel UHD: `DXGI_ERROR_DEVICE_HUNG` in multi-page GPU batches (T3.19).
+- [#7](https://github.com/pmndrs/gi/issues/7) Intel UHD: `DXGI_ERROR_DEVICE_HUNG` in multi-page GPU batches (T3.19). Cause found, review (2026-12-07): Dawn's blob cache carried DDGI's compiled kernels from one page to the next, and the next page's first DDGI frame hung; Intel runs now start Chrome with the cache off (`docs/notes/2026-12-07-webgpu-intel-hang-blob-cache.md`). Still open: where the fault is (Intel driver or Dawn), and whether users' Chrome on such an Intel hits it.
 
 **Accuracy and tuning**
 - [#10](https://github.com/pmndrs/gi/issues/10) Sponza is 22–25% brighter than Cycles (the curtains; nested finer volumes; DV-01 ruled out).
@@ -789,26 +789,26 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 - [#15](https://github.com/pmndrs/gi/issues/15) Timing on the target GPUs, the re-timing of M2's clock-sensitive checks, the `04-moving-objects` spike, and the saved bake's start-up win.
 - [#21](https://github.com/pmndrs/gi/issues/21) Trim DDGI buffers grown by doubling (T3.13). Vertex and node buffers trimmed once the scene settles: review (2026-12-06). The tracer's triangle buffer: `SceneTrees.trimTriangles` in pmndrs/bvh#23, called next to the node trim on a draft branch that waits for the bvh release (2026-12-07).
 - [#22](https://github.com/pmndrs/gi/issues/22) Budget v2 calibration on Bistro, and the change cost model (T3.14, T3.15). The budget page's own check (frames before the frame rate is known): review (`ddgi-batch-cost`, 2026-12-06). Still open: Bistro's calibration and the change cost model (quiet machine).
-- [#23](https://github.com/pmndrs/gi/issues/23) Scene-copy follow-ups (T3.16). GPU tests of the packing fallbacks: review (page `scene-gpu-packing-fallbacks`, 2026-12-05). Still open: H-PLOC reading the staging buffers (step E, #99) and the main-thread bar.
+- [#23](https://github.com/pmndrs/gi/issues/23) Scene-copy follow-ups (T3.16). GPU tests of the packing fallbacks: review (page `scene-gpu-packing-fallbacks`, 2026-12-05). H-PLOC reading the staging buffers: review (`trace/staged-tree-geometry.ts`, 2026-12-07). Still open: the main-thread bar.
 - [#24](https://github.com/pmndrs/gi/issues/24) Native RTXGI parity on Sponza (T3.17): review (2026-12-06): the 8× was the harness reading base colour textures as linear (GI 9.12× → 1.19× Cycles with the fork's `shaders.srgbBaseColor`, now on in our scripts); factors in `progress/2026-12-06-issue-24-native-base-colour.md`. Still open: the native timing sweep on our grid, and the 1.19-1.37× left (shared with #10).
 - [#26](https://github.com/pmndrs/gi/issues/26) Whether the tinybvh swap is still needed: decided 2026-11-28, swap removed on branch `gpu-trees-only` (DECISIONS 2026-11-28); trace bench before/after measured (H-PLOC 0.86-1.01× tinybvh's, PROGRESS 2026-11-28); DDGI's VALID before/after and `ddgi-batch-cost` wait for the VALID-timing slot.
 
 **RTXGI divergence experiments** ([docs/divergence.md](docs/divergence.md))
 - [#16](https://github.com/pmndrs/gi/issues/16) DV-02: stop updating settled probes.
 - [#17](https://github.com/pmndrs/gi/issues/17) DV-04 and DV-05: gamma-5 blending, then 10-bit irradiance. DV-04 tried and not shipped: review (2026-12-06; the gamma-5 blend reads low on noisy probes, code on branch `exp/issue-17-dv04-gamma5`). DV-05: review (2026-12-06; opt-in `irradianceStorage: 'rgb10a2unorm'`, off by default, viewer `irradiance=10bit`).
-- [#18](https://github.com/pmndrs/gi/issues/18) DV-09: rotated volumes.
+- [#18](https://github.com/pmndrs/gi/issues/18) DV-09: rotated volumes. Review (2026-12-06; `DDGIVolumeSettings.rotation`, fixed volumes only, saved-bake format 3, GPU page `ddgi-rotated-volume`).
 - [#19](https://github.com/pmndrs/gi/issues/19) DV-10 and DV-11: normal maps at hits, and blending in place.
 - [#20](https://github.com/pmndrs/gi/issues/20) The XS items: DV-06, DV-07, DV-08, DV-12, and the §6 doc errors.
 
 **Features after v1**
-- [#25](https://github.com/pmndrs/gi/issues/25) `userData.giRange` in the three adapter (T3.18). Fixed on branch `fix/issue-25` (2026-12-06), in review: GI's range per light, `Infinity` for none, `distance` when unset.
+- [#25](https://github.com/pmndrs/gi/issues/25) `userData.giRange` in the three adapter (T3.18). Fixed on branch `fix/issue-25` (2026-12-06), in review: GI's range per light, `Infinity` for none, `distance` when unset. Slow recovery beyond a changed light's range: cause found (2026-12-07, review; `ddgi/mark` doesn't reach probes beyond a light's range, for any change), documented; the fix is a design call, [#218](https://github.com/pmndrs/gi/issues/218).
 - [#29](https://github.com/pmndrs/gi/issues/29) Area lights on the platform.
 - [#30](https://github.com/pmndrs/gi/issues/30) A public "acceleration structures built" signal.
 - [#31](https://github.com/pmndrs/gi/issues/31) `giRadiance`, the rough-only reflection fallback.
 
 **Housekeeping and release**
 - [#28](https://github.com/pmndrs/gi/issues/28) The hello example draws cutouts solid and glass opaque. Fixed on branch `hello-alpha-28` (2026-11-29), in review: cutouts alpha-tested, glass blended.
-- [#121](https://github.com/pmndrs/gi/issues/121) A pmndrs-style pass over the docs: the README as the public home, API and guides, docs-site readiness, internal docs kept apart. Parts 1 and 4 on branch `fix/issue-121` (2026-12-06), in review: the README rewritten in `@pmndrs/upscaler`'s shape, and the maintainers' documents moved to `docs/internal/`. Parts 2 and 3 (one structure and frontmatter for the API pages and guides) are not in that branch.
+- [#121](https://github.com/pmndrs/gi/issues/121) A pmndrs-style pass over the docs: the README as the public home, API and guides, docs-site readiness, internal docs kept apart. Parts 1 and 4 on branch `fix/issue-121` (2026-12-06), in review: the README rewritten in `@pmndrs/upscaler`'s shape, and the maintainers' documents moved to `docs/internal/`. Parts 2 and 3 (one structure and frontmatter for the API pages and guides) are not in that branch. One shape and frontmatter for every page, checked by `pnpm test`, on branch `fix/issue-121-docs-shape` (2026-12-06), in review; still to do: the plain-language pass over the API pages' build-log wording.
 - [#32](https://github.com/pmndrs/gi/issues/32) Rename the workspace from `ddgi` to `gi`, after the radiance-cache branch merges.
 - [#33](https://github.com/pmndrs/gi/issues/33) Release 0.1.0.
 - [#63](https://github.com/pmndrs/gi/issues/63) gi on the published `@pmndrs/bvh`: steps A (the scan into `platform/compute`) and B (pinned 0.1.1, `packages/bvh` and the alias gone, bvh's workers) done on branch `bvh-published`, 2026-11-28; step C (bvh's walk) done on branch `sibling-c-ray-walk`, 2026-11-29 ([#97](https://github.com/pmndrs/gi/issues/97)); step D (`SceneTrees`, `refine: false`, the scene copy as the instance source, [#98](https://github.com/pmndrs/gi/issues/98)) review, on branch `sibling-d-scene-trees`, 2026-11-30 (builds against bvh `main` until 0.1.2 is on npm); step E (measured levers, [#99](https://github.com/pmndrs/gi/issues/99)) review, on branch `sibling-e-levers`, 2026-12-01 (quantized nodes and ray masks wired, off; merged statics and `hitNormal` blocked on the package; RTX numbers in DECISIONS 2026-12-01, M5 owed) ([docs/internal/plans/sibling-migration.md](docs/internal/plans/sibling-migration.md)). The Mac's BVH and DDGI pages for A and B are owed.

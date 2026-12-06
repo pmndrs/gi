@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import { IRRADIANCE_10BIT_RANGE, irradianceRangeOf } from './layout.ts';
-import { withDefaults } from './settings.ts';
+import { probeGrid, withDefaults } from './settings.ts';
+import { IDENTITY_ROTATION, latticeToWorld } from './volume-frame.ts';
 import { DEFAULT_MAX_PASSES_PER_FRAME } from '@pmndrs/gi-core/platform/timing/gpu-timer';
 import { MAX_VOLUMES, planVolumes, TIMED_PASSES_PER_VOLUME, UnitSharer, VOLUME_TABLE_ROW_FLOATS, VOLUME_TABLE_TEXEL, volumeEdgeCoverage, volumeFloorUnits, volumeSettingsList, writeVolumeParameters, writeVolumeWindow } from './volumes.ts';
 
@@ -66,15 +67,36 @@ describe('several DDGI volumes (m3-moving.md §4.1)', () => {
     it('writes the window with the irradiance range (DV-05) in its w, the fade with the weight-floors flag (DV-06) in its w, and the valid extent', () => {
         const row = new Float32Array(VOLUME_TABLE_ROW_FLOATS);
         const extent = { min: [0, 1, 2], max: [16, 6, 8] } as const;
-        writeVolumeWindow(row, 0, [3, 0, -2], [0.5, 0.5, 0.5], extent, true, 0);
+        writeVolumeWindow(row, 0, [3, 0, -2], [0.5, 0.5, 0.5], extent, true, 0, IDENTITY_ROTATION);
         const texel = (index: number): number[] => [...row.subarray(index * 4, index * 4 + 4)];
         expect(texel(VOLUME_TABLE_TEXEL.window)).toEqual([3, 0, -2, 0]);
         expect(texel(VOLUME_TABLE_TEXEL.fade)).toEqual([0.5, 0.5, 0.5, 1]);
+        expect(texel(VOLUME_TABLE_TEXEL.rotation)).toEqual([0, 0, 0, 1]);
         expect(texel(VOLUME_TABLE_TEXEL.validMin)).toEqual([0, 1, 2, 0]);
         expect(texel(VOLUME_TABLE_TEXEL.validMax)).toEqual([16, 6, 8, 0]);
-        writeVolumeWindow(row, 0, [3, 0, -2], [0.5, 0.5, 0.5], extent, false, irradianceRangeOf('rgb10a2unorm'));
+        writeVolumeWindow(row, 0, [3, 0, -2], [0.5, 0.5, 0.5], extent, false, irradianceRangeOf('rgb10a2unorm'), [0, Math.SQRT1_2, 0, Math.SQRT1_2]);
         expect(texel(VOLUME_TABLE_TEXEL.fade)).toEqual([0.5, 0.5, 0.5, 0]);
         expect(texel(VOLUME_TABLE_TEXEL.window)).toEqual([3, 0, -2, IRRADIANCE_10BIT_RANGE]);
+        expect(texel(VOLUME_TABLE_TEXEL.rotation)).toEqual([0, Math.SQRT1_2, 0, Math.SQRT1_2].map(Math.fround));
+        // The rotation is a CPU texel; only the valid extent after it is the GPU's (ddgi/scroll writes it).
+        expect(VOLUME_TABLE_TEXEL.rotation).toBeLessThan(VOLUME_TABLE_TEXEL.validMin);
+    });
+
+    it('fades a turned volume along its own axes (DV-09)', () => {
+        const turn = 30 * (Math.PI / 180);
+        const rotation = [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] as const;
+        const turned = probeGrid({ ...DENSE, rotation });
+        const straight = probeGrid(DENSE);
+        // The same point of each box, in its own lattice units, has the same coverage: inside, at the fade's middle, and past it.
+        for (const lattice of [
+            [6, 5, 6],
+            [12 + 0.75, 5, 6],
+            [6, 5, -1.5],
+            [13.5, 5, 6],
+        ] as const) {
+            expect(volumeEdgeCoverage(turned, latticeToWorld(turned, lattice))).toBeCloseTo(volumeEdgeCoverage(straight, latticeToWorld(straight, lattice)), 6);
+        }
+        expect(volumeEdgeCoverage(turned, latticeToWorld(turned, [12 + 0.75, 5, 6]))).toBeCloseTo(0.5, 5);
     });
 
     it('shares a frame’s probe updates in proportion to the volumes’ probes, each frame adding up to the hand-out', () => {

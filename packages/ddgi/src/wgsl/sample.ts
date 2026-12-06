@@ -36,7 +36,12 @@
  *   `ddgiAccumulateField`) describe a fixed volume; read a camera-following
  *   one through the table. They also have no live `samplingWeightFloors`
  *   (DV-06) or `irradianceStorage` (DV-05): they use their defaults, where
- *   the table has the settings. A 10-bit atlas is read through the table.
+ *   the table has the settings. A 10-bit atlas is read through the table;
+ * - a turned volume (DV-09, volume-frame.ts) is read in its own frame: the
+ *   surface point and its directions are turned into it first
+ *   (`ddgiSurfaceInVolume`), and from there sampling is as for an
+ *   axis-aligned volume. The four-`vec4f` entry points describe an
+ *   axis-aligned volume; read a turned one through the table.
  *
  * ```wgsl
  * fn ddgiSampleIrradiance(
@@ -56,6 +61,21 @@
 import { IRRADIANCE_ENCODING_GAMMA, PROBE_STATE, TILE_BORDER } from '../layout.ts';
 import { BLEND_COMPLETE_WEIGHT, COVERAGE_FADE_SPACINGS, COVERAGE_FULL_MARGIN_SPACINGS, COVERAGE_FULL_WEIGHT, MAX_BLENDED_VOLUMES, VOLUME_TABLE_TEXEL } from '../volumes.ts';
 import { DEFAULT_DDGI_SETTINGS } from '../settings.ts';
+
+/**
+ * `ddgiRotate`, a vector turned by a unit quaternion (volume-frame.ts,
+ * `rotateVector`): on its own so kernels that don't sample the field
+ * (`ddgi/reset-probes`) place turned probes with the same code.
+ */
+export const DDGI_ROTATE_WGSL = /* wgsl */ `
+// 'vector' turned by the unit quaternion 'rotation' (x, y, z, w):
+// v + w t + q x t, with t = 2 q x v. With no turn both cross products are 0,
+// so the vector comes back exactly.
+fn ddgiRotate(rotation: vec4f, vector: vec3f) -> vec3f {
+    let t = 2.0 * cross(rotation.xyz, vector);
+    return vector + rotation.w * t + cross(rotation.xyz, t);
+}
+`;
 
 export const DDGI_SAMPLE_WGSL = /* wgsl */ `
 // ---- DDGI field sampling (techniques/ddgi) ---------------------------------------------
@@ -195,6 +215,10 @@ fn ddgiOctDecode(coordinates: vec2f) -> vec3f {
 // units, and fade how wide its fade band is on each axis, in spacings. A
 // fixed volume has window 0, slotShift 0, the valid extent of all its probes
 // and a fade of half a spacing.
+//
+// A fixed volume may be turned (DV-09): rotation turns its own frame, in
+// which the grid is axis-aligned, into world space about origin (the frame
+// section below).
 struct DdgiVolume {
     origin: vec3f,           // world position of window probe (0, 0, 0)
     normalBias: f32,         // metres along the surface normal
@@ -212,6 +236,7 @@ struct DdgiVolume {
     fade: vec3f,             // the fade band's width per axis, spacings
     weightFloors: bool,      // RTXGI's floors on the sampling weights (DDGI_TRILINEAR_AXIS_FLOOR, DDGI_WEIGHT_FLOOR)
     irradianceRange: f32,    // 0: the irradiance atlas holds E; else its 10-bit encoding's range (ddgiDecodeIrradiance)
+    rotation: vec4f,         // unit quaternion (x, y, z, w): the volume's frame into world space, about origin; (0, 0, 0, 1) axis-aligned
 }
 
 // value mod divisor in 0..divisor - 1, also for negative values (WGSL's % keeps the dividend's sign).
@@ -220,8 +245,9 @@ fn ddgiPositiveModulo(value: vec3i, divisor: vec3i) -> vec3i {
 }
 
 // A fixed volume from its four vec4f parameters: window 0, every probe valid,
-// the usual fade, and the sampling weights as the settings' default
-// (samplingWeightFloors); the volume table carries the live setting.
+// the usual fade, axis-aligned, and the sampling weights as the settings'
+// default (samplingWeightFloors); the volume table carries the live setting
+// and the rotation.
 fn ddgiVolume(volumeOrigin: vec4f, volumeSpacing: vec4f, volumeCounts: vec4f, volumeTexels: vec4f) -> DdgiVolume {
     let counts = vec3i(volumeCounts.xyz);
     return DdgiVolume(
@@ -232,7 +258,77 @@ fn ddgiVolume(volumeOrigin: vec4f, volumeSpacing: vec4f, volumeCounts: vec4f, vo
         vec3i(0), vec3i(0), vec3f(0.0), vec3f(counts - 1), vec3f(DDGI_COVERAGE_FADE),
         DDGI_DEFAULT_WEIGHT_FLOORS,
         DDGI_DEFAULT_IRRADIANCE_RANGE,
+        DDGI_NO_ROTATION,
     );
+}
+
+// ---- A volume's own frame (DV-09, volume-frame.ts) ----
+// A turned volume's probes sit on an axis-aligned grid in its own frame, and
+// everything a probe stores is in that frame: its relocation offset and its
+// octahedral tiles. The frame is world space turned back about the volume's
+// first probe (origin), so in it the volume is an axis-aligned volume with
+// the same origin, and every function below that takes a frame point works
+// as it always did. Readers turn the surface into the frame first
+// (ddgiSurfaceInVolume); the update turns its rays out of it to trace them
+// (wgsl/common.ts, ddgiRayWorldDirection).
+
+// No turn: an axis-aligned volume.
+const DDGI_NO_ROTATION: vec4f = vec4f(0.0, 0.0, 0.0, 1.0);
+
+${DDGI_ROTATE_WGSL}
+fn ddgiIsRotated(volume: DdgiVolume) -> bool {
+    return any(volume.rotation.xyz != vec3f(0.0));
+}
+
+// A world direction in the volume's frame (turned by the conjugate).
+fn ddgiDirectionToVolume(volume: DdgiVolume, direction: vec3f) -> vec3f {
+    return ddgiRotate(vec4f(-volume.rotation.xyz, volume.rotation.w), direction);
+}
+
+// A direction in the volume's frame, in world space.
+fn ddgiDirectionToWorld(volume: DdgiVolume, direction: vec3f) -> vec3f {
+    return ddgiRotate(volume.rotation, direction);
+}
+
+// A world point in the volume's frame. An axis-aligned volume's frame is
+// world space, and its points come back as they are, not as
+// origin + (point - origin), which rounds: so an axis-aligned volume reads
+// bit for bit as it did before volumes could turn.
+fn ddgiPointToVolume(volume: DdgiVolume, point: vec3f) -> vec3f {
+    if (!ddgiIsRotated(volume)) {
+        return point;
+    }
+    return volume.origin + ddgiDirectionToVolume(volume, point - volume.origin);
+}
+
+// The world position of a point given in metres from origin along the
+// volume's own axes: a probe's grid point plus its offset, times spacing.
+fn ddgiVolumeOffsetToWorld(volume: DdgiVolume, offset: vec3f) -> vec3f {
+    return volume.origin + ddgiDirectionToWorld(volume, offset);
+}
+
+// How far one cell reaches along each world axis: the world box of a cell
+// turned with the volume (|R| x spacing). The spacing itself for an
+// axis-aligned volume. For margins kept in spacings around world boxes.
+fn ddgiWorldCellExtent(volume: DdgiVolume) -> vec3f {
+    return abs(ddgiDirectionToWorld(volume, vec3f(volume.spacing.x, 0.0, 0.0)))
+        + abs(ddgiDirectionToWorld(volume, vec3f(0.0, volume.spacing.y, 0.0)))
+        + abs(ddgiDirectionToWorld(volume, vec3f(0.0, 0.0, volume.spacing.z)));
+}
+
+// A surface point as the volume's field is read at it: position, normal and
+// view direction, in the volume's frame.
+struct DdgiVolumeSurface {
+    position: vec3f,
+    normal: vec3f,
+    viewDirection: vec3f,
+}
+
+fn ddgiSurfaceInVolume(volume: DdgiVolume, position: vec3f, normal: vec3f, viewDirection: vec3f) -> DdgiVolumeSurface {
+    if (!ddgiIsRotated(volume)) {
+        return DdgiVolumeSurface(position, normal, viewDirection);
+    }
+    return DdgiVolumeSurface(ddgiPointToVolume(volume, position), ddgiDirectionToVolume(volume, normal), ddgiDirectionToVolume(volume, viewDirection));
 }
 
 // The same volume with its window at lattice 'window', the given valid extent and fade.
@@ -433,7 +529,8 @@ fn ddgiCornerWeight(
 }
 
 // The 8 probes of one volume around the point, each weighted by
-// ddgiCornerWeight. Only active probes count.
+// ddgiCornerWeight. Only active probes count. Position, normal and view
+// direction are in world space; the volume is read in its own frame.
 fn ddgiAccumulateVolume(
     volume: DdgiVolume,
     position: vec3f,
@@ -445,7 +542,8 @@ fn ddgiAccumulateVolume(
     distanceSampler: sampler,
     probeData: texture_2d_array<f32>,
 ) -> DdgiFieldSum {
-    let samplePoint = ddgiBiasedPoint(volume, position, normal, viewDirection);
+    let surface = ddgiSurfaceInVolume(volume, position, normal, viewDirection);
+    let samplePoint = ddgiBiasedPoint(volume, surface.position, surface.normal, surface.viewDirection);
     let cage = ddgiCage(volume, samplePoint);
 
     // Worked out once, not per probe. Why this matters: sampling is
@@ -456,12 +554,12 @@ fn ddgiAccumulateVolume(
     let distanceScale = ddgiAtlasScale(volume, volume.distanceTexels);
     // Irradiance is read in the normal's direction from every probe, so its
     // place inside a tile is the same for all 8.
-    let normalInTile = ddgiTileTexel(normal, volume.irradianceTexels);
+    let normalInTile = ddgiTileTexel(surface.normal, volume.irradianceTexels);
 
     var irradianceSum = vec3f(0.0);
     var weightSum = 0.0;
     for (var corner = 0u; corner < 8u; corner++) {
-        let weighted = ddgiCornerWeight(corner, volume, cage, samplePoint, position, normal, distanceAtlas, distanceSampler, probeData, distanceScale);
+        let weighted = ddgiCornerWeight(corner, volume, cage, samplePoint, surface.position, surface.normal, distanceAtlas, distanceSampler, probeData, distanceScale);
         if (!weighted.counts) {
             continue;
         }
@@ -555,10 +653,11 @@ const DDGI_BLEND_COMPLETE: f32 = ${BLEND_COMPLETE_WEIGHT};
 // ...or once this many volumes have added weight: in a fade band two volumes' sampling, not more.
 const DDGI_MAX_BLENDED_VOLUMES: u32 = ${MAX_BLENDED_VOLUMES}u;
 
-// How far a point lies outside a volume's valid extent on each axis, in
-// metres (0 inside). The extent is in lattice units, and the window's first
-// probe (lattice 'window') sits at origin.
-fn ddgiVolumeOutside(volume: DdgiVolume, position: vec3f) -> vec3f {
+// How far a world point lies outside a volume's valid extent on each of the
+// volume's axes, in metres (0 inside). The extent is in lattice units, and
+// the window's first probe (lattice 'window') sits at origin.
+fn ddgiVolumeOutside(volume: DdgiVolume, worldPosition: vec3f) -> vec3f {
+    let position = ddgiPointToVolume(volume, worldPosition);
     let firstProbe = volume.origin + (volume.validMin - vec3f(volume.window)) * volume.spacing;
     let lastProbe = volume.origin + (volume.validMax - vec3f(volume.window)) * volume.spacing;
     return max(max(firstProbe - position, position - lastProbe), vec3f(0.0));
@@ -589,11 +688,12 @@ fn ddgiVolumeCount(volumeTable: texture_2d<f32>) -> u32 {
 // The texels of a table row (VOLUME_TABLE_TEXEL in volumes.ts).
 const DDGI_TABLE_WINDOW_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.window};
 const DDGI_TABLE_FADE_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.fade};
+const DDGI_TABLE_ROTATION_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.rotation};
 const DDGI_TABLE_VALID_MIN_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.validMin};
 const DDGI_TABLE_VALID_MAX_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.validMax};
 
 // Volume 'index' of the table: its row holds the four vec4f parameters, then
-// its window and its valid extent.
+// its window, fade, rotation and valid extent.
 fn ddgiTableVolume(volumeTable: texture_2d<f32>, index: u32) -> DdgiVolume {
     let row = i32(index);
     let volume = ddgiVolume(
@@ -611,6 +711,7 @@ fn ddgiTableVolume(volumeTable: texture_2d<f32>, index: u32) -> DdgiVolume {
     var placed = ddgiVolumeInWindow(volume, window, validMin, validMax, fadeAndFloors.xyz);
     placed.weightFloors = fadeAndFloors.w > 0.5;
     placed.irradianceRange = windowAndRange.w;
+    placed.rotation = textureLoad(volumeTable, vec2i(DDGI_TABLE_ROTATION_TEXEL, row), 0);
     return placed;
 }
 

@@ -39,6 +39,7 @@
 
 import { PROBE_STATE } from './layout.ts';
 import type { DDGITechnique } from './ddgi-technique.ts';
+import type { Quaternion } from './volume-frame.ts';
 import {
     EXPORT_JOB_BYTES,
     EXPORT_RESULT_FLOATS,
@@ -71,6 +72,13 @@ export interface IrradianceSHGrid {
     readonly origin: readonly [number, number, number];
     /** Metres between probes, per axis. */
     readonly spacing: readonly [number, number, number];
+    /**
+     * The volume's turn into world space about `origin` (DV-09,
+     * volume-frame.ts): probe (x, y, z) is at `origin + R((x, y, z) *
+     * spacing)`. Absent or the identity for an axis-aligned volume. The
+     * coefficients are in world space either way.
+     */
+    readonly rotation?: Quaternion;
     /**
      * {@link L2_SH_FLOATS_PER_PROBE} floats per probe, probe index
      * x + y·nx + z·nx·ny, then coefficient, then r, g, b: radiance SH in
@@ -329,7 +337,7 @@ export async function exportIrradianceSH(technique: DDGITechnique, options: Expo
         }
         readback.unmap();
         const filledProbes = (options.fillInactiveProbes ?? true) ? fillInactiveProbes(coefficients, probeStates, counts) : 0;
-        return { counts, origin, spacing, coefficients, probeStates, filledProbes, composedLayers: field.layers.layers.length };
+        return { counts, origin, spacing, rotation: volume.grid.rotation, coefficients, probeStates, filledProbes, composedLayers: field.layers.layers.length };
     } finally {
         job.destroy();
         results.destroy();

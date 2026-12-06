@@ -1,4 +1,11 @@
-# The three.js adapter (`@pmndrs/gi/three`)
+---
+title: The three.js adapter
+description: "Global illumination for a three.js r187 `WebGPURenderer` scene, from `@pmndrs/gi/three`: `DDGIVolume`, the composite, `ThreeGI` and what is mirrored."
+nav: 1
+sourcecode: packages/three/src
+---
+
+# The three.js adapter
 
 The adapter puts the GI platform's global illumination into a three.js r187 `WebGPURenderer` scene. It does three jobs:
 
@@ -83,8 +90,9 @@ renderer.setAnimationLoop(() => pipeline.render());
 `DDGIVolume` has the same shape as three's `LightProbeGrid`, so moving a scene from one to the other is a small change:
 
 - `new DDGIVolume(width, height, depth, nx, ny, nz)`;
-- the box is centred on the object's position and aligned with the world axes;
+- the box is centred on the object's position;
 - there is one probe at the centre of each cell;
+- unlike `LightProbeGrid`, the box turns with the object's world rotation, so its probes can line up with a building that isn't aligned with the world axes (`volume.rotation.y = Math.PI / 6`). Scale is not used. A camera-following volume (`ddgi.volumes` with `follow: 'camera'`) can't be turned;
 - `boundingBox`, `priority` and `intensity` work as they do on `LightProbeGrid`. `intensity = 0` turns GI off.
 
 **`await volume.start(renderer, scene, options?)`** does the set-up:
@@ -158,9 +166,10 @@ const loaded = volume.loadBake(bytes);          // { stale, changedParts, savedA
 `volume.ddgiVolume()` gives the matching DDGI settings, for building a platform by hand:
 
 - the spacing is `width / nx` (and the same on the other axes);
-- the box is one cell smaller than the volume, so the outermost probes sit half a cell inside it.
+- the box is one cell smaller than the volume, so the outermost probes sit half a cell inside it;
+- `rotation` is the object's world rotation as a quaternion, left out when the object isn't turned. `toDDGIRotation(euler or quaternion)` turns any three rotation into the `[x, y, z, w]` DDGI's settings take (platform.md, "A turned volume").
 
-Moving or resizing the volume later needs new settings: `dispose()` and `start` again.
+Moving, turning or resizing the volume later needs new settings: `dispose()` and `start` again.
 
 ### The render-time update
 
@@ -416,6 +425,7 @@ scene.add(probes);
 ```
 
 - The probes sit exactly where ours do. `LightProbeGrid` puts its probes at cell centres, so the grid is `counts × spacing` wide and centred on our grid's centre.
+- `LightProbeGrid` is aligned with the world axes, so a turned volume can't be exported: the export throws, saying so.
 - Each probe holds 9 L2 spherical-harmonic coefficients per colour in three's own convention (the radiance SH `LightProbe` stores), so three's `getShIrradianceAt` gives back our irradiance. The core does the projection: `exportIrradianceSH(technique, { volume })` in `@pmndrs/gi/ddgi` returns engine-free data (counts, origin, spacing, coefficients, probe states), and `toLightProbeGrid(data, { intensity, priority })` builds the grid from it. `volume.exportLightProbeGrid()` does both.
 - **Light groups:** the export is the field you see, so with light groups or the sun layer on it is every layer times its weight as of the last rendered frame. A weight set since then shows after the next frame.
 - Probes that live GI doesn't read (inside walls, in empty air, not updated yet) get the mean of their nearest active neighbours, because a grid with no visibility blends every probe. `exportIrradianceSH(..., { fillInactiveProbes: false })` keeps their raw values.
@@ -504,6 +514,7 @@ This is the mirroring on its own, for hosts that call `gi.encode` themselves: `c
 - A spot light's `angle` and `penumbra` become the outer and inner cones.
 - `userData.giLightGroup` (0 to 3) sets the light group.
 - `userData.giRange` (metres, on a point or spot light) sets how far the light reaches in GI, in place of `distance`. `Infinity` means no limit. Only GI's range changes: three keeps `distance` for its own falloff and for culling the light. Use it when you shorten `distance` only so three's clustered lighting can cull many small lights (candles), but want their light to reach further in GI, where it is shadowed. When it's unset, GI uses `distance`. Other values (0, negatives, non-numbers) are ignored with a warning; 0 doesn't mean "no limit" here as it does for `distance`. A change is picked up like a change to `distance`, with no `markChanged`.
+  - **Beyond its range, a light's bounce follows changes slowly.** When a light with a range (`giRange` or `distance`) changes in any way (its range, intensity, colour or position), DDGI updates its probes within the range in a few frames, but the probes beyond it, which see the light only as bounce, take seconds: in a test corridor, the far wall still had 39% of the old bounce 200 frames (3.3 s at 60 Hz) after the range shrank, and 74% of the new one 200 frames after it came back. A light with no range doesn't have this: DDGI checks its changes at every probe ([#218](https://github.com/pmndrs/gi/issues/218)).
 - GI traces shadows for a light when three's `castShadow` is on, or when `userData.giCastsShadows` is `true`. Use the second for lights three draws without shadows only because there are too many for shadow maps (hundreds of candles under three's `ClusteredLighting`, which skips shadowed lights). Without GI shadows their light leaks through walls into GI. `false` turns GI's shadows off for a light three shadows.
 
 **The sky**, the first of these that applies:
@@ -605,6 +616,7 @@ Every name `@pmndrs/gi/three` exports, in one place. A unit test (`tools/docs/do
 | Name | What it is |
 | --- | --- |
 | `DDGIVolume` | GI shaped like `LightProbeGrid`: `new DDGIVolume(width, height, depth, nx, ny, nz)`, then `start` ("`DDGIVolume`" above). |
+| `toDDGIRotation(rotation)` | A three `Euler` or `Quaternion` as the `[x, y, z, w]` quaternion of `DDGIVolumeSettings.rotation` (a turned volume). |
 | `DDGIVolumeStartOptions` | `start`'s options: `preset`, `budget`, `ddgi`, `environment`, `sky`, `light`, `warmUp`, `camera`, `warn`, `label`, `onCreated`. |
 | `StartedGI` | What `start` made: the `platform`, the DDGI `technique` and the `threeGI` (also passed to `onCreated`). |
 | `WarmUpSettings`, `DEFAULT_WARM_UP` | The warm-up's settings (`passes`, `maxSeconds`, `minPasses`, `calibrate`) and their defaults (16, 8 s, 2, true). |

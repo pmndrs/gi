@@ -37,6 +37,12 @@
  *    and the sheet's rays must answer the same, bit for bit, before and after
  *    the trims, and still pass the oracle.
  *
+ * The scene's own meshes are created before `prepare`, so they are packed on
+ * the CPU and their GPU builds get the arrays; the page's meshes come later,
+ * staged for the GPU, and on GPU trees H-PLOC must read every one of them from
+ * the scene copy's staging buffers, with no geometry uploaded a second time
+ * (#23; `rays.treeBuildGeometryBytes`, reported per variant).
+ *
  * Recompiles must stay 0 throughout. Each check's rays are also compared with
  * the scene before the change, and must disagree on at least
  * MIN_CHANGED_SHARE of them, so a check can fail.
@@ -798,6 +804,8 @@ await runGpuTest(
                 const gated = variant !== 'tinybvh-only';
                 // Scene meshes the GPU refused (too deep, say) are on fallback trees from the start; the page's meshes must not be.
                 const fallbackAtStart = platform.rays.meshTreeCounts.onTinybvhTrees;
+                // The scene's meshes were created before prepare (arrays); the page's come staged (#23).
+                const geometryAtStart = platform.rays.treeBuildGeometryBytes;
 
                 const judgeSeen = (step: StepName, seen: SeenResult): void => {
                     const trees = seen.treesWhenSeen;
@@ -895,6 +903,17 @@ await runGpuTest(
                 variantReport.trim = trim.report;
                 log(`${label} trim: ${trim.summary}`);
                 failures.push(...trim.failures.map((failure) => `${label} trim: ${failure}`));
+
+                const geometry = platform.rays.treeBuildGeometryBytes;
+                const runtimeGeometry = { fromStaging: geometry.fromStaging - geometryAtStart.fromStaging, uploadedFromArrays: geometry.uploadedFromArrays - geometryAtStart.uploadedFromArrays };
+                variantReport.gpuBuildGeometryBytes = { atLoad: geometryAtStart, atRuntime: runtimeGeometry };
+                log(
+                    `${label} GPU build geometry (bytes): at load ${geometryAtStart.fromStaging} from staging, ${geometryAtStart.uploadedFromArrays} from arrays; ` +
+                        `at runtime ${runtimeGeometry.fromStaging} from staging, ${runtimeGeometry.uploadedFromArrays} from arrays`,
+                );
+                if (variant === 'gpu' && device.features.has('subgroups') && !(runtimeGeometry.uploadedFromArrays === 0 && runtimeGeometry.fromStaging > 0)) {
+                    failures.push(`${label}: the meshes added at runtime gave H-PLOC ${runtimeGeometry.uploadedFromArrays} bytes of arrays and ${runtimeGeometry.fromStaging} from staging (#23: all from staging)`);
+                }
 
                 const recompiles = platform.stats.recompiles - recompilesBefore;
                 variantReport.recompiles = recompiles;

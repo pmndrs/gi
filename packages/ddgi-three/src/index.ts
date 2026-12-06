@@ -3,7 +3,7 @@
 // (`volume.start`), its LightProbeGrid export, and the volume start. The
 // three.js layer every technique shares is packages/three. Published as part of
 // `@pmndrs/gi/three` (and `.`).
-export { DDGIVolume } from './ddgi-volume.ts';
+export { DDGIVolume, toDDGIRotation } from './ddgi-volume.ts';
 export {
     ExportedLightProbeGrid,
     LIGHT_PROBE_GRID_JSON_FORMAT_VERSION,

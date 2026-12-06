@@ -126,8 +126,9 @@ fn ${EXPORT_SH_ENTRY_POINT}(@builtin(global_invocation_id) invocation: vec3u) {
     var sums: array<vec3f, 9>;
     for (var sampleIndex = 0u; sampleIndex < job.directionCount; sampleIndex++) {
         let direction = directions[sampleIndex];
-        // The same lookup ddgiAccumulateVolume makes for a surface facing this direction (decoded as it decodes).
-        let uv = ddgiTileUv(ddgiTileTexel(direction.xyz, volume.irradianceTexels), slot, atlasScale);
+        // The same lookup ddgiAccumulateVolume makes for a surface facing this world direction (decoded as it
+        // decodes): a turned volume's tile is in its own frame (DV-09), so the SH come out in world space.
+        let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, direction.xyz), volume.irradianceTexels), slot, atlasScale);
         let irradiance = ddgiReadIrradiance(irradianceAtlas, irradianceSampler, uv, layer, volume.irradianceRange);
         var basis = exportShBasis(direction.xyz);
         for (var coefficient = 0u; coefficient < 9u; coefficient++) {
