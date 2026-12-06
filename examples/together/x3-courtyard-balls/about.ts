@@ -3,12 +3,12 @@
 import { API_PAGES, docsLink, showExplainer } from '../../shared/explainer.ts';
 
 const HOW_LATE = docsLink('api/three.md#how-changes-are-found-and-how-late', 'three.md, "How changes are found"');
-const DDGI_MOVES = docsLink('design/ddgi.md#moving-geometry-t2m1-m3-movingmd-1-and-5-rigid-objects-as-built', 'design/ddgi.md, "Moving geometry"');
+const DDGI_MOVES = docsLink('internal/design/ddgi.md#moving-geometry-t2m1-m3-movingmd-1-and-5-rigid-objects-as-built', 'design/ddgi.md, "Moving geometry"');
 const DEFAULTS = docsLink('api/radiance-cache.md#the-defaults-that-matter', 'radiance-cache.md, "The defaults that matter"');
 const LIMITS = docsLink('api/radiance-cache.md#known-limits', 'radiance-cache.md, "Known limits"');
-const SUMMARY = docsLink('design/radiance-cache-variants.md#summary', 'radiance-cache-variants.md, "Summary"');
-const TRADE_OFFS = docsLink('design/radiance-cache-variants.md#trade-offs', 'radiance-cache-variants.md, "Trade-offs"');
-const LAG = docsLink('design/radiance-cache-variants.md#where-the-lag-comes-from', 'radiance-cache-variants.md, "Where the lag comes from"');
+const SUMMARY = docsLink('internal/design/radiance-cache-variants.md#summary', 'radiance-cache-variants.md, "Summary"');
+const TRADE_OFFS = docsLink('internal/design/radiance-cache-variants.md#trade-offs', 'radiance-cache-variants.md, "Trade-offs"');
+const LAG = docsLink('internal/design/radiance-cache-variants.md#where-the-lag-comes-from', 'radiance-cache-variants.md, "Where the lag comes from"');
 /** Issue #10's measurements of the finer volume round the curtains (curtain-volume.ts). */
 const CURTAINS = { label: 'progress, issue #10', href: 'https://github.com/pmndrs/gi/blob/main/progress/2026-12-06-issue-10-x3-curtain-volume.md' };
 

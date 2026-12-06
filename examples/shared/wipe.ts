@@ -1,7 +1,7 @@
 /**
  * A split wipe between two pictures of one view: one technique left of a
  * line, the other right of it, and the line dragged by the mouse or a
- * finger (docs/plans/examples.md, C2). From the viewer's wipe
+ * finger (docs/internal/plans/examples.md, C2). From the viewer's wipe
  * (apps/viewer/src/core/viewer-core.ts and viewer-app.ts): the two pictures
  * are chosen per pixel by `screenUV.x` against a uniform, so moving the line
  * costs no shader work, and a press near the line is taken before the

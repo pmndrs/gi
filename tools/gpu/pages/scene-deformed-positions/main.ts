@@ -1,6 +1,6 @@
 /**
  * Deforming meshes reach rays through the GPU refit (T3.3 items 1, 2 and 4;
- * T3.1 item 2 before it). docs/design/m3-moving.md §3, "Draft done-whens".
+ * T3.1 item 2 before it). docs/internal/design/m3-moving.md §3, "Draft done-whens".
  *
  * The scene: a tessellated sheet created `deforming: true` with a
  * `deformBounds` that holds every pose, placed twice (once plainly, once

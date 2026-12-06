@@ -4,7 +4,7 @@
  * was when the techniques were last handed an environment change. A
  * technique compares the two in a kernel to size a sky change without
  * reading anything back to the CPU: DDGI's change estimate (`ddgi/mark`,
- * docs/design/m2-lights.md §4.2) does, and the instant sky's nudge (T2.6b,
+ * docs/internal/design/m2-lights.md §4.2) does, and the instant sky's nudge (T2.6b,
  * §6.3) will.
  *
  * ```wgsl

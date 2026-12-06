@@ -1,4 +1,4 @@
-// DDGI, the first GI technique built on the platform (docs/design/ddgi.md).
+// DDGI, the first GI technique built on the platform (docs/internal/design/ddgi.md).
 // Published as `@pmndrs/gi/ddgi`.
 export { DDGITechnique, type DDGIField, type LoadedField, type LoadFieldOptions } from './ddgi-technique.ts';
 // What DDGITechnique.resetProbes takes (DV-12): offsets, states, or both.
@@ -23,7 +23,7 @@ export {
     type DDGIVolumeSettings,
     type ProbeGrid,
 } from './settings.ts';
-// Quality presets (docs/design/m5-coverage.md §1): one word instead of thirty settings.
+// Quality presets (docs/internal/design/m5-coverage.md §1): one word instead of thirty settings.
 export {
     DDGI_PRESET_NAMES,
     ddgiPreset,

@@ -3,7 +3,7 @@
 import { API_PAGES, DOCS_ROOT, docsLink, showExplainer } from '../../shared/explainer.ts';
 
 const API = `${DOCS_ROOT}api/radiance-cache.md`;
-const VARIANTS = `${DOCS_ROOT}design/radiance-cache-variants.md`;
+const VARIANTS = `${DOCS_ROOT}internal/design/radiance-cache-variants.md`;
 
 const DIAGRAM = `<svg viewBox="0 0 320 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Screen probes send rays; the world cache answers each ray with the light at its hit; the variants differ in where a cell's later bounces come from.">
   <g fill="none" stroke="currentColor" stroke-opacity="0.6">
@@ -63,15 +63,15 @@ showExplainer({
     ],
     tradeOffs: {
         pros: [
-            { text: 'With DDGI under it, the GI-1.2 grid has the smallest bias on all ten views: 3.1% on average.', source: docsLink('design/radiance-cache-variants.md#recommendation', 'radiance-cache-variants.md, "Recommendation"') },
-            { text: 'SHaRC needs no volume, stays within 2-5 points of that, and uses under a third of the memory.', source: docsLink('design/radiance-cache-variants.md#trade-offs', 'radiance-cache-variants.md, "Trade-offs"') },
+            { text: 'With DDGI under it, the GI-1.2 grid has the smallest bias on all ten views: 3.1% on average.', source: docsLink('internal/design/radiance-cache-variants.md#recommendation', 'radiance-cache-variants.md, "Recommendation"') },
+            { text: 'SHaRC needs no volume, stays within 2-5 points of that, and uses under a third of the memory.', source: docsLink('internal/design/radiance-cache-variants.md#trade-offs', 'radiance-cache-variants.md, "Trade-offs"') },
         ],
         cons: [
-            { text: "The GI-1.2 grid's world cache is about 1 GiB, Capsaicin's default capacity, whatever the scene; most of it sits unused on the test scenes.", source: docsLink('design/radiance-cache-variants.md#gpu-time', 'radiance-cache-variants.md, "GPU time"') },
-            { text: 'Every variant takes over a second to get 90% of the way after the lights double. Most of that lag is in the screen probes and the world cache, the same for each.', source: docsLink('design/radiance-cache-variants.md#still-open', 'radiance-cache-variants.md, "Still open"') },
-            { text: 'Most GPU times in the docs come from thermally throttled runs. Only five, on Bistro exterior, are VALID, and the cards quote only those.', source: docsLink('design/radiance-cache-variants.md#gpu-time', 'radiance-cache-variants.md, "GPU time"') },
+            { text: "The GI-1.2 grid's world cache is about 1 GiB, Capsaicin's default capacity, whatever the scene; most of it sits unused on the test scenes.", source: docsLink('internal/design/radiance-cache-variants.md#gpu-time', 'radiance-cache-variants.md, "GPU time"') },
+            { text: 'Every variant takes over a second to get 90% of the way after the lights double. Most of that lag is in the screen probes and the world cache, the same for each.', source: docsLink('internal/design/radiance-cache-variants.md#still-open', 'radiance-cache-variants.md, "Still open"') },
+            { text: 'Most GPU times in the docs come from thermally throttled runs. Only five, on Bistro exterior, are VALID, and the cards quote only those.', source: docsLink('internal/design/radiance-cache-variants.md#gpu-time', 'radiance-cache-variants.md, "GPU time"') },
         ],
     },
     api: API_PAGES.radianceCache,
-    more: [docsLink('design/radiance-cache-variants.md', 'The variants compared (P6.5)')],
+    more: [docsLink('internal/design/radiance-cache-variants.md', 'The variants compared (P6.5)')],
 });

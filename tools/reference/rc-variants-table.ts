@@ -1,5 +1,5 @@
 /**
- * P6.5: the radiance-cache variants table (docs/design/radiance-cache-variants.md)
+ * P6.5: the radiance-cache variants table (docs/internal/design/radiance-cache-variants.md)
  * from the GPU pages' `--json` reports, so the comparison can be run again and
  * the table rebuilt without copying numbers by hand.
  *

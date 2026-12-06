@@ -42,20 +42,20 @@ struct DdgiUniforms {
     updateCount: u32,         // probes in the update list
     frame: u32,
     // Hysteresis that knows the time between a probe's updates (phase C;
-    // docs/design/ddgi.md). The clock is the technique's own, in seconds.
+    // docs/internal/design/ddgi.md). The clock is the technique's own, in seconds.
     adaptiveHysteresis: u32,  // 0: every update keeps 'hysteresis'
     clockSeconds: f32,
     inverseMemorySeconds: f32, // 1 / tau; 0 never forgets
     maxHistorySamples: f32,   // n_max
     updatesPerSample: f32,    // a: n is at most (blended updates) / a during the ramp; 1 = a plain mean
     rampUpdates: f32,         // K: the ramp lasts a probe's first K blended updates
-    // Change-driven history (docs/design/m2-lights.md §4.1, §4.2): ddgi/mark
+    // Change-driven history (docs/internal/design/m2-lights.md §4.1, §4.2): ddgi/mark
     // and the cut in ddgi/blend.
     changeDrivenHistory: u32, // 0: no cut, the M1 rule alone
     changeTolerance: f32,     // epsilon: what a changed probe's history is cut for
     changeUpdates: f32,       // K: updates a changed probe is expected to get soon
     lightChangeScale: f32,    // the share of a light's change at a probe the probe is taken to see
-    // The GPU scheduler (docs/design/m2-lights.md §4.3, §4.6, §6.4).
+    // The GPU scheduler (docs/internal/design/m2-lights.md §4.3, §4.6, §6.4).
     feedback: u32,            // 0: the feedback rule is off
     priorityCount: u32,       // P: at most this many probes of the list go to probes owed updates
     scrambleStride: u32,      // the round robin's order: order[i] = (i * stride) mod probe count
@@ -72,7 +72,7 @@ struct DdgiUniforms {
     frustumFar: vec4f,
     // The share of a probe's light taken to come back through the field (rho), for the cut (ddgi/blend).
     changeBounceShare: f32,
-    // Key probes and propagation (T2.4c, docs/design/m2-lights.md §4.5).
+    // Key probes and propagation (T2.4c, docs/internal/design/m2-lights.md §4.5).
     keyProbes: u32,           // 1: changes marked this frame take the key-probe path (the setting, on a volume too big for every probe's K updates)
     keyProbeBoost: f32,       // a marked key's urgency is its change times this
     keyResidualShare: f32,    // a fine probe waiting for its keys: urgency share, and the least of its change its own update is cut for
@@ -266,7 +266,7 @@ fn ddgiSetAsideRays() -> u32 {
     return select(0u, DDGI_FIXED_RAYS, ddgi.relocation != 0u || ddgi.classification != 0u);
 }
 
-// ---- The camera weight (docs/design/m2-lights.md §4.3) ----
+// ---- The camera weight (docs/internal/design/m2-lights.md §4.3) ----
 // SPEC's response target is judged on the image, and nearby, visible probes
 // are what the image shows, so the scheduler serves them first (Lumen's
 // priority does the same). Used by ddgi/schedule-* and by ddgi/mark (which
@@ -295,7 +295,7 @@ fn ddgiCameraWeight(slot: vec3i) -> f32 {
     return select(weight * DDGI_OUT_OF_VIEW_WEIGHT, weight, ddgiInView(position));
 }
 
-// ---- Key probes (T2.4c, docs/design/m2-lights.md §4.5) ----
+// ---- Key probes (T2.4c, docs/internal/design/m2-lights.md §4.5) ----
 // A key probe's lattice index is even, or it is the window's first or last
 // on every axis: about one probe in 8, the coarse level of a virtual
 // two-level grid at twice the spacing. For a fixed volume the lattice index

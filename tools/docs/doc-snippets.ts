@@ -1,5 +1,5 @@
 /**
- * The docs' TypeScript examples, typechecked (docs/design/m5-coverage.md §4).
+ * The docs' TypeScript examples, typechecked (docs/internal/design/m5-coverage.md §4).
  *
  * How it works:
  *

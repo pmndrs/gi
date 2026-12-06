@@ -1,8 +1,8 @@
 # M2 design draft: dynamic lights
 
-Status: **approved by Dennis 2026-11-06 and merged into main; M2's board is in [TASKS.md](../../TASKS.md).** Written 2026-11-05, revised after an Opus review the same day and again after Dennis's answers (time of day rebuilt so nothing takes minutes to build; memory sized for mid- to high-end GPUs; the Intel UHD for correctness only). Where it changes a default or a settled choice from M1, it says so; those are DECISIONS entries.
+Status: **approved by Dennis 2026-11-06 and merged into main; M2's board is in [TASKS.md](../../../TASKS.md).** Written 2026-11-05, revised after an Opus review the same day and again after Dennis's answers (time of day rebuilt so nothing takes minutes to build; memory sized for mid- to high-end GPUs; the Intel UHD for correctness only). Where it changes a default or a settled choice from M1, it says so; those are DECISIONS entries.
 
-It builds on [ddgi.md](ddgi.md) (the field and update loop), [platform.md](../api/platform.md) (the contract), [three.md](../api/three.md) (the adapter) and the M1 entries in [DECISIONS](../DECISIONS.md). The M3 draft, [m3-moving.md](m3-moving.md), reuses the change-driven scheduler designed here for moved geometry.
+It builds on [ddgi.md](ddgi.md) (the field and update loop), [platform.md](../../api/platform.md) (the contract), [three.md](../../api/three.md) (the adapter) and the M1 entries in [DECISIONS](../../DECISIONS.md). The M3 draft, [m3-moving.md](m3-moving.md), reuses the change-driven scheduler designed here for moved geometry.
 
 ## In one paragraph
 
@@ -78,7 +78,7 @@ Everything about response time depends on how many probes are updated each frame
 
 ## What others do, and what we copy
 
-How other systems schedule probe updates under change (classification, cascades, priorities, feedback) is collected in [research/ddgi-dynamic-updates.md](../../research/ddgi-dynamic-updates.md). The table below is what M2 takes.
+How other systems schedule probe updates under change (classification, cascades, priorities, feedback) is collected in [research/ddgi-dynamic-updates.md](../../../research/ddgi-dynamic-updates.md). The table below is what M2 takes.
 
 | Who | How light changes reach the GI | What we take |
 | --- | --- | --- |
@@ -314,7 +314,7 @@ See section 5: a dimmer or colour change across a whole group skips sections 4.2
 
 ### 4.5 Key probes: a coarse level inside the same grid
 
-Dennis (2026-11-06) asked about "subdividing probe grids and giving priority to 'key probes' that then feed into sub groups". This is that idea, fitted to what we have. The research note ([research/ddgi-dynamic-updates.md](../../research/ddgi-dynamic-updates.md)) lists what shipped systems do; none of the DDGI-like ones pass changes between levels, so this is ours to prove.
+Dennis (2026-11-06) asked about "subdividing probe grids and giving priority to 'key probes' that then feed into sub groups". This is that idea, fitted to what we have. The research note ([research/ddgi-dynamic-updates.md](../../../research/ddgi-dynamic-updates.md)) lists what shipped systems do; none of the DDGI-like ones pass changes between levels, so this is ours to prove.
 
 **The problem it solves.** After a global change (the sun's direction, the sky), every probe is owed updates. At Sponza's 268 a frame, 8 updates for each of 19,425 probes take about 9.7 s, which Dennis calls a fail. Owing far probes only 2 (6.4) brings it to about 2.5 s, but leaves them noisy.
 

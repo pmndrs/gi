@@ -1,5 +1,5 @@
 /**
- * The `LightProbeGrid` export (T5.3, docs/design/m5-coverage.md §3): a
+ * The `LightProbeGrid` export (T5.3, docs/internal/design/m5-coverage.md §3): a
  * snapshot of the DDGI field as three's own `LightProbeGrid` (r187,
  * `three/addons/lighting/LightProbeGrid.js`), for a static fallback, and its
  * JSON.

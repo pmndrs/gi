@@ -205,7 +205,7 @@ function Clear-FolderContents([string]$Path) {
 #           exactly (the same layout as three.js LightProbeGrid): counts = ceil(size / spacing),
 #           actual spacing = size / counts.
 #   'ddgi'  : the grid of our DDGI technique (probeGrid() in packages/core, see
-#           docs/design/ddgi.md): counts = floor(size / spacing) + 1 per axis, spacing exactly as
+#           docs/internal/design/ddgi.md): counts = floor(size / spacing) + 1 per axis, spacing exactly as
 #           given. Used for timing at matched probe counts and positions (T1.9).
 function Get-VolumeGrid($Volume, [double]$ProbeSpacing = 0, [ValidateSet('cells', 'ddgi')][string]$GridRule = 'cells') {
     # $ProbeSpacing > 0 replaces the manifest's spacing (for timing sweeps over the probe count)

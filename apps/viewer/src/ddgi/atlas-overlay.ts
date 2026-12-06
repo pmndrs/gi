@@ -4,7 +4,7 @@
  * atlas (how far each probe sees in every direction), as a picture in the
  * corner or filling the view.
  *
- * What the atlases hold (docs/design/ddgi.md, "The textures"): one array
+ * What the atlases hold (docs/internal/design/ddgi.md, "The textures"): one array
  * layer per horizontal row of probes (y), and inside a layer probe (x, z)
  * owns tile (x, z). Each tile is an octahedral map of directions with a
  * one-texel border. This draws every layer side by side in a grid, the

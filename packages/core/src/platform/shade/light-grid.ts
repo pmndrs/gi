@@ -1,5 +1,5 @@
 /**
- * The light grid (T2.3; docs/design/m2-lights.md §3): many-light sampling at
+ * The light grid (T2.3; docs/internal/design/m2-lights.md §3): many-light sampling at
  * a fixed cost per hit, whatever the number of point and spot lights.
  *
  * **Why.** Below the grid, `giDirectIrradiance` loops over every local light

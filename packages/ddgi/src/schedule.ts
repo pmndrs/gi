@@ -1,6 +1,6 @@
 /**
  * Which probes update each frame: the CPU side of the GPU scheduler
- * (docs/design/m2-lights.md §4.3; the kernels are wgsl/schedule.ts).
+ * (docs/internal/design/m2-lights.md §4.3; the kernels are wgsl/schedule.ts).
  *
  * - The round robin walks every probe in one fixed scrambled order,
  *   `order[i] = (i × stride) mod N`, with `stride` coprime with N and near

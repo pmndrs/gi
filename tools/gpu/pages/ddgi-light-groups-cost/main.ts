@@ -1,5 +1,5 @@
 /**
- * T2.5 checks 2 and 3, the cost (docs/design/m2-lights.md §5, "Cost
+ * T2.5 checks 2 and 3, the cost (docs/internal/design/m2-lights.md §5, "Cost
  * estimate"): DDGI's update per updated probe with light groups off, 2 and 4
  * groups, on two-room and Sponza through the three adapter (`loadScene`, as
  * the viewer loads them). Also T2.6b's check 3: the sun layer (`sun`, groups

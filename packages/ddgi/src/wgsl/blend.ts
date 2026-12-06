@@ -1,5 +1,5 @@
 /**
- * The `ddgi/blend` kernel (docs/design/ddgi.md): one workgroup per probe in
+ * The `ddgi/blend` kernel (docs/internal/design/ddgi.md): one workgroup per probe in
  * this frame's update list. It loads the probe's rays from the ray buffer
  * into workgroup memory, then
  *
@@ -24,7 +24,7 @@
  * keeps how many updates it remembers (n), when it was last updated (t) and
  * how many blended updates it has had (k, for the warm-up ramp) in the
  * history buffer. Changes the scene reports cut n before that rule runs
- * (M2, docs/design/m2-lights.md §4.1): `ddgi/mark` adds each probe's change
+ * (M2, docs/internal/design/m2-lights.md §4.1): `ddgi/mark` adds each probe's change
  * to its record, and this kernel cuts the history for it, resets the change
  * and writes the probe's mean irradiance and noise back. Within a frame
  * `ddgi/mark` runs first, as its own dispatch, so the two never race.
@@ -55,7 +55,7 @@
  *   traced but not blended (its tiles and record stay as they are), so only
  *   propagation moves it.
  *
- * Probes near moved geometry (T2.M1, docs/design/m3-moving.md §5):
+ * Probes near moved geometry (T2.M1, docs/internal/design/m3-moving.md §5):
  * - the mover mask: each blended ray's hit point is tested against the boxes
  *   of the hot movers (the mover table, a uniform buffer the CPU fills from
  *   the scene's moves, mover-table.ts), and the probe's record keeps which
@@ -706,7 +706,7 @@ fn ddgiRampCap(updates: u32) -> f32 {
     return select(rampEnd / ddgi.updatesPerSample + (k - rampEnd), k / ddgi.updatesPerSample, k <= rampEnd);
 }
 
-// The hysteresis rule (docs/design/ddgi.md, "Hysteresis that knows the time
+// The hysteresis rule (docs/internal/design/ddgi.md, "Hysteresis that knows the time
 // between updates"). A probe's history counts as n updates. Before this
 // update, n fades with the time since the last one, n * exp(-elapsed / tau),
 // so a probe updated rarely remembers less and follows changes within
@@ -839,7 +839,7 @@ fn ddgiPassesChange(probe: vec3i, history: DdgiProbeHistory, state: u32) -> bool
 }
 
 // The most samples a probe may keep after the changes reported since its
-// last update (docs/design/m2-lights.md §4.1, as revised in T2.4b). r is the
+// last update (docs/internal/design/m2-lights.md §4.1, as revised in T2.4b). r is the
 // relative change of its light that ddgi/mark added up (against the new
 // light), epsilon the tolerance, K the updates it was promised (the
 // scheduler serves them soon), rho the share of its light that comes back

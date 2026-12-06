@@ -1,5 +1,5 @@
 /**
- * T2.14 check 2 (docs/design/m3-moving.md, "Startup lane"): the recompile
+ * T2.14 check 2 (docs/internal/design/m3-moving.md, "Startup lane"): the recompile
  * counter (`gi.stats.recompiles`, T2.M1: compute pipelines the platform and
  * its techniques made while ready) stays at 0 through a viewer session on
  * every scene. Every kernel a configuration needs is compiled in `prepare`,

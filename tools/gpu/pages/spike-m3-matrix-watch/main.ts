@@ -1,5 +1,5 @@
 /**
- * T3.0 spike, question 2 (docs/design/m3-moving.md §6): what the
+ * T3.0 spike, question 2 (docs/internal/design/m3-moving.md §6): what the
  * `updateMatrixWorld` override costs on Bistro interior, per object, in real
  * frames, and whether it finds an unmarked move in the frame it happens.
  *

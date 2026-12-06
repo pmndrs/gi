@@ -1,5 +1,5 @@
 /**
- * Propagation (T2.4c, docs/design/m2-lights.md §4.5): a fine probe takes its
+ * Propagation (T2.4c, docs/internal/design/m2-lights.md §4.5): a fine probe takes its
  * key neighbours' change until it is traced itself.
  *
  * After a change, key probes (every even grid index, about one in 8) are

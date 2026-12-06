@@ -1,5 +1,5 @@
 /**
- * `ddgi/scroll`: the camera-following volume's GPU half (docs/design/
+ * `ddgi/scroll`: the camera-following volume's GPU half (docs/internal/design/
  * m3-moving.md §4.2; the CPU half and the words used are in scroll.ts).
  * Two entry points, in one timed pass before the volume's other passes:
  *

@@ -75,7 +75,7 @@
  *   motion reaches GI every frame once it has been seen.
  * - **Moves go out in one batch:** every transform found changed in an
  *   `update` is collected and sent with one `setTransforms` call at its end
- *   (T2.M1; docs/design/m3-moving.md §6), so many movers cost the platform
+ *   (T2.M1; docs/internal/design/m3-moving.md §6), so many movers cost the platform
  *   one call, not one each.
  * - **`InstancedMesh` update ranges:** when only the instance matrices
  *   changed and three's `instanceMatrix.updateRanges` name the instances

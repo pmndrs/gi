@@ -1,6 +1,6 @@
 /**
  * What DDGI's update costs against how many probes it updates in a frame,
- * whether budget v2 holds (docs/design/ddgi.md, "Budget v2"), and how long
+ * whether budget v2 holds (docs/internal/design/ddgi.md, "Budget v2"), and how long
  * start-up takes. Scenes go through the three adapter (`ThreeGI`) exactly as
  * the viewer loads them (`loadScene`), so Sponza and Bistro are the viewer's.
  * First built in T1.9a; the budget sections were rewritten for budget v2.
@@ -168,7 +168,7 @@ const BUDGET_FRAMES = 600;
 const RATE_LEARNING_MAX_SECONDS = 4 * SATURATION.windowSeconds;
 /**
  * The calibrated batch's median update must be within this share of the
- * budget, either way (docs/design/ddgi.md, "Defined measurements": ≤ gpuMs
+ * budget, either way (docs/internal/design/ddgi.md, "Defined measurements": ≤ gpuMs
  * +10% with the clocks up; the lower bound added after the budget v2 review).
  */
 const BUDGET_TOLERANCE = 0.1;
@@ -951,7 +951,7 @@ class SyntheticGpuLoad {
 
 /**
  * Budget v2's saturation step-down on real hardware (the measurement "a
- * saturation step-down that recovers", docs/design/ddgi.md). At the first
+ * saturation step-down that recovers", docs/internal/design/ddgi.md). At the first
  * rate the loop holds (SATURATION_TEST; timer-paced, with `targetFps`: timer
  * pacing isn't steady enough to be learned as a display rate), each frame
  * waited for as a host's display would make it wait: on time, then with the

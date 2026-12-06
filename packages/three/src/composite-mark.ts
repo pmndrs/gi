@@ -1,6 +1,6 @@
 /**
  * The mark that tells GI's light node a scene pass is composited (T1.14,
- * `docs/design/three-composite.md`), and the one rule both sides use to
+ * `docs/internal/design/three-composite.md`), and the one rule both sides use to
  * decide which surfaces the composite lights.
  *
  * The composite marks its scene pass through the pass's `contextNode`, the

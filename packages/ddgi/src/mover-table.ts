@@ -1,5 +1,5 @@
 /**
- * The hot movers (docs/design/m3-moving.md §5.1, "Probes that saw it last
+ * The hot movers (docs/internal/design/m3-moving.md §5.1, "Probes that saw it last
  * update"): the instances that moved lately, each with a bit of the probes'
  * 32-bit mover mask and its current world box.
  *

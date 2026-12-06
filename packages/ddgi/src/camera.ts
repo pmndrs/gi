@@ -1,5 +1,5 @@
 /**
- * The camera as the GPU scheduler sees it (docs/design/m2-lights.md §4.3):
+ * The camera as the GPU scheduler sees it (docs/internal/design/m2-lights.md §4.3):
  * the view's six planes, for "is this probe in view", and the camera weight
  * `1 / (1 + (d / (4 × spacing))²)`, times 0.25 outside the view. The WGSL
  * twin is `ddgiCameraWeight` in wgsl/common.ts; these CPU versions feed the

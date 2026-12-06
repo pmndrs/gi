@@ -1,5 +1,5 @@
 /**
- * The response meter's numbers (docs/design/m2-lights.md §7): a picked part
+ * The response meter's numbers (docs/internal/design/m2-lights.md §7): a picked part
  * of the picture, its mean in each frame after a step, and two marks:
  *
  * - **first change:** the first frame whose mean moved by more than

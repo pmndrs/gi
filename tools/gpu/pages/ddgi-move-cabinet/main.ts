@@ -1,5 +1,5 @@
 /**
- * T2.M1 items 3 and 8 (docs/design/m3-moving.md §5.1, §8 "Drag furniture";
+ * T2.M1 items 3 and 8 (docs/internal/design/m3-moving.md §5.1, §8 "Drag furniture";
  * T3.4 check 1): on the furnished room, a 1 m cabinet move is within 5% of
  * settled in ≤ 1 s, at the default budget, GI only; and the probes the move
  * marks against the probes whose light really changed by more than 5% (the

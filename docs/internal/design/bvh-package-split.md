@@ -1,6 +1,6 @@
 # Splitting out @pmndrs/bvh (outline)
 
-Status: **an outline, not a decision** (2026-11-06). What is decided (DECISIONS 2026-11-04): `packages/bvh` is its own engine-free package, kept in this repo for now and shipped inside `@pmndrs/ddgi`; Dennis's plan is to publish it later as `@pmndrs/bvh`, probably as `pmndrs/bvh`. This page lists what would have to be true first, what would move, and how ddgi would depend on it. The user-facing README is [packages/bvh/README.md](../../packages/bvh/README.md).
+Status: **an outline, not a decision** (2026-11-06). What is decided (DECISIONS 2026-11-04): `packages/bvh` is its own engine-free package, kept in this repo for now and shipped inside `@pmndrs/ddgi`; Dennis's plan is to publish it later as `@pmndrs/bvh`, probably as `pmndrs/bvh`. This page lists what would have to be true first, what would move, and how ddgi would depend on it. The user-facing README is [packages/bvh/README.md](../../../packages/bvh/README.md).
 
 ## Already engine-free
 

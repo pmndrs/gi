@@ -2,13 +2,13 @@
 
 import { API_PAGES, docsLink, showExplainer } from '../../shared/explainer.ts';
 
-const E9 = docsLink('design/radiance-cache.md#experiment-e9-per-hit-change-reset-p62b', 'design/radiance-cache.md, "Experiment E9"');
+const E9 = docsLink('internal/design/radiance-cache.md#experiment-e9-per-hit-change-reset-p62b', 'design/radiance-cache.md, "Experiment E9"');
 const TASKS_P62B = { label: 'TASKS.md, P6.2b', href: 'https://github.com/pmndrs/gi/blob/main/TASKS.md' };
 const DEFAULTS = docsLink('api/radiance-cache.md#the-defaults-that-matter', 'radiance-cache.md, "The defaults that matter"');
 const MEMORY = docsLink('api/radiance-cache.md#memory', 'radiance-cache.md, "Memory"');
 const NOTES = docsLink('NOTES.md#radiance-cache-measured-lessons', 'NOTES.md, "Radiance cache (measured lessons)"');
 const LIMITS = docsLink('api/radiance-cache.md#known-limits', 'radiance-cache.md, "Known limits"');
-const P65B = docsLink('design/radiance-cache.md#p65b-the-switch-off-lag', 'design/radiance-cache.md, "P6.5b: the switch-off lag"');
+const P65B = docsLink('internal/design/radiance-cache.md#p65b-the-switch-off-lag', 'design/radiance-cache.md, "P6.5b: the switch-off lag"');
 
 // One cell's light after a lamp is switched off at the marker: without the reset the old light fades over frames; with it, it drops at once.
 const DIAGRAM = `<svg viewBox="0 0 260 112" width="260" height="112" role="img" aria-label="A cell's light after a switch, with and without the change reset" fill="none" stroke="currentColor" font-size="10" font-family="system-ui, sans-serif">

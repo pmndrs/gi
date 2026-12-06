@@ -8,7 +8,7 @@ import type { Mat4, Vec3 } from './math';
 /**
  * How much GPU work the platform may record this frame.
  *
- * Work is the control (budget v2, docs/design/ddgi.md): with `gpuMs`, the
+ * Work is the control (budget v2, docs/internal/design/ddgi.md): with `gpuMs`, the
  * platform calibrates once, with the GPU loaded, how many work units (probes
  * for DDGI) fit in `gpuMs`, and hands out that many every frame. It doesn't
  * steer on GPU milliseconds while frames arrive on time, because an idle GPU

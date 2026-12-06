@@ -7,7 +7,7 @@ Status: **draft for Dennis, 2026-11-09, revised the same day for prototype level
 - picks the simplest approach that works and says why;
 - runs **in parallel with M3** (branch `m3`), with the files each task touches listed so the two don't collide.
 
-It builds on SPEC §M4, [platform.md](../api/platform.md) (gaps 5 and 8), [three.md](../api/three.md), [trace.md](trace.md) and [m3-moving.md](m3-moving.md). M3's T3.12 (compressed textures for three through gputex) stays in M3. Section 5 says how it fits.
+It builds on SPEC §M4, [platform.md](../../api/platform.md) (gaps 5 and 8), [three.md](../../api/three.md), [trace.md](trace.md) and [m3-moving.md](m3-moving.md). M3's T3.12 (compressed textures for three through gputex) stays in M3. Section 5 says how it fits.
 
 ## In one paragraph
 

@@ -44,7 +44,7 @@ function viewFromUrl(value: string | null): RenderView {
  * light has had as many bounces to spread. Under the adaptive hysteresis
  * (the default since T1.12) the first updates are a running average, so
  * after 100 a probe's noise is down to a tenth, but bounce light can still
- * be a few percent low for some seconds (docs/design/ddgi.md).
+ * be a few percent low for some seconds (docs/internal/design/ddgi.md).
  */
 const SETTLED_UPDATES_PER_PROBE = 100;
 

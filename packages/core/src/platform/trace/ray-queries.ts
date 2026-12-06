@@ -2,7 +2,7 @@
  * The `rays` query backend over the platform's scene copy: what techniques
  * get as `context.queries.rays`.
  *
- * Since the sibling migration's step D (docs/plans/sibling-migration.md) the
+ * Since the sibling migration's step D (docs/internal/plans/sibling-migration.md) the
  * trees are `@pmndrs/bvh`'s `SceneTrees`, driven from the scene copy. This
  * file keeps gi's side of it:
  *
@@ -685,7 +685,7 @@ export class PlatformRayQueries implements RayQueries {
         this.checkLive();
         const kernel = batch.mode === 'closest' ? this.closestKernel : this.anyKernel;
         // Never compiled here on first use: that would be a compile while the platform is
-        // ready, which `stats.recompiles` exists to catch (docs/design/m3-moving.md §1).
+        // ready, which `stats.recompiles` exists to catch (docs/internal/design/m3-moving.md §1).
         if (!kernel) {
             if (!this.preparedOnce) throw new GINotReadyError('preparing');
             throw new Error(

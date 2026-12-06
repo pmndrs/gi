@@ -1,6 +1,6 @@
 /**
  * GI as an additive composite on three's post-processing pipeline (T1.14,
- * `docs/design/three-composite.md`): the fast path for dense scenes, where
+ * `docs/internal/design/three-composite.md`): the fast path for dense scenes, where
  * GI shaded per fragment runs many times per pixel (Sponza's sub-pixel
  * triangles: +12 ms at 1440p). Built like three r187's SSGI example:
  *

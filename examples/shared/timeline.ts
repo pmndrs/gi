@@ -1,6 +1,6 @@
 /**
  * A small live chart of one value over the last N frames, with a marker at
- * each change (docs/plans/examples.md, C4 and X3): push a value every
+ * each change (docs/internal/plans/examples.md, C4 and X3): push a value every
  * frame, call `mark` when the page changes something (a light switched, a
  * ball thrown), and the chart shows how the value follows.
  *

@@ -1,5 +1,5 @@
 /**
- * The response meter (docs/design/m2-lights.md §7): how fast DDGI's picture
+ * The response meter (docs/internal/design/m2-lights.md §7): how fast DDGI's picture
  * follows a step, read from the picture itself, in GI-only mode (so three's
  * own direct light, which changes at once, doesn't count). The step is a
  * light's (M2) or an object's (M3, T3.8: a door shutting, a cabinet jumping

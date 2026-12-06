@@ -1,6 +1,6 @@
 /**
  * The radiance cache: a faithful WebGPU port of AMD's GI-1.0/1.2 as Capsaicin
- * v1.3 builds it (docs/design/radiance-cache.md). The screen probes,
+ * v1.3 builds it (docs/internal/design/radiance-cache.md). The screen probes,
  * traced and blended into the probe atlas every frame (RC2.1), then
  * projected to SH and interpolated per pixel into irradiance the shading
  * module reads by screen position (RC2.2, screen-irradiance.ts), with their
@@ -973,7 +973,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     /**
      * The world cache's work for this frame, after the probe rays are traced
      * and before they are blended: the slot's `encodeFrame` with the rays and
-     * their radiance slots (docs/design/radiance-cache.md, "The world-cache
+     * their radiance slots (docs/internal/design/radiance-cache.md, "The world-cache
      * interface"), and first, after `resetHistory`, its `reset`.
      */
     private encodeWorldCache(encoder: GPUCommandEncoder, frame: TechniqueScreenFrame, resources: ScreenResources, changes: WorldCacheChanges): void {
