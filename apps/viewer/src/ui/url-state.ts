@@ -48,6 +48,8 @@
  * - `scenario`   one of the viewer's moving-geometry scenarios (`scenarios.ts`); a link with only
  *                `scenario` opens its scene, camera view and motion
  * - `follow`     `camera`: DDGI adds a finer volume of probes that follows the camera (T3.6)
+ * - `irradiance` `10bit`: DDGI keeps its irradiance atlas in 10 bits a channel, half the memory (DV-05,
+ *                issue #17), where the GPU can store it (`texture-formats-tier1`); starts DDGI over
  * - `wind`       the wind strength for a swaying tree, in percent of the strongest (default 60)
  * - `textures`   how model textures are kept on the GPU: `uncompressed`, or `compressed`; absent is
  *                `all-compressed` (BC7/BC5 for every texture; GI reads the compressed mips since M4's
@@ -158,6 +160,8 @@ export interface ViewerUrlState {
     scenario: string | null;
     /** DDGI's camera-following volume (`follow=camera`). */
     followCamera: boolean;
+    /** DDGI's 10-bit irradiance atlas (`irradiance=10bit`, the setting `irradianceStorage`). */
+    irradiance10Bit: boolean;
     /** The wind strength, 0 to 1 (the link writes percent). */
     windStrength: number;
     /** Reach in metres for many unranged shadowless lights (render/scene-lighting.ts); null is the viewer's default. */
@@ -201,6 +205,7 @@ export const DEFAULT_URL_STATE: ViewerUrlState = {
     motion: null,
     scenario: null,
     followCamera: false,
+    irradiance10Bit: false,
     windStrength: DEFAULT_WIND_STRENGTH,
     lightReach: null,
     textures: 'all-compressed',
@@ -238,6 +243,7 @@ const URL_KEYS = new Set([
     'motion',
     'scenario',
     'follow',
+    'irradiance',
     'wind',
     'reach',
     'textures',
@@ -333,6 +339,7 @@ export function parseUrlState(search: string): ViewerUrlState {
     const scenario = params.get('scenario');
     if (scenario && /^[a-z0-9-]+$/.test(scenario)) state.scenario = scenario;
     state.followCamera = params.get('follow') === 'camera';
+    state.irradiance10Bit = params.get('irradiance') === '10bit';
     const wind = finiteNumber(params.get('wind'));
     if (wind !== null) state.windStrength = Math.min(1, Math.max(0, wind / 100));
     const reach = finiteNumber(params.get('reach'));
@@ -377,6 +384,7 @@ export function serializeUrlState(state: ViewerUrlState): string {
     if (state.motion) params.set('motion', state.motion);
     if (state.scenario) params.set('scenario', state.scenario);
     if (state.followCamera) params.set('follow', 'camera');
+    if (state.irradiance10Bit) params.set('irradiance', '10bit');
     if (state.windStrength !== DEFAULT_URL_STATE.windStrength) params.set('wind', String(Math.round(state.windStrength * 100)));
     if (state.lightReach !== null) params.set('reach', String(state.lightReach));
     if (state.textures !== DEFAULT_URL_STATE.textures) params.set('textures', state.textures);

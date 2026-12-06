@@ -50,6 +50,8 @@ export interface DdgiPanelSettings {
     budgetMs: number;
     /** The camera-following volume (starts DDGI over when changed). */
     followCamera: boolean;
+    /** The 10-bit irradiance atlas (DV-05; starts DDGI over when changed). */
+    irradiance10Bit: boolean;
     probes: boolean;
     probeColor: ProbeColorName;
     debug: DdgiScreenViewName | null;
@@ -270,6 +272,7 @@ export class Panel {
     private readonly budgetValue = h('span', { className: 'value' });
     private readonly showProbes = h('input', { type: 'checkbox' });
     private readonly followCamera = h('input', { type: 'checkbox' });
+    private readonly irradiance10Bit = h('input', { type: 'checkbox' });
     private readonly probeColor = h('select');
     private readonly probeColorRow = h('div', { className: 'indented' });
     private readonly probeLegend = h('div', { className: 'legend' });
@@ -491,6 +494,7 @@ export class Panel {
             withHelp(h('div', { className: 'label' }, 'Update budget per frame ', this.budgetValue), 'ddgiBudget'),
             this.budget,
             withHelp(h('label', { className: 'inline' }, this.followCamera, ' Add probes that follow the camera (big scenes)'), 'ddgiFollowCamera'),
+            withHelp(h('label', { className: 'inline' }, this.irradiance10Bit, ' Irradiance in 10 bits (half the memory)'), 'ddgiIrradiance10Bit'),
             withHelp(h('label', { className: 'inline' }, this.showProbes, ' Show the probes'), 'ddgiProbes'),
             this.probeColorRow,
             this.probeLegend,
@@ -634,6 +638,7 @@ export class Panel {
             preset: this.preset.value as DDGIPresetName,
             budgetMs: Number(this.budget.value),
             followCamera: this.followCamera.checked,
+            irradiance10Bit: this.irradiance10Bit.checked,
             probes: this.showProbes.checked,
             probeColor: this.probeColor.value as ProbeColorName,
             debug: view === 'none' ? null : (view as DdgiScreenViewName),
@@ -667,6 +672,7 @@ export class Panel {
         this.preset.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         this.showProbes.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         this.followCamera.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
+        this.irradiance10Bit.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         this.screenView.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         for (const control of [this.probeColor, this.atlas, this.atlasFill, this.change, this.giTextures]) {
             control.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
@@ -823,6 +829,7 @@ export class Panel {
         this.showBudget(state.ddgi.budgetMs);
         this.showProbes.checked = state.ddgi.probes;
         this.followCamera.checked = state.ddgi.followCamera;
+        this.irradiance10Bit.checked = state.ddgi.irradiance10Bit;
         this.screenView.value = state.ddgi.debug ?? 'none';
         this.probeColor.value = state.ddgi.probeColor;
         this.atlas.value = state.ddgi.atlas ?? 'none';

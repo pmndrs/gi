@@ -2,9 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import {
     checkFieldLimits,
+    decodeIrradiance10Bit,
     distanceFormatFor,
+    encodeIrradiance10Bit,
     fieldBytes,
     fieldLayout,
+    IRRADIANCE_10BIT_RANGE,
+    IRRADIANCE_10BIT_STEPS,
+    IRRADIANCE_ENCODING_GAMMA,
+    irradianceFormatFor,
+    irradianceRangeOf,
     PRIORITY_BUCKET_OFFSET,
     PRIORITY_BUCKETS,
     PROBE_HISTORY_BYTES,
@@ -27,6 +34,8 @@ import { DDGI_CENSUS_WGSL } from './wgsl/census.ts';
 import { DDGI_COMMON_WGSL } from './wgsl/common.ts';
 import { DDGI_TRACE_WGSL } from './wgsl/trace.ts';
 import { writeKernelWgsl } from './wgsl/write.ts';
+import { composeKernelWgsl } from './wgsl/compose.ts';
+import { irradianceStorageSetting } from './ddgi-technique.ts';
 
 const DEFAULT_LIMITS = { maxTextureDimension2D: 8192, maxTextureArrayLayers: 256 };
 
@@ -168,6 +177,40 @@ describe('the atlases', () => {
         const compact = fieldBytes(fieldLayout(grid, 6, 14, 'rg16float'));
         const fallback = fieldBytes(fieldLayout(grid, 6, 14, 'rgba16float'));
         expect(fallback - compact).toBe(192 * 192 * 12 * 4);
+    });
+
+    it('store irradiance in 10 bits (DV-05) only when asked and with texture-formats-tier1, at half the memory', () => {
+        expect(irradianceFormatFor('rgba16float', new Set(['texture-formats-tier1']))).toEqual({ format: 'rgba16float', fellBack: false });
+        expect(irradianceFormatFor('rgb10a2unorm', new Set(['texture-formats-tier1']))).toEqual({ format: 'rgb10a2unorm', fellBack: false });
+        expect(irradianceFormatFor('rgb10a2unorm', new Set(['subgroups']))).toEqual({ format: 'rgba16float', fellBack: true });
+        const half = fieldLayout(grid, 6, 14, 'rg16float');
+        const tenBit = fieldLayout(grid, 6, 14, 'rg16float', 1, 'rgb10a2unorm');
+        expect(half.irradianceFormat).toBe('rgba16float');
+        expect(fieldBytes(half) - fieldBytes(tenBit)).toBe(96 * 96 * 12 * 4);
+        // With light groups the layers and the composed atlas both halve.
+        const groupsHalf = fieldBytes(fieldLayout(grid, 6, 14, 'rg16float', 3));
+        const groupsTenBit = fieldBytes(fieldLayout(grid, 6, 14, 'rg16float', 3, 'rgb10a2unorm'));
+        expect(groupsHalf - groupsTenBit).toBe((3 + 1) * 96 * 96 * 12 * 4);
+        expect(irradianceRangeOf('rgba16float')).toBe(0);
+        expect(irradianceRangeOf('rgb10a2unorm')).toBe(IRRADIANCE_10BIT_RANGE);
+    });
+
+    it('encode 10-bit irradiance as (E / range)^(1 / 5): 0 at 0, 1 at the range and above, and back', () => {
+        expect(encodeIrradiance10Bit(0)).toBe(0);
+        expect(encodeIrradiance10Bit(-1)).toBe(0);
+        expect(encodeIrradiance10Bit(IRRADIANCE_10BIT_RANGE)).toBe(1);
+        expect(encodeIrradiance10Bit(10 * IRRADIANCE_10BIT_RANGE)).toBe(1);
+        for (const value of [1e-4, 0.01, 0.5, 1, 7.3, 63]) expect(decodeIrradiance10Bit(encodeIrradiance10Bit(value))).toBeCloseTo(value, 10);
+        // One step's size relative to E, at the top of the range and a thousandth of the way down (the layout.ts comment).
+        const relativeStep = (value: number): number => decodeIrradiance10Bit(encodeIrradiance10Bit(value) + 1 / IRRADIANCE_10BIT_STEPS) / value - 1;
+        expect(relativeStep(IRRADIANCE_10BIT_RANGE * (1 - 1e-9))).toBeLessThan(0.0055);
+        expect(relativeStep(IRRADIANCE_10BIT_RANGE / 1000)).toBeLessThan(0.022);
+    });
+
+    it('take irradianceStorage as one of its two formats', () => {
+        expect(irradianceStorageSetting(undefined)).toBe('rgba16float');
+        expect(irradianceStorageSetting('rgb10a2unorm')).toBe('rgb10a2unorm');
+        expect(() => irradianceStorageSetting('rgba8unorm')).toThrow(/irradianceStorage must be 'rgba16float' or 'rgb10a2unorm', got "rgba8unorm"/);
     });
 
     it('throw GILimitError past the default texture limits, naming the limit', () => {
@@ -415,6 +458,25 @@ describe('the WGSL', () => {
     it('writes the distance format it was built for', () => {
         expect(writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rg16float' })).toMatch(/texture_storage_2d_array<rg16float, write>/);
         expect(writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rgba16float' })).toMatch(/texture_storage_2d_array<rgba16float, write>/);
+    });
+
+    it('writes the irradiance format it was built for (DV-05): half floats as they are, 10 bits encoded and rounded stochastically', () => {
+        const halfFloats = writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rg16float' });
+        expect(writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rg16float', irradianceFormat: 'rgba16float' })).toBe(halfFloats);
+        expect(halfFloats).toMatch(/ddgiIrradianceOut: texture_storage_2d_array<rgba16float, write>/);
+        expect(halfFloats).toMatch(/vec4f\(rg, blueAndChange\)\);/);
+        const tenBit = writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rg16float', irradianceFormat: 'rgb10a2unorm' });
+        expect(tenBit).toMatch(/ddgiIrradianceOut: texture_storage_2d_array<rgb10a2unorm, write>/);
+        expect(tenBit).toMatch(/ddgiStochasticTenBit\(ddgiEncodeIrradiance\(/);
+        const composeHalf = composeKernelWgsl({ irradianceTexels: 6, irradianceLayers: 2 });
+        expect(composeHalf).toMatch(/ddgiComposedOut: texture_storage_2d_array<rgba16float, write>/);
+        expect(composeKernelWgsl({ irradianceTexels: 6, irradianceLayers: 2, irradianceFormat: 'rgb10a2unorm' })).toMatch(/texture_storage_2d_array<rgb10a2unorm, write>[\s\S]*ddgiNearestTenBit\(ddgiEncodeIrradiance\(/);
+    });
+
+    it('decodes the 10-bit irradiance by multiplication, which is written for gamma 5', () => {
+        // ddgiDecodeIrradiance computes stored^5 as squared * squared * stored.
+        expect(IRRADIANCE_ENCODING_GAMMA).toBe(5);
+        expect(DDGI_SAMPLE_WGSL).toMatch(/let squared = stored \* stored;\s*return irradianceRange \* squared \* squared \* stored;/);
     });
 
     it('uses only technique groups (1) for its own bindings', () => {

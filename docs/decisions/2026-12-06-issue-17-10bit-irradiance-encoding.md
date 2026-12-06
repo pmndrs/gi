@@ -1,0 +1,8 @@
+## 2026-12-06
+
+- **The opt-in 10-bit irradiance atlas (`irradianceStorage: 'rgb10a2unorm'`, DV-05) stores (E / 64)^(1/5) and blends linear E. It rounds stochastically when it writes and decodes each texel before filtering. `rgba16float` stays the default** (#17, implementer, for the main session to confirm; it carries out Dennis's opt-in decision of 2026-12-06, `2026-12-06-issue-17-rgb10a2-irradiance-storage-opt-in.md` in PR #195, now that DV-04's blend didn't ship).
+  - Why gamma 5 with a range of 64: converged atlases on the RTX 3060 put the mean step at 0.86-1.15% of E (gamma 3: 0.76-1.28%, but 2.5× coarser at a thousandth of the range, where banding shows). A log curve gave 1.5%. 64 holds every texel of the test scenes but a few next to a light (two-room peaks at 72, and 0.014% of its light clips; a range of 16 would clip 1-5%).
+  - Why stochastic rounding: rounding to the nearest step stalls the furnace 1.47% low; this brings it to −0.20%.
+  - Why decode before filtering: filtering the encoding read `ddgi-change-step`'s lit room 2.0% low; decoding first, 0.00%.
+  - What it costs and saves: off → on, Cycles comparisons move by at most 0.05 points (emissive Cornell +2.07 → +2.02%, furnished room −6.03 → −6.07%, Sponza +27.78 → +27.75%). Frame-to-frame change on the emissive Cornell at 2 ms goes from 0.094% to 0.117%. The saving is 4.7 of Sponza's 54.9 MB of DDGI memory.
+  - *Revisit when:* a scene's probes see light above 64 (it clips), the gather read shows up in GPU timing, or Dennis judges the flicker in the viewer (`irradiance=10bit`) and wants it on by default or removed.
