@@ -31,10 +31,9 @@
  *      overwrites x before it computes y and z): every node in Sponza is
  *      rotated, so 62% of the curtains' tangents came out more than 1° off
  *      (median 32°), and the normal maps lit the fabric from the wrong side
- *      (#92, #188). Nodes whose vertices or triangle lists are stored once
- *      for several nodes now keep their transforms and stay out of the
- *      join: joining them would store each copy again (+6.5 MB). That
- *      leaves 311 draws of the 448, where joining everything gave 77.
+ *      (#92, #188). Nodes whose vertex streams are shared keep their
+ *      transforms and stay out of the join. Joining takes the draws from
+ *      448 to 77 and costs 6.5 MB of download (DECISIONS 2026-12-06).
  *    - Quantize the texture coordinates that lie in [0, 1] to 12 bits, as
  *      step 5 would anyway. `quantize` leaves coordinates outside [0, 1] as
  *      floats, so a joined primitive with any such vertex would keep all its
@@ -100,7 +99,7 @@ async function joinKeepingTangents(input: string, output: string): Promise<void>
     const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
     const document = await io.read(input);
     const { bakedNodes, keptNodes } = bakeMeshNodeTransforms(document);
-    console.log(`baked the transforms of ${bakedNodes} mesh nodes; ${keptNodes} share or repeat geometry and keep theirs`);
+    console.log(`baked the transforms of ${bakedNodes} mesh nodes; ${keptNodes} share vertex streams and keep theirs`);
     // The same 12 bits as step 5's `meshopt` (its default), so step 5 leaves these coordinates as they are.
     await document.transform(quantize({ pattern: /^TEXCOORD_/, quantizeTexcoord: 12 }), joinMeshes({ filter: isAtIdentity }));
     await io.write(output, document);

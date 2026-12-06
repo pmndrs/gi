@@ -1,6 +1,6 @@
 import { Document, type Node } from '@gltf-transform/core';
 import { describe, expect, it } from 'vitest';
-import { bakeMeshNodeTransforms, isAtIdentity, repeatedTopologyNodes } from './bake-node-transforms.ts';
+import { bakeMeshNodeTransforms, isAtIdentity } from './bake-node-transforms.ts';
 
 /** One triangle with a normal and a tangent on every vertex, under a node with the given transform. */
 function oneTriangleScene(transform: { translation: [number, number, number]; rotation: [number, number, number, number]; scale: [number, number, number] }) {
@@ -71,17 +71,6 @@ describe('bakeMeshNodeTransforms', () => {
         expect(bakeMeshNodeTransforms(document)).toEqual({ bakedNodes: 0, identityNodes: 0, keptNodes: 1 });
         expect(firstVertex(node, 'POSITION', 3)).toEqual([1, 0, 0]);
         expect(isAtIdentity(node)).toBe(false);
-    });
-
-    it('leaves meshes whose triangle list another node repeats out of the bake, whatever their shape', () => {
-        const { document, node } = oneTriangleScene(transform);
-        // The same triangle list hung in another shape, as Sponza's curtains share one layout.
-        const copyPrimitive = node.getMesh()!.listPrimitives()[0].clone();
-        copyPrimitive.setAttribute('POSITION', document.createAccessor().setType('VEC3').setArray(new Float32Array([2, 0, 0, 0, 0, 3, -1, 2, 0])));
-        const copy = document.createNode('copy').setMesh(document.createMesh().addPrimitive(copyPrimitive)).setTranslation([0, 10, 0]);
-        document.getRoot().listScenes()[0].addChild(copy);
-        expect(repeatedTopologyNodes(document)).toEqual(new Set([node, copy]));
-        expect(bakeMeshNodeTransforms(document)).toEqual({ bakedNodes: 0, identityNodes: 0, keptNodes: 2 });
     });
 
     it('leaves identity nodes alone', () => {

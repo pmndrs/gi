@@ -17,20 +17,17 @@
  * renormalized), and `join` is told to merge only nodes at the identity
  * (`isAtIdentity` as its filter).
  *
- * Only nodes whose geometry is their own are baked and joined; the others
- * keep their transforms and their own draws, because joining them would
- * store data again that is stored once now:
- * - vertex streams shared between primitives: a mesh `dedup` shares between
- *   nodes, or one stream drawn with two materials (`join` groups by
- *   material);
- * - triangle lists another node repeats (`repeatedTopologyNodes`). The
- *   source has copies of some ornaments and lamps, and curtains that share
- *   one layout (the same triangles and texture coordinates, hung in
- *   different shapes), each placed by its node's transform. The final
- *   `meshopt` step quantizes each mesh in its own box, after which its
- *   `dedup` stores their indices, texture coordinates and (for exact copies)
- *   positions once. Joined, every copy is stored again: joining every node
- *   made Sponza's copy 6.5 MB (9%) bigger; leaving these out costs 0.1 MB.
+ * Only nodes whose vertex streams are their own are baked and joined; the
+ * others keep their transforms and their own draws. Those are a mesh `dedup`
+ * shares between nodes, and one stream drawn with two materials (`join`
+ * groups by material, so joining would store the stream twice).
+ *
+ * Joining does cost download size on Sponza: the final `meshopt` step
+ * quantizes each mesh in its own box and then `dedup`s, which stores the
+ * indices, texture coordinates and (for exact copies) positions of repeated
+ * curtains and ornaments once; joined, each copy is stored again. Joining
+ * every node made Sponza's copy 6.5 MB (9%) bigger for 77 draws instead of
+ * 448, which Dennis chose (docs/decisions/2026-12-06-sponza-copy-joins-every-node.md).
  *
  * It refuses, loudly, what Sponza doesn't need and a bake could get wrong:
  * run `flatten` first (so every mesh node hangs from the scene), and it
@@ -38,7 +35,6 @@
  * and quantized positions, normals or tangents.
  */
 
-import { createHash } from 'node:crypto';
 import { Accessor, type Document, type mat4, type Node, type Property, PropertyType, type vec3 } from '@gltf-transform/core';
 
 const IDENTITY: mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -50,7 +46,7 @@ export interface BakeResult {
     bakedNodes: number;
     /** Mesh nodes that were already at the identity. */
     identityNodes: number;
-    /** Mesh nodes left with their transform and out of the join: shared streams or repeated triangle lists (see the top). */
+    /** Mesh nodes left with their transform and out of the join, because their vertex streams are shared (see the top). */
     keptNodes: number;
 }
 
@@ -62,14 +58,13 @@ export function isAtIdentity(node: Node): boolean {
 /** Bakes the transform of every mesh node whose geometry is its own into its vertices, and resets those nodes to the identity. */
 export function bakeMeshNodeTransforms(document: Document): BakeResult {
     const result: BakeResult = { bakedNodes: 0, identityNodes: 0, keptNodes: 0 };
-    const repeated = repeatedTopologyNodes(document);
     for (const node of document.getRoot().listNodes()) {
         if (!node.getMesh()) continue;
         if (isAtIdentity(node)) {
             result.identityNodes++;
             continue;
         }
-        if (!hasOwnGeometry(node) || repeated.has(node)) {
+        if (!hasOwnGeometry(node)) {
             result.keptNodes++;
             continue;
         }
@@ -104,27 +99,6 @@ function hasOwnGeometry(node: Node): boolean {
             return !attribute || attribute.listParents().every((parent) => parent === primitive || parent.propertyType === PropertyType.ROOT);
         });
     });
-}
-
-/**
- * Mesh nodes whose triangle lists another mesh node repeats: the same
- * vertex count and indices in every primitive, whatever the positions.
- */
-export function repeatedTopologyNodes(document: Document): Set<Node> {
-    const nodesByTopology = new Map<string, Node[]>();
-    for (const node of document.getRoot().listNodes()) {
-        const mesh = node.getMesh();
-        if (!mesh) continue;
-        const hash = createHash('sha256');
-        for (const primitive of mesh.listPrimitives()) {
-            const indices = primitive.getIndices();
-            hash.update(`primitive: ${primitive.getAttribute('POSITION')?.getCount() ?? 0} vertices, ${indices?.getCount() ?? 0} indices|`);
-            hash.update(Uint32Array.from(indices?.getArray() ?? []));
-        }
-        const key = hash.digest('hex');
-        nodesByTopology.set(key, [...(nodesByTopology.get(key) ?? []), node]);
-    }
-    return new Set([...nodesByTopology.values()].filter((nodes) => nodes.length > 1).flat());
 }
 
 /** Throws if baking this node's transform into its mesh would be wrong or would change something else. */
