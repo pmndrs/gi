@@ -1,0 +1,4 @@
+{
+    "description": "DV-09 (#18): two-room turned 30° about y with its volume turned the same way, against the room unturned. Read in the volume's own frame the GI matches (view means and pixels within 0.1%), the leak is no worse, probe states and places match turned, a lamp step responds alike, an offsets reset puts the turned probes back on their turned grid points; and the same with the dense volume inside the coarse one (both turned).",
+    "timeoutMs": 900000
+}

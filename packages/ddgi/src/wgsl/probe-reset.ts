@@ -37,6 +37,7 @@
  */
 
 import { PROBE_STATE } from '../layout.ts';
+import { DDGI_ROTATE_WGSL } from './sample.ts';
 
 export const PROBE_RESET_ENTRY_POINT = 'ddgiResetProbes';
 
@@ -56,8 +57,9 @@ export const PROBE_RESET_UNIFORM_WORD = {
     probeBase: 17,
     resetOffsets: 18,
     resetStates: 19,
+    rotation: 20,
 } as const;
-export const PROBE_RESET_UNIFORM_WORDS = 20;
+export const PROBE_RESET_UNIFORM_WORDS = 24;
 export const PROBE_RESET_UNIFORM_BYTES = PROBE_RESET_UNIFORM_WORDS * 4;
 
 export const DDGI_PROBE_RESET_WGSL = /* wgsl */ `
@@ -72,7 +74,9 @@ struct DdgiProbeReset {
     probeBase: u32,        // its first point in the points debug view
     resetOffsets: u32,     // 1: every offset goes back to 0
     resetStates: u32,      // 1: every probe classification switched off comes back on, through state 3
+    rotation: vec4f,       // the volume's turn into world space about origin, a unit quaternion (DV-09); (0, 0, 0, 1) axis-aligned
 }
+${DDGI_ROTATE_WGSL}
 
 const DDGI_PROBE_RESET_WORKGROUP_SIZE: u32 = ${PROBE_RESET_WORKGROUP_SIZE}u;
 const DDGI_RESET_STATE_OFF_INSIDE_GEOMETRY: u32 = ${PROBE_STATE.offInsideGeometry}u;
@@ -116,9 +120,10 @@ fn ${PROBE_RESET_ENTRY_POINT}(
     }
     textureStore(ddgiProbeDataOut, slot.xz, layer, vec4f(offset, f32(state)));
 
-    // The points debug view: the window probe this slot holds, at its grid point plus its offset.
+    // The points debug view: the window probe this slot holds, at its grid point plus its offset,
+    // turned into world space with the volume (ddgiProbePosition in wgsl/common.ts).
     let windowProbe = ddgiProbeResetModulo(slot - ddgiProbeReset.window.xyz, counts);
-    let position = ddgiProbeReset.origin.xyz + (vec3f(windowProbe) + offset) * ddgiProbeReset.spacing.xyz;
+    let position = ddgiProbeReset.origin.xyz + ddgiRotate(ddgiProbeReset.rotation, (vec3f(windowProbe) + offset) * ddgiProbeReset.spacing.xyz);
     let pointIndex = ddgiProbeReset.probeBase + probeIndex;
     let pointsWidth = textureDimensions(ddgiPointsOut).x;
     textureStore(ddgiPointsOut, vec2u(pointIndex % pointsWidth, pointIndex / pointsWidth), vec4f(position, f32(state)));

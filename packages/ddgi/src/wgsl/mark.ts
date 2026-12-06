@@ -350,11 +350,12 @@ fn ddgiMarkIrradianceVectors(light: DdgiMarkLight, point: vec3f) -> mat3x3f {
 // one Chebyshev test on the probe's distance moments, as sampling does
 // (ddgiAccumulateField). The stored distances stop at distanceClamp, so the
 // test can't see past it: beyond it, "nothing nearer" is all it can say,
-// and the test asks only that much.
+// and the test asks only that much. 'direction' is in world space; the tile
+// is in the volume's frame (DV-09).
 fn ddgiMarkVisibility(probe: vec3i, direction: vec3f, distance: f32) -> f32 {
     let volume = ddgiUniformVolume();
     let scale = ddgiAtlasScale(volume, volume.distanceTexels);
-    let uv = ddgiTileUv(ddgiTileTexel(direction, volume.distanceTexels), probe, scale);
+    let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, direction), volume.distanceTexels), probe, scale);
     let moments = textureSampleLevel(ddgiDistanceAtlas, ddgiAtlasSampler, uv, ddgiAtlasLayer(volume, probe), 0.0).xy;
     let tested = min(distance, ddgi.distanceClamp);
     if (tested <= moments.x) {
@@ -599,10 +600,11 @@ fn ddgiRayBoxEntry(origin: vec3f, direction: vec3f, boxMin: vec3f, boxMax: vec3f
 // box's centre reaches where that direction enters the box, less half a
 // spacing. The stored distances stop at distanceClamp, so past it "nothing
 // nearer than the clamp" is the most the moments can say, and that counts.
+// 'direction' is in world space; the tile is in the volume's frame (DV-09).
 fn ddgiMarkSeesRegion(probe: vec3i, direction: vec3f, entryDistance: f32, smallestSpacing: f32) -> bool {
     let volume = ddgiUniformVolume();
     let scale = ddgiAtlasScale(volume, volume.distanceTexels);
-    let uv = ddgiTileUv(ddgiTileTexel(direction, volume.distanceTexels), probe, scale);
+    let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, direction), volume.distanceTexels), probe, scale);
     let meanDistance = textureSampleLevel(ddgiDistanceAtlas, ddgiAtlasSampler, uv, ddgiAtlasLayer(volume, probe), 0.0).x;
     return meanDistance >= min(entryDistance, ddgi.distanceClamp) - DDGI_FAR_SET_DISTANCE_SLACK_SPACINGS * smallestSpacing;
 }
@@ -613,9 +615,10 @@ fn ddgiMarkSawMover(probeIndex: u32, moverBit: u32) -> bool {
     return (mask & moverBit) != 0u;
 }
 
-// Whether a point lies within 'spacings' probe spacings of an entry's region (per axis).
+// Whether a point lies within 'spacings' probe spacings of an entry's region
+// (per world axis; a turned volume's cell measured by the world box it spans, DV-09).
 fn ddgiNearRegion(position: vec3f, geometry: DdgiMarkGeometry, spacings: f32) -> bool {
-    let margin = spacings * ddgiUniformVolume().spacing;
+    let margin = spacings * ddgiWorldCellExtent(ddgiUniformVolume());
     return all(position >= geometry.regionMin - margin) && all(position <= geometry.regionMax + margin);
 }
 
@@ -678,7 +681,7 @@ fn ddgiMarkGeometry(entry: DdgiMarkEntry, probe: vec3i, probeIndex: u32, data: D
         return 0.0;
     }
     // The probe box covers the reach by grid index; this checks the probe where relocation put it.
-    let farMargin = DDGI_FAR_SET_SPACINGS * spacing;
+    let farMargin = DDGI_FAR_SET_SPACINGS * ddgiWorldCellExtent(ddgiUniformVolume());
     if (any(position < geometry.regionMin - farMargin) || any(position > geometry.regionMax + farMargin)) {
         return 0.0;
     }
@@ -727,7 +730,8 @@ fn ddgiBrightness(mean: vec3f) -> f32 {
 fn ddgiRegionBrightness(geometry: DdgiMarkGeometry) -> f32 {
     let volume = ddgiUniformVolume();
     let counts = vec3i(ddgiProbeCount());
-    let centre = (0.5 * (geometry.regionMin + geometry.regionMax) - volume.origin) / volume.spacing;
+    // The region's centre in window probes, along the volume's own axes (DV-09).
+    let centre = ddgiDirectionToVolume(volume, 0.5 * (geometry.regionMin + geometry.regionMax) - volume.origin) / volume.spacing;
     let first = max(vec3i(ceil(centre - DDGI_FAR_SET_CONTRAST_SPACINGS)), vec3i(0));
     let last = min(vec3i(floor(centre + DDGI_FAR_SET_CONTRAST_SPACINGS)), counts - 1);
     var brightest = 0.0;

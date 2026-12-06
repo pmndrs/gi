@@ -13,6 +13,7 @@
 import type { Vec3 } from '@pmndrs/gi-core/platform/contract/math';
 import type { IrradianceFormat } from './layout.ts';
 import type { DDGILightGroups } from './light-groups.ts';
+import { isIdentityRotation, rotateVector, volumeRotation, type Quaternion } from './volume-frame.ts';
 
 export interface DDGIVolumeSettings {
     /** Centre of the box, metres. */
@@ -40,6 +41,17 @@ export interface DDGIVolumeSettings {
      * least 4 probes on every axis.
      */
     readonly follow?: 'fixed' | 'camera';
+    /**
+     * How the box is turned about its centre (DV-09, volume-frame.ts): a unit
+     * quaternion `[x, y, z, w]`, w the real part, from the box's own axes to
+     * world space. Default `[0, 0, 0, 1]`, axis-aligned. The probes line up
+     * with the turned box, so a turned building can have probes along its
+     * walls. Fixed volumes only: a camera-following volume moves its window
+     * along the world's axes, and a turned one is refused. Engine adapters
+     * convert their own rotations (three's `DDGIVolume` takes the object's).
+     * New `prepare` when changed.
+     */
+    readonly rotation?: readonly [number, number, number, number];
 }
 
 export interface DDGISettings {
@@ -744,6 +756,12 @@ export interface ProbeGrid {
     /** World position of probe (0, 0, 0). */
     readonly origin: readonly [number, number, number];
     readonly spacing: readonly [number, number, number];
+    /**
+     * The turn from the grid's own frame into world space, about `origin`
+     * (volume-frame.ts): probe (x, y, z) is at `origin + R((x, y, z) *
+     * spacing)`. The identity for an axis-aligned grid.
+     */
+    readonly rotation: Quaternion;
 }
 
 /**
@@ -759,8 +777,17 @@ export function probeGrid(volume: DDGIVolumeSettings): ProbeGrid {
         if (!(volume.size[axis] >= 0) || !Number.isFinite(volume.size[axis])) throw new Error(`@pmndrs/gi: volume size must be zero or more, got ${volume.size[axis]}`);
     }
     const counts = spacing.map((axisSpacing, axis) => Math.floor(volume.size[axis] / axisSpacing + 1e-6) + 1) as [number, number, number];
-    const origin = spacing.map((axisSpacing, axis) => volume.center[axis] - ((counts[axis] - 1) * axisSpacing) / 2) as [number, number, number];
-    return { counts, probeCount: counts[0] * counts[1] * counts[2], origin, spacing };
+    const rotation = volumeRotation(volume.rotation);
+    if (volume.follow === 'camera' && !isIdentityRotation(rotation)) {
+        throw new Error(
+            "@pmndrs/gi: a camera-following volume (follow: 'camera') can't be rotated: its window moves along the world's axes. Leave out its rotation, or make it a fixed volume.",
+        );
+    }
+    // The first probe sits half the probe box back from the centre, along the box's own (turned) axes.
+    const halfProbeBox = spacing.map((axisSpacing, axis) => -((counts[axis] - 1) * axisSpacing) / 2) as [number, number, number];
+    const turned = rotateVector(rotation, halfProbeBox);
+    const origin = turned.map((offset, axis) => volume.center[axis] + offset) as [number, number, number];
+    return { counts, probeCount: counts[0] * counts[1] * counts[2], origin, spacing, rotation };
 }
 
 /** `raysPerProbe` as the kernel uses it: a multiple of 32 inside 64..512. */

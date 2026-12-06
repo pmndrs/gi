@@ -1171,7 +1171,8 @@ fn ddgiForgetPromises(probeIndex: u32, newState: u32, awake: bool, steady: bool)
 // The mover bits a blended ray's hit point falls in (the file comment): the
 // point rebuilt from the probe's position, the ray's direction and its stored
 // distance (a back face's true distance from its shortened one), against
-// each hot mover's box, grown for the distance's rounding.
+// each hot mover's box, grown for the distance's rounding. The ray's
+// direction is in the volume's frame; the boxes are in world space (DV-09).
 fn ddgiMoverBits(origin: vec3f, directionDistance: vec4f) -> u32 {
     let count = ddgiMovers.count;
     let signedDistance = directionDistance.w;
@@ -1179,7 +1180,7 @@ fn ddgiMoverBits(origin: vec3f, directionDistance: vec4f) -> u32 {
     if (count == 0u || distance >= DDGI_MOVER_MISS_DISTANCE) {
         return 0u;
     }
-    let point = origin + directionDistance.xyz * distance;
+    let point = origin + ddgiDirectionToWorld(ddgiUniformVolume(), directionDistance.xyz) * distance;
     let margin = vec3f(DDGI_MOVER_BOX_MARGIN + DDGI_MOVER_BOX_MARGIN_SHARE * distance);
     var bits = 0u;
     for (var mover = 0u; mover < count; mover++) {
