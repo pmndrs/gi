@@ -109,6 +109,7 @@ import {
 } from './hash-grid-wgsl.ts';
 import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surface-light';
 import type { WorldCache, WorldCacheChanges, WorldCacheContext, WorldCacheFrame, WorldCacheLookup, WorldCacheProbeRays } from './world-cache.ts';
+import { hashGridDebugCellsWgsl } from './debug-cells-wgsl.ts';
 import { TEMPORAL_FEEDBACK_GROUP, TEMPORAL_FEEDBACK_GROUP_ENTRIES, TEMPORAL_FEEDBACK_UNIFORM_BYTES, temporalFeedbackUniformWords, type WorldCacheTemporalFeedback } from './temporal-feedback.ts';
 
 /** `GPUBufferUsage` bits (the global doesn't exist in Node, where the tests import this file). */
@@ -430,6 +431,13 @@ export class HashGridCache implements WorldCache {
         code: (group: number) => this.wgsl(group),
         entries: HASH_GRID_CACHE_GROUP_ENTRIES,
         createBindGroup: (layout: GPUBindGroupLayout) => this.createBindGroup(layout, 'radiance-cache/hash-grid lookup'),
+    };
+
+    /** The cells debug view's read (EX.1, debug-cells-wgsl.ts): the shared module and `worldCacheDebugCells`. */
+    readonly debugCells: WorldCacheLookup = {
+        code: (group: number) => hashGridDebugCellsWgsl(group, this.require().layout),
+        entries: HASH_GRID_CACHE_GROUP_ENTRIES,
+        createBindGroup: (layout: GPUBindGroupLayout) => this.createBindGroup(layout, 'radiance-cache/hash-grid debug cells'),
     };
 
     /**

@@ -155,6 +155,7 @@ const RADIANCE_CACHE_VIEW_LABELS: Record<RadianceCacheScreenViewName | 'none', s
     'probe-atlas': 'Probe atlas (each probe, 8 × 8 directions)',
     'probe-mask': 'Probe mask (where the probes are)',
     'probe-sh': 'Probe SH (each probe as nine numbers)',
+    'world-cache-cells': 'World-cache cells (coloured by samples)',
 };
 
 /** The quality presets, cheapest first, as the picker names them. */
