@@ -285,8 +285,8 @@ fn ddgiLayeredVolume(volume: DdgiVolume, worldPosition: vec3f, worldNormal: vec3
         if (!weighted.counts) {
             continue;
         }
-        let uv = ddgiTileUv(normalInTile, weighted.slot, irradianceScale);
-        let atlasLayer = ddgiAtlasLayer(volume, weighted.slot);
+        let uv = ddgiTileUv(normalInTile, weighted.tile, irradianceScale);
+        let atlasLayer = weighted.tile.layer;
         // Each layer read as sampling reads a tile (DV-05's 10-bit atlas decoded before filtering).
 ${perLayer(plan, (layer) => `        sums.layer${layer} += weighted.weight * ddgiReadIrradiance(ddgiIrradianceAtlas, ddgiAtlasSampler, uv + vec2f(${layer}.0 / DDGI_IRRADIANCE_LAYERS, 0.0), atlasLayer, volume.irradianceRange);`)}
         weightSum += weighted.weight;

@@ -64,7 +64,7 @@ import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import type { ProceduralScene } from '../../../../scenes/src/scene-data.ts';
 import { describeScene, imageMean, loadManifest, releaseDeviceOnPageHide, TestView } from '../ddgi-shared/harness.ts';
 import { bookmarkCamera, readHistory, runCameraFrame } from '../ddgi-shared/response.ts';
-import { pageIrradianceStorage } from '../ddgi-shared/page-preset.ts';
+import { pageAtlasPacking, pageIrradianceStorage } from '../ddgi-shared/page-preset.ts';
 
 const WIDTH = 320;
 const HEIGHT = 180;
@@ -155,7 +155,7 @@ async function buildScene(device: GPUDevice, testCase: Case, settings: Partial<D
     const instances = new Map<string, InstanceHandle>();
     const data = describeScene(platform, manifest, {}, lights, [], instances);
     const volume = { center: manifest.volume.center, size: manifest.volume.size, spacing: manifest.volume.probeSpacing };
-    const ddgi = platform.addTechnique(new DDGITechnique({ volume, ...pageIrradianceStorage(), ...testCase.settings, ...settings }));
+    const ddgi = platform.addTechnique(new DDGITechnique({ volume, ...pageIrradianceStorage(), ...pageAtlasPacking(), ...testCase.settings, ...settings }));
     platform.setOutput(ddgi);
     const scene = { platform, ddgi, manifest, data, lights, instances };
     change?.(scene);

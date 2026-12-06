@@ -105,6 +105,12 @@ export interface ProbeResetVolume {
     readonly probeBase: number;
     /** The volume's turn into world space about `origin` (DV-09, volume-frame.ts); axis-aligned when left out. */
     readonly rotation?: Quaternion;
+    /**
+     * How the shared atlases are packed (volumes.ts, `probeTile`): a layer's
+     * tiles across and down, and whether they are a tile pool. A layer per
+     * row when left out, which needs neither.
+     */
+    readonly atlas?: { readonly tilesAcross: number; readonly tilesDown: number; readonly tilePool: boolean };
 }
 
 /** Fills one volume's `DdgiProbeReset` uniform block (`words` and `data` view the same buffer). */
@@ -120,6 +126,10 @@ export function writeProbeResetUniforms(data: Float32Array, words: Uint32Array, 
     words[PROBE_RESET_UNIFORM_WORD.resetOffsets] = flags.offsets ? 1 : 0;
     words[PROBE_RESET_UNIFORM_WORD.resetStates] = flags.states ? 1 : 0;
     data.set(volume.rotation ?? IDENTITY_ROTATION, PROBE_RESET_UNIFORM_WORD.rotation);
+    if (volume.atlas) {
+        words.set([volume.atlas.tilesAcross, volume.atlas.tilesDown], PROBE_RESET_UNIFORM_WORD.atlasTiles);
+        words[PROBE_RESET_UNIFORM_WORD.atlasTilePool] = volume.atlas.tilePool ? 1 : 0;
+    }
 }
 
 /** WebGPU usage and stage bits; the globals don't exist in Node, where tests import this file. */

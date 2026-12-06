@@ -119,17 +119,17 @@ fn ${EXPORT_SH_ENTRY_POINT}(@builtin(global_invocation_id) invocation: vec3u) {
     let index = i32(probe);
     let windowProbe = vec3i(index % counts.x, (index / counts.x) % counts.y, index / (counts.x * counts.y));
     let slot = ddgiProbeSlot(volume, windowProbe);
-    let state = ddgiReadProbeData(probeData, volume, slot).state;
+    let tile = ddgiProbeTile(volume, slot);
+    let state = ddgiReadTileProbeData(probeData, tile).state;
     let atlasScale = ddgiAtlasScale(volume, volume.irradianceTexels);
-    let layer = ddgiAtlasLayer(volume, slot);
 
     var sums: array<vec3f, 9>;
     for (var sampleIndex = 0u; sampleIndex < job.directionCount; sampleIndex++) {
         let direction = directions[sampleIndex];
         // The same lookup ddgiAccumulateVolume makes for a surface facing this world direction (decoded as it
         // decodes): a turned volume's tile is in its own frame (DV-09), so the SH come out in world space.
-        let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, direction.xyz), volume.irradianceTexels), slot, atlasScale);
-        let irradiance = ddgiReadIrradiance(irradianceAtlas, irradianceSampler, uv, layer, volume.irradianceRange);
+        let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, direction.xyz), volume.irradianceTexels), tile, atlasScale);
+        let irradiance = ddgiReadIrradiance(irradianceAtlas, irradianceSampler, uv, tile.layer, volume.irradianceRange);
         var basis = exportShBasis(direction.xyz);
         for (var coefficient = 0u; coefficient < 9u; coefficient++) {
             sums[coefficient] += irradiance * (basis[coefficient] * direction.w);

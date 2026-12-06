@@ -22,7 +22,7 @@ import { DDGITechnique, type DDGIField, type DDGITechniqueOptions } from '../../
 import type { DDGISettingsInput } from '../../../../packages/ddgi/src/settings.ts';
 import { decodeIrradiance10Bit, IRRADIANCE_10BIT_STEPS, IRRADIANCE_BYTES_PER_TEXEL, type IrradianceFormat } from '../../../../packages/ddgi/src/layout.ts';
 import { DDGI_SAMPLE_WGSL } from '../../../../packages/ddgi/src/wgsl/sample.ts';
-import { pageIrradianceStorage } from './page-preset.ts';
+import { pageAtlasPacking, pageIrradianceStorage } from './page-preset.ts';
 import { buildProceduralParts, mergeScenes } from '../../../../scenes/src/build-scene.ts';
 import type { CameraBookmark, ManifestLight, SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { describeProceduralScene } from '../../../../scenes/src/platform-scene.ts';
@@ -135,9 +135,9 @@ export async function createDdgiScene(
     const instances = new Map<string, InstanceHandle>();
     const data = describeScene(platform, manifest, options, lights, materials, instances);
     const volume = settings.volume ?? { center: manifest.volume.center, size: manifest.volume.size, spacing: manifest.volume.probeSpacing };
-    // The run's irradiance storage (VITE_DDGI_IRRADIANCE_STORAGE, page-preset.ts) unless the page sets its own.
+    // The run's irradiance storage and atlas packing (VITE_DDGI_IRRADIANCE_STORAGE, VITE_DDGI_ATLAS_PACKING, page-preset.ts) unless the page sets its own.
     const storage = pageIrradianceStorage();
-    const ddgi = platform.addTechnique(new DDGITechnique({ warmUpPasses: 0, ...storage, ...settings, volume }, options.technique));
+    const ddgi = platform.addTechnique(new DDGITechnique({ warmUpPasses: 0, ...storage, ...pageAtlasPacking(), ...settings, volume }, options.technique));
     platform.setOutput(ddgi);
     await platform.prepare();
     // A run that asked for the 10-bit atlas measures it, or fails: never the fallback by accident.
@@ -387,7 +387,8 @@ fn testFieldIrradianceTracedVisibility(position: vec3f, normal: vec3f, viewDirec
         let weight = (facing * facing + DDGI_DIRECTION_WEIGHT_FLOOR) * ddgiTrilinearWeight(cage, step);
         // The four parameters don't say how the atlas stores E; the table does (a 10-bit atlas, DV-05).
         let irradianceRange = ddgiTableVolume(testVolumeTable, 0u).irradianceRange;
-        irradianceSum += weight * ddgiReadIrradiance(testIrradiance, testSampler, ddgiTileUv(normalInTile, probe, irradianceScale), ddgiAtlasLayer(volume, probe), irradianceRange);
+        let tile = ddgiProbeTile(volume, probe);
+        irradianceSum += weight * ddgiReadIrradiance(testIrradiance, testSampler, ddgiTileUv(normalInTile, tile, irradianceScale), tile.layer, irradianceRange);
         weightSum += weight;
     }
     return irradianceSum / max(weightSum, DDGI_MIN_WEIGHT_SUM);

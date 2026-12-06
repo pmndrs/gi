@@ -501,16 +501,16 @@ fn ddgiTexelDirection(texel: vec2u, texels: u32) -> vec3f {
     return ddgiOctDecode((vec2f(texel) + 0.5) / f32(texels) * 2.0 - 1.0);
 }
 
-// Atlas texel of interior texel 'texel' of a probe's tile (the array layer is ddgiProbeLayer(probe)).
-fn ddgiAtlasTexel(probe: vec3i, texel: vec2u, texels: u32) -> vec2i {
+// Atlas texel of interior texel 'texel' of a probe's tile 'tile' (ddgiSlotTile; the array layer is tile.layer).
+fn ddgiAtlasTexel(tile: vec2i, texel: vec2u, texels: u32) -> vec2i {
     let border = i32(DDGI_TILE_BORDER);
-    return probe.xz * (i32(texels) + 2 * border) + border + vec2i(texel);
+    return tile * (i32(texels) + 2 * border) + border + vec2i(texel);
 }
 
 // The same in irradiance layer 'layer': its tiles are 'layer' atlas widths of
 // tiles to the right in the layered atlas (light-groups.ts).
-fn ddgiIrradianceAtlasTexel(probe: vec3i, texel: vec2u, layer: u32) -> vec2i {
-    let shifted = probe + vec3i(i32(layer) * ddgiAtlasTilesAcross(), 0, 0);
+fn ddgiIrradianceAtlasTexel(tile: DdgiTile, texel: vec2u, layer: u32) -> vec2i {
+    let shifted = tile.xz + vec2i(i32(layer) * ddgiAtlasTilesAcross(), 0);
     return ddgiAtlasTexel(shifted, texel, DDGI_IRRADIANCE_TEXELS);
 }
 
@@ -996,7 +996,7 @@ fn ddgiWriteIrradianceTexel(slot: u32, probeIndex: u32, state: u32, layer: u32, 
     }
 }
 
-fn ddgiBlendDistanceTexel(slot: u32, probeIndex: u32, probe: vec3i, texelIndex: u32, blendedRays: u32, hysteresis: f32) {
+fn ddgiBlendDistanceTexel(slot: u32, probeIndex: u32, tile: DdgiTile, texelIndex: u32, blendedRays: u32, hysteresis: f32) {
     let texel = vec2u(texelIndex % DDGI_DISTANCE_TEXELS, texelIndex / DDGI_DISTANCE_TEXELS);
     let normal = ddgiTexelDirection(texel, DDGI_DISTANCE_TEXELS);
     var moments = vec2f(0.0);
@@ -1010,7 +1010,7 @@ fn ddgiBlendDistanceTexel(slot: u32, probeIndex: u32, probe: vec3i, texelIndex: 
         moments += weight * vec2f(distance, distance * distance);
         weightSum += weight;
     }
-    let old = textureLoad(ddgiDistanceAtlas, ddgiAtlasTexel(probe, texel, DDGI_DISTANCE_TEXELS), ddgiProbeLayer(probe), 0).xy;
+    let old = textureLoad(ddgiDistanceAtlas, ddgiAtlasTexel(tile.xz, texel, DDGI_DISTANCE_TEXELS), tile.layer, 0).xy;
     // A texel no ray came near this update keeps its old value.
     let estimate = select(old, moments / weightSum, weightSum > 1.0e-6);
     let blendedValue = mix(estimate, old, hysteresis);
@@ -1209,7 +1209,9 @@ fn ddgiBlend(
         return;
     }
     let probe = ddgiProbeCoordinates(probeIndex, ddgiProbeCount());
-    let probeData = ddgiReadProbeData(ddgiProbeData, ddgiUniformVolume(), probe);
+    // Where the probe's tiles are: once for the workgroup, which is one probe.
+    let tile = ddgiSlotTile(probe);
+    let probeData = ddgiReadTileProbeData(ddgiProbeData, tile);
     let state = probeData.state;
     // Thread 0's: whether phase B left the probe's state and offset as they
     // were (as stored: the offset in half floats), for its quiet run (DV-02).
@@ -1277,7 +1279,7 @@ ${layered ? '' : '        ddgiRayRadiance[rayIndex] = record;'}
         ddgiChangedNow = 0u;
         // The previous update's big-change verdict (layer 0's alpha), read once here:
         // phase C blends every layer's texels with it at once.
-        ddgiFastHysteresis = select(0u, 1u, textureLoad(ddgiIrradianceAtlas, ddgiIrradianceAtlasTexel(probe, vec2u(0u), 0u), ddgiProbeLayer(probe), 0).a > 0.5);
+        ddgiFastHysteresis = select(0u, 1u, textureLoad(ddgiIrradianceAtlas, ddgiIrradianceAtlasTexel(tile, vec2u(0u), 0u), tile.layer, 0).a > 0.5);
         var newState = decision.state;
         if (blendThisUpdate) {
             // One workgroup per probe in the list, and a probe is listed at
@@ -1367,10 +1369,10 @@ ${layered ? '' : '        ddgiRayRadiance[rayIndex] = record;'}
             ddgiTexelEstimate[item] = vec4f(ddgiEstimateIrradianceTexel(slot, layer, texelIndex, blendedRays), 0.0);
             // The blend mixes linear E whatever the atlas stores (DV-05; DV-04's
             // blend in the encoding read low on noisy probes, issue #17).
-            let stored = textureLoad(ddgiIrradianceAtlas, ddgiIrradianceAtlasTexel(probe, texel, layer), ddgiProbeLayer(probe), 0);
+            let stored = textureLoad(ddgiIrradianceAtlas, ddgiIrradianceAtlasTexel(tile, texel, layer), tile.layer, 0);
             ddgiTexelOld[item] = vec4f(ddgiDecodeIrradiance(stored.rgb, ddgiIrradianceRange()), stored.a);
         } else {
-            ddgiBlendDistanceTexel(slot, probeIndex, probe, item - layerTexels, blendedRays, hysteresis);
+            ddgiBlendDistanceTexel(slot, probeIndex, tile, item - layerTexels, blendedRays, hysteresis);
         }
     }
     workgroupBarrier();

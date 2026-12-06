@@ -191,6 +191,10 @@ describe('the layout check', () => {
         expect(layoutMismatch(LAYOUT, withVolume({ origin: [0, 0.125, -1.375], rotation: [0, 0.5, 0, Math.sqrt(0.75)] }))).toMatch(/turned differently/);
         expect(layoutMismatch(LAYOUT, withVolume({ follow: 'camera' }))).toMatch(/is fixed in the saved field and follows the camera here/);
         expect(layoutMismatch(LAYOUT, { ...LAYOUT, volumes: [volume, volume] })).toMatch(/the saved field has 1 volume\(s\), this one 2/);
+        // The tile pool, recorded only where it moves tiles (atlasPacking); absent is a layer per row, as in every older file.
+        expect(layoutMismatch(LAYOUT, { ...LAYOUT, atlasPacking: 'tile-pool' })).toMatch(/the atlases are packed differently: 'layer-per-row' in the saved field, 'tile-pool' here \(atlasPacking\)/);
+        expect(layoutMismatch({ ...LAYOUT, atlasPacking: 'tile-pool' }, { ...LAYOUT, atlasPacking: 'tile-pool' })).toBeNull();
+        expect(layoutMismatch({ ...LAYOUT, atlasPacking: 'layer-per-row' }, LAYOUT)).toBeNull();
     });
 });
 

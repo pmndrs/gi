@@ -355,8 +355,9 @@ fn ddgiMarkIrradianceVectors(light: DdgiMarkLight, point: vec3f) -> mat3x3f {
 fn ddgiMarkVisibility(probe: vec3i, direction: vec3f, distance: f32) -> f32 {
     let volume = ddgiUniformVolume();
     let scale = ddgiAtlasScale(volume, volume.distanceTexels);
-    let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, direction), volume.distanceTexels), probe, scale);
-    let moments = textureSampleLevel(ddgiDistanceAtlas, ddgiAtlasSampler, uv, ddgiAtlasLayer(volume, probe), 0.0).xy;
+    let tile = ddgiProbeTile(volume, probe);
+    let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, direction), volume.distanceTexels), tile, scale);
+    let moments = textureSampleLevel(ddgiDistanceAtlas, ddgiAtlasSampler, uv, tile.layer, 0.0).xy;
     let tested = min(distance, ddgi.distanceClamp);
     if (tested <= moments.x) {
         return 1.0;
@@ -604,8 +605,9 @@ fn ddgiRayBoxEntry(origin: vec3f, direction: vec3f, boxMin: vec3f, boxMax: vec3f
 fn ddgiMarkSeesRegion(probe: vec3i, direction: vec3f, entryDistance: f32, smallestSpacing: f32) -> bool {
     let volume = ddgiUniformVolume();
     let scale = ddgiAtlasScale(volume, volume.distanceTexels);
-    let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, direction), volume.distanceTexels), probe, scale);
-    let meanDistance = textureSampleLevel(ddgiDistanceAtlas, ddgiAtlasSampler, uv, ddgiAtlasLayer(volume, probe), 0.0).x;
+    let tile = ddgiProbeTile(volume, probe);
+    let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, direction), volume.distanceTexels), tile, scale);
+    let meanDistance = textureSampleLevel(ddgiDistanceAtlas, ddgiAtlasSampler, uv, tile.layer, 0.0).x;
     return meanDistance >= min(entryDistance, ddgi.distanceClamp) - DDGI_FAR_SET_DISTANCE_SLACK_SPACINGS * smallestSpacing;
 }
 

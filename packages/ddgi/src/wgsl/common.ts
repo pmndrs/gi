@@ -86,13 +86,17 @@ struct DdgiUniforms {
     sunLight: vec4f,
     // Several volumes (m3-moving.md §4.1, volumes.ts): each is updated with
     // uniforms of its own, and its probes' points are listed from here on in
-    // the points debug view (the volumes' probes one after another).
+    // the points debug view (the volumes' probes one after another). With the
+    // tile pool it is also the volume's first tile slot (ddgiAtlasTile).
     probeBase: u32,
     // RTXGI's back-face rule (settings.backFaceRayThreshold, ddgi/blend): back-face
     // rays are left out of the irradiance average, and an update whose blended
     // rays hit back faces at least this share of the time isn't blended.
     // Negative: the rule is off and back-face rays are black samples.
     backFaceRayThreshold: f32,
+    // 1: the shared atlases are a tile pool (settings.atlasPacking 'tile-pool',
+    // volumes.ts), as the volume table's packing texel says; 0: a layer per row.
+    atlasTilePool: u32,
     // The camera-following volume (m3-moving.md §4.2, scroll.ts): xyz the
     // lattice coordinates of its window's first probe, whose world position
     // is volumeOrigin (whole numbers; 0 for a fixed volume); w the irradiance
@@ -160,6 +164,8 @@ fn ddgiUniformVolume() -> DdgiVolume {
     var placed = ddgiVolumeInWindow(volume, window, vec3f(window), vec3f(window + volume.counts - 1), volume.fade);
     placed.irradianceRange = ddgiIrradianceRange();
     placed.rotation = ddgi.volumeRotation;
+    placed.tilePool = ddgi.atlasTilePool != 0u;
+    placed.probeBase = i32(ddgi.probeBase);
     return placed;
 }
 
@@ -226,10 +232,10 @@ fn ddgiNeighbourSlot(slot: vec3i, offset: vec3i) -> vec3i {
     return select(select(neighbour, neighbour - counts, neighbour >= counts), neighbour + counts, neighbour < vec3i(0));
 }
 
-// The atlas layer of one of this volume's slots: every volume shares the
-// atlases, this one from its layer base on (volumes.ts).
-fn ddgiProbeLayer(slot: vec3i) -> i32 {
-    return ddgiAtlasLayer(ddgiUniformVolume(), slot);
+// The tiles of one of this volume's slots in the atlases every volume shares
+// (volumes.ts). Kernels that work on one probe per workgroup find it once.
+fn ddgiSlotTile(slot: vec3i) -> DdgiTile {
+    return ddgiProbeTile(ddgiUniformVolume(), slot);
 }
 
 // Tiles across one atlas layer, the same for every volume. Irradiance layer L

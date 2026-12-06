@@ -119,16 +119,17 @@ fn ddgiNearestHalf(value: f32) -> f32 {
 fn ddgiComposeTile(probe: vec3i, thread: u32) {
     let tile = DDGI_IRRADIANCE_TEXELS + 2u * u32(DDGI_TILE_BORDER);
     let tilesAcross = ddgiAtlasTilesAcross();
-    let atlasLayer = ddgiProbeLayer(probe);
+    // Where the probe's tiles are, once for the workgroup (one probe).
+    let probeTile = ddgiSlotTile(probe);
     for (var index = thread; index < tile * tile; index += DDGI_COMPOSE_WORKGROUP_SIZE) {
         let inTile = vec2i(vec2u(index % tile, index / tile));
         var composed = vec3f(0.0);
         for (var layer = 0u; layer < DDGI_IRRADIANCE_LAYERS; layer++) {
-            let layerTile = vec2i(probe.x + i32(layer) * tilesAcross, probe.z);
-            let stored = textureLoad(ddgiLayeredIrradiance, layerTile * i32(tile) + inTile, atlasLayer, 0).rgb;
+            let layerTile = probeTile.xz + vec2i(i32(layer) * tilesAcross, 0);
+            let stored = textureLoad(ddgiLayeredIrradiance, layerTile * i32(tile) + inTile, probeTile.layer, 0).rgb;
             composed += ddgiComposeWeights.layers[layer].rgb * ddgiDecodeIrradiance(stored, ddgiIrradianceRange());
         }
-        textureStore(ddgiComposedOut, probe.xz * i32(tile) + inTile, atlasLayer, vec4f(${composedStoreWgsl(irradianceFormat)}, 0.0));
+        textureStore(ddgiComposedOut, probeTile.xz * i32(tile) + inTile, probeTile.layer, vec4f(${composedStoreWgsl(irradianceFormat)}, 0.0));
     }
 }
 
