@@ -11,6 +11,8 @@
  * reads it separately (`platform.shade.memoryBytes`) and reports
  * "everything" = total + that. SPEC's target (64 MB for a single
  * furnished-room volume, everything the core owns) is checked against it.
+ * The buffers that grow by doubling (the scene copy's vertex buffer, the
+ * tracer's nodes and triangles) are also listed beside what they hold (#21).
  * These are byte counts of the resources the core created, not driver
  * numbers; they do not depend on the GPU, so one run per GPU is plenty.
  *
@@ -59,6 +61,8 @@ await runThreePage(async ({ device, data, log }) => {
             const ddgiBytes = Object.values(memory.techniques).reduce((sum, bytes) => sum + bytes, 0);
             const shadeBytes = scene.platform.shade.memoryBytes;
             const everything = memory.total + shadeBytes;
+            const sceneMemory = scene.platform.sceneCopy.memory;
+            const treeMemory = scene.platform.rays.memory;
             const field = scene.ddgi.field;
             const result = {
                 probes: scene.probeCount,
@@ -78,11 +82,20 @@ await runThreePage(async ({ device, data, log }) => {
                 shading_sky_mb: megabytes(shadeBytes),
                 everything_mb: megabytes(everything),
                 triangles: scene.loaded.stats.triangles,
+                // The buffers that grow by doubling, each against what it holds (#21: room a doubling left).
+                vertex_buffer_mb: megabytes(sceneMemory.vertexBuffer),
+                vertex_in_use_mb: megabytes(sceneMemory.vertexBytesUsed),
+                nodes_mb: megabytes(treeMemory.nodes),
+                nodes_in_use_mb: megabytes(treeMemory.nodesInUse),
+                tree_triangles_mb: megabytes(treeMemory.triangles),
+                tree_triangles_in_use_mb: megabytes(treeMemory.trianglesInUse),
             };
             scenes[id] = result;
             log(
                 `${id}: ${result.probes} probes (${result.probe_counts} at ${result.spacing_m} m); scene ${result.scene_copy_mb} MB, acceleration ${result.acceleration_mb} MB, ` +
-                    `DDGI ${result.ddgi_mb} MB, total ${result.total_mb} MB, sky not in the total ${result.shading_sky_mb} MB, everything ${result.everything_mb} MB`,
+                    `DDGI ${result.ddgi_mb} MB, total ${result.total_mb} MB, sky not in the total ${result.shading_sky_mb} MB, everything ${result.everything_mb} MB; ` +
+                    `vertex buffer ${result.vertex_buffer_mb} MB (${result.vertex_in_use_mb} in use), nodes ${result.nodes_mb} (${result.nodes_in_use_mb}), ` +
+                    `tree triangles ${result.tree_triangles_mb} (${result.tree_triangles_in_use_mb})`,
             );
             if (id === 'furnished-room' && everything > FURNISHED_ROOM_LIMIT_BYTES) {
                 failures.push(`furnished-room: everything the core owns is ${megabytes(everything)} MB, over the 64 MB target (total without the sky ${megabytes(memory.total)} MB)`);

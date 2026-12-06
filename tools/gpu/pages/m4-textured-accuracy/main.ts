@@ -124,6 +124,12 @@ export interface TexturedAccuracyJob {
      * volume alone, as the shipping path has it.
      */
     readonly extraVolumes: readonly DDGIVolumeSettings[];
+    /**
+     * A diagnostic (issue #11): the volume's probe spacing in metres instead of the manifest's, over the same
+     * bounds, or null for the manifest's. If an error shrinks as the spacing does, it comes from where the
+     * probes sit (too few for the geometry between them), not from the field's light or the reference.
+     */
+    readonly probeSpacing: number | null;
 }
 
 const DEFAULT_JOB: TexturedAccuracyJob = {
@@ -144,6 +150,7 @@ const DEFAULT_JOB: TexturedAccuracyJob = {
     giTerm: 'everything',
     diagnose: false,
     extraVolumes: [],
+    probeSpacing: null,
 };
 
 declare global {
@@ -317,7 +324,8 @@ async function measure(context: ThreePageContext): Promise<void> {
 
     const platform = new GIPlatformImpl(device, { label: `m4 textured accuracy ${job.scene}` });
     const volume = manifest.volume;
-    const sceneVolume: DDGIVolumeSettings = { center: volume.center, size: volume.size, spacing: volume.probeSpacing };
+    const spacing = job.probeSpacing ?? volume.probeSpacing;
+    const sceneVolume: DDGIVolumeSettings = { center: volume.center, size: volume.size, spacing };
     const ddgi = platform.addTechnique(
         new DDGITechnique(job.extraVolumes.length > 0 ? { volumes: [...job.extraVolumes, sceneVolume], warmUpPasses: 0 } : { volume: sceneVolume, warmUpPasses: 0 }),
     );

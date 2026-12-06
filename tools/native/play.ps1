@@ -81,6 +81,26 @@
   Recorded after a long -WarmupFrames, it is the field converged in that state: the settled
   level tools/native/response.ts holds a step's response against.
 
+.PARAMETER BaseColor
+  srgb (default): base colour textures are decoded from sRGB, as glTF stores them and as three and
+  Cycles read them (fork option shaders.srgbBaseColor, T3.17). upstream: the harness's own reading,
+  which takes the sRGB bytes as linear reflectance (Sponza about 2.5x too bright direct, about 8x
+  in the GI). Native pictures and rows from before T3.17 are 'upstream'.
+
+.PARAMETER Falloff
+  Diagnosis only (T3.17). upstream (default): point and spot lights fall off as 1 / max(d, 1)^2.
+  inverse-square: three's 1 / d^2 (fork option shaders.inverseSquareFalloff).
+
+.PARAMETER FloatProbeRays
+  Diagnosis only (T3.17): probe rays keep radiance above 1 and the irradiance atlas is half float
+  (ray data format 6, irradiance format 3, fork option shaders.unclampedProbeRays). Upstream clamps
+  each ray to [0, 1] and packs both in 10 bits.
+
+.PARAMETER ReceiverCodec
+  Diagnosis only (T3.17). upstream (default): the G-buffer stores the visible surface's albedo
+  with the harness's LinearToSRGB, which isn't the inverse of its decoder (white comes back as
+  0.93). standard: the standard sRGB encoder (fork capture option DDGI_CAPTURE_CORRECT_RECEIVER_CODEC).
+
 .PARAMETER NoWait
   The script holds the shared GPU lock (%TEMP%\ddgi-gpu-bench.lock) for as long as the harness
   is open, so no benchmark runs while you look at a scene. If another GPU job holds the lock, the
@@ -118,6 +138,10 @@ param(
     [string]$Tag = '',
     [int]$SettleKey = -1,
     [switch]$NoVsync,
+    [ValidateSet('srgb', 'upstream')][string]$BaseColor = 'srgb',
+    [ValidateSet('upstream', 'inverse-square')][string]$Falloff = 'upstream',
+    [switch]$FloatProbeRays,
+    [ValidateSet('upstream', 'standard')][string]$ReceiverCodec = 'upstream',
     [switch]$NoWait
 )
 $ErrorActionPreference = 'Stop'
@@ -157,6 +181,11 @@ try {
     if ($Motion) { $tagParts += $Motion }
     if ($Sky -eq 'texture') { $tagParts += 'sky' }
     if ($GridRule -ne 'cells') { $tagParts += "grid-$GridRule" }
+    # T3.17's diagnosis switches each get their own run folder, so their captures don't overwrite each other
+    if ($BaseColor -ne 'srgb') { $tagParts += "basecolor-$BaseColor" }
+    if ($Falloff -ne 'upstream') { $tagParts += $Falloff }
+    if ($FloatProbeRays) { $tagParts += 'float-rays' }
+    if ($ReceiverCodec -ne 'upstream') { $tagParts += "codec-$ReceiverCodec" }
     $runDir = Get-HarnessRunDir $Scene $Api $(if ($tagParts.Count) { '-' + ($tagParts -join '-') } else { '' })
 
     # The motion (fork options, see include/Motion.h in the fork): a motion file written from the manifest
@@ -208,7 +237,8 @@ try {
     $vsync = if ($NoVsync -or $Record) { 0 } else { 1 }
     $config = New-HarnessIni -Manifest $manifest -SceneFile $sceneFile -OutputDir $runDir -Gpu $Gpu `
         -Width $Width -Height $Height -Vsync $vsync -Clean:$Clean -Camera $Camera -Rays $Rays -HideUi:($unattended -or $Log) `
-        -UpdateEveryFrame:([bool]$Motion) -SkyTexture $skyTexture -KeepLights $keepLights -AppLines $appLines -GridRule $GridRule
+        -UpdateEveryFrame:([bool]$Motion) -SkyTexture $skyTexture -KeepLights $keepLights -AppLines $appLines -GridRule $GridRule `
+        -BaseColor $BaseColor -Falloff $Falloff -FloatProbeRays:$FloatProbeRays
     $iniPath = "$runDir/$Scene.ini"
     [System.IO.File]::WriteAllText($iniPath, $config.Text)
 
@@ -217,12 +247,14 @@ try {
     # With -CaptureField the capture also writes the linear images, the probe field and the G-buffer (fork capture options; sky-check.ts reads them)
     if ($CaptureFrames -gt 0 -and $CaptureField) { $environment['DDGI_CAPTURE_LINEAR'] = 1; $environment['DDGI_CAPTURE_FIELD'] = 1 }
     if ($View -eq 'indirect') { $environment['DDGI_CAPTURE_MODE'] = 'indirect' }
+    if ($ReceiverCodec -eq 'standard') { $environment['DDGI_CAPTURE_CORRECT_RECEIVER_CODEC'] = 1 }
 
     $cameraName = @($manifest.cameras)[$Camera - 1].name
     Write-Host "Scene       : $($manifest.title) ($Scene)"
     Write-Host "Camera      : bookmark $Camera, $cameraName"
     Write-Host "Probe volume: $($config.Grid.Counts -join ' x ') = $($config.Grid.Total) probes, $Rays rays per probe"
     Write-Host "API         : $Api$(if ($Clean) { ', clean mode' })"
+    Write-Host "Materials   : base colour $BaseColor, falloff $Falloff, probe rays $(if ($FloatProbeRays) { 'float, unclamped' } else { 'clamped to [0, 1], 10-bit' }), receiver codec $ReceiverCodec"
     Write-Host "Sky         : $(if ($skyTexture) { "texture, $skyTexture" } else { 'flat (the sky file''s flat equivalent, or the manifest colour)' })"
     if ($Motion) { Write-Host "Motion      : $Motion, $motionSeconds s$(if ($Record) { ", recording $recordFrames frames at a fixed 1/60 s after $warmup warm-up frames" } elseif ($Log) { ", wall clock, logging $recordFrames frames" } else { ', wall clock' }), probes updated every frame" }
     Write-Host "Config      : $iniPath"
