@@ -682,7 +682,8 @@ const OUT_OF_REACH: Vec3 = [0, -1000, 0];
 /**
  * Step 5 (#21): adds `extra` out of every ray's reach, waits until the trees
  * have it, traces `check`'s rays, then runs frames until the scene copy's
- * vertex buffer and the tracer's node buffer have both been trimmed, and
+ * vertex buffer and the tracer's node buffer have both been trimmed (and its
+ * triangle buffer, when the extra mesh left it under the trim share), and
  * traces again. The trims move no answer, so both traces must be the same bit
  * for bit and still pass the oracle, and each buffer must end inside the trim
  * band (buffer-trim.ts).
@@ -695,19 +696,21 @@ async function trimOnceSettled(run: Run, check: Check, extra: MeshGeometry): Pro
         const trees = platform.rays.memory;
         return { vertexBuffer: scene.vertexBuffer, vertexBytesUsed: scene.vertexBytesUsed, nodes: trees.nodes, nodesInUse: trees.nodesInUse, triangles: trees.triangles, trianglesInUse: trees.trianglesInUse };
     };
-    const trims = () => ({ vertex: platform.sceneCopy.vertexTrims, nodes: platform.rays.nodeTrims });
+    const trims = () => ({ vertex: platform.sceneCopy.vertexTrims, nodes: platform.rays.nodeTrims, triangles: platform.rays.triangleTrims });
 
     const mesh = platform.scene.createMesh({ positions: extra.positions, indices: extra.indices!, label: 'out-of-reach cabinet' });
     platform.scene.createInstance({ mesh, materials: [run.material], transform: translation(OUT_OF_REACH) });
     await settle(run);
     const grown = buffers();
+    // The triangle buffer is trimmed only when its records fill less than the trim share of it (buffer-trim.ts).
+    const trianglesDue = grown.trianglesInUse < grown.triangles * BUFFER_TRIM.trimBelowShare;
     const trimsBefore = trims();
     const before = await trace(run, check.rays);
 
     let frames = 0;
     for (; frames < BUFFER_TRIM.settledFrames * 2; frames++) {
         const now = trims();
-        if (now.vertex > trimsBefore.vertex && now.nodes > trimsBefore.nodes) break;
+        if (now.vertex > trimsBefore.vertex && now.nodes > trimsBefore.nodes && (!trianglesDue || now.triangles > trimsBefore.triangles)) break;
         run.frame();
         await run.device.queue.onSubmittedWorkDone();
     }
@@ -720,7 +723,9 @@ async function trimOnceSettled(run: Run, check: Check, extra: MeshGeometry): Pro
 
     if (trimsAfter.vertex === trimsBefore.vertex) failures.push(`the vertex buffer was not trimmed within ${frames} frames (${grown.vertexBytesUsed} of ${grown.vertexBuffer} bytes in use)`);
     if (trimsAfter.nodes === trimsBefore.nodes) failures.push(`the node buffer was not trimmed within ${frames} frames (${grown.nodesInUse} of ${grown.nodes} bytes in use)`);
-    if (trimmed.vertexBytesUsed !== grown.vertexBytesUsed || trimmed.nodesInUse !== grown.nodesInUse) failures.push('the data in use changed across the trim');
+    if (trianglesDue && trimsAfter.triangles === trimsBefore.triangles) failures.push(`the triangle buffer was not trimmed within ${frames} frames (${grown.trianglesInUse} of ${grown.triangles} bytes in use)`);
+    if (trianglesDue && trimmed.triangles !== grown.trianglesInUse) failures.push(`the trimmed triangle buffer is ${trimmed.triangles} bytes for ${grown.trianglesInUse} in use`);
+    if (trimmed.vertexBytesUsed !== grown.vertexBytesUsed || trimmed.nodesInUse !== grown.nodesInUse || trimmed.trianglesInUse !== grown.trianglesInUse) failures.push('the data in use changed across the trim');
     // Leaves (u, v aside) and blocked answers, bit for bit: the trees moved, their contents and the top level didn't.
     const differing = before.closest.filter((hit, index) => JSON.stringify(hit) !== JSON.stringify(after.closest[index])).length + before.any.filter((blocked, index) => blocked !== after.any[index]).length;
     if (differing > 0) failures.push(`${differing} answers changed across the trim`);
@@ -729,10 +734,11 @@ async function trimOnceSettled(run: Run, check: Check, extra: MeshGeometry): Pro
 
     const megabytes = (bytes: number) => round(bytes / 1e6, 2);
     return {
-        report: { grown, trimmed, trimsBefore, trimsAfter, frames, differingAnswers: differing },
+        report: { grown, trimmed, trimsBefore, trimsAfter, trianglesDue, frames, differingAnswers: differing },
         summary:
             `vertex buffer ${megabytes(grown.vertexBuffer)} -> ${megabytes(trimmed.vertexBuffer)} MB (${megabytes(trimmed.vertexBytesUsed)} in use), ` +
-            `nodes ${megabytes(grown.nodes)} -> ${megabytes(trimmed.nodes)} MB (${megabytes(trimmed.nodesInUse)}), after ${frames} frames; ${differing} answers changed`,
+            `nodes ${megabytes(grown.nodes)} -> ${megabytes(trimmed.nodes)} MB (${megabytes(trimmed.nodesInUse)}), ` +
+            `triangles ${megabytes(grown.triangles)} -> ${megabytes(trimmed.triangles)} MB (${megabytes(trimmed.trianglesInUse)}), after ${frames} frames; ${differing} answers changed`,
         failures,
     };
 }
