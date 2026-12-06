@@ -165,7 +165,8 @@ fn ddgiTrace(
     let rayRecord = slot * ddgi.raysPerProbe + rayIndex;
 
     let isFixed = rayIndex < ddgiSetAsideRays();
-    let direction = ddgiRayDirection(rayIndex);
+    // Traced in world space: the probe's ray turned with the volume (DV-09).
+    let direction = ddgiRayWorldDirection(rayIndex);
     let ray = GiRay(ddgiProbePosition(probe, probeData.offset), 0.0, direction, ddgi.maxRayDistance);
     let hit = giTraceClosest(ray);
 
@@ -265,8 +266,12 @@ struct DdgiLayeredField {
     weight: f32,
 }
 
-fn ddgiLayeredVolume(volume: DdgiVolume, position: vec3f, normal: vec3f, viewDirection: vec3f) -> DdgiLayeredField {
-    let samplePoint = ddgiBiasedPoint(volume, position, normal, viewDirection);
+fn ddgiLayeredVolume(volume: DdgiVolume, worldPosition: vec3f, worldNormal: vec3f, worldViewDirection: vec3f) -> DdgiLayeredField {
+    // Read in the volume's own frame, as ddgiAccumulateVolume reads it (DV-09).
+    let surface = ddgiSurfaceInVolume(volume, worldPosition, worldNormal, worldViewDirection);
+    let position = surface.position;
+    let normal = surface.normal;
+    let samplePoint = ddgiBiasedPoint(volume, position, normal, surface.viewDirection);
     let cage = ddgiCage(volume, samplePoint);
     let blockScale = ddgiAtlasScale(volume, volume.irradianceTexels);
     // The layered atlas is 'layers' blocks wide.
@@ -473,7 +478,8 @@ fn ddgiTrace(
     var record = GiSurfaceRecord();
     if (rayIndex < ddgiTracedRays(probeData.state)) {
         let isFixed = rayIndex < ddgiSetAsideRays();
-        let direction = ddgiRayDirection(rayIndex);
+        // Traced in world space: the probe's ray turned with the volume (DV-09).
+        let direction = ddgiRayWorldDirection(rayIndex);
         let ray = GiRay(ddgiProbePosition(probe, probeData.offset), 0.0, direction, ddgi.maxRayDistance);
         let hit = giTraceClosest(ray);
 ${layered ? layeredResultsWgsl(plan) : ONE_LAYER_RESULTS_WGSL}

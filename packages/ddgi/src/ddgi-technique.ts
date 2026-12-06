@@ -231,6 +231,7 @@ import {
     type SavedFieldLayout,
     type SectionData,
 } from './saved-field.ts';
+import { isIdentityRotation, latticeToWorld } from './volume-frame.ts';
 
 /** A frame's changes when there are none to mark (the frame after `loadField`). */
 const NO_CHANGES: SceneChanges = { regions: [], global: [], receivers: [], lights: [], lightsOverflowed: false };
@@ -2481,6 +2482,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 origin: volume.grid.origin,
                 priority: volume.volume.priority,
                 follow: volume.scroll ? 'camera' : 'fixed',
+                // Only when turned: an axis-aligned volume is saved exactly as before rotations (saved-field.ts, format 3).
+                ...(isIdentityRotation(volume.grid.rotation) ? {} : { rotation: volume.grid.rotation }),
             })),
         };
     }
@@ -2725,12 +2728,14 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
             const [nx, , nz] = grid.counts;
             // A camera-following volume's slots hold its window's probes (scroll.ts); a fixed volume's window is at 0.
             const window = resources.scroll?.window.window ?? [0, 0, 0];
-            const origin = windowGrid(resources).origin;
+            const placed = windowGrid(resources);
             for (let probe = 0; probe < grid.probeCount; probe++) {
                 const slot = [probe % nx, Math.floor(probe / (nx * nz)), Math.floor(probe / nx) % nz];
                 // A probe's texel: (x, z) in the layer of its row (volumes.ts).
                 const texel = probeData ? readProbeDataTexel(probeData, ((volume.layerBase + slot[1]) * height + slot[2]) * width + slot[0]) : null;
-                const at = slot.map((index, axis) => origin[axis] + (windowProbeOf(index, window[axis], grid.counts[axis]) + (texel?.offset[axis] ?? 0)) * grid.spacing[axis]);
+                const lattice = slot.map((index, axis) => windowProbeOf(index, window[axis], grid.counts[axis]) + (texel?.offset[axis] ?? 0));
+                // Its grid point plus its offset, turned into world space with the volume (DV-09).
+                const at = latticeToWorld(placed, [lattice[0], lattice[1], lattice[2]]);
                 pointData.set([...at, texel?.state ?? PROBE_STATE.notUpdatedYet], (volume.probeBase + probe) * 4);
             }
         }
@@ -2782,6 +2787,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 window ? window.initialExtent() : wholeGridExtent(volume.grid),
                 this.settings.samplingWeightFloors === true,
                 irradianceRangeOf(first.layout.irradianceFormat),
+                volume.grid.rotation,
             );
         });
         // Compare the CPU texels only: the extents in `rows` are the starting ones, not what the GPU holds.
@@ -2812,6 +2818,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         // with how the irradiance atlas stores E, as the table's window texel has them.
         data.set(this.volumeParameters(resources), UNIFORM_WORD.volumeOrigin);
         data.set([...(resources.scroll?.window.window ?? [0, 0, 0]), irradianceRangeOf(resources.layout.irradianceFormat)], UNIFORM_WORD.volumeWindow);
+        // The volume's turn into world space (DV-09), as the table's rotation texel has it.
+        data.set(grid.rotation, UNIFORM_WORD.volumeRotation);
         // Its probes' points from here on in the points debug view (volumes.ts).
         words[UNIFORM_WORD.probeBase] = resources.volume.probeBase;
         const rotation = frameRayRotation(frame.frame);
@@ -2928,6 +2936,7 @@ function probeResetVolume(resources: PreparedResources): ProbeResetVolume {
         window: resources.scroll?.window.window ?? [0, 0, 0],
         layerBase: volume.layerBase,
         probeBase: volume.probeBase,
+        rotation: grid.rotation,
     };
 }
 

@@ -104,6 +104,10 @@ struct DdgiUniforms {
     restQuietFrames: u32,     // a quiet run must span this many frames before its probe rests
     restartQuietRuns: u32,    // 1: the scene reported a change this frame, so ddgi/schedule-count starts every probe's quiet run again
     restWokenHoldFrames: u32, // a probe the feedback rule woke starts no quiet run for this many frames
+    // The volume's turn from its own frame into world space, a unit
+    // quaternion (x, y, z, w) about volumeOrigin (DV-09, volume-frame.ts);
+    // (0, 0, 0, 1) for an axis-aligned volume. As the table's rotation texel.
+    volumeRotation: vec4f,
 }
 
 const DDGI_MAX_RAYS: u32 = ${MAX_RAYS_PER_PROBE}u;
@@ -155,6 +159,7 @@ fn ddgiUniformVolume() -> DdgiVolume {
     let window = vec3i(round(ddgi.volumeWindow.xyz));
     var placed = ddgiVolumeInWindow(volume, window, vec3f(window), vec3f(window + volume.counts - 1), volume.fade);
     placed.irradianceRange = ddgiIrradianceRange();
+    placed.rotation = ddgi.volumeRotation;
     return placed;
 }
 
@@ -242,10 +247,11 @@ fn ddgiProbeCoordinates(index: u32, counts: vec3u) -> vec3i {
 }
 
 // The world position of the probe in 'slot': its grid point in the window
-// plus its relocation offset (stored in spacings).
+// plus its relocation offset (stored in spacings along the volume's own
+// axes), turned into world space with the volume (DV-09).
 fn ddgiProbePosition(slot: vec3i, offset: vec3f) -> vec3f {
     let volume = ddgiUniformVolume();
-    return volume.origin + (vec3f(ddgiWindowProbe(volume, slot)) + offset) * volume.spacing;
+    return ddgiVolumeOffsetToWorld(volume, (vec3f(ddgiWindowProbe(volume, slot)) + offset) * volume.spacing);
 }
 
 // Off probes trace only their fixed rays, so they can come back on when the scene changes.
@@ -359,15 +365,23 @@ fn ddgiSphericalFibonacci(index: u32, count: u32) -> vec3f {
     return vec3f(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
 }
 
-// Ray 'index' of a probe: the fixed rays (ddgiSetAsideRays) never rotate; the
-// blended ones turn with this frame's rotation, so successive updates sample
-// new directions.
+// Ray 'index' of a probe, in the volume's own frame (DV-09), where its tiles
+// and offset are: the fixed rays (ddgiSetAsideRays) never rotate; the blended
+// ones turn with this frame's rotation, so successive updates sample new
+// directions. The blend, classification and relocation work with these;
+// tracing needs ddgiRayWorldDirection.
 fn ddgiRayDirection(index: u32) -> vec3f {
     let setAside = ddgiSetAsideRays();
     if (index < setAside) {
         return ddgiSphericalFibonacci(index, DDGI_FIXED_RAYS);
     }
     return ddgi.rayRotation * ddgiSphericalFibonacci(index - setAside, ddgi.raysPerProbe - setAside);
+}
+
+// Ray 'index' of a probe in world space, as it is traced: ddgiRayDirection
+// turned with the volume. The same direction for an axis-aligned volume.
+fn ddgiRayWorldDirection(index: u32) -> vec3f {
+    return ddgiDirectionToWorld(ddgiUniformVolume(), ddgiRayDirection(index));
 }
 
 // PCG hash (Jarzynski and Olano 2020), for decorrelated random numbers.
