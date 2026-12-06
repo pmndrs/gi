@@ -115,7 +115,10 @@ export class BrowserSession {
         // Create the profile and start Chrome synchronously, and register the cleanup in the
         // same breath: no moment exists where Chrome runs and Ctrl-C could not stop it.
         const profileDir = mkdtempSync(join(tmpdir(), 'ddgi-gpu-chrome-'));
-        const chrome = startChrome(executable, { profileDir, luid, withoutGpu: options.withoutGpu });
+        // On the Intel UHD, pages share no compiled pipelines: the cache that would carry them
+        // from one page to the next made later pages hang the GPU (pmndrs/gi#7, chrome.ts).
+        const withoutBlobCache = options.gpu === 'intel';
+        const chrome = startChrome(executable, { profileDir, luid, withoutGpu: options.withoutGpu, withoutBlobCache });
         let cdp: CdpClient | null = null;
         const closeResources = registerCleanup(async () => {
             cdp?.close();
