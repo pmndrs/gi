@@ -800,6 +800,51 @@ describe('lights', () => {
         expect([...api.lights.values()][0].intensity).toBe(0);
     });
 
+    it("sends a change to userData.giRange at runtime as a range change, with three's distance untouched", () => {
+        const scene = new Scene();
+        // A candle with a short three distance so three's clustered lighting can cull it.
+        const light = new PointLight(0xffffaa, 2, 3, 2);
+        scene.add(light);
+        frame(scene);
+        const rangeSent = () => {
+            const descriptor = [...api.lights.values()][0];
+            return descriptor.type === 'point' ? descriptor.range : Number.NaN;
+        };
+        // Unset: GI follows distance.
+        expect(rangeSent()).toBe(3);
+        light.userData.giRange = 8;
+        expect(frame(scene)).toEqual(['updateLight range']);
+        expect(rangeSent()).toBe(8);
+        light.userData.giRange = Infinity;
+        expect(frame(scene)).toEqual(['updateLight range']);
+        expect(rangeSent()).toBe(0);
+        // Still Infinity: nothing more is sent.
+        expect(frame(scene)).toEqual([]);
+        // With giRange set, a distance change is three's alone.
+        light.distance = 5;
+        expect(frame(scene)).toEqual([]);
+        expect(rangeSent()).toBe(0);
+        delete light.userData.giRange;
+        expect(frame(scene)).toEqual(['updateLight range']);
+        expect(rangeSent()).toBe(5);
+        expect(light.distance).toBe(5);
+        expect(warnings).toEqual([]);
+    });
+
+    it('warns once about giRange values it cannot use, however many lights have them', () => {
+        const scene = new Scene();
+        for (let index = 0; index < 3; index++) {
+            const light = new PointLight(0xffffff, 1, 3);
+            light.userData.giRange = 0;
+            scene.add(light);
+        }
+        frame(scene);
+        frame(scene);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain('giRange');
+        expect([...api.lights.values()].map((descriptor) => descriptor.type === 'point' && descriptor.range)).toEqual([3, 3, 3]);
+    });
+
     it('takes the sun for a SkyMesh from the brightest directional light', () => {
         const scene = new Scene();
         scene.add(new DirectionalLight(0xffffff, 2), new DirectionalLight(0xffffff, 50000));

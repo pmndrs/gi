@@ -273,6 +273,7 @@ device.queue.submit([encoder.finish()]);
 - **The budget** says how much GPU work GI may do each frame. `gpuMs` needs GPU timings (`gpuTiming` on a device with `timestamp-query`); the platform measures once how many probe updates fit in that time and hands out that many. Without timings, give `units` (probes per frame, 512 say). `targetFps` tells it the frame rate you aim for; `paused: true` skips the updates and keeps the last GI.
 - **The camera** is plain data: its position, its world-to-view matrix, its projection without jitter (an upscaler's jitter would shake GI's priorities), and near and far. DDGI updates probes the camera sees first, and a camera-following volume follows it.
 - `gi.resetHistory()` forgets the accumulated GI (a scene swap). `gi.recalibrate()` measures the budget again after a big change.
+- **The first frames** trace without the meshes whose ray-tracing trees are still building: the trees start at the `encode` that sends the meshes and finish while frames go on. For a frame with every mesh traced (a screenshot, the end of a loading screen), encode once with the scene, `await gi.whenTreesBuilt()`, and the next `encode` has them ([platform.md, "When rays see the scene"](../api/platform.md#how-a-host-uses-it)).
 
 ## Step 9: sampling GI in your shaders
 

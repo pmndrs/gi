@@ -74,7 +74,7 @@ import type {
     UvWrap,
     Vec3,
 } from '@pmndrs/gi-core';
-import { blocksLightOptIn, castsShadowsForGI, giAlbedoMapOverride, giAlbedoOverride, giEmissiveOverride, lightGroup, singleSidedForGI } from './user-data.ts';
+import { blocksLightOptIn, castsShadowsForGI, giAlbedoMapOverride, giAlbedoOverride, giEmissiveOverride, giRangeFlag, lightGroup, singleSidedForGI } from './user-data.ts';
 
 // ---------------------------------------------------------------------------
 // Geometry
@@ -845,6 +845,19 @@ function directionToTarget(light: DirectionalLight | SpotLight): Vec3 {
     return [x / length, y / length, z / length];
 }
 
+/**
+ * GI's range for a point or spot light, as the platform reads it (`0`: no
+ * limit). `userData.giRange` wins when set, with `Infinity` sent as 0; without
+ * it, three's `distance` (whose 0 already means no limit). GI's range and
+ * three's are separate on purpose: a host can shorten `distance` so three's
+ * clustered lighting culls a light, and keep GI's reach (DECISIONS 2026-12-06).
+ */
+export function rangeForGI(light: PointLight | SpotLight): number {
+    const giRange = giRangeFlag(light);
+    if (giRange === undefined) return Math.max(light.distance, 0);
+    return Number.isFinite(giRange) ? giRange : 0;
+}
+
 /** Largest cone the platform accepts (contract: outer ≤ π/2); three's own maximum for `SpotLight.angle`. */
 const MAX_SPOT_ANGLE = Math.PI / 2;
 
@@ -856,7 +869,8 @@ const MAX_SPOT_ANGLE = Math.PI / 2;
  * - colour and intensity pass through (same units);
  * - directional: direction = target − position (the way the light travels);
  * - point and spot: `distance` becomes `range`, so `distance = 0` (no limit)
- *   arrives as `range: 0`;
+ *   arrives as `range: 0`; `userData.giRange` replaces `distance` for GI
+ *   alone ({@link rangeForGI});
  * - spot: `angle` is the outer cone; three fades over the outer `penumbra`
  *   share of it, so the inner cone is `angle × (1 − penumbra)`;
  * - `castShadow` becomes `castsShadows`, and `userData.giLightGroup` the group.
@@ -883,20 +897,20 @@ export function lightDescriptor(light: Light, intensityScale = 1): LightDescript
             type: 'spot',
             position: worldPosition(spot),
             direction: directionToTarget(spot),
-            range: Math.max(spot.distance, 0),
+            range: rangeForGI(spot),
             outerConeAngle: outer,
             innerConeAngle: outer * (1 - penumbra),
         };
     }
     if ((light as PointLight).isPointLight) {
         const point = light as PointLight;
-        return { ...common, type: 'point', position: worldPosition(point), range: Math.max(point.distance, 0) };
+        return { ...common, type: 'point', position: worldPosition(point), range: rangeForGI(point) };
     }
     return null;
 }
 
 /** Slots of {@link readLightNumbers}. */
-const LIGHT_SLOT = { colorR: 0, colorG: 1, colorB: 2, intensity: 3, castShadow: 4, group: 5, positionX: 6, positionY: 7, positionZ: 8, targetX: 9, targetY: 10, targetZ: 11, distance: 12, angle: 13, penumbra: 14 } as const;
+const LIGHT_SLOT = { colorR: 0, colorG: 1, colorB: 2, intensity: 3, castShadow: 4, group: 5, positionX: 6, positionY: 7, positionZ: 8, targetX: 9, targetY: 10, targetZ: 11, range: 12, angle: 13, penumbra: 14 } as const;
 export const LIGHT_NUMBER_COUNT = 15;
 
 /**
@@ -908,7 +922,7 @@ export function readLightNumbers(light: Light, intensityScale: number, target: F
     const position = light.matrixWorld.elements;
     const lightTarget = (light as DirectionalLight | SpotLight).target;
     const targetPosition = lightTarget ? lightTarget.matrixWorld.elements : position;
-    const ranged = light as PointLight & Partial<Pick<SpotLight, 'angle' | 'penumbra'>>;
+    const ranged = light as Partial<Pick<SpotLight, 'distance' | 'angle' | 'penumbra'>>;
     target[LIGHT_SLOT.colorR] = light.color.r;
     target[LIGHT_SLOT.colorG] = light.color.g;
     target[LIGHT_SLOT.colorB] = light.color.b;
@@ -921,7 +935,8 @@ export function readLightNumbers(light: Light, intensityScale: number, target: F
     target[LIGHT_SLOT.targetX] = targetPosition[12];
     target[LIGHT_SLOT.targetY] = targetPosition[13];
     target[LIGHT_SLOT.targetZ] = targetPosition[14];
-    target[LIGHT_SLOT.distance] = ranged.distance ?? 0;
+    // The range GI gets, not three's distance, so a change to either (or to userData.giRange) is seen.
+    target[LIGHT_SLOT.range] = ranged.distance === undefined ? 0 : rangeForGI(light as PointLight | SpotLight);
     target[LIGHT_SLOT.angle] = ranged.angle ?? 0;
     target[LIGHT_SLOT.penumbra] = ranged.penumbra ?? 0;
 }
