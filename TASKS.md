@@ -795,7 +795,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 
 **RTXGI divergence experiments** ([docs/divergence.md](docs/divergence.md))
 - [#16](https://github.com/pmndrs/gi/issues/16) DV-02: stop updating settled probes.
-- [#17](https://github.com/pmndrs/gi/issues/17) DV-04 and DV-05: gamma-5 blending, then 10-bit irradiance.
+- [#17](https://github.com/pmndrs/gi/issues/17) DV-04 and DV-05: gamma-5 blending, then 10-bit irradiance. DV-04 tried and not shipped: review (2026-12-06; the gamma-5 blend reads low on noisy probes, code on branch `exp/issue-17-dv04-gamma5`). DV-05 still open.
 - [#18](https://github.com/pmndrs/gi/issues/18) DV-09: rotated volumes.
 - [#19](https://github.com/pmndrs/gi/issues/19) DV-10 and DV-11: normal maps at hits, and blending in place.
 - [#20](https://github.com/pmndrs/gi/issues/20) The XS items: DV-06, DV-07, DV-08, DV-12, and the §6 doc errors.
