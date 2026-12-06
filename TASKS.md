@@ -787,7 +787,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 - [#11](https://github.com/pmndrs/gi/issues/11) The other outliers over ±10% without GTAO: the alpha-checker floor and Bistro exterior.
 - [#12](https://github.com/pmndrs/gi/issues/12) GI behind glass in the three composite.
 - [#15](https://github.com/pmndrs/gi/issues/15) Timing on the target GPUs, the re-timing of M2's clock-sensitive checks, the `04-moving-objects` spike, and the saved bake's start-up win.
-- [#21](https://github.com/pmndrs/gi/issues/21) Trim DDGI buffers grown by doubling (T3.13).
+- [#21](https://github.com/pmndrs/gi/issues/21) Trim DDGI buffers grown by doubling (T3.13). Vertex and node buffers trimmed once the scene settles: review (2026-12-06). Still open: the tracer's triangle buffer, which needs a trim in @pmndrs/bvh.
 - [#22](https://github.com/pmndrs/gi/issues/22) Budget v2 calibration on Bistro, and the change cost model (T3.14, T3.15).
 - [#23](https://github.com/pmndrs/gi/issues/23) Scene-copy follow-ups (T3.16). GPU tests of the packing fallbacks: review (page `scene-gpu-packing-fallbacks`, 2026-12-05). Still open: H-PLOC reading the staging buffers (step E, #99) and the main-thread bar.
 - [#24](https://github.com/pmndrs/gi/issues/24) Native RTXGI parity on Sponza (T3.17).

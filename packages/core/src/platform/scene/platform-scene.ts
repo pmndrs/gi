@@ -83,6 +83,7 @@ import {
 import { GpuMeshPacker, type MeshToPack, type StagedMesh } from './gpu-mesh-packing.ts';
 import { packMeshWords, planMesh, type MeshLayout } from './mesh-packing.ts';
 import { RangeAllocator } from './range-allocator.ts';
+import { SettleCounter, trimmedCapacity } from './buffer-trim.ts';
 import { SlotAllocator } from './slot-allocator.ts';
 import { TableMirror } from './table-mirror.ts';
 import { SCENE_MODULE_ENTRIES, sceneModuleWgsl } from './wgsl.ts';
@@ -359,6 +360,13 @@ export class PlatformScene implements SceneApi, SceneCopy {
 
     private vertexBuffer: GPUBuffer;
     private readonly vertexAllocator: RangeAllocator;
+    /** The vertex buffer's starting size: a trim never goes below it. */
+    private readonly vertexFloorWords: number;
+    /** Frames since a mesh was placed in or removed from the vertex buffer: it is trimmed once they settle (#21). */
+    private readonly vertexSettle = new SettleCounter();
+    /** A mesh was placed or its range released since the last `encode`. */
+    private vertexRangesChanged = false;
+    private vertexTrimCount = 0;
     private tableBuffer: GPUBuffer;
     private uploadedLayoutVersion: number;
     private readonly mirror: TableMirror;
@@ -454,6 +462,7 @@ export class PlatformScene implements SceneApi, SceneCopy {
             materialListCapacity: capacities.materialListWords,
         });
         this.vertexAllocator = new RangeAllocator(capacities.vertexWords);
+        this.vertexFloorWords = capacities.vertexWords;
         this.vertexBuffer = this.createStorageBuffer('scene vertices', capacities.vertexWords * 4);
         this.tableBuffer = this.createStorageBuffer('scene tables', this.mirror.byteLength);
         this.uploadedLayoutVersion = -1;
@@ -511,6 +520,11 @@ export class PlatformScene implements SceneApi, SceneCopy {
         const tableBuffer = this.tableBuffer.size;
         const stagingBuffers = this.packer.stagingBytes;
         return { vertexBuffer, vertexBytesUsed: this.vertexAllocator.used * 4, tableBuffer, stagingBuffers, total: vertexBuffer + tableBuffer + stagingBuffers };
+    }
+
+    /** Times the vertex buffer gave back the room a doubling left, once the scene settled (buffer-trim.ts, #21). */
+    get vertexTrims(): number {
+        return this.vertexTrimCount;
     }
 
     get environment(): EnvironmentDescriptor {
@@ -1285,6 +1299,10 @@ export class PlatformScene implements SceneApi, SceneCopy {
         bytesWritten += poses.bytesWritten;
         const meshes = this.uploadMeshes(encoder, timer);
         bytesWritten += meshes.bytesWritten;
+        // After the poses and uploads, like a growth: its copies carry this frame's poses into the smaller buffer.
+        this.vertexSettle.frame(this.vertexRangesChanged);
+        this.vertexRangesChanged = false;
+        if (this.vertexSettle.settled) this.trimVertexBuffer(encoder);
         // Before the tables: the records of materials whose textures land now are rewritten.
         this.buildTextures(encoder, timer);
         bytesWritten += this.uploadTables();
@@ -1510,6 +1528,7 @@ export class PlatformScene implements SceneApi, SceneCopy {
         }
         const pending = [...this.pendingMeshes];
         this.pendingMeshes.clear();
+        this.vertexRangesChanged = true;
 
         const unplaced: MeshEntry[] = [];
         for (const mesh of pending) {
@@ -1569,8 +1588,35 @@ export class PlatformScene implements SceneApi, SceneCopy {
             const limit = limits.maxStorageBufferBindingSize <= limits.maxBufferSize ? 'maxStorageBufferBindingSize' : 'maxBufferSize';
             throw new GILimitError(limit, minimumWords * 4, limitBytes);
         }
-        // Doubling keeps the number of reallocations logarithmic while a scene loads.
+        // Doubling keeps the number of reallocations logarithmic while a scene loads; the room it leaves
+        // is given back once the scene settles (trimVertexBuffer).
         const words = Math.min(limitWords, Math.max(minimumWords, this.vertexAllocator.capacity * 2));
+        this.replaceVertexBuffer(encoder, words, beingWritten);
+        this.vertexAllocator.grow(words);
+    }
+
+    /**
+     * Gives back the room past the last mesh once no mesh has been placed or
+     * removed for a while, keeping some headroom (buffer-trim.ts says when and
+     * how much). Meshes keep their offsets: only the free space at the end
+     * goes, so the tables and the tracer's poses stay valid, and kernels make
+     * their bind groups again, as after a growth.
+     */
+    private trimVertexBuffer(encoder: GPUCommandEncoder): void {
+        const words = trimmedCapacity(this.vertexAllocator.capacity, this.vertexAllocator.highWaterMark, this.vertexFloorWords);
+        if (words === null) return;
+        this.replaceVertexBuffer(encoder, words, new Set());
+        this.vertexAllocator.shrink(words);
+        this.vertexTrimCount++;
+    }
+
+    /**
+     * Makes a vertex buffer of `words` and records copies of every resident
+     * mesh into it at the same offsets, except those in `beingWritten`. The
+     * old buffer is destroyed at the next `encode`, after the host submitted
+     * the copies.
+     */
+    private replaceVertexBuffer(encoder: GPUCommandEncoder, words: number, beingWritten: Set<MeshEntry>): void {
         const buffer = this.createStorageBuffer('scene vertices', words * 4);
 
         const resident = [...this.meshes.values()]
@@ -1595,7 +1641,6 @@ export class PlatformScene implements SceneApi, SceneCopy {
 
         this.retired.push(this.vertexBuffer);
         this.vertexBuffer = buffer;
-        this.vertexAllocator.grow(words);
         this.bufferVersion++;
     }
 
@@ -1641,6 +1686,7 @@ export class PlatformScene implements SceneApi, SceneCopy {
         if (mesh.vertexOffset < 0) return;
         this.vertexAllocator.release(mesh.vertexOffset, mesh.layout.wordCount);
         mesh.vertexOffset = -1;
+        this.vertexRangesChanged = true;
     }
 
     /**
