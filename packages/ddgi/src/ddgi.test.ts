@@ -366,6 +366,23 @@ describe('the update order (the scheduler, schedule.ts)', () => {
         expect(long.roundRobin.slice(10).every((probe) => probe < 30)).toBe(true);
     });
 
+    it('passes resting probes over: they take their place in the window but are not listed (DV-02)', () => {
+        const count = 100;
+        const stride = scrambleStride(count);
+        // Every other probe rests; 20 a frame.
+        const probes = Array.from({ length: count }, (_, index) => ({ owed: 0, priority: 0, resting: index % 2 === 0 }));
+        const schedule = scheduleOnCpu(probes, 20, 0.75, 0, stride);
+        expect(schedule.roundRobin.length + schedule.restingPassed.length).toBe(20);
+        expect(schedule.roundRobin.every((probe) => probe % 2 === 1)).toBe(true);
+        expect(schedule.restingPassed.every((probe) => probe % 2 === 0)).toBe(true);
+        // The cursor moves as far as with nothing resting, so a sweep takes as long as before.
+        expect(schedule.cursorProbe).toBe(scheduleOnCpu(still(count), 20, 0.75, 0, stride).cursorProbe);
+        // A fully resting volume lists nothing, and still sweeps.
+        const asleep = scheduleOnCpu(Array.from({ length: count }, () => ({ owed: 0, priority: 0, resting: true })), 20, 0.75, 0, stride);
+        expect(asleep.roundRobin).toEqual([]);
+        expect(asleep.cursorProbe).toBe(schedule.cursorProbe);
+    });
+
     it('sorts priorities into buckets twice as urgent as the one below', () => {
         expect(priorityBucket(1)).toBe(PRIORITY_BUCKET_OFFSET);
         expect(priorityBucket(2)).toBe(PRIORITY_BUCKET_OFFSET + 1);

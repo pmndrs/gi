@@ -113,7 +113,6 @@ import {
     PROBE_STATE,
     PROBE_STATE_LABELS,
     pointsSize,
-    PRIORITY_BUCKETS,
     PROPAGATE_WORKGROUPS,
     PROPAGATION_STATE_WORDS,
     propagationListCapacity,
@@ -200,6 +199,7 @@ import { layerPlan, MAX_IRRADIANCE_LAYERS, MAX_LIGHT_GROUPS, sunLayerWeight, sun
 import { COMPOSE_ENTRY_POINTS, COMPOSE_WEIGHTS_BYTES, composeKernelWgsl } from './wgsl/compose.ts';
 import { MoverTable } from './mover-table.ts';
 import { ChangeIntakeBatch } from './change-intake-batch.ts';
+import { changesRestartQuietRuns, restingUniforms } from './resting.ts';
 import { priorityCount, scrambleStride } from './schedule.ts';
 import { DDGIShadingModule } from './shading.ts';
 import { blendKernelWgsl, type PhaseBReduction } from './wgsl/blend.ts';
@@ -381,7 +381,7 @@ export interface DDGIField {
 interface CensusStaging {
     readonly buffer: GPUBuffer;
     state: 'free' | 'copied' | 'mapping';
-    /** The probes the copied frame listed (its update count). */
+    /** The copied frame's batch (its update count); the census holds the probes really listed. */
     listedProbes: number;
     /** The platform frame the copy was recorded in. */
     frame: number;
@@ -444,8 +444,18 @@ interface VolumeFrameState {
     latestCensus: Uint32Array | null;
     /** The batch while a change is taken in (§4.5's second count; T2.4d, T2.18), from the census's rays a listed probe. */
     readonly changeIntake: ChangeIntakeBatch;
-    /** Probes listed in the latest frame. */
+    /**
+     * The batch of the latest frame: the update list's entries. Resting
+     * probes the round robin passes over take entries too (DV-02), so the
+     * probes really updated can be fewer: the census's `listLength`.
+     */
     probesUpdated: number;
+    /**
+     * Every probe's quiet run starts again at the next frame that runs the
+     * scheduler (DV-02, resting.ts): the scene reported a change that can
+     * alter light since the last one.
+     */
+    restartQuietRuns: boolean;
     /** The last frame's update count above 0: the batch "far probes owe 2" judges a frame with no updates by. */
     lastUpdateCount: number;
     /** Probe updates the current warm-up has made in this volume. */
@@ -797,6 +807,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
     private readonly frameTimes: number[] = [];
     /** The warm-up (see the file comment): its phase and when it started warming (wall clock, ms); each volume counts its own probe updates. */
     private warmUp: { phase: WarmUpPhase; startedAt: number | null } = { phase: 'done', startedAt: null };
+    /** Frames since the warm-up ended or the scene last reported a change that can alter light (resting probes, resting.ts). */
+    private framesStill = 0;
     /** `resetHistory` asked for the history and the feedback requests to be cleared, in the next encode. */
     private historyClearPending = false;
     /** `resetProbes` asked for offsets or states to be reset, in the next encode (probe-reset.ts). */
@@ -1390,6 +1402,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 latestCensus: null,
                 changeIntake: new ChangeIntakeBatch(),
                 probesUpdated: 0,
+                restartQuietRuns: false,
                 lastUpdateCount: 0,
                 warmUpProbeUpdates: 0,
                 sampleParameters: new Float32Array(VOLUME_SAMPLING_FLOATS),
@@ -1561,6 +1574,11 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         // After a load, this frame's changes are the loaded scene's own (loadedChangesPending): nothing to mark.
         const changes = this.loadedChangesPending ? NO_CHANGES : frame.changes;
         this.loadedChangesPending = false;
+        // Resting probes (DV-02, resting.ts): a change that can alter light wakes every probe, and none rests again
+        // until the field has been still for RESTING_STILL_SECONDS (counted from the warm-up's end, too).
+        const lightChanged = changesRestartQuietRuns(changes);
+        if (lightChanged) for (const volume of volumes) volume.state.restartQuietRuns = true;
+        this.framesStill = warming || this.warmUp.phase !== 'done' || lightChanged ? 0 : this.framesStill + 1;
         // The hot movers follow this frame's moves first, so a mover's mask bit is known in the frame it moves.
         this.movers.update(changes, frame.frame);
         if (this.movers.dirty) {
@@ -1675,7 +1693,11 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
             this.encodeMark(encoder, context, resources, markTable, maxPerDimension);
             shared.marks.frames++;
         }
-        if (count > 0) this.encodeSchedule(encoder, context, resources, maxPerDimension);
+        if (count > 0) {
+            this.encodeSchedule(encoder, context, resources, maxPerDimension);
+            // ddgi/schedule-count took the restart in (writeUniforms wrote it above).
+            state.restartQuietRuns = false;
+        }
         if (this.warmUp.phase === 'warming') state.warmUpProbeUpdates += count;
         if (count === 0) {
             if (composeAll) this.encodeCompose(encoder, context, resources, 0, false, true, maxPerDimension);
@@ -1879,7 +1901,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
      * one pass is one timing, `ddgi/schedule`). The histogram starts at zero.
      */
     private encodeSchedule(encoder: GPUCommandEncoder, context: TechniqueContext, resources: PreparedResources, maxPerDimension: number): void {
-        encoder.clearBuffer(resources.scheduleState, SCHEDULE_STATE_WORD.histogram * 4, PRIORITY_BUCKETS * 4);
+        // The resting count and the histogram: ddgi/schedule-count adds into both (the words up to the end of the state).
+        encoder.clearBuffer(resources.scheduleState, SCHEDULE_STATE_WORD.resting * 4, (SCHEDULE_STATE_WORDS - SCHEDULE_STATE_WORD.resting) * 4);
         const groups = Math.ceil(resources.grid.probeCount / SCHEDULE_WORKGROUP_SIZE);
         const groupsX = Math.min(groups, maxPerDimension);
         const groupsY = Math.ceil(groups / groupsX);
@@ -1995,7 +2018,9 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
      * "probes marked" (marks in that frame; a probe marked by two lights
      * counts twice), "probes marked (total)" (every mark since `prepare`),
      * "probes owed updates" and "probes updated at priority" (the
-     * scheduler's), "feedback requests" (updates whose feedback test fired
+     * scheduler's), "probes listed" (the probes the update list really held:
+     * "probes updated" is the batch, whose entries resting probes the round
+     * robin passed over take too) and "probes resting" (DV-02), "feedback requests" (updates whose feedback test fired
      * that frame), "feedback requests (total)", "probes blended (total)" and
      * "updates skipped for back faces (total)" (since `prepare`), "key
      * probes passing a change" and "probes propagated" (that frame; T2.4c),
@@ -2051,6 +2076,9 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
             'probes marked (total)': census[CENSUS_PROBES_MARKED_TOTAL],
             'probes owed updates': census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.owed],
             'probes updated at priority': census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.listed],
+            // DV-02: the probes the update list really held (the batch less the resting probes passed over), and those resting.
+            'probes listed': census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.listLength],
+            'probes resting': census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.resting],
             'feedback requests': census[CENSUS_FEEDBACK_FIRED],
             'feedback requests (total)': census[CENSUS_FEEDBACK_FIRED_TOTAL],
             'probes blended (total)': census[CENSUS_PROBES_BLENDED_TOTAL],
@@ -2612,7 +2640,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                     resources.state.changeIntake.noteCensus({
                         frame: staging.frame,
                         raysTraced: census[CENSUS_RAYS_TRACED],
-                        listedProbes: staging.listedProbes,
+                        // The probes really listed: resting probes passed over cost nothing (DV-02).
+                        listedProbes: Math.min(staging.listedProbes, census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.listLength]),
                         owedProbes: census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.owed],
                         probesPropagated: census[CENSUS_PROBES_PROPAGATED],
                         activeProbes: census[PROBE_STATE.active] + census[PROBE_STATE.notUpdatedYet],
@@ -2838,6 +2867,18 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         words[UNIFORM_WORD.propagation] = blend.keyProbes ? 1 : 0;
         words[UNIFORM_WORD.holdFineProbes] = blend.holdFineProbes ? 1 : 0;
         data[UNIFORM_WORD.backFaceRayThreshold] = blend.backFaceRayThreshold;
+        // Resting probes (DV-02, resting.ts): none with the setting off, while warming up or calibrating, nor without the
+        // feedback rule or the adaptive history.
+        const resting = restingUniforms({
+            allowed: this.settings.probeResting === true && this.warmUp.phase === 'done' && frame.calibrating !== true && blend.feedback && blend.adaptiveHysteresis,
+            framesStill: this.framesStill,
+            framesPerSecond: this.observedFramesPerSecond() ?? FLOOR_ASSUMED_FRAMES_PER_SECOND,
+            restartQuietRuns: resources.state.restartQuietRuns,
+        });
+        words[UNIFORM_WORD.restRecheckFrames] = resting.recheckFrames;
+        words[UNIFORM_WORD.restQuietFrames] = resting.quietFrames;
+        words[UNIFORM_WORD.restartQuietRuns] = resting.restartQuietRuns;
+        words[UNIFORM_WORD.restWokenHoldFrames] = resting.wokenHoldFrames;
         // The sun layer's unit (T2.6b): the blend weighs that layer by it in the probe's mean. Read only with a sun layer.
         data.set([...(sun ? sunLightOf(sun) : [0, 0, 0]), 0], UNIFORM_WORD.sunLight);
         data[UNIFORM_WORD.cameraFalloffDistance] = cameraFalloffDistance(grid);

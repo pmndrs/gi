@@ -147,6 +147,10 @@ fn ${WRITE_ENTRY_POINTS.all}(
         return;
     }
     let probeIndex = ddgiUpdateList[slot];
+    // An entry after the list's last (resting probes were passed over, DV-02).
+    if (probeIndex == DDGI_NO_PROBE) {
+        return;
+    }
     let probe = ddgiProbeCoordinates(probeIndex, ddgiProbeCount());
     let slotBase = slot * DDGI_SCRATCH_STRIDE;
 
