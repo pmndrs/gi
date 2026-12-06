@@ -5,7 +5,7 @@
  *
  *   node tools/gpu/pages/m4-textured-accuracy/run.ts [--scenes a,b,...] [--gpu nvidia|intel]
  *        [--references <dir>] [--out <dir>] [--compare-only] [--occlusion] [--material-variant cutout|opaque]
- *        [--gi-term everything|composite] [--diagnose] [--timeout-minutes 30]
+ *        [--gi-term everything|composite] [--diagnose] [--probe-spacing <m>] [--timeout-minutes 30]
  *
  * For each scene, every camera folder under `<references>/<scene>/` with a
  * `cycles-textured-gi.exr` is a view: its json's stored shot gives the
@@ -40,6 +40,11 @@
  * (GI on minus GI off, which holds the GI shaded per fragment on blended
  * surfaces too) and the final colour (`ddgi-diagnose-<name><variant>.exr`),
  * and prints each one's mean error and per-channel ratio against the reference.
+ *
+ * `--probe-spacing <m>` (issue #11) runs DDGI with that probe spacing over the
+ * manifest volume's bounds instead of the manifest's spacing (files and summary
+ * get `-spacing<m>`): if an error shrinks with the spacing, it comes from where
+ * the probes sit, not from the field's light or the reference.
  *
  * A scene id can also be an end state of tools/reference/cycles/end-states.json
  * (TU.4: door-shut, door-open, cabinet-moved; Cycles renders them with
@@ -275,6 +280,7 @@ async function main(): Promise<void> {
             'timeout-minutes': { type: 'string', default: '30' },
             diagnose: { type: 'boolean', default: false },
             'gi-term': { type: 'string', default: 'everything' },
+            'probe-spacing': { type: 'string' },
         },
     });
     if (values.gpu !== 'nvidia' && values.gpu !== 'intel') throw new Error('--gpu must be nvidia or intel');
@@ -287,7 +293,9 @@ async function main(): Promise<void> {
     if (!['default', 'cutout', 'opaque'].includes(materialVariant)) throw new Error('--material-variant must be default, cutout or opaque');
     const giTerm = values['gi-term'] as 'everything' | 'composite';
     if (!['everything', 'composite'].includes(giTerm)) throw new Error('--gi-term must be everything or composite');
-    const variant = `${values.occlusion ? '' : '-no-ao'}${materialVariant === 'default' ? '' : `-${materialVariant}`}${giTerm === 'composite' ? '-composite-term' : ''}`;
+    const probeSpacing = values['probe-spacing'] === undefined ? null : Number(values['probe-spacing']);
+    if (probeSpacing !== null && !(probeSpacing > 0)) throw new Error('--probe-spacing must be a positive number of metres');
+    const variant = `${values.occlusion ? '' : '-no-ao'}${materialVariant === 'default' ? '' : `-${materialVariant}`}${giTerm === 'composite' ? '-composite-term' : ''}${probeSpacing === null ? '' : `-spacing${probeSpacing}`}`;
     const testImage = `ddgi-textured-gi${variant}.exr`;
     const summaryPath = join(outRoot, `m4-textured-accuracy-${gpu}${variant}.json`);
     const earlier = existsSync(summaryPath) ? (JSON.parse(await readFile(summaryPath, 'utf8')) as { rows: Row[]; scenes: Record<string, unknown> }) : { rows: [], scenes: {} };
@@ -313,8 +321,8 @@ async function main(): Promise<void> {
             });
             const maxTextureSize = TEXTURE_CAPS[scene] ?? null;
             const endState = !scene.startsWith('$') && typeof END_STATES[scene] === 'object' ? (END_STATES[scene] as { scene: string }) : null;
-            const job: Partial<TexturedAccuracyJob> = { scene: endState ? endState.scene : scene, endState: endState ? scene : null, views: accuracyViews, width, height, maxTextureSize, occlusion: values.occlusion === true, materialVariant, giTerm, diagnose: values.diagnose === true };
-            console.log(`${scene}: ${views.map((view) => view.camera).join(', ')} on ${gpu}${maxTextureSize ? `, three's textures capped at ${maxTextureSize}` : ''}`);
+            const job: Partial<TexturedAccuracyJob> = { scene: endState ? endState.scene : scene, endState: endState ? scene : null, views: accuracyViews, width, height, maxTextureSize, occlusion: values.occlusion === true, materialVariant, giTerm, diagnose: values.diagnose === true, probeSpacing };
+            console.log(`${scene}: ${views.map((view) => view.camera).join(', ')} on ${gpu}${maxTextureSize ? `, three's textures capped at ${maxTextureSize}` : ''}${probeSpacing === null ? '' : `, probes ${probeSpacing} m apart`}`);
             const { data, images } = await withBenchLock(() => runPage(job, gpu, timeoutMs, join(outRoot, 'logs')), { what: `m4-textured-accuracy ${scene} on ${gpu}` });
             for (const view of views) {
                 const posted = images.get(view.camera);
