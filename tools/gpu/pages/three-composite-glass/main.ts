@@ -34,7 +34,14 @@
  *    fresh passes: `'split-pass'` must draw the same image as `'off'`, bit
  *    for bit, with the same number of renders per frame, and leave the pass
  *    drawing its transparent objects itself (`scenePass.transparent`).
- * 4. **Cost**, glass in view, each mode and GI per fragment interleaved
+ * 4. **No shader rebuilds frame to frame.** A per-fragment pass and two
+ *    `'split-pass'` composites on two cameras, drawn in turn: after the
+ *    first frames, no new render pipelines. (three shares render objects
+ *    between plain passes with alike targets, and the split's glass draw
+ *    once shared the per-fragment pass's, rebuilding the glass's shaders
+ *    every frame: about 9 ms of CPU per frame; composite-glass.ts
+ *    `drawOutputs`.)
+ * 5. **Cost**, glass in view, each mode and GI per fragment interleaved
  *    frame by frame (composite-check.ts `timeInterleaved`), 1920 × 1080.
  *    Relative numbers on whatever clock the GPU is at; no gate.
  *
@@ -239,7 +246,40 @@ async function checkNoGlass(context: ThreePageContext, scene: CompositeScene): P
     }
 }
 
-/** Section 4: each mode's frame and GI per fragment, interleaved (relative numbers; no gate). */
+/** Section 4: render pipelines made while a per-fragment pass and two split-pass composites are drawn in turn, after warming up. */
+async function checkNoRebuilds(context: ThreePageContext, scene: CompositeScene): Promise<{ pipelinesMade: number; frames: number }> {
+    const { renderer, device } = context;
+    const pipelines: RenderPipeline[] = [];
+    const perFragment = new RenderPipeline(renderer, pass(scene.scene, bookmarkCamera(scene, 0, SIZE)) as unknown as Node);
+    pipelines.push(perFragment);
+    const composites: DDGICompositeNode[] = [];
+    for (const cameraIndex of [0, 1]) {
+        const route = compositeRoute(scene, bookmarkCamera(scene, cameraIndex, SIZE), 'split-pass');
+        composites.push(route.composite);
+        pipelines.push(new RenderPipeline(renderer, route.composite as unknown as Node));
+    }
+    const drawTurns = async (turns: number) => {
+        for (let turn = 0; turn < turns; turn++) {
+            for (const pipeline of pipelines) {
+                advanceThreeFrame(renderer);
+                pipeline.render();
+            }
+            await device.queue.onSubmittedWorkDone();
+        }
+    };
+    // The split starts once glass is seen, a frame in; give it a few.
+    await drawTurns(4);
+    const before = context.pipelines.render;
+    const frames = 10;
+    await drawTurns(frames);
+    const pipelinesMade = context.pipelines.render - before;
+    context.log(`per fragment and two split-pass composites in turn: ${pipelinesMade} render pipelines made over ${frames} turns after warming up`);
+    for (const composite of composites) composite.dispose();
+    for (const pipeline of pipelines) pipeline.dispose();
+    return { pipelinesMade, frames };
+}
+
+/** Section 5: each mode's frame and GI per fragment, interleaved (relative numbers; no gate). */
 async function timeModes(context: ThreePageContext, scene: CompositeScene): Promise<unknown> {
     const { renderer, device, log } = context;
     renderer.setSize(TIMING_SIZE.width, TIMING_SIZE.height, false);
@@ -354,6 +394,9 @@ await runThreePage(
         const noGlass = await checkNoGlass(context, scene);
         data.noGlass = noGlass;
 
+        const rebuilds = await checkNoRebuilds(context, scene);
+        data.rebuilds = rebuilds;
+
         if (numberFromEnv(env.VITE_DDGI_SECONDS, 6) > 0) data.timing = await timeModes(context, scene);
 
         const percent = (value: number) => `${(value * 100).toFixed(2)}%`;
@@ -376,6 +419,7 @@ await runThreePage(
         assert(noGlass.identical, "no glass: 'split-pass' drew a different image from 'off'");
         assert(noGlass.renders.off === noGlass.renders['split-pass'], `no glass: 'split-pass' made ${noGlass.renders['split-pass']} render() calls, 'off' ${noGlass.renders.off}`);
         assert(noGlass.passDrawsTransparent, "no glass: 'split-pass' took the transparent objects out of the pass");
+        assert(rebuilds.pipelinesMade === 0, `per fragment and split-pass drawn in turn made ${rebuilds.pipelinesMade} render pipelines over ${rebuilds.frames} turns: shaders are rebuilt every frame`);
         log('done');
     },
     SIZE,

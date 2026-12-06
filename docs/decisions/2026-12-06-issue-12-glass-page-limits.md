@@ -7,4 +7,5 @@ Limits of the `three-composite-glass` page (#12, implementer agent). The page co
 - **`'off'` must read at least 5% dark through the glass, and miss the split-pass mean bar,** or the check says nothing. Measured −42% and −70% mean bias.
 - **Everywhere else, every mode: mean ≤ 0.5%, p95 ≤ 2%** (the composite's own bar). Measured ≤ 0.04% mean.
 - **No glass, no change:** with the pane's material made opaque, `'split-pass'` draws the same image as `'off'` bit for bit, with the same number of renders, and the pass still draws its transparent objects itself. Exact, because nothing of the split is built until glass shows up.
+- **No render pipelines made frame to frame:** a per-fragment pass and two `'split-pass'` composites drawn in turn, 10 turns after 4 to warm up, must make none. Exact: a shader rebuilt every frame is a bug (it made 60 before the fix, about 9 ms of CPU per frame).
 - **Cost is reported, not gated:** each mode and GI per fragment interleaved frame by frame at 1920 × 1080, relative numbers on whatever clock the GPU is at.

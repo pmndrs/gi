@@ -46,8 +46,10 @@ import {
     diffuseContribution,
     exp,
     log,
+    mrt,
     modelScale,
     normalView,
+    output,
     positionViewDirection,
     roughness,
     select,
@@ -107,11 +109,26 @@ export class GlassSplitPass {
     private rendererState: ReturnType<typeof RendererUtils.saveRendererState> | undefined = undefined;
     /** The pass context the second half draws with, kept while its inputs are the same (a new node would recompile every material each frame). */
     private drawContext: { node: ContextNode; rendererContext: ContextNode; rendererVersion: number; passContext: ContextNode | null; passVersion: number } | null = null;
+    /**
+     * The see-through materials' outputs: just `output`, with the material's
+     * own blending (MRTNode's default for `output`). Not for the outputs, but
+     * so this draw gets a render context of its own. three r187 shares render
+     * objects between renders whose targets look alike and have no MRT
+     * (`RenderContexts.get` keys on the attachment formats and the MRT node's
+     * id), and rebuilds a shared object's shader whenever the renderer's
+     * context node changes (`RenderObject.getDynamicCacheKey`). Without its
+     * own MRT, this draw (marked context) and any other plain half-float pass
+     * drawing the same glass (a per-fragment pass, a second split-pass
+     * composite) would rebuild the glass's shaders every time they alternate:
+     * about 9 ms of CPU per frame on glass-wall (issue #12).
+     */
+    private readonly drawOutputs = mrt({ output });
 
     constructor(private readonly scenePass: PassNode) {
-        const output = scenePass.getTexture('output');
-        this.target = new RenderTarget(1, 1, { type: output.type, depthBuffer: true });
-        this.target.texture.name = 'GI composite under glass';
+        const passOutput = scenePass.getTexture('output');
+        this.target = new RenderTarget(1, 1, { type: passOutput.type, depthBuffer: true });
+        // MRT matches outputs to the target's textures by name ({@link drawOutputs}).
+        this.target.texture.name = 'output';
         const depth = new DepthTexture(1, 1);
         const passDepth = scenePass.renderTarget.depthTexture;
         // The same depth format as the pass (three's depth24plus, or depth32float under a reversed depth buffer), so the copy is exact.
@@ -183,6 +200,7 @@ export class GlassSplitPass {
             renderer.opaque = false;
             renderer.transparent = true;
             renderer.contextNode = this.contextFor(renderer.contextNode);
+            renderer.setMRT(this.drawOutputs);
             const layers = scenePass.getLayers();
             if (layers) camera.layers.mask = layers.mask;
             renderer.render(scenePass.scene, camera);
