@@ -17,9 +17,10 @@ Verified: Windows, with the local bvh build linked.
   - `trace-runtime-trees` step 5 ran four times: the cabinet row and the furnished room, each with GPU trees and with tinybvh only. In all four the vertex, node and triangle trims happened, 0 answers changed, and the oracle passed.
   - Cabinet row, triangles: 9.64 MB with 4.82 MB in use, trimmed to 4.82 MB. Furnished room: 25.90 MB with 17.77 MB in use, trimmed to 17.77 MB.
   - The first try served bvh's worker files from outside the worktree, and Vite refused them. These runs use a copy of the package inside `node_modules`.
+- The same five pages on the **RTX 3060** (`--gpu nvidia`, nvidia/ampere), headless Chrome 158, in one bench-lock hold after the quiet runs (commit ce21bede, Sponza with the ball): all PASS. In `trace-runtime-trees` step 5, all four runs trimmed the vertex, node and triangle buffers, with 0 answers changed and the triangle rows the same as on Intel (9.64 to 4.82 MB, 25.90 to 17.77 MB). `ddgi-memory` gave the same byte counts as the Intel run in the table below.
 
 Not verified:
-- The RTX 3060. The quiet-run flag was up, and the quiet runs held the lock.
+- No timing: what a trim costs in its frame (one GPU copy of the buffer) is not measured.
 - The viewer by hand.
 - X3 itself. The Sponza ball row below comes from `ddgi-memory`.
 
