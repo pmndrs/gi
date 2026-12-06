@@ -5,7 +5,9 @@
  *
  * The CPU decides three things a frame, per volume, and passes them in the
  * uniforms:
- * - **whether any probe may rest** (`restRecheckFrames` above 0). Not until
+ * - **whether any probe may rest** (`restRecheckFrames` above 0). Not with
+ *   the setting `probeResting` off (a host or a person comparing by eye).
+ *   Not until
  *   RESTING_STILL_SECONDS after the warm-up ended or the scene last reported
  *   a change that can alter light (`changesRestartQuietRuns`): the field's
  *   bounce light is still building up until then (settings.ts). Not while

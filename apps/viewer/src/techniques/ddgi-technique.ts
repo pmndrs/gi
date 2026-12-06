@@ -180,7 +180,25 @@ export interface DdgiViewerSettings {
      * compiled); the field takes a few seconds to follow.
      */
     giTextures: boolean;
+    /**
+     * DDGI's resting probes (DV-02, the setting `probeResting`, off by
+     * default): on, probes that settled on a still scene are only re-checked
+     * every 4 s. Off, every probe keeps being updated in turn. Live, one
+     * uniform: for comparing by eye.
+     */
+    probeResting: boolean;
+    /**
+     * A review aid for resting probes: DDGI is handed no scene changes, as on
+     * a host that reports nothing. Lights, objects and materials still change
+     * for the rays (the platform's scene copy is the same); only DDGI's marks
+     * and wake-ups are skipped, so it finds the change itself (the feedback
+     * rule, and the re-checks of resting probes). Live.
+     */
+    hideSceneChanges: boolean;
 }
+
+/** What DDGI is handed in a frame while `hideSceneChanges` is on: nothing changed. */
+const NO_SCENE_CHANGES = { regions: [], global: [], receivers: [], lights: [], lightsOverflowed: false } as const;
 
 export const WHITE_WEIGHT: GroupWeight = { color: [1, 1, 1], intensity: 1 };
 
@@ -202,6 +220,8 @@ export const DEFAULT_DDGI_VIEWER_SETTINGS: DdgiViewerSettings = {
     atlasExposureEv: 0,
     changeFullScalePercent: null,
     giTextures: true,
+    probeResting: false,
+    hideSceneChanges: false,
 };
 
 /** The settings that shape DDGI's layers, volumes and tiles, which only a new start can change (`ViewerCore.configureDdgi`). */
@@ -391,6 +411,10 @@ export class DdgiTechnique extends ScenePassTechnique {
     private attach(started: StartedGI): void {
         if (this.disposed) return;
         this.gi = started;
+        // `hideSceneChanges`: DDGI's own frame, with the scene's changes left out while the box is on.
+        const technique = started.technique;
+        const encode = technique.encode.bind(technique);
+        technique.encode = (encoder, frame) => encode(encoder, this.settings.hideSceneChanges ? { ...frame, changes: NO_SCENE_CHANGES } : frame);
         this.startup.preparedMs = performance.now() - this.createdAt;
         const { loaded } = this.context;
         // The adapter puts its light on every layer; here only DDGI's camera may see it, so the other
@@ -699,6 +723,8 @@ export class DdgiTechnique extends ScenePassTechnique {
         // GI's textures on or off: the platform's host-facing hit-shading setting (DECISIONS 2026-11-18).
         const hitShading = this.platform?.hitShadingSettings;
         if (hitShading && hitShading.sampleTextures !== this.settings.giTextures) hitShading.sampleTextures = this.settings.giTextures;
+        // Resting probes on or off: a live DDGI setting, read in the next frame's uniforms.
+        if (this.ddgi) this.ddgi.settings.probeResting = this.settings.probeResting;
         if (this.spheres) this.spheres.colorBy = this.settings.probeColor;
         if (this.settings.changeFullScalePercent !== null) this.frameChange.fullScalePercent = this.settings.changeFullScalePercent;
     }

@@ -2867,9 +2867,10 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         words[UNIFORM_WORD.propagation] = blend.keyProbes ? 1 : 0;
         words[UNIFORM_WORD.holdFineProbes] = blend.holdFineProbes ? 1 : 0;
         data[UNIFORM_WORD.backFaceRayThreshold] = blend.backFaceRayThreshold;
-        // Resting probes (DV-02, resting.ts): none while warming up or calibrating, nor without the feedback rule or the adaptive history.
+        // Resting probes (DV-02, resting.ts): none with the setting off, while warming up or calibrating, nor without the
+        // feedback rule or the adaptive history.
         const resting = restingUniforms({
-            allowed: this.warmUp.phase === 'done' && frame.calibrating !== true && blend.feedback && blend.adaptiveHysteresis,
+            allowed: this.settings.probeResting === true && this.warmUp.phase === 'done' && frame.calibrating !== true && blend.feedback && blend.adaptiveHysteresis,
             framesStill: this.framesStill,
             framesPerSecond: this.observedFramesPerSecond() ?? FLOOR_ASSUMED_FRAMES_PER_SECOND,
             restartQuietRuns: resources.state.restartQuietRuns,

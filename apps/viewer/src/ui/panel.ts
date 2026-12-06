@@ -60,6 +60,10 @@ export interface DdgiPanelSettings {
     atlasEv: number;
     change: ChangeFullScalePercent | null;
     giTextures: boolean;
+    /** DDGI's resting probes (DV-02; live). */
+    probeResting: boolean;
+    /** DDGI is handed no scene changes (a review aid for resting; live). */
+    hideSceneChanges: boolean;
 }
 
 export interface PanelHandlers {
@@ -281,6 +285,8 @@ export class Panel {
     private readonly atlasOptions = h('div', { className: 'indented' });
     private readonly atlasFill = h('input', { type: 'checkbox' });
     private readonly giTextures = h('input', { type: 'checkbox' });
+    private readonly probeResting = h('input', { type: 'checkbox' });
+    private readonly hideSceneChanges = h('input', { type: 'checkbox' });
     private readonly atlasEv = h('input', { type: 'range', min: -MAX_ATLAS_EV, max: MAX_ATLAS_EV, step: ATLAS_EV_STEP });
     private readonly atlasEvValue = h('span', { className: 'value' });
     private readonly atlasEvRow = h('div');
@@ -501,6 +507,8 @@ export class Panel {
             withHelp(h('div', { className: 'label', text: 'Debug view' }), 'ddgiScreenView'),
             this.screenView,
             withHelp(h('label', { className: 'inline' }, this.giTextures, ' GI reads textures'), 'ddgiGiTextures'),
+            withHelp(h('label', { className: 'inline' }, this.probeResting, ' Settled probes rest when the scene is still'), 'ddgiProbeResting'),
+            withHelp(h('label', { className: 'inline' }, this.hideSceneChanges, " Don't tell DDGI what changed"), 'ddgiHideSceneChanges'),
             withHelp(h('div', { className: 'label', text: 'Probe atlas over the picture' }), 'ddgiAtlas'),
             this.atlas,
             this.atlasOptions,
@@ -645,6 +653,8 @@ export class Panel {
             atlas: atlas === 'none' ? null : (atlas as AtlasName),
             atlasFill: this.atlasFill.checked,
             giTextures: this.giTextures.checked,
+            probeResting: this.probeResting.checked,
+            hideSceneChanges: this.hideSceneChanges.checked,
             atlasEv: Number(this.atlasEv.value),
             change: change === 'none' ? null : (Number(change) as ChangeFullScalePercent),
         };
@@ -674,7 +684,7 @@ export class Panel {
         this.followCamera.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         this.irradiance10Bit.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         this.screenView.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
-        for (const control of [this.probeColor, this.atlas, this.atlasFill, this.change, this.giTextures]) {
+        for (const control of [this.probeColor, this.atlas, this.atlasFill, this.change, this.giTextures, this.probeResting, this.hideSceneChanges]) {
             control.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         }
         this.atlasEv.addEventListener('input', () => {
@@ -835,6 +845,8 @@ export class Panel {
         this.atlas.value = state.ddgi.atlas ?? 'none';
         this.atlasFill.checked = state.ddgi.atlasFill;
         this.giTextures.checked = state.ddgi.giTextures;
+        this.probeResting.checked = state.ddgi.probeResting;
+        this.hideSceneChanges.checked = state.ddgi.hideSceneChanges;
         this.atlasEv.value = String(state.ddgi.atlasEv);
         this.showAtlasEv(state.ddgi.atlasEv);
         this.change.value = state.ddgi.change === null ? 'none' : String(state.ddgi.change);

@@ -444,7 +444,7 @@ A technique gets the platform's services when attached, and never sees the host.
 | `TechniqueRequirements` | What it needs: query kinds, ray batches, screen buffers, a fallback, device limits above the defaults. |
 | `ScreenChannelRequest`, `ScreenChannelNeed` | `TechniqueRequirements.screen` in its long form: which optional screen channels it reads (RC1.1), each `true` (needed: `encodeScreen` throws without it), `'preferred'` (read when the screen has it; the technique checks `FrameScreen` itself) or `false`. `TechniqueRequirements.missingScreenChannelHelp` is one sentence the throw adds, such as the setting that lets the technique run without the channel (step F, 2026-12-01). |
 | `TechniqueContext` | What it gets when attached: the device, the scene copy, queries, hit shading, the kernel builder, the timer, a fallback's shading module and a surface light source's lookup (each when the host stacked one under it). |
-| `TechniqueFrame`, `TechniqueScreenFrame` | What its `encode` (and screen stage) gets each frame: the camera, the changes, its share of the budget. |
+| `TechniqueFrame`, `TechniqueScreenFrame` | What its `encode` (and screen stage) gets each frame: the camera, the changes, its share of the budget, and `calibrating` (true while the platform measures the budget, so the technique keeps its work at full size). |
 | `WorkFloorRate` | What its fewest units per frame may depend on: the frame rate and the calibrated batch. |
 | `SceneCopy` | The scene as techniques read it: WGSL accessors, counts, memory, the first directional light. |
 | `SceneFingerprint` | `SceneCopy.fingerprint()`: content hashes of the scene by part (geometry, materials, textures, lights, sky), which saved bakes match against. |
@@ -482,6 +482,7 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 | `DDGITechnique` | DDGI. `new DDGITechnique(settings)`; then `settings` (live), `field`, `counters`, `debugViews`, `shading`, `setGroupWeight`, `setEnvironmentWeight`, `resetHistory`, `resetProbes` ("Resetting offsets and states" below). |
 | `ProbeResetRequest` | What `DDGITechnique.resetProbes` takes: `{ offsets?: boolean; states?: boolean }`, each false unless given. |
 | `DDGISettings` | Every DDGI setting. Most are read every frame; the volumes, tile sizes, `irradianceStorage`, `maxProbesPerFrame`, `lightGroups.count` and `sunLayer` need a new `prepare`. |
+| `DDGISettings.probeResting` | Resting probes (DV-02, pmndrs/gi#16), live, **off by default** (`docs/decisions/2026-12-06-ddgi-resting-probes.md`). Set `ddgi.settings.probeResting = true` and, once the scene has been still for 20 s, probes whose light has settled are passed over and only re-checked every 4 s, so a still scene costs a fraction of the update budget; it takes effect on the next frame. Any change the host reports that can alter light (`SceneChanges` regions, global changes, lights) wakes every probe. The trade: light still building up through bounces stops where it is when the probes rest (after a big change in a dark room, a few % dark), and a change the host doesn't report (an emissive texture animated on the GPU, a mesh moved without telling GI) reaches probes away from it only at their re-checks. Nothing rests with `feedback` or `adaptiveHysteresis` off either. The counters "probes listed" and "probes resting" show it working. |
 | `DDGISettingsInput` | What the constructor takes: a `volume` or `volumes`, and any other settings. |
 | `DDGILightGroups` | The type of `DDGISettings.lightGroups`: how many groups get a layer of their own (a new `prepare` when it changes), and their live weights. |
 | `DDGIVolumeSettings` | One box of probes: `center`, `size`, `spacing`, `priority`, `follow`. |
@@ -711,6 +712,11 @@ ddgi.resetProbes({});                               // nothing: each flag is fal
 Through three, `volume.resetProbes(what)` (three.md).
 
 ## Revisions
+
+### Resting probes, 2026-12-06 (pmndrs/gi#16, DV-02)
+
+- **Host-facing: `DDGISettings.probeResting`** (live, default `false`): with it on, DDGI stops updating settled probes on a still scene and re-checks them every 4 s ("Every export of `@pmndrs/gi/ddgi`" above). Less GPU time on a still scene, for light that settles a little short after a big change and unreported changes taken in more slowly. Dennis asked for the switch on #212, to judge the trade by eye; it stays off until he has.
+- **Platform contract: `TechniqueFrame.calibrating`** (optional): true while the platform calibrates or confirms the budget, so a technique can keep its work at full size while it is measured. DDGI lets no probe rest then.
 
 ### The trees-built signal, 2026-12-06 (pmndrs/gi#30)
 

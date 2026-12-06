@@ -28,6 +28,10 @@
  *    its first. Their stored light at the end of the watch is compared with
  *    a run where the change was reported (which wakes every probe at once):
  *    the mean of their relative differences must be under MAX_UNREPORTED_LAG.
+ * 4. **The setting off is the old behaviour.** With `probeResting: false`, the
+ *    last JUDGED_FRAMES still frames list the whole batch and rest no probe,
+ *    and the hidden crate glow's changed probes end within MAX_OFF_LAG of
+ *    the reported run's with the setting off as well.
  *
  * `pnpm test:gpu --filter ddgi-resting --gpu nvidia` (or intel).
  */
@@ -70,6 +74,8 @@ const WATCH_FRAMES = FIRST_UPDATE_FRAMES + 180;
 /** A nearest probe the list left out for this many frames before the change rests at it (three sweeps). */
 const RESTING_EVIDENCE_FRAMES = 60;
 const MAX_UNREPORTED_LAG = 0.1;
+/** Check 4: with `probeResting` off, the unreported change's lag against the reported run (0.33% before resting existed). */
+const MAX_OFF_LAG = 0.02;
 
 const NO_CHANGES: SceneChanges = { regions: [], global: [], receivers: [], lights: [], lightsOverflowed: false };
 
@@ -108,7 +114,8 @@ function hideChanges(scene: DdgiScene): { on: boolean } {
 
 /** Checks 1 and 2 on one scene. */
 async function stillAndReported(device: GPUDevice, log: (line: string) => void, failures: string[]) {
-    const scene = await createDdgiScene(device, SCENE, { warmUpPasses: 16 }, { gpuTiming: true });
+    // Resting is off by default (the decision of 2026-12-06): these checks turn it on.
+    const scene = await createDdgiScene(device, SCENE, { warmUpPasses: 16, probeResting: true }, { gpuTiming: true });
     await warmUp(scene);
     const probeCount = scene.ddgi.field?.grid.probeCount ?? 0;
     const still = await countersOver(scene, STILL_FRAMES);
@@ -146,13 +153,16 @@ async function stillAndReported(device: GPUDevice, log: (line: string) => void, 
 }
 
 /** Check 3, one run: the crate glows at the change, reported or hidden. */
-async function crateRun(device: GPUDevice, reported: boolean) {
-    const scene = await createDdgiScene(device, SCENE, { warmUpPasses: 16 }, { gpuTiming: true });
+async function crateRun(device: GPUDevice, reported: boolean, probeResting = true) {
+    const scene = await createDdgiScene(device, SCENE, { warmUpPasses: 16, probeResting }, { gpuTiming: true });
     const hidden = hideChanges(scene);
     const field = scene.ddgi.field;
     assert(field, 'no field');
     await warmUp(scene);
-    await runFrames(device, scene.platform, STILL_FRAMES, UNITS);
+    const still = await countersOver(scene, STILL_FRAMES);
+    // The still scene's last frames: the fewest probes listed in one, and the most resting.
+    const stillListed = Math.min(...still.listed.slice(-JUDGED_FRAMES));
+    const stillResting = Math.max(...still.resting.slice(-JUDGED_FRAMES));
     const material = scene.materials[scene.data.materials.findIndex((entry) => entry.name === CHANGE_MATERIAL)];
     assert(material, `${SCENE} has no material ${CHANGE_MATERIAL}`);
     const grid = field.grid;
@@ -188,7 +198,7 @@ async function crateRun(device: GPUDevice, reported: boolean) {
     const after = await readHistory(device, field);
     scene.platform.dispose();
     const changeOf = (probe: number) => Math.max(...[0, 1, 2].map((channel) => Math.abs(after[probe].mean[channel] - before[probe].mean[channel]) / Math.max(before[probe].mean[channel], 1e-6)));
-    return { nearest, restingNearest, updatesOf, changeOf, means: new Map(nearest.map((probe) => [probe, after[probe].mean])), restingAtChange };
+    return { nearest, restingNearest, updatesOf, changeOf, means: new Map(nearest.map((probe) => [probe, after[probe].mean])), restingAtChange, stillListed, stillResting };
 }
 
 async function unreported(device: GPUDevice, log: (line: string) => void, failures: string[]) {
@@ -213,12 +223,16 @@ async function unreported(device: GPUDevice, log: (line: string) => void, failur
         if (awake < AWAKE_UPDATES) sleepy.push(`${probe} (${awake})`);
     }
     // The stored light at the end of the watch against the run where the change was reported.
-    const lags = changed.map((probe) => {
-        const hidden = hiddenRun.means.get(probe) ?? [0, 0, 0];
-        const reported = reportedRun.means.get(probe) ?? [0, 0, 0];
-        return Math.max(...[0, 1, 2].map((channel) => Math.abs(hidden[channel] - reported[channel]) / Math.max(reported[channel], 1e-6)));
-    });
-    const meanLag = lags.length > 0 ? mean(lags) : 0;
+    type CrateRun = Awaited<ReturnType<typeof crateRun>>;
+    const lagFrom = (run: CrateRun, probes: readonly number[], reference: CrateRun = reportedRun): number => {
+        const lags = probes.map((probe) => {
+            const hidden = run.means.get(probe) ?? [0, 0, 0];
+            const reported = reference.means.get(probe) ?? [0, 0, 0];
+            return Math.max(...[0, 1, 2].map((channel) => Math.abs(hidden[channel] - reported[channel]) / Math.max(reported[channel], 1e-6)));
+        });
+        return lags.length > 0 ? mean(lags) : 0;
+    };
+    const meanLag = lagFrom(hiddenRun, changed);
     firstUpdates.sort((a, b) => a - b);
     log(
         `unreported change: ${hiddenRun.nearest.length} nearest probes, ${hiddenRun.restingNearest.size} of them resting at the change (${hiddenRun.restingAtChange} probes in all); ${changed.length} resting ones changed by more than ${CHANGED * 100}%; ` +
@@ -230,7 +244,23 @@ async function unreported(device: GPUDevice, log: (line: string) => void, failur
     if (late.length > 0) failures.push(`unreported change: ${late.length} changed probes not updated within ${FIRST_UPDATE_FRAMES} frames: ${late.join(', ')}`);
     if (sleepy.length > 0) failures.push(`unreported change: ${sleepy.length} changed probes not awake after their first update (fewer than ${AWAKE_UPDATES} updates in ${AWAKE_FRAMES} frames): ${sleepy.join(', ')}`);
     if (!(meanLag <= MAX_UNREPORTED_LAG)) failures.push(`unreported change: the changed probes' light is ${(meanLag * 100).toFixed(2)}% from the reported run's (bar ${MAX_UNREPORTED_LAG * 100}%)`);
-    return { nearest: hiddenRun.nearest.length, restingNearest: hiddenRun.restingNearest.size, changed: changed.length, restingAtChange: hiddenRun.restingAtChange, firstUpdates, late, sleepy, meanLag };
+
+    // Check 4: with the setting off, DDGI behaves as before resting: the whole batch listed every
+    // frame of a still scene, nothing resting, and the same unreported change taken in about as fast
+    // as a reported one with the setting off too (0.33% apart on the RTX 3060 before resting existed).
+    const offRun = await crateRun(device, false, false);
+    const reportedOffRun = await crateRun(device, true, false);
+    const offChanged = reportedOffRun.nearest.filter((probe) => reportedOffRun.changeOf(probe) > CHANGED);
+    const offLag = lagFrom(offRun, offChanged, reportedOffRun);
+    log(
+        `probeResting off: still, at least ${offRun.stillListed} probes listed a frame (batch ${UNITS}) and at most ${offRun.stillResting} resting; ` +
+            `the unreported change's ${offChanged.length} changed probes ${(offLag * 100).toFixed(2)}% from the reported run's at frame ${WATCH_FRAMES}`,
+    );
+    if (offRun.stillListed !== UNITS) failures.push(`probeResting off: only ${offRun.stillListed} probes listed in a still frame (batch ${UNITS})`);
+    if (offRun.stillResting !== 0) failures.push(`probeResting off: ${offRun.stillResting} probes rested`);
+    if (!(offLag <= MAX_OFF_LAG)) failures.push(`probeResting off: the unreported change's light is ${(offLag * 100).toFixed(2)}% from the reported run's (bar ${MAX_OFF_LAG * 100}%)`);
+    const off = { stillListed: offRun.stillListed, stillResting: offRun.stillResting, changed: offChanged.length, meanLag: offLag };
+    return { nearest: hiddenRun.nearest.length, restingNearest: hiddenRun.restingNearest.size, changed: changed.length, restingAtChange: hiddenRun.restingAtChange, firstUpdates, late, sleepy, meanLag, off };
 }
 
 await runGpuTest(
