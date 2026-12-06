@@ -9,6 +9,8 @@ const LIMITS = docsLink('api/radiance-cache.md#known-limits', 'radiance-cache.md
 const SUMMARY = docsLink('design/radiance-cache-variants.md#summary', 'radiance-cache-variants.md, "Summary"');
 const TRADE_OFFS = docsLink('design/radiance-cache-variants.md#trade-offs', 'radiance-cache-variants.md, "Trade-offs"');
 const LAG = docsLink('design/radiance-cache-variants.md#where-the-lag-comes-from', 'radiance-cache-variants.md, "Where the lag comes from"');
+/** Issue #10's measurements of the finer volume round the curtains (curtain-volume.ts). */
+const CURTAINS = { label: 'progress, issue #10', href: 'https://github.com/pmndrs/gi/blob/main/progress/2026-12-06-issue-10-x3-curtain-volume.md' };
 
 // A ball rolls from where it was to where it lands: its old light and shadow fade at the old place, new light fills in at the new one.
 const DIAGRAM = `<svg viewBox="0 0 300 120" width="300" height="120" role="img" aria-label="A glowing ball moves from one place to another. Where it was, its light fades over frames; where it lands, its light fills in over frames." fill="none" stroke="currentColor" font-size="10" font-family="system-ui, sans-serif">
@@ -36,6 +38,7 @@ showExplainer({
         "Nothing special is done for GI. A ball is an ordinary three mesh: `scene.add` puts it in, and setting its position moves it. The adapter finds both in three's render. A glowing ball's `emissiveIntensity` changes every frame, and `threeGI.markChanged(ball)` has GI see each edit in its next update. A ball that has settled isn't touched, so GI sees it still.",
         'DDGI keeps light in a box of probes, 1 m apart here (0.5 m in the small courtyard). A moved ball marks the probes near it, and the farther ones that see it, for updates. Each update blends new rays into what the probe had, so the light catches up over a few frames. A glowing ball that moves marks every probe its light can reach, seen or not, because its light also arrives by bouncing.',
         'The radiance cache keeps light in probes on the visible surfaces and in a world cache of cells. Where the scene changed, a cell a ray hits drops its history once (`cellChangeReset`), and the screen probes and the denoiser shorten theirs near the change. Nothing in the cache moves with a ball: its light is learnt again where it lands, and what it left behind fades.',
+        "On Sponza, DDGI can add a second, finer volume round the curtains, nested in the 1 m one (`DDGISettings.volumes`, with a higher `priority`): probes 0.25 m apart across the cloth and 0.5 m up it. The cloth is a single sheet with folds a few centimetres deep, and light changes across a fold faster than probes 1 m apart can follow, so without it the curtains and the floor round them read too bright. It is off by default; `finer probes round the curtains` starts DDGI again with it.",
         "A glowing ball's light needs rays that reach it. The GI-1.2 grid's cells have no emitter lights, so on its own it gets the balls' light only from probe rays that hit them. With DDGI under the grid, DDGI's rays see the balls and carry their light into every bounce. SHaRC's update paths take emission where they hit, so its cells carry it too.",
     ],
     diagram: DIAGRAM,
@@ -43,8 +46,8 @@ showExplainer({
     tryThis: [
         'Right-click the floor: a ball comes over the railing and lands near there. On the chart, the picture brightens when a glowing ball comes into view, then GI catches up after it. Read the settle count.',
         'Switch `GI` between `DDGI` and `Cache: GI-1.2 grid over DDGI`, and throw a glowing ball each time. Watch its coloured light arrive on the floor and the arches, and fade from where the ball rolls away.',
-        'Untick `glowing balls glow`. The coloured light leaves the walls and floor over a few frames; each technique fades it at its own pace.',
-        'Tick `freeze the balls` with a few pulsing ones in view. Nothing moves, but their light keeps changing, and GI follows it through `markChanged`.',
+        'Untick `glowing balls glow`: the coloured light leaves the walls and floor over a few frames, each technique at its own pace. Or tick `freeze the balls` with a few pulsing ones in view: nothing moves, but their light keeps changing, and GI follows it through `markChanged`.',
+        "With `GI` on `DDGI`, set `view` to `from the floor, at the curtains`, press `clear`, and tick `finer probes round the curtains`. Once DDGI has started again, the curtains in shadow turn darker, closer to a path tracer's. The stats line shows the probes and DDGI's memory each way.",
     ],
     tradeOffs: {
         pros: [
@@ -54,10 +57,18 @@ showExplainer({
                 source: DDGI_MOVES,
             },
             { text: "The cache's change reset: a cell follows a doubled sun in 2 frames, against 37 without it.", source: DEFAULTS },
+            {
+                text: 'DDGI with the finer volume round the curtains: GI against Cycles reads +9.3% at the colonnade and +17.9% from the upper gallery, from +27.8% and +23.6% with the 1 m volume alone.',
+                source: CURTAINS,
+            },
             { text: "Of the cache's variants, the grid over DDGI clears a moved box's ghost soonest: 90% of the way in 74 frames (median), budgeted cells 75, SHaRC 85.", source: SUMMARY },
         ],
         cons: [
             { text: 'DDGI: after a cabinet slid 1 m in the furnished room, the pixels it changed were within 5% of settled from frame 15 to 29 (at 358 and 580 probes a frame).', source: DDGI_MOVES },
+            {
+                text: "The finer volume adds 35,280 probes to the 19,425, and DDGI's memory goes from 55 MB to 192 MB. A frame's probe updates are shared by probe count, so each probe is updated about a third as often and moving light catches up more slowly.",
+                source: CURTAINS,
+            },
             { text: 'No cache entry moves with its object yet: the light near a moved object is learnt again where it lands.', source: LIMITS },
             { text: "The denoiser that keeps the cache's still picture calm adds about 25 frames to a moved box's ghost (two-room).", source: LAG },
             {

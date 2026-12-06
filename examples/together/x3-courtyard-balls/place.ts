@@ -75,6 +75,15 @@ export interface Place {
     throwPath(radius: number, aim: THREE.Vector3 | null): { from: THREE.Vector3; to: THREE.Vector3; seconds: number };
     /** The floor's height, for aiming. */
     readonly floorY: number;
+    /** Camera views to pick from in the panel, the first the one the page opens on. */
+    readonly views: readonly PlaceView[];
+}
+
+/** A camera view: where the camera stands and what it orbits round. */
+export interface PlaceView {
+    readonly label: string;
+    readonly position: readonly [number, number, number];
+    readonly target: readonly [number, number, number];
 }
 
 const box = (min: [number, number, number], max: [number, number, number]): Box => ({ min, max });
@@ -190,11 +199,20 @@ export async function loadSponza(renderer: THREE.WebGPURenderer, onProgress: (sh
     }
     renderer.toneMappingExposure = 2 ** (manifest.exposureEv ?? 0);
 
-    // The manifest's `upper-gallery` bookmark: at the first-floor gallery's height over the atrium's west end, looking down the atrium.
-    const bookmark = manifest.cameras.find((entry) => entry.name === 'upper-gallery') ?? manifest.cameras[0];
-    const camera = new THREE.PerspectiveCamera(bookmark.fovYDeg, window.innerWidth / window.innerHeight, 0.05, 2000);
-    camera.position.set(...bookmark.position);
-    const controls = orbitCamera(renderer, camera, new THREE.Vector3(8, 1, 0)); // aimed lower than the bookmark, at the floor the balls land on
+    // The manifest's two bookmarks, the views its Cycles references were rendered from (bench/references/sponza).
+    // `upper-gallery`: at the first-floor gallery's height over the atrium's west end, looking down the atrium; aimed
+    // lower than the bookmark, at the floor the balls land on. `colonnade-from-the-floor`: standing in the atrium,
+    // looking along it at the curtains in both colonnades, aimed as the bookmark is.
+    const bookmark = (name: string) => manifest.cameras.find((entry) => entry.name === name) ?? manifest.cameras[0];
+    const gallery = bookmark('upper-gallery');
+    const floor = bookmark('colonnade-from-the-floor');
+    const views: PlaceView[] = [
+        { label: 'from the upper gallery', position: gallery.position, target: [8, 1, 0] },
+        { label: 'from the floor, at the curtains', position: floor.position, target: floor.target },
+    ];
+    const camera = new THREE.PerspectiveCamera(gallery.fovYDeg, window.innerWidth / window.innerHeight, 0.05, 2000);
+    camera.position.set(...views[0].position);
+    const controls = orbitCamera(renderer, camera, new THREE.Vector3(...views[0].target));
     const { center, size, probeSpacing } = manifest.volume;
     return {
         name: 'sponza',
@@ -205,6 +223,7 @@ export async function loadSponza(renderer: THREE.WebGPURenderer, onProgress: (sh
         probes: { center, size, spacing: probeSpacing },
         boxes: SPONZA_BOXES,
         floorY: 0,
+        views,
         throwPath(radius, aim) {
             // Over the first-floor gallery's railing (about 7 m) or the roof's edge (about 17 m), on either side, down into the atrium.
             const z = Math.random() < 0.5 ? ATRIUM_Z[0] + radius + 0.05 : ATRIUM_Z[1] - radius - 0.05;
@@ -229,8 +248,9 @@ export function proceduralCourtyard(renderer: THREE.WebGPURenderer): Place {
     sky?.removeFromParent();
     scene.background = new THREE.Color(0.03, 0.05, 0.1);
     // Above the south-east corner, looking down into the yard.
-    camera.position.set(5.5, 8.5, 9);
-    controls.target.set(-0.5, 0, -0.5);
+    const overTheYard: PlaceView = { label: 'over the yard', position: [5.5, 8.5, 9], target: [-0.5, 0, -0.5] };
+    camera.position.set(...overTheYard.position);
+    controls.target.set(...overTheYard.target);
     controls.update();
     const half = COURTYARD_HALF_SIZE_M;
     const outer = half + COURTYARD_WALL_THICKNESS_M;
@@ -256,6 +276,7 @@ export function proceduralCourtyard(renderer: THREE.WebGPURenderer): Place {
         probes,
         boxes,
         floorY: 0,
+        views: [overTheYard],
         throwPath(radius, aim) {
             const inside = half - radius - 0.1;
             const to = new THREE.Vector3(THREE.MathUtils.clamp(aim?.x ?? random(-3.5, 3.5), -inside, inside), radius, THREE.MathUtils.clamp(aim?.z ?? random(-3.5, 3.5), -inside, inside));
