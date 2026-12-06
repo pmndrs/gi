@@ -47,6 +47,17 @@ The host owns the device, the scene and the frame. The platform keeps its own si
 4. **Every frame.** `gi.encode(encoder, { deltaTime, budget, camera })` comes before the host's own passes, in the same encoder. There are no extra submits and no readbacks frame after frame. The exception is a frame that uploads meshes (the scene at load, and meshes added or replaced later): the GPU's build of those meshes' first trees is submitted by the platform and reads back a few words of stats per mesh (T2.12 and T3.2, DECISIONS 2026-11-08 and 2026-11-09). Deforming meshes add two (T3.3, DECISIONS 2026-11-10; both confirmed by Dennis on 2026-11-18): while a mesh is being posed, its refit's stats are read back at most once every 15 frames; and a drift rebuild submits its own H-PLOC build and reads back that tree's stats and layout. Hosts with screen-space techniques also call `gi.encodeScreen(encoder, screen)` after their depth/normal pass. It does nothing when no technique needs it.
 5. **Shading.** The adapter injects `gi.shading` into its engine once, and rebuilds only when `shading.version` changes.
 
+**When rays see the scene.** Each mesh's ray-tracing tree is built off the frame, on the GPU (or by the fallback builder in a worker), starting at the `encode` that sends the mesh. Until it is in, rays miss a new mesh and see a reshaped mesh's old shape, so GI starts without it. `gi.whenTreesBuilt()` resolves once every mesh sent so far has its tree, and the next `encode` puts them in front of rays. A host that wants a frame with everything traced, for a screenshot or before hiding a loading screen, waits for it (pmndrs/gi#30):
+
+```ts
+gi.encode(encoder, { deltaTime, budget: { gpuMs: 2 }, camera }); // sends the scene and starts its trees
+device.queue.submit([encoder.finish()]);
+await gi.whenTreesBuilt();
+// From the next encode on, rays see every mesh.
+```
+
+Before the first `encode` that sends meshes it resolves at once, since nothing is building yet. In a frame loop that is already running, await it at any time: the loop's own encodes start the trees and place them. Three's `DDGIVolume.start` waits for it before its warm-up.
+
 The lifecycle names match the pmndrs siblings: `prepare()`, `isReady`, `encode()`, `resetHistory()`, `dispose()`, `gpuTiming`, and settings as live objects. Note one rename from SPEC: the per-frame call is `encode(encoder, frame)`, not `update(encoder, budget)`. The budget is a field of `frame`.
 
 ## Quality presets
@@ -343,7 +354,7 @@ Every name `@pmndrs/gi/core` exports, in one place: the platform, with no techni
 | Name | What it is |
 | --- | --- |
 | `createGI(device, options?)` | Makes the platform on your device. |
-| `GIPlatform` | The platform: `scene`, `addTechnique`, `setOutput`, `setFallback`, `setSurfaceLightSource`, `prepare`, `encode`, `shading`, `stats`, `hitShadingSettings`, `dispose`... |
+| `GIPlatform` | The platform: `scene`, `addTechnique`, `setOutput`, `setFallback`, `setSurfaceLightSource`, `prepare`, `encode`, `whenTreesBuilt` (above, "When rays see the scene"), `shading`, `stats`, `hitShadingSettings`, `dispose`... |
 | `HostHitShadingSettings` | The hit-shading settings a host may change live, `gi.hitShadingSettings`: `sampleTextures` (above, "Materials and textures"). |
 | `GIPlatformOptions` | `createGI`'s options: `gpuTiming`, `label`, `buildIn`, `textureLayerSize`. |
 | `GIPlatformModule` | The contract's declaration of `createGI` and the three helpers below. |
@@ -697,6 +708,11 @@ ddgi.resetProbes({});                               // nothing: each flag is fal
 Through three, `volume.resetProbes(what)` (three.md).
 
 ## Revisions
+
+### The trees-built signal, 2026-12-06 (pmndrs/gi#30)
+
+- **Host-facing: `gi.whenTreesBuilt()`** resolves once every mesh an `encode` has sent has its first ray-tracing tree and no top-level shape is building; the next `encode` places them ("When rays see the scene" above). It was there before only as the tracer's own `rays.whenBuilt()`, which the contract doesn't give hosts, so three's `DDGIVolume.start` reached for it untyped. That one stays, for the repository's tools.
+- **Who it touches:** nobody's behaviour changes. `DDGIVolume.start` calls the new method where it called `rays.whenBuilt()`.
 
 ### Surface light lookups, 2026-12-01 (pmndrs/gi#151, the provider half)
 

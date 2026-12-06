@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GILimitError, GINotReadyError } from './contract/errors.ts';
 import type { FrameCamera, FrameInput } from './contract/frame.ts';
+import type { GIPlatform } from './contract/platform.ts';
 import type { SurfaceLightLookup } from './contract/surface-light.ts';
 import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueScreenFrame } from './contract/technique.ts';
 import type { WgslModule } from './contract/wgsl.ts';
@@ -390,6 +391,27 @@ describe('the rays backend over the scene copy', () => {
         encodeFrame(gpu, platform);
         expect(platform.rays.topLevelInstanceCount).toBe(0);
         expect(traceDown(platform, 0.5, 0)).toBeNull();
+        platform.dispose();
+    });
+
+    it('tells a host when the trees are built, through the contract (pmndrs/gi#30)', async () => {
+        const gpu = createPlatformGpu();
+        const platform = new GIPlatformImpl(gpu.device, { buildIn: 'main' });
+        // What a host holds: the contract's type, which has no `rays`.
+        const host: GIPlatform = platform;
+        const material = host.scene.createMaterial({});
+        host.scene.createInstance({ mesh: host.scene.createMesh(quad()), materials: [material], transform: translation(0, 0, 0) });
+        await host.prepare();
+        // No encode has sent the mesh yet, so nothing is building and it resolves at once.
+        await host.whenTreesBuilt();
+        encodeFrame(gpu, platform);
+        expect(platform.rays.building).toBe(true);
+        expect(traceDown(platform, 0.5, 0.2)).toBeNull();
+        await host.whenTreesBuilt();
+        // Built, and placed by the next encode.
+        encodeFrame(gpu, platform);
+        expect(platform.rays.building).toBe(false);
+        expect(traceDown(platform, 0.5, 0.2)?.instanceIndex).toBe(0);
         platform.dispose();
     });
 
