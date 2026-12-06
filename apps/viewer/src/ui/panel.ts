@@ -736,6 +736,21 @@ export class Panel {
         return this.element.classList.contains('hidden');
     }
 
+    /**
+     * Greys out the scenes this page can't load (the published viewer without
+     * `?assets=`: the scenes made from downloads), each marked in its name,
+     * with a line under the list saying how to load them.
+     */
+    markScenesUnavailable(sceneIds: ReadonlySet<string>, howToLoad: string): void {
+        if (sceneIds.size === 0) return;
+        for (const option of this.sceneSelect.options) {
+            if (!sceneIds.has(option.value)) continue;
+            option.disabled = true;
+            option.textContent = `${option.textContent} (not on this site)`;
+        }
+        this.sceneSelect.after(h('p', { className: 'muted small note', text: howToLoad }));
+    }
+
     setScene(manifest: SceneManifest): void {
         this.sceneSelect.value = manifest.id;
         this.sceneDescription.textContent = manifest.description;

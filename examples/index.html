@@ -122,6 +122,20 @@
             </div>
             <p>The guide <a href="https://github.com/pmndrs/gi/blob/main/docs/guides/ddgi-or-radiance-cache.md">DDGI or the radiance cache?</a> compares the two, with numbers and their sources. Each example has an explainer panel: what you're seeing, how it works and what to try.</p>
 
+            <h2>The viewer</h2>
+            <p>The tool the techniques are developed in: every method on the test scenes, side by side with a wipe, with all their settings, the scenes with moving lights and objects, and links that reopen a view. It opens with the scenes made in code. Sponza and Bistro are large downloads this site doesn't host; a link with <code>?assets=</code> naming a host that serves them loads them.</p>
+            <div class="grid">
+                <a class="card" href="viewer/">
+                    <div class="number">V</div>
+                    <div class="title">The viewer</div>
+                    <div class="description">DDGI, the radiance cache and Split Radiance Cascades on the test scenes, with every setting in the panel. Hover over a control for what it does.</div>
+                </a>
+            </div>
+            <ul class="presets">
+                <li><a href="viewer/?scene=two-room&amp;wipe=ddgi,split-rc">Two rooms, wiped</a> · DDGI on the left and Split Radiance Cascades on the right; drag the line.</li>
+                <li><a href="viewer/?scene=two-room&amp;technique=split-rc&amp;splitsource=hit-grid&amp;splithits=4096">Split RC's hash-grid bounce</a> · Split Radiance Cascades with its second bounce read from a hash grid of hit points.</li>
+            </ul>
+
             <h2>DDGI</h2>
             <p>Through <code>@pmndrs/gi/three</code>: a <code>DDGIVolume</code> in the scene, like three's <code>LightProbeGrid</code>.</p>
             <div class="grid">

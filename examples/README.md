@@ -87,10 +87,12 @@ Run `pnpm examples`, then choose a starting scene. The examples index includes t
 
 `.github/workflows/deploy-pages.yml` builds the site with `PAGES_BASE=/gi/` (GitHub Pages serves a project site under `/<repo>/`; the site is `https://pmndrs.github.io/gi/`) and deploys it on every push to `main`, once Pages is enabled for the repository. Links between pages are relative, so the site works under any base.
 
+`pnpm examples:build` also builds the viewer (`apps/viewer`, with `vite build --mode pages`) into `dist/viewer/`, so it is on the site at `/gi/viewer/` (issue #181). It offers the scenes made in code. Sponza, Bistro and the other scenes made from downloads are marked "not on this site": the site hosts no large downloads. A link loads them from a host it names, laid out like the repo's `assets/downloads` and allowing the site's origin (CORS): `/gi/viewer/?scene=sponza&assets=https://<host>/<folder>/`. The `@pathtracer/mlp` network (the radiance cache's neural tail, Split RC's network bounce) is left out of that build, so those options run without it, as on a checkout without the clone. The pages build has no local paths in it, and `pnpm dev` is unchanged. `pnpm examples` (the dev server) doesn't serve the viewer; use `pnpm dev` for it.
+
 To check a build the way Pages serves it (on a machine with a GPU):
 
 ```bash
 PAGES_BASE=/gi/ pnpm examples:build
-pnpm test:gpu --filter examples-site      # every example in headless Chrome: GI shows, no errors
+pnpm test:gpu --filter examples-site      # every example and the viewer in headless Chrome: GI shows, no errors
 node tools/examples/screenshots.ts         # a picture of each, into bench/screenshots/t5.6
 ```

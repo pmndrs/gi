@@ -6,6 +6,12 @@ name: Deploy examples to Pages
 # makes links and assets resolve under the project site's subdirectory:
 # /gi/, for https://pmndrs.github.io/gi/.
 #
+# The same script builds the viewer (apps/viewer, `--mode pages`) into
+# examples/dist/viewer, at /gi/viewer/ (issue #181): its built-in scenes only,
+# with Sponza and Bistro loaded from a host a link names (`?assets=`), and
+# without the private `@pathtracer/mlp`, whatever the clone step fetched
+# (that build ignores GI_BUNDLE_OPTIONAL_SIBLINGS).
+#
 # Nothing deploys until Pages is enabled for the repository, with
 # "GitHub Actions" as its source (Settings > Pages). The GPU checks of the
 # built site (`pnpm test:gpu --filter examples-site`) need a real GPU and
