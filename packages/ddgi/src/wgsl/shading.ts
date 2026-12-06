@@ -183,7 +183,8 @@ fn ddgiShadingProbeIrradiance(
     }
     let atlas = ddgiAtlasScale(probe.volume, probe.volume.irradianceTexels);
     let uv = ddgiTileUv(ddgiTileTexel(normalize(direction), probe.volume.irradianceTexels), probe.slot, atlas);
-    return textureSampleLevel(ddgiIrradiance, ddgiIrradianceSampler, uv, ddgiAtlasLayer(probe.volume, probe.slot), 0.0).rgb;
+    // Read as sampling reads a tile (DV-05's 10-bit atlas decoded before filtering).
+    return ddgiReadIrradiance(ddgiIrradiance, ddgiIrradianceSampler, uv, ddgiAtlasLayer(probe.volume, probe.slot), probe.volume.irradianceRange);
 }
 
 // Irradiance E at a surface point (the renderer applies albedo / pi), every

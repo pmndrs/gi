@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
+import { IRRADIANCE_10BIT_RANGE, irradianceRangeOf } from './layout.ts';
 import { withDefaults } from './settings.ts';
 import { DEFAULT_MAX_PASSES_PER_FRAME } from '@pmndrs/gi-core/platform/timing/gpu-timer';
 import { MAX_VOLUMES, planVolumes, TIMED_PASSES_PER_VOLUME, UnitSharer, VOLUME_TABLE_ROW_FLOATS, VOLUME_TABLE_TEXEL, volumeEdgeCoverage, volumeFloorUnits, volumeSettingsList, writeVolumeParameters, writeVolumeWindow } from './volumes.ts';
@@ -62,17 +63,18 @@ describe('several DDGI volumes (m3-moving.md §4.1)', () => {
         expect([...row.subarray(12, 16)]).toEqual([6, 14, 17, 13]);
     });
 
-    it('writes the window, the fade with the weight-floors flag (DV-06) in its w, and the valid extent', () => {
+    it('writes the window with the irradiance range (DV-05) in its w, the fade with the weight-floors flag (DV-06) in its w, and the valid extent', () => {
         const row = new Float32Array(VOLUME_TABLE_ROW_FLOATS);
         const extent = { min: [0, 1, 2], max: [16, 6, 8] } as const;
-        writeVolumeWindow(row, 0, [3, 0, -2], [0.5, 0.5, 0.5], extent, true);
+        writeVolumeWindow(row, 0, [3, 0, -2], [0.5, 0.5, 0.5], extent, true, 0);
         const texel = (index: number): number[] => [...row.subarray(index * 4, index * 4 + 4)];
         expect(texel(VOLUME_TABLE_TEXEL.window)).toEqual([3, 0, -2, 0]);
         expect(texel(VOLUME_TABLE_TEXEL.fade)).toEqual([0.5, 0.5, 0.5, 1]);
         expect(texel(VOLUME_TABLE_TEXEL.validMin)).toEqual([0, 1, 2, 0]);
         expect(texel(VOLUME_TABLE_TEXEL.validMax)).toEqual([16, 6, 8, 0]);
-        writeVolumeWindow(row, 0, [3, 0, -2], [0.5, 0.5, 0.5], extent, false);
+        writeVolumeWindow(row, 0, [3, 0, -2], [0.5, 0.5, 0.5], extent, false, irradianceRangeOf('rgb10a2unorm'));
         expect(texel(VOLUME_TABLE_TEXEL.fade)).toEqual([0.5, 0.5, 0.5, 0]);
+        expect(texel(VOLUME_TABLE_TEXEL.window)).toEqual([3, 0, -2, IRRADIANCE_10BIT_RANGE]);
     });
 
     it('shares a frame’s probe updates in proportion to the volumes’ probes, each frame adding up to the hand-out', () => {
