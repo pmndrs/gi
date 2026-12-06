@@ -43,6 +43,15 @@ interface PageState {
     error: string | null;
 }
 
+/**
+ * Read in the page: an example's state, the hello example's, or the viewer's
+ * (`window.__viewer`, issue #181) put in the same shape, its frames counting
+ * only once it says it is ready. The viewer reports no GI mean (undefined, not null).
+ */
+const PAGE_STATE = `window.ddgiExample ?? window.helloState ?? (window.__viewer
+    ? { frames: window.__viewer.ready ? window.__viewer.frames : 0, error: window.__viewer.errors[0] ?? null }
+    : null)`;
+
 async function saveScreenshot(cdp: CdpClient, file: string): Promise<void> {
     const { data } = await cdp.send<{ data: string }>('Page.captureScreenshot', { format: 'png' }, 60_000);
     await writeFile(file, Buffer.from(data, 'base64'));
@@ -195,11 +204,11 @@ async function main(): Promise<number> {
             const deadline = Date.now() + READY_TIMEOUT_MS;
             while (Date.now() < deadline) {
                 await new Promise((wait) => setTimeout(wait, 250));
-                state = await cdp.evaluate<PageState | null>('window.ddgiExample ?? window.helloState ?? null');
+                state = await cdp.evaluate<PageState | null>(PAGE_STATE);
                 if (state?.error || (state && state.frames >= 60 && state.giMean !== null)) break;
             }
             await new Promise((wait) => setTimeout(wait, SETTLE_MS));
-            state = await cdp.evaluate<PageState | null>('window.ddgiExample ?? window.helloState ?? null');
+            state = await cdp.evaluate<PageState | null>(PAGE_STATE);
             const file = join(out, `${page.replace(/\/\?/, '-').replace(/[/=?]+/g, '-').replace(/-$/, '')}.png`);
             await saveScreenshot(cdp, file);
             const problems = [...browserErrors, ...(state?.error ? [state.error] : []), ...(state ? [] : ['reported nothing'])];
