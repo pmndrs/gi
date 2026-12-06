@@ -126,6 +126,14 @@ export const EXAMPLES_SITE_BASE = '/gi/';
 /** The test server's list of the built site's files, `[{ path, bytes }]` (paths under the base). Not part of the site. */
 export const EXAMPLES_SITE_FILES = '/__examples-site-files';
 /**
+ * The checkout's `assets/downloads` as the test server serves it, to any
+ * origin (CORS): the host a published viewer's `?assets=` link names (issue
+ * #181). Not part of the site.
+ */
+export const EXAMPLES_SITE_DOWNLOADS = '/__downloads/';
+/** The test server's list of the asset folders in `assets/downloads` (`["sponza-intel", ...]`; empty without it). */
+export const EXAMPLES_SITE_DOWNLOADS_LIST = '/__downloads-list';
+/**
  * The test server's list of one scene's reference files: `?scene=<id>` gives
  * `{ url, files: [{ path, bytes }] }`, `url` the folder `bench/references/<id>`
  * as the server serves it (`/@fs/...`) and paths `<camera>/<file>` under it

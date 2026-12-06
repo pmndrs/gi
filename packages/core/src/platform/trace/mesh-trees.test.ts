@@ -12,6 +12,7 @@ import { SceneTrees, GpuTreeOutputs, type FirstTreeBuilder, type GpuTopLevelInst
 import { createBvhWorkerPool } from '@pmndrs/bvh/worker';
 import { describe, expect, it } from 'vitest';
 import { PlatformKernelBuilder } from '../kernel-builder.ts';
+import { BUFFER_TRIM } from '../scene/buffer-trim.ts';
 import { PlatformScene } from '../scene/platform-scene.ts';
 import { createFakeGpu, type FakeBuffer, type FakeGpu } from '../scene/testing/fake-gpu.ts';
 import { createCpuTracer } from './cpu-traversal.ts';
@@ -258,6 +259,41 @@ describe('mesh trees from the GPU, tinybvh only as the fallback (T2.12, #26)', (
         // No headroom: the GPU's trees are final, so no swap needs room (#26).
         expect(memory.nodes).toBe(memory.nodesInUse);
         expect(hitsDown(setup.rays, 3).filter((hit) => hit === '-1')).toHaveLength(0);
+        setup.rays.dispose();
+    });
+
+    it('gives back the node room a mesh added after load doubled, once the scene settles, keeping the hits (#21)', async () => {
+        const setup = await setUp({ cells: 48 });
+        await gpuTreesIn(setup);
+        const loaded = setup.rays.memory;
+        expect(loaded.nodes).toBe(loaded.nodesInUse);
+
+        // One more mesh after load: its tree doesn't fit, so the node buffer doubles.
+        const extra = setup.scene.createMesh(grid(3 * 3, 1, 48));
+        setup.scene.createInstance({ mesh: extra, materials: [setup.material], transform: IDENTITY });
+        await gpuTreesIn(setup);
+        const grown = setup.rays.memory;
+        expect(grown.nodes).toBe(loaded.nodes * 2);
+        expect(grown.nodesInUse).toBeLessThan(grown.nodes * BUFFER_TRIM.trimBelowShare);
+        const hitsBefore = hitsDown(setup.rays, 4);
+        expect(hitsBefore.filter((hit) => hit === '-1')).toHaveLength(0);
+
+        // gpuTreesIn ran three frames since the mesh came in; the trim waits for the rest of the settling.
+        for (let frame = 3; frame < BUFFER_TRIM.settledFrames; frame++) setup.frame();
+        expect(setup.rays.nodeTrims).toBe(0);
+        const versionBefore = setup.rays.module.version;
+        setup.frame();
+        expect(setup.rays.nodeTrims).toBe(1);
+        expect(setup.rays.module.version).not.toBe(versionBefore);
+        const trimmed = setup.rays.memory;
+        expect(trimmed.nodes).toBe(grown.nodesInUse);
+        expect(trimmed.nodesInUse).toBe(grown.nodesInUse);
+        expect(hitsDown(setup.rays, 4)).toEqual(hitsBefore);
+
+        // Trimmed and still: no second trim, no growth.
+        for (let frame = 0; frame < BUFFER_TRIM.settledFrames * 2; frame++) setup.frame();
+        expect(setup.rays.nodeTrims).toBe(1);
+        expect(setup.rays.memory.nodes).toBe(trimmed.nodes);
         setup.rays.dispose();
     });
 

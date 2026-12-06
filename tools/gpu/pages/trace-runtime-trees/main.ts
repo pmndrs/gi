@@ -31,6 +31,11 @@
  *    frames until it passes the oracle, its memory judged as in 3, and the
  *    trace speed of rays aimed at it on the GPU tree against `tinybvh-only`
  *    (TASKS M3: timing is recorded, not gated).
+ * 5. **trim** (#21): a small mesh added out of every ray's reach grows the
+ *    buffers; once the scene settles (BUFFER_TRIM.settledFrames), the scene
+ *    copy's vertex buffer and the tracer's node buffer must each be trimmed,
+ *    and the sheet's rays must answer the same, bit for bit, before and after
+ *    the trims, and still pass the oracle.
  *
  * Recompiles must stay 0 throughout. Each check's rays are also compared with
  * the scene before the change, and must disagree on at least
@@ -52,6 +57,7 @@ import { HIT_RECORD_BYTES, packRays, RAY_BYTES, type MeshGeometry, type TraceRay
 import type { TracedHit } from '../../../../packages/core/src/platform/trace/oracle-compare.ts';
 import { createRandom, randomUnitVector, tessellatedQuad, toFloat32Ray, type Random } from '../../../../packages/core/src/platform/trace/oracle-fixtures.ts';
 import type { AccelerationMemory, MeshTreeCounts, MeshTreeOptions } from '../../../../packages/core/src/platform/trace/ray-queries.ts';
+import { BUFFER_TRIM } from '../../../../packages/core/src/platform/scene/buffer-trim.ts';
 import { buildProcedural } from '../../../../scenes/src/procedural/index.ts';
 import { assert, runGpuTest } from '../../client.ts';
 import {
@@ -670,6 +676,67 @@ async function timeTrace(run: Run, packedRays: Float32Array): Promise<{ closestM
     return { closestMs, anyMs, clock: timed ? 'timestamps' : 'wall' };
 }
 
+/** Far below everything: no aimed ray (they stop just past their target) can reach a mesh placed here. */
+const OUT_OF_REACH: Vec3 = [0, -1000, 0];
+
+/**
+ * Step 5 (#21): adds `extra` out of every ray's reach, waits until the trees
+ * have it, traces `check`'s rays, then runs frames until the scene copy's
+ * vertex buffer and the tracer's node buffer have both been trimmed, and
+ * traces again. The trims move no answer, so both traces must be the same bit
+ * for bit and still pass the oracle, and each buffer must end inside the trim
+ * band (buffer-trim.ts).
+ */
+async function trimOnceSettled(run: Run, check: Check, extra: MeshGeometry): Promise<{ report: Record<string, unknown>; summary: string; failures: string[] }> {
+    const { platform } = run;
+    const failures: string[] = [];
+    const buffers = () => {
+        const scene = platform.sceneCopy.memory;
+        const trees = platform.rays.memory;
+        return { vertexBuffer: scene.vertexBuffer, vertexBytesUsed: scene.vertexBytesUsed, nodes: trees.nodes, nodesInUse: trees.nodesInUse, triangles: trees.triangles, trianglesInUse: trees.trianglesInUse };
+    };
+    const trims = () => ({ vertex: platform.sceneCopy.vertexTrims, nodes: platform.rays.nodeTrims });
+
+    const mesh = platform.scene.createMesh({ positions: extra.positions, indices: extra.indices!, label: 'out-of-reach cabinet' });
+    platform.scene.createInstance({ mesh, materials: [run.material], transform: translation(OUT_OF_REACH) });
+    await settle(run);
+    const grown = buffers();
+    const trimsBefore = trims();
+    const before = await trace(run, check.rays);
+
+    let frames = 0;
+    for (; frames < BUFFER_TRIM.settledFrames * 2; frames++) {
+        const now = trims();
+        if (now.vertex > trimsBefore.vertex && now.nodes > trimsBefore.nodes) break;
+        run.frame();
+        await run.device.queue.onSubmittedWorkDone();
+    }
+    // The frame after the trims, when the old buffers are let go of.
+    run.frame();
+    await run.device.queue.onSubmittedWorkDone();
+    const trimmed = buffers();
+    const trimsAfter = trims();
+    const after = await trace(run, check.rays);
+
+    if (trimsAfter.vertex === trimsBefore.vertex) failures.push(`the vertex buffer was not trimmed within ${frames} frames (${grown.vertexBytesUsed} of ${grown.vertexBuffer} bytes in use)`);
+    if (trimsAfter.nodes === trimsBefore.nodes) failures.push(`the node buffer was not trimmed within ${frames} frames (${grown.nodesInUse} of ${grown.nodes} bytes in use)`);
+    if (trimmed.vertexBytesUsed !== grown.vertexBytesUsed || trimmed.nodesInUse !== grown.nodesInUse) failures.push('the data in use changed across the trim');
+    // Leaves (u, v aside) and blocked answers, bit for bit: the trees moved, their contents and the top level didn't.
+    const differing = before.closest.filter((hit, index) => JSON.stringify(hit) !== JSON.stringify(after.closest[index])).length + before.any.filter((blocked, index) => blocked !== after.any[index]).length;
+    if (differing > 0) failures.push(`${differing} answers changed across the trim`);
+    const oracle = await checkNow(run, check);
+    if (oracle.length > 0) failures.push(`the oracle fails after the trim: ${oracle.slice(0, 2).join(' | ')}`);
+
+    const megabytes = (bytes: number) => round(bytes / 1e6, 2);
+    return {
+        report: { grown, trimmed, trimsBefore, trimsAfter, frames, differingAnswers: differing },
+        summary:
+            `vertex buffer ${megabytes(grown.vertexBuffer)} -> ${megabytes(trimmed.vertexBuffer)} MB (${megabytes(trimmed.vertexBytesUsed)} in use), ` +
+            `nodes ${megabytes(grown.nodes)} -> ${megabytes(trimmed.nodes)} MB (${megabytes(trimmed.nodesInUse)}), after ${frames} frames; ${differing} answers changed`,
+        failures,
+    };
+}
+
 function round(value: number | null, digits = 3): number | null {
     return value === null || !Number.isFinite(value) ? value : Number(value.toFixed(digits));
 }
@@ -816,6 +883,12 @@ await runGpuTest(
                     };
                     log(`${label} sheet speed (ms, closest / any): GPU tree ${round(onGpuTree.closestMs)} / ${round(onGpuTree.anyMs)}, tinybvh only ${round(tinybvhOnlySpeed?.closestMs ?? NaN)} / ${round(tinybvhOnlySpeed?.anyMs ?? NaN)}`);
                 }
+
+                // 5. trim: one more small mesh, far from every ray, grows the buffers; once the scene settles they give the room back.
+                const trim = await trimOnceSettled(run, checks.sheet, scene.meshes[scene.closedCabinet]);
+                variantReport.trim = trim.report;
+                log(`${label} trim: ${trim.summary}`);
+                failures.push(...trim.failures.map((failure) => `${label} trim: ${failure}`));
 
                 const recompiles = platform.stats.recompiles - recompilesBefore;
                 variantReport.recompiles = recompiles;

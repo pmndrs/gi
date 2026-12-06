@@ -118,7 +118,10 @@ panel.readouts(() => {
     const counters = cache.counters;
     const lines = [`GPU memory: radiance cache ${mib(memory.techniques['radiance-cache'])}${under ? `, DDGI ${mib(memory.techniques.ddgi)}` : ''}`];
     const capacity = counters['world cache cells'] ?? counters['world cache slots'];
-    if (capacity) lines.push(`World cache: room for ${capacity.toLocaleString('en')} ${settings.worldCache === 'sharc' ? 'slots' : 'cells'}; how many are in use stays on the GPU`);
+    // EX.2: the cells in use, read back from the GPU a few frames late (absent until the first count lands).
+    const inUse = counters['world cache cells in use'];
+    const used = inUse === undefined ? '' : `, ${inUse.toLocaleString('en')} in use`;
+    if (capacity) lines.push(`World cache: room for ${capacity.toLocaleString('en')} ${settings.worldCache === 'sharc' ? 'slots' : 'cells'}${used}`);
     const steps = counters['neural tail training steps'];
     if (steps !== undefined) lines.push(`Neural tail: ${steps.toLocaleString('en')} training steps`);
     return lines;

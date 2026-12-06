@@ -55,6 +55,9 @@
  * - `reach`      metres of reach for many shadowless lights with no range (`sponza-candles`' candles),
  *                so three can cull them; `0` keeps them unranged (exact and very slow). Read when the
  *                scene loads (render/scene-lighting.ts)
+ * - `assets`     the address of a folder laid out like assets/downloads (`<assets>/<asset id>/<path>`), where
+ *                the big scenes' models are read from. The published viewer opens Sponza or Bistro this way,
+ *                since the site hosts no large downloads (scene/model-url.ts, issue #181). Kept as written
  * - anything else is kept as a scene setting by name, like `candles=4096` for `sponza-candles`
  *                (the manifest's `settings`; read when the scene loads, ignored by scenes without it)
  *
@@ -161,6 +164,8 @@ export interface ViewerUrlState {
     lightReach: number | null;
     /** How model textures are kept on the GPU (scene/compress-textures.ts). */
     textures: TextureCompression;
+    /** Where the big scenes' downloads are read from (`assets=`, read by scene/model-url.ts), as written; null without one. */
+    assets: string | null;
     /** Scene settings by name (`candles=4096`), as written; the scene's manifest says which it reads. */
     sceneSettings: Record<string, string>;
 }
@@ -199,6 +204,7 @@ export const DEFAULT_URL_STATE: ViewerUrlState = {
     windStrength: DEFAULT_WIND_STRENGTH,
     lightReach: null,
     textures: 'all-compressed',
+    assets: null,
     sceneSettings: {},
 };
 
@@ -235,6 +241,7 @@ const URL_KEYS = new Set([
     'wind',
     'reach',
     'textures',
+    'assets',
     ...COMPARE_URL_NAMES,
     ...SPLIT_RC_URL_NAMES,
 ]);
@@ -331,6 +338,7 @@ export function parseUrlState(search: string): ViewerUrlState {
     const reach = finiteNumber(params.get('reach'));
     if (reach !== null && reach >= 0) state.lightReach = reach;
     state.textures = TEXTURE_COMPRESSIONS.find((mode) => mode === params.get('textures')) ?? state.textures;
+    state.assets = params.get('assets') || null;
     return state;
 }
 
@@ -372,6 +380,8 @@ export function serializeUrlState(state: ViewerUrlState): string {
     if (state.windStrength !== DEFAULT_URL_STATE.windStrength) params.set('wind', String(Math.round(state.windStrength * 100)));
     if (state.lightReach !== null) params.set('reach', String(state.lightReach));
     if (state.textures !== DEFAULT_URL_STATE.textures) params.set('textures', state.textures);
+    // Kept in the address bar, so a copied link, a reload and the next scene picked still find the downloads.
+    if (state.assets) params.set('assets', state.assets);
     for (const [name, value] of Object.entries(state.sceneSettings)) if (!URL_KEYS.has(name)) params.set(name, value);
     return params.toString();
 }

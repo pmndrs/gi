@@ -270,6 +270,15 @@ describe('url state', () => {
         expect(parseUrlState('?tod=30,0').timeOfDay).toEqual({ hour: 24, dayOfYear: 1 });
     });
 
+    it('keeps the downloads host (assets=, issue #181) in the link as written, and not as a scene setting', () => {
+        const state = parseUrlState(`?scene=sponza&assets=${encodeURIComponent('http://localhost:8080/downloads/')}`);
+        expect(state.assets).toBe('http://localhost:8080/downloads/');
+        expect(state.sceneSettings).toEqual({});
+        expect(parseUrlState(serializeUrlState(state))).toEqual(state);
+        expect(parseUrlState('?assets=').assets).toBeNull();
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE, scene: 'cornell-box' })).not.toContain('assets');
+    });
+
     it('prefers a free camera over a bookmark in the link', () => {
         const state = { ...DEFAULT_URL_STATE, scene: 'cornell-box', camera: '2', freeCamera: [1, 2, 3, 4, 5, 6, 60] as [number, number, number, number, number, number, number] };
         const link = serializeUrlState(state);

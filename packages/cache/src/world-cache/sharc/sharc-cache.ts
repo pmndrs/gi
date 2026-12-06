@@ -26,6 +26,7 @@ import type { ComputeKernel } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { verticalFieldOfView } from '../hash-grid-cpu.ts';
 import type { WorldCache, WorldCacheChanges, WorldCacheContext, WorldCacheFrame, WorldCacheLookup, WorldCacheProbeRays } from '../world-cache.ts';
 import { sharcDebugCellsWgsl } from '../debug-cells-wgsl.ts';
+import { createLateCountReadback, type LateCount, type LateCountReadback } from '../late-count-readback.ts';
 import { sharcCellSizePerMetre } from './sharc-cpu.ts';
 import { resolveSharcSettings, type SharcSettings } from './sharc-settings.ts';
 import {
@@ -163,6 +164,8 @@ interface Prepared {
     /** The lookup's arguments, on the probe-ray count. */
     readonly rayArgs: GpuIndirectArgs;
     readonly timer: WorldCacheContext['timer'];
+    /** EX.2: `SHARC_COUNTER.liveSlots`, read back a few frames late. */
+    readonly liveSlotsReadback: LateCountReadback<GPUBuffer>;
     readonly memoryBytes: number;
 }
 
@@ -242,7 +245,18 @@ export class SharcCache implements WorldCache {
             'per-ray words (bytes)': this.rayStorage?.rayWords.size ?? 0,
             'path records': this.rayStorage?.pathCapacity ?? 0,
             'GPU memory (bytes)': this.memoryBytes,
+            // EX.2: read back a few frames late, so absent until the first count lands.
+            ...(this.cellsInUse ? { 'cells in use': this.cellsInUse.value } : {}),
         };
+    }
+
+    /**
+     * EX.2 (pmndrs/gi#107): the slots holding a cell at the end of a recent
+     * frame (after `SharcResolve`'s evictions), read back a few frames late;
+     * null before the first lands.
+     */
+    get cellsInUse(): LateCount | null {
+        return this.prepared?.liveSlotsReadback.latest ?? null;
     }
 
     /**
@@ -336,6 +350,7 @@ export class SharcCache implements WorldCache {
             UPDATE_PASSES.map((pass, index) => [pass, { kernel: updateKernels[index], cacheGroup: group(updateKernels[index]), args: updateArgs[index] }]),
         ) as Record<UpdatePass, UpdatePassKernel>;
         const argsBytes = [rayArgs, ...updateArgs].reduce((sum, args) => sum + args.memoryBytes, 0);
+        const liveSlotsReadback = createLateCountReadback(device, 'radiance-cache/sharc live slots readback');
         this.prepared = {
             device,
             settings,
@@ -349,7 +364,8 @@ export class SharcCache implements WorldCache {
             lookupCacheGroup: group(lookup),
             rayArgs,
             timer: context.timer,
-            memoryBytes: SHARC_PARAMS_BYTES + bytes.accum + bytes.resolved + argsBytes,
+            liveSlotsReadback,
+            memoryBytes: SHARC_PARAMS_BYTES + bytes.accum + bytes.resolved + argsBytes + liveSlotsReadback.memoryBytes,
         };
     }
 
@@ -383,6 +399,8 @@ export class SharcCache implements WorldCache {
 
     encodeFrame(encoder: GPUCommandEncoder, frame: WorldCacheFrame, rays: WorldCacheProbeRays): void {
         const prepared = this.require();
+        // EX.2: last frame was submitted by now, so its count's copy can be mapped.
+        prepared.liveSlotsReadback.poll();
         const rayData = this.rayDataFor(prepared, rays);
         const storage = this.rayStorage as RayStorage;
         this.writeParams(prepared, frame, storage);
@@ -421,6 +439,11 @@ export class SharcCache implements WorldCache {
         lookup.setBindGroup(SHARC_RAY_GROUP, rayData.lookupGroup);
         lookup.dispatchWorkgroupsIndirect(prepared.rayArgs.buffer, 0);
         lookup.end();
+
+        // EX.2: the resolve counted the slots it left holding a cell; copied for a late readback
+        // when a buffer of the pool is free.
+        const liveSlots = prepared.liveSlotsReadback.claim(frame.frame);
+        if (liveSlots) encoder.copyBufferToBuffer(buffers.accum, SHARC_COUNTER.liveSlots * WORD_BYTES, liveSlots, 0, WORD_BYTES);
     }
 
     dispose(): void {
@@ -428,6 +451,7 @@ export class SharcCache implements WorldCache {
         const prepared = this.prepared;
         if (!prepared) return;
         for (const buffer of Object.values(prepared.buffers)) buffer.destroy();
+        prepared.liveSlotsReadback.dispose();
         prepared.rayArgs.dispose();
         for (const pass of Object.values(prepared.update)) pass.args.dispose();
         this.prepared = null;

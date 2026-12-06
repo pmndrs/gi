@@ -24,6 +24,7 @@ import type { ChangeEvent } from '@pmndrs/gi-core/platform/contract/change-event
 import type { Aabb } from '@pmndrs/gi-core/platform/contract/math';
 import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surface-light';
 import type { TechniqueContext } from '@pmndrs/gi-core/platform/contract/technique';
+import type { LateCount } from './late-count-readback.ts';
 import type { WorldCacheTemporalFeedback } from './temporal-feedback.ts';
 
 // ---- The probe-ray buffer ------------------------------------------------------------------------
@@ -224,7 +225,7 @@ export interface WorldCache {
     reset(encoder: GPUCommandEncoder): void;
     /** GPU bytes the cache allocated. */
     readonly memoryBytes: number;
-    /** Plain-language figures: capacity and memory. */
+    /** Plain-language figures: capacity and memory, and the cells in use once a count has been read back (`cellsInUse`). */
     readonly stats: Readonly<Record<string, number>>;
     /** WGSL lookups for other readers; absent when the cache can't answer them. */
     readonly lookup?: WorldCacheLookup;
@@ -250,5 +251,13 @@ export interface WorldCache {
      * the hash grid without `useMultibounce`, SHaRC always.
      */
     readonly surfaceLight?: SurfaceLightLookup | null;
+    /**
+     * Optional (EX.2, pmndrs/gi#107): the cells holding a value at the end of
+     * a recent frame's work, read back from the GPU a few frames late and
+     * never waited on (`late-count-readback.ts`). The hash grid's are its live
+     * tiles' cells (a tile takes all its cells when it is made); SHaRC's its
+     * occupied slots. Null before the first count lands.
+     */
+    readonly cellsInUse?: LateCount | null;
     dispose(): void;
 }

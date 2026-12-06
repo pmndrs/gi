@@ -49,7 +49,7 @@ Every page has an explainer panel, top left: what you're seeing, how it works, w
 | --- | --- | --- |
 | X1 | **GI and reflections** (`together/x1-gi-reflections`) | A room with a polished floor and a mirror (the `gloss-room` scene): DDGI for the diffuse light and `@pmndrs/reflections` for the specular, with its box-projected probe, screen-space reflections and ray-traced fallback picked live and the `denoiser/ffx` denoiser on a switch. A wipe shows GI only against GI and reflections, and the reflection layer alone; each light path is counted once. |
 | X2 | **Scale** (`together/x2-scale`) | A generated town about 200 m across (the `block-world` scene, from a seed), flown through: DDGI with several volumes (`DDGISettings.volumes`: a coarse one over the town, and one or two finer windows that follow the camera, with their outlines), or the radiance cache with SHaRC and no volume, switched live. GPU time per pass and memory for each method as you fly. |
-| X3 | **Balls in the courtyard** (`together/x3-courtyard-balls`) | Big glowing and PBR balls tossed into Sponza's atrium, bouncing and rolling until they settle (right-click throws another), under DDGI or one of three radiance-cache variants, switched live. Sponza is Intel's New Sponza with its curtains, in a 74.2 MB compressed copy the site serves (`public/assets/sponza/`, CC BY 4.0 with Intel's preface; `tools/assets/sponza-web.ts` rebuilds it); if it can't load, the procedural courtyard. A chart of the picture's brightness marks each throw. |
+| X3 | **Balls in the courtyard** (`together/x3-courtyard-balls`) | Big glowing and PBR balls tossed into Sponza's atrium, bouncing and rolling until they settle (right-click throws another), under DDGI or one of three radiance-cache variants, switched live. Sponza is Intel's New Sponza with its curtains, in an 80.8 MB compressed copy the site serves (`public/assets/sponza/`, CC BY 4.0 with Intel's preface; `tools/assets/sponza-web.ts` rebuilds it); if it can't load, the procedural courtyard. A chart of the picture's brightness marks each throw. |
 
 ### Split Radiance Cascades (`cascades/`)
 
@@ -87,10 +87,12 @@ Run `pnpm examples`, then choose a starting scene. The examples index includes t
 
 `.github/workflows/deploy-pages.yml` builds the site with `PAGES_BASE=/gi/` (GitHub Pages serves a project site under `/<repo>/`; the site is `https://pmndrs.github.io/gi/`) and deploys it on every push to `main`, once Pages is enabled for the repository. Links between pages are relative, so the site works under any base.
 
+`pnpm examples:build` also builds the viewer (`apps/viewer`, with `vite build --mode pages`) into `dist/viewer/`, so it is on the site at `/gi/viewer/` (issue #181). It offers the scenes made in code. Sponza, Bistro and the other scenes made from downloads are marked "not on this site": the site hosts no large downloads. A link loads them from a host it names, laid out like the repo's `assets/downloads` and allowing the site's origin (CORS): `/gi/viewer/?scene=sponza&assets=https://<host>/<folder>/`. The `@pathtracer/mlp` network (the radiance cache's neural tail, Split RC's network bounce) is left out of that build, so those options run without it, as on a checkout without the clone. The pages build has no local paths in it, and `pnpm dev` is unchanged. `pnpm examples` (the dev server) doesn't serve the viewer; use `pnpm dev` for it.
+
 To check a build the way Pages serves it (on a machine with a GPU):
 
 ```bash
 PAGES_BASE=/gi/ pnpm examples:build
-pnpm test:gpu --filter examples-site      # every example in headless Chrome: GI shows, no errors
+pnpm test:gpu --filter examples-site      # every example and the viewer in headless Chrome: GI shows, no errors
 node tools/examples/screenshots.ts         # a picture of each, into bench/screenshots/t5.6
 ```
