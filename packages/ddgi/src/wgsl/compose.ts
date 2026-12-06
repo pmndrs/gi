@@ -26,6 +26,10 @@
  * subgroups-first rule is for kernels that reduce or compact): one thread a
  * texel, a plain sum.
  *
+ * The layers are stored encoded (E^(1 / 5), DV-04, layout.ts), so each texel
+ * is decoded before it is weighed and the sum encoded again: the weights are
+ * linear in light.
+ *
  * The sum goes through f32 and is rounded to the nearest half float before
  * it is stored. A `textureStore` to an `rgba16float` texture truncates on the
  * RTX 3060 (NOTES: 0.035% low on average), and the composed value, unlike
@@ -98,8 +102,9 @@ fn ddgiNearestHalf(value: f32) -> f32 {
 
 // One probe's composed tile, borders included: every tile texel is the
 // weighted sum of the same texel in each layer's tile (layer L's tiles are L
-// atlas widths of tiles to the right, light-groups.ts). Borders copy interior
-// texels in every layer alike, so the sum's borders are right too.
+// atlas widths of tiles to the right, light-groups.ts), summed in linear
+// light and stored encoded. Borders copy interior texels in every layer
+// alike, so the sum's borders are right too.
 fn ddgiComposeTile(probe: vec3i, thread: u32) {
     let tile = DDGI_IRRADIANCE_TEXELS + 2u * u32(DDGI_TILE_BORDER);
     let tilesAcross = ddgiAtlasTilesAcross();
@@ -109,10 +114,11 @@ fn ddgiComposeTile(probe: vec3i, thread: u32) {
         var composed = vec3f(0.0);
         for (var layer = 0u; layer < DDGI_IRRADIANCE_LAYERS; layer++) {
             let layerTile = vec2i(probe.x + i32(layer) * tilesAcross, probe.z);
-            let texel = textureLoad(ddgiLayeredIrradiance, layerTile * i32(tile) + inTile, atlasLayer, 0).rgb;
-            composed += ddgiComposeWeights.layers[layer].rgb * texel;
+            let stored = textureLoad(ddgiLayeredIrradiance, layerTile * i32(tile) + inTile, atlasLayer, 0).rgb;
+            composed += ddgiComposeWeights.layers[layer].rgb * ddgiDecodeIrradiance(stored);
         }
-        let rounded = vec3f(ddgiNearestHalf(composed.r), ddgiNearestHalf(composed.g), ddgiNearestHalf(composed.b));
+        let encoded = ddgiEncodeIrradiance(composed);
+        let rounded = vec3f(ddgiNearestHalf(encoded.r), ddgiNearestHalf(encoded.g), ddgiNearestHalf(encoded.b));
         textureStore(ddgiComposedOut, probe.xz * i32(tile) + inTile, atlasLayer, vec4f(rounded, 0.0));
     }
 }

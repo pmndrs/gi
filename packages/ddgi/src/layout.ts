@@ -15,6 +15,37 @@ export const PROBE_DATA_FORMAT: GPUTextureFormat = 'rgba16float';
 export const IRRADIANCE_FORMAT: GPUTextureFormat = 'rgba16float';
 
 /**
+ * The irradiance atlas stores E^(1 / 5), not E (DV-04 in docs/divergence.md;
+ * RTXGI's `probeIrradianceEncodingGamma`, 5 by default). Three things follow:
+ *
+ * - the blend's hysteresis mixes the old and new values in this encoding,
+ *   so a probe darkens faster than it would in linear light (an 11x
+ *   darkening is only 1.6x encoded), which is RTXGI's stated reason;
+ * - sampling filters the stored values bilinearly inside a tile, as RTXGI
+ *   does, then interpolates between probes in square-root space (E^(1 / 2))
+ *   and squares the result, so a bright probe next to a dark one gives a
+ *   darker blend than a linear mix would;
+ * - every reader of the atlas decodes it ({@link decodeIrradiance} on the CPU,
+ *   `ddgiDecodeIrradiance` in wgsl/sample.ts), and every writer encodes. The
+ *   history's mean irradiance, the key deltas and the composed sums stay
+ *   linear.
+ *
+ * Saved bakes hold the encoded atlas, so this is part of the file format
+ * (`SAVED_FIELD_FORMAT_VERSION` 2, saved-field.ts).
+ */
+export const IRRADIANCE_ENCODING_GAMMA = 5;
+
+/** What the atlas stores for an irradiance E (the CPU twin of `ddgiEncodeIrradiance`). */
+export function encodeIrradiance(irradiance: number): number {
+    return irradiance > 0 ? Math.pow(irradiance, 1 / IRRADIANCE_ENCODING_GAMMA) : 0;
+}
+
+/** The irradiance E an atlas value stands for (the CPU twin of `ddgiDecodeIrradiance`). */
+export function decodeIrradiance(stored: number): number {
+    return stored > 0 ? Math.pow(stored, IRRADIANCE_ENCODING_GAMMA) : 0;
+}
+
+/**
  * The distance atlas is `rg16float` (mean, mean squared) when the device has
  * `texture-formats-tier1`, which makes `rg16float` a storage format; core
  * WebGPU doesn't. The declared fallback is `rgba16float`, twice the memory.

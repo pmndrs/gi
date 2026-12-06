@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import {
     checkFieldLimits,
+    decodeIrradiance,
     distanceFormatFor,
+    encodeIrradiance,
     fieldBytes,
     fieldLayout,
     PRIORITY_BUCKET_OFFSET,
@@ -12,6 +14,7 @@ import {
     PROBE_HISTORY_WORDS,
     scratchLayout,
     UNIFORM_BYTES,
+    IRRADIANCE_ENCODING_GAMMA,
     UNIFORM_WORD,
 } from './layout.ts';
 import { borderSource, octDecode, octEncode, texelDirection } from './octahedral.ts';
@@ -195,6 +198,16 @@ describe('the atlases', () => {
 
     it('keep the uniform buffer a whole number of vec4s', () => {
         expect(UNIFORM_BYTES % 16).toBe(0);
+    });
+
+    it("store irradiance as E^(1 / 5), RTXGI's encoding (DV-04), and decode it back", () => {
+        expect(IRRADIANCE_ENCODING_GAMMA).toBe(5);
+        expect(encodeIrradiance(32)).toBeCloseTo(2, 12);
+        expect(decodeIrradiance(2)).toBeCloseTo(32, 12);
+        for (const irradiance of [1e-6, 0.01, 0.5, 1, 3.7, 1000]) expect(decodeIrradiance(encodeIrradiance(irradiance))).toBeCloseTo(irradiance, 9);
+        // Nothing negative or NaN for black, or for a value rounding left below 0.
+        expect(encodeIrradiance(0)).toBe(0);
+        expect(decodeIrradiance(-1e-7)).toBe(0);
     });
 });
 
@@ -410,6 +423,17 @@ describe('the WGSL', () => {
         expect(DDGI_SAMPLE_WGSL).toMatch(/fn ddgiSampleIrradiance\(/);
         // textureSample (implicit derivatives) is fragment-only; the function must also run in compute.
         expect(DDGI_SAMPLE_WGSL).not.toMatch(/textureSample\(/);
+    });
+
+    it('encodes every irradiance write and decodes every read (DV-04)', () => {
+        // Sampling blends probes in sqrt(E): stored^(gamma / 2), then squares.
+        expect(DDGI_SAMPLE_WGSL).toMatch(/fn ddgiStoredToInterpolated\(/);
+        expect(DDGI_SAMPLE_WGSL).toMatch(/rootIrradianceSum \+= weighted\.weight \* ddgiStoredToInterpolated\(stored\)/);
+        expect(DDGI_SAMPLE_WGSL).toContain(`const DDGI_IRRADIANCE_ENCODING_GAMMA: f32 = ${IRRADIANCE_ENCODING_GAMMA}.0;`);
+        // The blend mixes in the encoding and stores the encoded value.
+        const blend = blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, reduction: 'workgroup' });
+        expect(blend).toContain('ddgiDecodeIrradiance(mix(ddgiEncodeIrradiance(estimate), oldStored, hysteresis))');
+        expect(blend).toContain('let stored = ddgiEncodeIrradiance(blendedValue);');
     });
 
     it('writes the distance format it was built for', () => {

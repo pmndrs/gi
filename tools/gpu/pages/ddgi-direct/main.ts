@@ -36,6 +36,7 @@ import { assert } from '../../client.ts';
 import { halfToFloat, imageMean, readTextureBytes, TestView } from '../ddgi-shared/harness.ts';
 import { startViewerScene, yieldToCallbacks } from '../ddgi-shared/viewer-scene.ts';
 import { runThreePage } from '../three-shared/harness.ts';
+import { decodeIrradiance } from '../../../../packages/ddgi/src/layout.ts';
 
 const env = import.meta.env as Record<string, unknown>;
 const SCENES = typeof env.VITE_DDGI_SCENES === 'string' && env.VITE_DDGI_SCENES.trim() !== '' ? env.VITE_DDGI_SCENES.split(',').map((id) => id.trim()) : ['cornell-box-point', 'two-room'];
@@ -78,7 +79,8 @@ async function atlasLuminance(device: GPUDevice, texture: GPUTexture): Promise<F
     const halves = new Uint16Array((await readTextureBytes(device, texture, IRRADIANCE_TEXEL_BYTES)).buffer);
     const texels = new Float32Array(halves.length / 4);
     for (let texel = 0; texel < texels.length; texel++) {
-        texels[texel] = 0.2126 * halfToFloat(halves[texel * 4]) + 0.7152 * halfToFloat(halves[texel * 4 + 1]) + 0.0722 * halfToFloat(halves[texel * 4 + 2]);
+        // The atlas stores E^(1 / 5) (DV-04): decoded, this is the luminance of E.
+        texels[texel] = 0.2126 * decodeIrradiance(halfToFloat(halves[texel * 4])) + 0.7152 * decodeIrradiance(halfToFloat(halves[texel * 4 + 1])) + 0.0722 * decodeIrradiance(halfToFloat(halves[texel * 4 + 2]));
     }
     return texels;
 }

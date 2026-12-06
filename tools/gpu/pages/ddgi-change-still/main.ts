@@ -33,6 +33,7 @@
 
 import { assert, runGpuTest } from '../../client.ts';
 import { createDdgiScene, halfToFloat, imageMean, readTextureBytes, releaseDeviceOnPageHide, runFrames, TestView } from '../ddgi-shared/harness.ts';
+import { decodeIrradiance } from '../../../../packages/ddgi/src/layout.ts';
 
 const env = import.meta.env as Record<string, unknown>;
 
@@ -76,7 +77,8 @@ const M1_REFERENCE: Readonly<Record<string, Readonly<Record<string, { atlas: num
 async function atlasMean(device: GPUDevice, texture: GPUTexture): Promise<number> {
     const halves = new Uint16Array((await readTextureBytes(device, texture, 8)).buffer);
     let sum = 0;
-    for (let texel = 0; texel < halves.length; texel += 4) sum += halfToFloat(halves[texel]) + halfToFloat(halves[texel + 1]) + halfToFloat(halves[texel + 2]);
+    // The atlas stores E^(1 / 5) (DV-04): decoded, the mean is of E.
+    for (let texel = 0; texel < halves.length; texel += 4) sum += decodeIrradiance(halfToFloat(halves[texel])) + decodeIrradiance(halfToFloat(halves[texel + 1])) + decodeIrradiance(halfToFloat(halves[texel + 2]));
     return sum / ((halves.length / 4) * 3);
 }
 

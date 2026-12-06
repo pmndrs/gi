@@ -126,9 +126,10 @@ fn ${EXPORT_SH_ENTRY_POINT}(@builtin(global_invocation_id) invocation: vec3u) {
     var sums: array<vec3f, 9>;
     for (var sampleIndex = 0u; sampleIndex < job.directionCount; sampleIndex++) {
         let direction = directions[sampleIndex];
-        // The same lookup ddgiAccumulateVolume makes for a surface facing this direction.
+        // The same lookup ddgiAccumulateVolume makes for a surface facing this
+        // direction: filtered in the atlas's encoding, then decoded to E (DV-04).
         let uv = ddgiTileUv(ddgiTileTexel(direction.xyz, volume.irradianceTexels), slot, atlasScale);
-        let irradiance = textureSampleLevel(irradianceAtlas, irradianceSampler, uv, layer, 0.0).rgb;
+        let irradiance = ddgiDecodeIrradiance(textureSampleLevel(irradianceAtlas, irradianceSampler, uv, layer, 0.0).rgb);
         var basis = exportShBasis(direction.xyz);
         for (var coefficient = 0u; coefficient < 9u; coefficient++) {
             sums[coefficient] += irradiance * (basis[coefficient] * direction.w);

@@ -18,7 +18,8 @@
  * Colours:
  * - irradiance: E / π, the light a white matte surface facing that way would
  *   show, times 2^(atlas exposure), then the viewer's exposure, tone mapping
- *   and output colour, as the picture gets them;
+ *   and output colour, as the picture gets them. The atlas stores E^(1 / 5)
+ *   (DV-04, `IRRADIANCE_ENCODING_GAMMA`), so each texel is decoded first;
  * - distance: the mean distance as a display grey, black at the probe and
  *   white at DISTANCE_WHITE_CELL_DIAGONALS cell diagonals, the most the atlas
  *   stores; no tone mapping, so the greys mean the same in every scene.
@@ -29,7 +30,7 @@
 
 import { mix, renderOutput, screenUV, uniform, vec4, wgslFn } from 'three/tsl';
 import { Vector2, Vector4, type Node, type WebGPURenderer } from 'three/webgpu';
-import type { DDGIField, ShadingModule } from './library';
+import { IRRADIANCE_ENCODING_GAMMA, type DDGIField, type ShadingModule } from './library';
 import { ShadingNodes } from './shading-nodes';
 
 export type AtlasChoice = 'irradiance' | 'distance';
@@ -93,7 +94,9 @@ fn viewerDdgiAtlasOverlay(
     }
     let texel = textureLoad(atlas, vec2u(inLayer), layer, 0);
     if (display.x < 0.5) {
-        return vec4f(texel.rgb * display.y, 1.0);
+        // Stored as E^(1 / ${IRRADIANCE_ENCODING_GAMMA}) (DV-04): decoded to E.
+        let irradiance = pow(max(texel.rgb, vec3f(1.0e-30)), vec3f(${IRRADIANCE_ENCODING_GAMMA}.0));
+        return vec4f(irradiance * display.y, 1.0);
     }
     // The distance atlas holds the mean distance and its square; show the mean.
     return vec4f(vec3f(saturate(texel.r * display.z)), 1.0);

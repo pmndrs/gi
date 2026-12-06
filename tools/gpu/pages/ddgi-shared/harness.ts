@@ -359,7 +359,7 @@ fn testFieldIrradianceTracedVisibility(position: vec3f, normal: vec3f, viewDirec
     let cage = ddgiCage(volume, samplePoint);
     let irradianceScale = ddgiAtlasScale(volume, volume.irradianceTexels);
     let normalInTile = ddgiTileTexel(normal, volume.irradianceTexels);
-    var irradianceSum = vec3f(0.0);
+    var rootIrradianceSum = vec3f(0.0);
     var weightSum = 0.0;
     for (var corner = 0u; corner < 8u; corner++) {
         let step = ddgiCageStep(corner);
@@ -376,10 +376,11 @@ fn testFieldIrradianceTracedVisibility(position: vec3f, normal: vec3f, viewDirec
         }
         let facing = (dot(normalize(probePosition - position), normal) + 1.0) * 0.5;
         let weight = (facing * facing + DDGI_DIRECTION_WEIGHT_FLOOR) * ddgiTrilinearWeight(cage, step);
-        irradianceSum += weight * textureSampleLevel(testIrradiance, testSampler, ddgiTileUv(normalInTile, probe, irradianceScale), ddgiAtlasLayer(volume, probe), 0.0).rgb;
+        // Blended between probes in the field's own space, sqrt(E) (DV-04, ddgiFieldIrradiance).
+        rootIrradianceSum += weight * ddgiStoredToInterpolated(textureSampleLevel(testIrradiance, testSampler, ddgiTileUv(normalInTile, probe, irradianceScale), ddgiAtlasLayer(volume, probe), 0.0).rgb);
         weightSum += weight;
     }
-    return irradianceSum / max(weightSum, DDGI_MIN_WEIGHT_SUM);
+    return ddgiFieldIrradiance(DdgiFieldSum(rootIrradianceSum, weightSum));
 }
 `;
 

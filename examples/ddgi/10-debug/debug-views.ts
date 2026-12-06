@@ -17,7 +17,7 @@
 import * as THREE from 'three/webgpu';
 import { float, instanceIndex, int, ivec2, normalView, positionLocal, positionWorld, normalWorld, screenUV, select, texture, texture3D, textureLoad, uniform, uv, varying, vec2, vec3, vec4, wgsl, wgslFn } from 'three/tsl';
 import { type DebugView, type ShadingModule } from '@pmndrs/gi/core';
-import { DDGI_DEBUG_COLORS, DDGI_SHADING_PARAMETER_NAMES, PROBE_STATE, type DDGITechnique } from '@pmndrs/gi/ddgi';
+import { DDGI_DEBUG_COLORS, DDGI_SHADING_PARAMETER_NAMES, IRRADIANCE_ENCODING_GAMMA, PROBE_STATE, type DDGITechnique } from '@pmndrs/gi/ddgi';
 import { GI_USER_DATA, wgslParameterType, wrapGpuTexture } from '@pmndrs/gi/three';
 
 type Node<Type = unknown> = THREE.Node<Type>;
@@ -156,9 +156,9 @@ export class IrradianceAtlas {
         const atlasNode = resources.byName[DDGI_SHADING_PARAMETER_NAMES.irradiance];
         for (let layer = 0; layer < atlas.layers; layer++) {
             const material = new THREE.MeshBasicNodeMaterial();
-            // The atlas holds irradiance E; a white matte surface shows E / π.
+            // The atlas holds irradiance encoded as E^(1 / 5) (DV-04); decoded, a white matte surface shows E / π.
             const texel = (atlasNode as ReturnType<typeof texture>).sample(vec2(uv().x, uv().y.oneMinus())).depth(int(layer)) as unknown as Node<'vec4'>;
-            material.colorNode = vec4(texel.rgb.div(Math.PI), 1);
+            material.colorNode = vec4(texel.rgb.max(0).pow(IRRADIANCE_ENCODING_GAMMA).div(Math.PI), 1);
             const picture = new THREE.Mesh(new THREE.PlaneGeometry(atlas.width, atlas.height), material);
             this.pictures.push(picture);
             this.scene.add(picture);

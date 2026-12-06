@@ -41,6 +41,7 @@ import type { LightDescriptor } from '../../../../packages/core/src/platform/con
 import type { DDGIField } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import { defaultLightGroups } from '../../../../packages/ddgi/src/light-groups.ts';
 import { createDdgiScene, halfToFloat, imageMean, readBuffer, readTextureBytes, releaseDeviceOnPageHide, runFrame, runFrames, TestView, type DdgiScene } from '../ddgi-shared/harness.ts';
+import { decodeIrradiance } from '../../../../packages/ddgi/src/layout.ts';
 
 const env = import.meta.env as Record<string, unknown>;
 
@@ -70,7 +71,8 @@ async function layerMeans(device: GPUDevice, field: DDGIField): Promise<number[]
     const counts = new Array<number>(layers).fill(0);
     for (let texel = 0; texel < halves.length / 4; texel++) {
         const layer = Math.floor((texel % width) / blockWidth);
-        sums[layer] += halfToFloat(halves[texel * 4]) + halfToFloat(halves[texel * 4 + 1]) + halfToFloat(halves[texel * 4 + 2]);
+        // The atlas stores E^(1 / 5) (DV-04): decoded, the means are of E.
+        sums[layer] += decodeIrradiance(halfToFloat(halves[texel * 4])) + decodeIrradiance(halfToFloat(halves[texel * 4 + 1])) + decodeIrradiance(halfToFloat(halves[texel * 4 + 2]));
         counts[layer] += 3;
     }
     return sums.map((sum, layer) => sum / counts[layer]);
@@ -100,7 +102,8 @@ async function views(device: GPUDevice, scene: DdgiScene, field: DDGIField): Pro
 async function atlasMean(device: GPUDevice, texture: GPUTexture): Promise<number> {
     const halves = new Uint16Array((await readTextureBytes(device, texture, 8)).buffer);
     let sum = 0;
-    for (let texel = 0; texel < halves.length; texel += 4) sum += halfToFloat(halves[texel]) + halfToFloat(halves[texel + 1]) + halfToFloat(halves[texel + 2]);
+    // The atlas stores E^(1 / 5) (DV-04): decoded, the mean is of E.
+    for (let texel = 0; texel < halves.length; texel += 4) sum += decodeIrradiance(halfToFloat(halves[texel])) + decodeIrradiance(halfToFloat(halves[texel + 1])) + decodeIrradiance(halfToFloat(halves[texel + 2]));
     return sum / ((halves.length / 4) * 3);
 }
 

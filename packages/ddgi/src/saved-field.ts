@@ -45,8 +45,13 @@ export const SAVED_FIELD_MAGIC = 'DDGB';
  * The format this code writes and the only one it reads. Bump it on any
  * change to the header's meaning or a section's layout; an old file is then
  * refused with a message, never misread.
+ *
+ * - 1: the irradiance section held E.
+ * - 2 (DV-04, 2026-12-06): it holds E^(1 / 5), the atlas's encoding
+ *   (`IRRADIANCE_ENCODING_GAMMA` in layout.ts). A version-1 file would load
+ *   far too bright, so it is refused; bake it again.
  */
-export const SAVED_FIELD_FORMAT_VERSION = 1;
+export const SAVED_FIELD_FORMAT_VERSION = 2;
 /** Sections start on this boundary, so a reader can map them straight into GPU buffers (WebGPU's copy-offset and row-pitch alignment). */
 export const SECTION_ALIGNMENT = 256;
 /** Bytes before the header: magic, version, header length. */

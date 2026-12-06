@@ -107,6 +107,15 @@
  * returns there; a skipped update here also keeps a probe in state 3 and
  * takes one owed update off.
  *
+ * The irradiance encoding (DV-04 in docs/divergence.md, RTXGI's
+ * `ProbeBlendingCS.hlsl`; `IRRADIANCE_ENCODING_GAMMA` in layout.ts): the atlas
+ * stores E^(1 / 5), and the hysteresis mixes the old and new values in that
+ * encoding, so a probe darkens faster than in linear light. Everything else
+ * the blend works out stays in linear light: the estimate, the firefly
+ * clamp, the probe's mean and noise, the big-change test and the key deltas.
+ * The change-driven cut (ddgiChangeLimit) converts its change and tolerance
+ * to the encoding, since that is where the hysteresis acts.
+ *
  * Bindings (group 1; no platform module): uniforms, the update list, the ray
  * buffer, the scratch buffer, the census buffer, the probe history, the
  * feedback requests and the key deltas (7 storage buffers), the mover table
@@ -238,23 +247,30 @@ export function blendKernelWgsl(shape: BlendKernelShape): string {
     const { irradianceTexels, distanceTexels, scratch, reduction } = shape;
     const sunLayer = shape.sunLayer ?? -1;
     if (sunLayer >= scratch.irradianceLayers) throw new RangeError(`@pmndrs/gi: the sun layer is ${sunLayer}, but the blend has ${scratch.irradianceLayers} layer(s)`);
-    // The probe's mean over every layer: the sun layer weighed by the sun's light, the others as they are.
-    const meanSum =
-        sunLayer >= 0
+    // The probe's sums over every layer's texels, in linear light: the sun
+    // layer weighed by the sun's light, the others as they are. Each entry of
+    // 'terms' adds one linear value per texel to one sum.
+    const layerSums = (terms: readonly { readonly sum: string; readonly value: string }[]): string => {
+        const adds = (weight: string): string => terms.map((term) => `\n            ${term.sum} += ${weight}${term.value};`).join('');
+        return sunLayer >= 0
             ? /* wgsl */ `
         // The sun layer holds the sun at a white reference: weighed
         // by the sun's colour x intensity, the mean is the probe's real light,
         // as without a sun layer (ddgi/mark divides a light's change by it).
         for (var item = 0u; item < layerTexels; item++) {
-            let meanWeight = select(vec3f(1.0), ddgi.sunLight.rgb, item / DDGI_IRRADIANCE_TEXEL_COUNT == DDGI_SUN_LAYER);
-            estimateSum += meanWeight * ddgiTexelEstimate[item].rgb;
-            oldSum += meanWeight * ddgiTexelOld[item].rgb;
+            let meanWeight = select(vec3f(1.0), ddgi.sunLight.rgb, item / DDGI_IRRADIANCE_TEXEL_COUNT == DDGI_SUN_LAYER);${adds('meanWeight * ')}
         }`
             : /* wgsl */ `
-        for (var item = 0u; item < layerTexels; item++) {
-            estimateSum += ddgiTexelEstimate[item].rgb;
-            oldSum += ddgiTexelOld[item].rgb;
+        for (var item = 0u; item < layerTexels; item++) {${adds('')}
         }`;
+    };
+    // Step 2: this update's estimate, and the old texels decoded from the atlas's encoding.
+    const estimateAndOldSums = layerSums([
+        { sum: 'estimateSum', value: 'ddgiTexelEstimate[item].rgb' },
+        { sum: 'oldSum', value: 'ddgiDecodeIrradiance(ddgiTexelOld[item].rgb)' },
+    ]);
+    // Step 4: the blended texels (step 3 leaves them in ddgiTexelEstimate, in linear light).
+    const blendedSum = layerSums([{ sum: 'blendedSum', value: 'ddgiTexelEstimate[item].rgb' }]);
     // Several irradiance layers (light groups): the radiance is read from the ray buffer (the file comment).
     const layered = scratch.irradianceLayers > 1;
     // Every layer's texel estimates and old values sit in workgroup memory beside the rays' directions (the file comment).
@@ -457,9 +473,11 @@ var<workgroup> ddgiNextHistory: DdgiProbeHistory;
 var<workgroup> ddgiUpdateKind: u32;
 // 1 when this update is a key probe's that passes its change on (ddgiPassesChange).
 var<workgroup> ddgiPassChange: u32;
-// Phase C: each irradiance texel's new estimate and old value, every layer's
-// (layer L's texel t at L × DDGI_IRRADIANCE_TEXEL_COUNT + t), for the
-// big-change test and the mean over the probe.
+// Phase C: each irradiance texel's new estimate (linear) and old value (as
+// stored, encoded), every layer's (layer L's texel t at
+// L × DDGI_IRRADIANCE_TEXEL_COUNT + t), for the big-change test and the
+// probe's noise. Step 3 replaces each estimate with the texel's blended
+// value (linear), for the probe's mean.
 var<workgroup> ddgiTexelEstimate: array<vec4f, DDGI_IRRADIANCE_TEXEL_COUNT * DDGI_IRRADIANCE_LAYERS>;
 var<workgroup> ddgiTexelOld: array<vec4f, DDGI_IRRADIANCE_TEXEL_COUNT * DDGI_IRRADIANCE_LAYERS>;
 
@@ -851,11 +869,18 @@ fn ddgiPassesChange(probe: vec3i, history: DdgiProbeHistory, state: u32) -> bool
 // Symmetric on purpose: brighter or darker, the cut is by the size of the
 // change against the new light, so a lamp switched on arrives as fast as one
 // switched off.
-fn ddgiChangeLimit(pendingChange: f32, flags: u32, promised: f32) -> f32 {
-    if (ddgi.changeDrivenHistory == 0u || pendingChange <= 0.0) {
+//
+// The hysteresis mixes stored values, which are encoded (DV-04), so the
+// error this reasons about is the stored value's, and r and epsilon are
+// converted to it first (ddgiEncodedChange). The bounce share rho is left as
+// it is: a bounce's error is the same share of the field's either way, to
+// first order.
+fn ddgiChangeLimit(linearChange: f32, flags: u32, promised: f32) -> f32 {
+    if (ddgi.changeDrivenHistory == 0u || linearChange <= 0.0) {
         return DDGI_NO_HISTORY_LIMIT;
     }
-    let tolerance = ddgi.changeTolerance;
+    let pendingChange = ddgiEncodedChange(linearChange);
+    let tolerance = ddgiEncodedChange(ddgi.changeTolerance);
     var limit = DDGI_NO_HISTORY_LIMIT;
     if (pendingChange > tolerance) {
         let bounce = ddgi.changeBounceShare;
@@ -868,6 +893,19 @@ fn ddgiChangeLimit(pendingChange: f32, flags: u32, promised: f32) -> f32 {
         limit = min(limit, tolerance / pendingChange);
     }
     return limit;
+}
+
+// A relative change r of the light as a relative change of the stored value
+// (DV-04): E^(1 / 5) changes by (1 + r)^(1 / 5) - 1, about r / 5 for a small
+// change. Read as a darkening (the light was 1 + r times what it is now)
+// for both directions: a brightening by r changes the stored value by
+// 1 - (1 + r)^(-1 / 5), which is less, so the cut is at least what it needs,
+// and the tolerance read the same way is the stricter of its two sides. For
+// small changes r / epsilon is the same encoded or not; for large ones the
+// encoding is what keeps the cut right: a lamp dimmed to a tenth (r = 9)
+// moves the stored value by 58%, not 900%.
+fn ddgiEncodedChange(change: f32) -> f32 {
+    return pow(1.0 + change, 1.0 / DDGI_IRRADIANCE_ENCODING_GAMMA) - 1.0;
 }
 
 // Whether RTXGI's back-face rule is on (settings.backFaceRayThreshold; negative is off).
@@ -936,7 +974,8 @@ fn ddgiEstimateIrradianceTexel(slot: u32, layer: u32, texelIndex: u32, blendedRa
 
 // One texel of irradiance layer 'layer' (its estimate and old value are in
 // ddgiTexelEstimate and ddgiTexelOld). 'changedNow' is the big-change
-// verdict, which only layer 0's alpha carries.
+// verdict, which only layer 0's alpha carries. The texel's blended value, in
+// linear light, goes back into ddgiTexelEstimate for the probe's mean.
 fn ddgiWriteIrradianceTexel(slot: u32, probeIndex: u32, state: u32, layer: u32, texelIndex: u32, probeHysteresis: f32, fastHysteresis: bool, changedNow: bool, passChange: bool) {
     let base = slot * DDGI_SCRATCH_STRIDE + DDGI_SCRATCH_IRRADIANCE + layer * DDGI_SCRATCH_IRRADIANCE_LAYER_WORDS + 2u * texelIndex;
     let item = layer * DDGI_IRRADIANCE_TEXEL_COUNT + texelIndex;
@@ -949,12 +988,16 @@ fn ddgiWriteIrradianceTexel(slot: u32, probeIndex: u32, state: u32, layer: u32, 
         return;
     }
     let estimate = ddgiTexelEstimate[item].rgb;
-    let old = ddgiTexelOld[item].rgb;
+    let oldStored = ddgiTexelOld[item].rgb;
+    let old = ddgiDecodeIrradiance(oldStored);
     var hysteresis = probeHysteresis;
     if (fastHysteresis) {
         hysteresis *= DDGI_BIG_CHANGE_HYSTERESIS_SCALE;
     }
-    var blendedValue = mix(estimate, old, hysteresis);
+    // The hysteresis mixes in the atlas's encoding, E^(1 / 5), as RTXGI's blend
+    // does (DV-04): a darker estimate pulls the stored value down faster than
+    // a linear mix would. Back to linear light for the clamp and the change.
+    var blendedValue = ddgiDecodeIrradiance(mix(ddgiEncodeIrradiance(estimate), oldStored, hysteresis));
     // Not for a probe taking in a reported change (T2.4b): the change is
     // known and real, and the clamp would hold a probe that was dark when a
     // lamp came on near it to 3x a frame from almost nothing (two-room's lamp
@@ -967,12 +1010,17 @@ fn ddgiWriteIrradianceTexel(slot: u32, probeIndex: u32, state: u32, layer: u32, 
         let limit = ddgi.maxBrightnessChange * max(old, vec3f(DDGI_SMALLEST_NORMAL_HALF));
         blendedValue = old + clamp(blendedValue - old, -limit, limit);
     }
+    ddgiTexelEstimate[item] = vec4f(blendedValue, 0.0);
+    // Stored encoded, and rounded stochastically in the encoding, so the
+    // rounding stays unbiased where the hysteresis acts.
+    let stored = ddgiEncodeIrradiance(blendedValue);
     let seed = (probeIndex * DDGI_IRRADIANCE_TEXEL_COUNT + texelIndex) ^ ddgiLayerSeed(layer);
-    ddgiScratch[base] = ddgiPackHalves(blendedValue.r, blendedValue.g, seed);
+    ddgiScratch[base] = ddgiPackHalves(stored.r, stored.g, seed);
     // Alpha carries this update's big-change verdict to the next update (layer 0's).
-    ddgiScratch[base + 1u] = ddgiPackHalves(blendedValue.b, select(0.0, 1.0, changedNow), seed ^ 0x5bd1e995u);
+    ddgiScratch[base + 1u] = ddgiPackHalves(stored.b, select(0.0, 1.0, changedNow), seed ^ 0x5bd1e995u);
     if (passChange) {
-        // The change this update made, for the key's fine neighbours (ddgi/propagate).
+        // The change this update made, in linear light, for the key's fine
+        // neighbours (ddgi/propagate adds it to their decoded texels).
         let change = blendedValue - old;
         let deltaBase = slot * DDGI_KEY_DELTA_STRIDE + DDGI_KEY_DELTA_HEADER_WORDS + layer * DDGI_SCRATCH_IRRADIANCE_LAYER_WORDS + 2u * texelIndex;
         ddgiKeyDeltas[deltaBase] = pack2x16float(change.rg);
@@ -1004,17 +1052,17 @@ fn ddgiBlendDistanceTexel(slot: u32, probeIndex: u32, probe: vec3i, texelIndex: 
     ddgiScratch[base] = ddgiPackHalves(blendedValue.x, blendedValue.y, seed);
 }
 
-// Thread 0, once phase C has the estimate: the probe's history after this
-// update, with its new mean irradiance and noise (m2-lights.md §4.1, words
-// 6 and 7). One workgroup per probe and a probe is listed at most once a
-// frame, so this write can't race.
-// - The mean: the blend moves every texel by the same share 1 - h, so the
-//   mean of the new texels is the same mix of the two means (the firefly
-//   clamp aside, which only acts on outliers). ddgi/mark divides a light's
-//   change by it.
+// Thread 0, once phase C has blended the texels: the probe's history after
+// this update, with its new mean irradiance and noise (m2-lights.md §4.1,
+// words 6 and 7). One workgroup per probe and a probe is listed at most once
+// a frame, so this write can't race.
+// - The mean: of the blended texels in linear light ('blendedSum', after the
+//   firefly clamp). ddgi/mark divides a light's change by it. (Until DV-04 it
+//   was the same mix of the old and estimated means as every texel's; a mix
+//   in the atlas's encoding isn't linear, so the texels are summed.)
 // - The noise: how far an update's mean estimate lands from the stored mean,
-//   |estimate - old| (the blend moves the mean by (1 - h) of that, so this
-//   doesn't depend on h), relative to the stored mean, as the root of a
+//   |estimate - old| (the blend moves the mean by about (1 - h) of that, so
+//   this doesn't depend on h), relative to the stored mean, as the root of a
 //   running mean of its square, the channels' root mean square. Relative
 //   because ray noise grows with the light: after a lamp makes a probe 10x
 //   brighter, an absolute noise would read 10x too small until dozens of
@@ -1024,17 +1072,17 @@ fn ddgiBlendDistanceTexel(slot: u32, probeIndex: u32, probe: vec3i, texelIndex: 
 //   updates; only the feedback rule reads it.)
 // - The feedback rule compares a quiet update's change with that noise and
 //   may ask for more updates (ddgiFeedbackFires).
-fn ddgiWriteHistory(probeIndex: u32, probe: vec3i, estimateSum: vec3f, oldSum: vec3f, probeHysteresis: f32, fastHysteresis: bool) {
+fn ddgiWriteHistory(probeIndex: u32, probe: vec3i, estimateSum: vec3f, oldSum: vec3f, blendedSum: vec3f) {
     let texelCount = f32(DDGI_IRRADIANCE_TEXEL_COUNT);
     let estimateMean = estimateSum / texelCount;
     let oldMean = oldSum / texelCount;
-    let hysteresis = select(probeHysteresis, probeHysteresis * DDGI_BIG_CHANGE_HYSTERESIS_SCALE, fastHysteresis);
-    let mean = max(mix(estimateMean, oldMean, hysteresis), vec3f(0.0));
+    let mean = max(blendedSum / texelCount, vec3f(0.0));
     var history = ddgiNextHistory;
     let previousNoise = unpack2x16float(history.meanBlueNoise).y;
     // |estimate - stored| per channel, the channels' root mean square. The
-    // blend moves the mean by (1 - h) of it, so this is the feedback rule's
-    // |change of the mean| / (1 - h), the same whatever h is (after a cut, say).
+    // blend moves the mean by about (1 - h) of it, so this is the feedback
+    // rule's |change of the mean| / (1 - h), the same whatever h is (after a
+    // cut, say).
     let deviation = abs(estimateMean - oldMean);
     // Relative to the stored mean (a dark probe's against DDGI_DARK_MEAN, so nothing divides by 0).
     let relativeDeviation = sqrt(dot(deviation, deviation) / 3.0) / max(sqrt(dot(oldMean, oldMean) / 3.0), DDGI_DARK_MEAN);
@@ -1322,17 +1370,14 @@ ${layered ? '' : '        ddgiRayRadiance[rayIndex] = record;'}
     // this one's noise, so it blends without bias, and a real light switch
     // still trips the test again and gets the fast hysteresis one update late.
     // The verdict travels in layer 0's irradiance alpha, which nothing samples
-    // (thread 0 read it in phase B).
-    if (thread == 0u) {
-        var estimateSum = vec3f(0.0);
-        var oldSum = vec3f(0.0);${meanSum}
+    // (thread 0 read it in phase B). Both sums are in linear light; thread 0
+    // keeps them for the probe's noise in step 4.
+    var estimateSum = vec3f(0.0);
+    var oldSum = vec3f(0.0);
+    if (thread == 0u) {${estimateAndOldSums}
         // The same share applies to the sums as to the means.
         let ruleOn = ddgi.irradianceChangeThreshold >= 0.0;
         ddgiChangedNow = select(0u, 1u, ruleOn && any(abs(estimateSum - oldSum) > ddgi.irradianceChangeThreshold * oldSum));
-        // A held probe (the test mode) keeps its record as it is; a skipped one's was written in phase B.
-        if (ddgiUpdateKind != DDGI_UPDATE_HELD && ddgiUpdateKind != DDGI_UPDATE_SKIPPED) {
-            ddgiWriteHistory(probeIndex, probe, estimateSum, oldSum, hysteresis, fastHysteresis);
-        }
     }
     let changedNow = workgroupUniformLoad(&ddgiChangedNow) != 0u;
 
@@ -1340,6 +1385,15 @@ ${layered ? '' : '        ddgiRayRadiance[rayIndex] = record;'}
     for (var item = thread; item < layerTexels; item += DDGI_BLEND_WORKGROUP_SIZE) {
         let layer = item / DDGI_IRRADIANCE_TEXEL_COUNT;
         ddgiWriteIrradianceTexel(slot, probeIndex, state, layer, item % DDGI_IRRADIANCE_TEXEL_COUNT, hysteresis, fastHysteresis, changedNow && layer == 0u, passChange);
+    }
+    workgroupBarrier();
+
+    // Step 4: the probe's record, with the mean of its blended texels. A held
+    // probe (the test mode) keeps its record as it is; a skipped one's was
+    // written in phase B.
+    if (thread == 0u && ddgiUpdateKind != DDGI_UPDATE_HELD && ddgiUpdateKind != DDGI_UPDATE_SKIPPED) {
+        var blendedSum = vec3f(0.0);${blendedSum}
+        ddgiWriteHistory(probeIndex, probe, estimateSum, oldSum, blendedSum);
     }
 }
 `;

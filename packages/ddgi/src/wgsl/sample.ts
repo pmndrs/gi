@@ -50,9 +50,15 @@
  * `viewDirection` is the direction the point is seen *along* (from the eye or
  * the ray origin towards the point), so `-viewDirection` points back at the
  * viewer.
+ *
+ * The atlas stores irradiance encoded, E^(1 / 5) (DV-04, `IRRADIANCE_ENCODING_GAMMA`
+ * in layout.ts). A tile is filtered bilinearly in that encoding; the probes
+ * are then blended in square-root space and the result squared, as RTXGI's
+ * `DDGIGetVolumeIrradiance` does (`ddgiStoredToInterpolated`,
+ * `ddgiFieldIrradiance`). Blending between volumes stays linear in E.
  */
 
-import { PROBE_STATE, TILE_BORDER } from '../layout.ts';
+import { IRRADIANCE_ENCODING_GAMMA, PROBE_STATE, TILE_BORDER } from '../layout.ts';
 import { BLEND_COMPLETE_WEIGHT, COVERAGE_FADE_SPACINGS, COVERAGE_FULL_MARGIN_SPACINGS, COVERAGE_FULL_WEIGHT, MAX_BLENDED_VOLUMES, VOLUME_TABLE_TEXEL } from '../volumes.ts';
 import { DEFAULT_DDGI_SETTINGS } from '../settings.ts';
 
@@ -90,6 +96,39 @@ const DDGI_DEFAULT_WEIGHT_FLOORS: bool = ${DEFAULT_DDGI_SETTINGS.samplingWeightF
 const DDGI_MIN_PROBE_DISTANCE: f32 = 1.0e-4;
 // Keeps the final division defined when no probe has any weight (then the sum is 0 too).
 const DDGI_MIN_WEIGHT_SUM: f32 = 1.0e-30;
+// The irradiance atlas stores E^(1 / this) (DV-04; IRRADIANCE_ENCODING_GAMMA in layout.ts).
+const DDGI_IRRADIANCE_ENCODING_GAMMA: f32 = ${IRRADIANCE_ENCODING_GAMMA}.0;
+
+// ---- The irradiance encoding (DV-04, RTXGI's probeIrradianceEncodingGamma) ----
+// Every writer of the irradiance atlas encodes and every reader decodes, so
+// nothing else needs to know. pow is only defined for a positive base, so 0
+// (and any negative rounding) maps to 0 explicitly.
+
+fn ddgiPositivePower(value: vec3f, exponent: f32) -> vec3f {
+    return select(pow(max(value, vec3f(1.0e-30)), vec3f(exponent)), vec3f(0.0), value <= vec3f(0.0));
+}
+
+// What the atlas stores for irradiance E.
+fn ddgiEncodeIrradiance(irradiance: vec3f) -> vec3f {
+    return ddgiPositivePower(irradiance, 1.0 / DDGI_IRRADIANCE_ENCODING_GAMMA);
+}
+
+// The irradiance E a stored (or bilinearly filtered) atlas value stands for.
+fn ddgiDecodeIrradiance(stored: vec3f) -> vec3f {
+    return ddgiPositivePower(stored, DDGI_IRRADIANCE_ENCODING_GAMMA);
+}
+
+// A stored value in the space probes are blended in: sqrt(E), RTXGI's
+// "leave a gamma = 2 curve" (Irradiance.hlsl). Why not linear: a bright
+// probe next to a dark one then gives a darker, more perceptual blend.
+fn ddgiStoredToInterpolated(stored: vec3f) -> vec3f {
+    return ddgiPositivePower(stored, 0.5 * DDGI_IRRADIANCE_ENCODING_GAMMA);
+}
+
+// Back from the blending space to E.
+fn ddgiInterpolatedToIrradiance(interpolated: vec3f) -> vec3f {
+    return interpolated * interpolated;
+}
 
 fn ddgiSignNotZero(value: vec2f) -> vec2f {
     return select(vec2f(-1.0), vec2f(1.0), value >= vec2f(0.0));
@@ -284,12 +323,19 @@ fn ddgiSamplingTrilinearWeight(volume: DdgiVolume, cage: DdgiCage, step: vec3i) 
     return trilinear.x * trilinear.y * trilinear.z;
 }
 
-// The field's weighted sum at a point, before normalising: sum of w * E, and
-// sum of w. ddgiSampleIrradiance divides one by the other; coverage
-// (giCoverage) reads the weight sum, which is 0 where no active probe counts.
+// The field's weighted sum at a point, before normalising: sum of w * sqrt(E)
+// (the blending space, ddgiStoredToInterpolated), and sum of w.
+// ddgiFieldIrradiance turns it into E; coverage (giCoverage) reads the weight
+// sum, which is 0 where no active probe counts.
 struct DdgiFieldSum {
-    weightedIrradiance: vec3f,
+    weightedRootIrradiance: vec3f,
     weight: f32,
+}
+
+// Irradiance E from a field sum: the weighted mean of sqrt(E), squared; 0
+// where no probe has any weight.
+fn ddgiFieldIrradiance(field: DdgiFieldSum) -> vec3f {
+    return ddgiInterpolatedToIrradiance(field.weightedRootIrradiance / max(field.weight, DDGI_MIN_WEIGHT_SUM));
 }
 
 // One corner probe of a sample point's cage, and how much it counts: by
@@ -394,7 +440,7 @@ fn ddgiAccumulateVolume(
     // place inside a tile is the same for all 8.
     let normalInTile = ddgiTileTexel(normal, volume.irradianceTexels);
 
-    var irradianceSum = vec3f(0.0);
+    var rootIrradianceSum = vec3f(0.0);
     var weightSum = 0.0;
     for (var corner = 0u; corner < 8u; corner++) {
         let weighted = ddgiCornerWeight(corner, volume, cage, samplePoint, position, normal, distanceAtlas, distanceSampler, probeData, distanceScale);
@@ -402,11 +448,11 @@ fn ddgiAccumulateVolume(
             continue;
         }
         let uv = ddgiTileUv(normalInTile, weighted.slot, irradianceScale);
-        let irradiance = textureSampleLevel(irradianceAtlas, irradianceSampler, uv, ddgiAtlasLayer(volume, weighted.slot), 0.0).rgb;
-        irradianceSum += weighted.weight * irradiance;
+        let stored = textureSampleLevel(irradianceAtlas, irradianceSampler, uv, ddgiAtlasLayer(volume, weighted.slot), 0.0).rgb;
+        rootIrradianceSum += weighted.weight * ddgiStoredToInterpolated(stored);
         weightSum += weighted.weight;
     }
-    return DdgiFieldSum(irradianceSum, weightSum);
+    return DdgiFieldSum(rootIrradianceSum, weightSum);
 }
 
 // ddgiAccumulateVolume with the volume as its four vec4f parameters.
@@ -433,7 +479,8 @@ fn ddgiAccumulateField(
 }
 
 // Irradiance E arriving at a surface point from one volume's field: the
-// weighted mean of ddgiAccumulateField, or 0 where no probe has any weight.
+// weighted mean of ddgiAccumulateField (ddgiFieldIrradiance), or 0 where no
+// probe has any weight.
 // Renderers and the update read the field through ddgiSampleVolumes, which
 // blends this over the volumes; test tools that look at one volume call it.
 fn ddgiSampleIrradiance(
@@ -456,7 +503,7 @@ fn ddgiSampleIrradiance(
         irradianceAtlas, irradianceSampler, distanceAtlas, distanceSampler, probeData,
         volumeOrigin, volumeSpacing, volumeCounts, volumeTexels,
     );
-    return field.weightedIrradiance / max(field.weight, DDGI_MIN_WEIGHT_SUM);
+    return ddgiFieldIrradiance(field);
 }
 
 // ---- Several volumes (m3-moving.md §4.1) ----
@@ -638,7 +685,7 @@ fn ddgiSampleVolumes(
             continue;
         }
         let field = ddgiAccumulateVolume(volume, position, normal, viewDirection, irradianceAtlas, irradianceSampler, distanceAtlas, distanceSampler, probeData);
-        let irradiance = field.weightedIrradiance / max(field.weight, DDGI_MIN_WEIGHT_SUM);
+        let irradiance = ddgiFieldIrradiance(field);
         if (volumesRead == 0u) {
             firstRead = irradiance;
         }
@@ -660,7 +707,7 @@ fn ddgiSampleVolumes(
         // Outside every volume: the nearest one's nearest cell, with no weight (ddgiNearerVolume).
         let volume = ddgiTableVolume(volumeTable, nearest.index);
         let field = ddgiAccumulateVolume(volume, position, normal, viewDirection, irradianceAtlas, irradianceSampler, distanceAtlas, distanceSampler, probeData);
-        firstRead = field.weightedIrradiance / max(field.weight, DDGI_MIN_WEIGHT_SUM);
+        firstRead = ddgiFieldIrradiance(field);
     }
     let irradiance = ddgiBlendIrradiance(blended, gatheredWeight, firstRead, firstContributing, contributingVolumes);
     return DdgiVolumesSample(irradiance, gatheredWeight);

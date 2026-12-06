@@ -255,7 +255,9 @@ const DDGI_IRRADIANCE_LAYERS: f32 = ${layers}.0;
 // the 8 probes' weights once (ddgiCornerWeight, as ddgiAccumulateVolume has
 // them), each layer's tile read with them. Layer L's tile sits L blocks of
 // the atlas to the right (light-groups.ts), so its coordinates are layer 0's
-// plus L / layers.
+// plus L / layers. As in ddgiAccumulateVolume, the sums are in the blending
+// space, sqrt(E) (DV-04, ddgiStoredToInterpolated); ddgiLayeredFieldIrradiance
+// turns them into E, each layer on its own.
 struct DdgiLayeredField {
     sums: DdgiLayerRadiance,
     weight: f32,
@@ -278,10 +280,16 @@ fn ddgiLayeredVolume(volume: DdgiVolume, position: vec3f, normal: vec3f, viewDir
         }
         let uv = ddgiTileUv(normalInTile, weighted.slot, irradianceScale);
         let atlasLayer = ddgiAtlasLayer(volume, weighted.slot);
-${perLayer(plan, (layer) => `        sums.layer${layer} += weighted.weight * textureSampleLevel(ddgiIrradianceAtlas, ddgiAtlasSampler, uv + vec2f(${layer}.0 / DDGI_IRRADIANCE_LAYERS, 0.0), atlasLayer, 0.0).rgb;`)}
+${perLayer(plan, (layer) => `        sums.layer${layer} += weighted.weight * ddgiStoredToInterpolated(textureSampleLevel(ddgiIrradianceAtlas, ddgiAtlasSampler, uv + vec2f(${layer}.0 / DDGI_IRRADIANCE_LAYERS, 0.0), atlasLayer, 0.0).rgb);`)}
         weightSum += weighted.weight;
     }
     return DdgiLayeredField(sums, weightSum);
+}
+
+// Every layer's irradiance E from one volume's sums (as ddgiFieldIrradiance does for one layer).
+fn ddgiLayeredFieldIrradiance(field: DdgiLayeredField) -> DdgiLayerRadiance {
+    let mean = ddgiDivideLayers(field.sums, max(field.weight, DDGI_MIN_WEIGHT_SUM));
+    return DdgiLayerRadiance(${perLayer(plan, (layer) => `ddgiInterpolatedToIrradiance(mean.layer${layer})`, ', ')});
 }
 
 // Every layer of 'value' divided by 'divisor', or scaled by 'scale', or 'a' + 'b'.
@@ -318,7 +326,7 @@ fn ddgiLayeredIrradiance(position: vec3f, normal: vec3f, viewDirection: vec3f) -
             continue;
         }
         let field = ddgiLayeredVolume(volume, position, normal, viewDirection);
-        let irradiance = ddgiDivideLayers(field.sums, max(field.weight, DDGI_MIN_WEIGHT_SUM));
+        let irradiance = ddgiLayeredFieldIrradiance(field);
         if (volumesRead == 0u) {
             firstRead = irradiance;
         }
@@ -339,7 +347,7 @@ fn ddgiLayeredIrradiance(position: vec3f, normal: vec3f, viewDirection: vec3f) -
     if (volumesRead == 0u && count > 0u) {
         // Outside every volume: the nearest one's nearest cell, with no weight (ddgiNearerVolume, wgsl/sample.ts).
         let field = ddgiLayeredVolume(ddgiTableVolume(ddgiVolumeTable, nearest.index), position, normal, viewDirection);
-        firstRead = ddgiDivideLayers(field.sums, max(field.weight, DDGI_MIN_WEIGHT_SUM));
+        firstRead = ddgiLayeredFieldIrradiance(field);
     }
     // As ddgiBlendIrradiance: the first volume read when none added weight, the one volume's own value when one did.
     if (contributingVolumes == 0u) {

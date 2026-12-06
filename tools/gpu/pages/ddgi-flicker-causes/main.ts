@@ -64,6 +64,7 @@ import { fullBrowserVersion } from '../trace-bench/run.ts';
 import { MAT3_COLUMN_WORDS, UNIFORM_WORD } from '../../../../packages/ddgi/src/layout.ts';
 import { frameRayRotation } from '../../../../packages/ddgi/src/ray-rotation.ts';
 import type { DDGISettings } from '../../../../packages/ddgi/src/settings.ts';
+import { decodeIrradiance } from '../../../../packages/ddgi/src/layout.ts';
 
 const env = import.meta.env as Record<string, unknown>;
 
@@ -250,7 +251,8 @@ async function readField(scene: ViewerScene): Promise<FieldSnapshot> {
                         const atlasX = x * tile + 1 + column;
                         const atlasY = z * tile + 1 + row;
                         const base = ((y * height + atlasY) * width + atlasX) * 4;
-                        const value = (halfToFloat(irradiance[base]) + halfToFloat(irradiance[base + 1]) + halfToFloat(irradiance[base + 2])) / 3;
+                        // The atlas stores E^(1 / 5) (DV-04): decoded, this is the mean of E.
+                        const value = (decodeIrradiance(halfToFloat(irradiance[base])) + decodeIrradiance(halfToFloat(irradiance[base + 1])) + decodeIrradiance(halfToFloat(irradiance[base + 2]))) / 3;
                         texels[probe * texelsPerProbe + row * texelsPerSide + column] = value;
                     }
                 }

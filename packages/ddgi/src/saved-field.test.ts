@@ -88,10 +88,14 @@ describe('the .ddgibake file', () => {
         const newer = sampleFile();
         new DataView(newer.buffer).setUint32(4, SAVED_FIELD_FORMAT_VERSION + 1, true);
         expect(() => decodeSavedField(newer)).toThrow(SavedFieldError);
-        expect(() => decodeSavedField(newer)).toThrow(/format 2, from a newer version of the library; this one reads format 1/);
+        expect(() => decodeSavedField(newer)).toThrow(/format 3, from a newer version of the library; this one reads format 2/);
         const older = sampleFile();
         new DataView(older.buffer).setUint32(4, 0, true);
         expect(() => decodeSavedField(older)).toThrow(/from an older version/);
+        // Format 1 stored linear irradiance (before DV-04's encoding): read now, it would load far too bright.
+        const linear = sampleFile();
+        new DataView(linear.buffer).setUint32(4, 1, true);
+        expect(() => decodeSavedField(linear)).toThrow(/format 1, from an older version of the library; this one reads format 2/);
     });
 
     it('refuses a file that is not a saved field, or is cut short', () => {

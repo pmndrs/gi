@@ -11,6 +11,7 @@
 import { assert, runGpuTest } from '../../client.ts';
 import { ddgiPreset, isDDGIPresetName } from '../../../../packages/ddgi/src/presets.ts';
 import { createDdgiScene, frameInput, halfToFloat, loadManifest, readTextureBytes, releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
+import { decodeIrradiance } from '../../../../packages/ddgi/src/layout.ts';
 
 const env = import.meta.env as Record<string, unknown>;
 
@@ -46,7 +47,8 @@ await runGpuTest(async ({ device, log: logLine }) => {
     if (lost === null) {
         const halves = new Uint16Array((await readTextureBytes(device, scene.ddgi.field!.irradiance, 8)).buffer);
         let sum = 0;
-        for (let texel = 0; texel < halves.length; texel += 4) sum += halfToFloat(halves[texel]) + halfToFloat(halves[texel + 1]) + halfToFloat(halves[texel + 2]);
+        // The atlas stores E^(1 / 5) (DV-04): decoded, the mean is of E.
+        for (let texel = 0; texel < halves.length; texel += 4) sum += decodeIrradiance(halfToFloat(halves[texel])) + decodeIrradiance(halfToFloat(halves[texel + 1])) + decodeIrradiance(halfToFloat(halves[texel + 2]));
         atlasMean = sum / ((halves.length / 4) * 3);
     }
     const sorted = frames.map((frame) => frame.ms).sort((a, b) => a - b);

@@ -50,6 +50,7 @@ import type { LightDescriptor } from '../../../../packages/core/src/platform/con
 import type { DDGIField, DDGITechniqueOptions } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import type { DDGISettingsInput } from '../../../../packages/ddgi/src/settings.ts';
 import { createDdgiScene, halfToFloat, imageMean, readBuffer, readTextureBytes, releaseDeviceOnPageHide, runFrame, runFrames, TestView, type DdgiScene } from '../ddgi-shared/harness.ts';
+import { decodeIrradiance } from '../../../../packages/ddgi/src/layout.ts';
 
 const env = import.meta.env as Record<string, unknown>;
 
@@ -98,7 +99,8 @@ const M2_REFERENCE: Readonly<Record<string, Readonly<Record<number, { atlas: num
 async function atlasMean(device: GPUDevice, texture: GPUTexture): Promise<number> {
     const halves = new Uint16Array((await readTextureBytes(device, texture, 8)).buffer);
     let sum = 0;
-    for (let texel = 0; texel < halves.length; texel += 4) sum += halfToFloat(halves[texel]) + halfToFloat(halves[texel + 1]) + halfToFloat(halves[texel + 2]);
+    // The atlas stores E^(1 / 5) (DV-04): decoded, the mean is of E.
+    for (let texel = 0; texel < halves.length; texel += 4) sum += decodeIrradiance(halfToFloat(halves[texel])) + decodeIrradiance(halfToFloat(halves[texel + 1])) + decodeIrradiance(halfToFloat(halves[texel + 2]));
     return sum / ((halves.length / 4) * 3);
 }
 

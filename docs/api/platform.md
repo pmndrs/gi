@@ -479,6 +479,7 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 | `probeGrid(volume)`, `ProbeGrid` | The probe grid a volume setting describes: counts, origin, spacing. |
 | `PROBE_STATE`, `PROBE_STATE_LABELS` | Probe states (active, off inside geometry, off with no surface nearby, not updated yet) and their names. |
 | `PROBE_HISTORY_WORD`, `PROBE_HISTORY_WORDS` | The layout of each probe's history record, for tools that read it. |
+| `IRRADIANCE_ENCODING_GAMMA`, `encodeIrradiance`, `decodeIrradiance` | The irradiance atlas stores E^(1 / 5) (RTXGI's encoding, DV-04), not E. Tools that read the atlas's texels decode them with `decodeIrradiance`; `giIrradiance` and the other shading functions already return E. |
 | `DistanceFormat` | The distance texture's format: `'rg16float'` with `texture-formats-tier1`, otherwise `'rgba16float'`. |
 
 ### Reading DDGI while shading

@@ -26,6 +26,7 @@ import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platfo
 import { DDGITechnique } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import { DEFAULT_WARM_UP_PASSES } from '../../../../packages/ddgi/src/settings.ts';
 import { describeScene, frameInput, halfToFloat, loadManifest, readTextureBytes, releaseDeviceOnPageHide, runFrame, TestView } from '../ddgi-shared/harness.ts';
+import { decodeIrradiance } from '../../../../packages/ddgi/src/layout.ts';
 
 const SCENES = ['cornell-box', 'two-room'];
 const WIDTH = 320;
@@ -46,7 +47,8 @@ async function platformFor(device: GPUDevice, sceneId: string, warmUpPasses: num
 async function atlasMean(device: GPUDevice, texture: GPUTexture): Promise<number> {
     const halves = new Uint16Array((await readTextureBytes(device, texture, 8)).buffer);
     let sum = 0;
-    for (let texel = 0; texel < halves.length; texel += 4) sum += halfToFloat(halves[texel]) + halfToFloat(halves[texel + 1]) + halfToFloat(halves[texel + 2]);
+    // The atlas stores E^(1 / 5) (DV-04): decoded, the mean is of E.
+    for (let texel = 0; texel < halves.length; texel += 4) sum += decodeIrradiance(halfToFloat(halves[texel])) + decodeIrradiance(halfToFloat(halves[texel + 1])) + decodeIrradiance(halfToFloat(halves[texel + 2]));
     return sum / ((halves.length / 4) * 3);
 }
 

@@ -445,7 +445,9 @@ fn ddgiPropagateEntry(entry: u32, thread: u32) {
     // irradiance kept at 0 or more (where a large darkening meets noise this
     // biases a little bright; the probe's own update corrects it). Alpha (the
     // opt-in big-change rule's verdict) is kept as it was. ddgiNewTexel sums
-    // the layers, for the probe's mean.
+    // the layers, for the probe's mean. The keys' changes are in linear light
+    // (ddgi/blend writes them so), so the stored texel is decoded, changed and
+    // encoded again (DV-04, layout.ts).
     for (var texelIndex = thread; texelIndex < DDGI_IRRADIANCE_TEXEL_COUNT; texelIndex += DDGI_PROPAGATE_WORKGROUP_SIZE) {
         var layersSum = vec3f(0.0);
         for (var layer = 0u; layer < DDGI_IRRADIANCE_LAYERS; layer++) {
@@ -457,12 +459,13 @@ fn ddgiPropagateEntry(entry: u32, thread: u32) {
                 }
             }
             let old = textureLoad(ddgiIrradianceAtlas, ddgiIrradianceAtlasTexel(fine, layer, texelIndex), ddgiProbeLayer(fine), 0);
-            let value = max(old.rgb + change, vec3f(0.0));${addToMean}
+            let value = max(ddgiDecodeIrradiance(old.rgb) + change, vec3f(0.0));${addToMean}
+            let encoded = ddgiEncodeIrradiance(value);
             // Layer 0 keeps the seeds it had before there were layers.
             let seed = (fineIndex * DDGI_IRRADIANCE_TEXEL_COUNT + texelIndex) ^ 0x2c1b3c6du ^ (layer * 0x9e3779b9u);
             let word = entry * DDGI_PROPAGATION_STRIDE + layer * DDGI_IRRADIANCE_LAYER_WORDS + 2u * texelIndex;
-            ddgiPropagationScratch[word] = pack2x16float(vec2f(ddgiStochasticHalf(value.r, ddgiRandom(seed, 1u, ddgi.frame)), ddgiStochasticHalf(value.g, ddgiRandom(seed, 2u, ddgi.frame))));
-            ddgiPropagationScratch[word + 1u] = pack2x16float(vec2f(ddgiStochasticHalf(value.b, ddgiRandom(seed, 3u, ddgi.frame)), old.a));
+            ddgiPropagationScratch[word] = pack2x16float(vec2f(ddgiStochasticHalf(encoded.r, ddgiRandom(seed, 1u, ddgi.frame)), ddgiStochasticHalf(encoded.g, ddgiRandom(seed, 2u, ddgi.frame))));
+            ddgiPropagationScratch[word + 1u] = pack2x16float(vec2f(ddgiStochasticHalf(encoded.b, ddgiRandom(seed, 3u, ddgi.frame)), old.a));
         }
         ddgiNewTexel[texelIndex] = layersSum;
     }
