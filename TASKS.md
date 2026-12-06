@@ -801,7 +801,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 - [#20](https://github.com/pmndrs/gi/issues/20) The XS items: DV-06, DV-07, DV-08, DV-12, and the §6 doc errors.
 
 **Features after v1**
-- [#25](https://github.com/pmndrs/gi/issues/25) `userData.giRange` in the three adapter (T3.18).
+- [#25](https://github.com/pmndrs/gi/issues/25) `userData.giRange` in the three adapter (T3.18). Fixed on branch `fix/issue-25` (2026-12-06), in review: GI's range per light, `Infinity` for none, `distance` when unset.
 - [#29](https://github.com/pmndrs/gi/issues/29) Area lights on the platform.
 - [#30](https://github.com/pmndrs/gi/issues/30) A public "acceleration structures built" signal.
 - [#31](https://github.com/pmndrs/gi/issues/31) `giRadiance`, the rough-only reflection fallback.
