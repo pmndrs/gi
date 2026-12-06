@@ -35,6 +35,14 @@
  * is destroyed at the `encode` after the one that packed its last mesh (the
  * host has submitted the packing by then). A mesh whose raw arrays are larger
  * than one staging buffer may be packed on the CPU instead (the fallback).
+ *
+ * **The tree builder reads them too** (#23). A staged mesh's indices and
+ * positions are what the GPU tree builder (H-PLOC) needs, in a format it
+ * takes, already on the GPU: the tracer hands them to it as buffers
+ * ({@link StagedGeometry}) rather than uploading the same arrays a second
+ * time. So staging buffers are `COPY_SRC` as well: the builder copies the
+ * ranges into its own buffers, in a submit of its own made during the
+ * frame's `encode`, before the buffer can be destroyed.
  */
 
 import type { MeshDescriptor } from '../contract/scene.ts';
@@ -91,12 +99,31 @@ interface StagedPart {
     readonly indexCount: number;
 }
 
+/**
+ * Where a staged mesh's raw indices and positions sit in its staging buffer,
+ * for readers other than the packing kernel (the GPU tree builder). The
+ * buffer holds them from the `createMesh` / `updateMesh` call on (they were
+ * written with `queue.writeBuffer`) until the `encode` after the one that
+ * uploads the mesh, which may destroy it.
+ */
+export interface StagedGeometry {
+    readonly buffer: GPUBuffer;
+    /** Word offset of the first index. */
+    readonly indicesWord: number;
+    /** The indices as the host gave them: 16-bit, two to a word (low half first), or 32-bit, one to a word. */
+    readonly indices16: boolean;
+    /** Word offset of vertex 0's x; 3 floats a vertex, tightly packed. */
+    readonly positionsWord: number;
+}
+
 /** A mesh's raw arrays in a staging buffer, and what the kernel must do with them. */
 export interface StagedMesh {
     readonly staging: StagingBuffer;
     readonly parts: readonly StagedPart[];
     /** Bytes the staging copied. */
     readonly bytes: number;
+    /** Its indices and positions, for the GPU tree builder. */
+    readonly geometry: StagedGeometry;
 }
 
 /** A staged mesh with its place in the vertex buffer, ready to pack. */
@@ -306,6 +333,13 @@ export class GpuMeshPacker {
         };
 
         const indices = descriptor.indices;
+        // The order of the writes below is the staging format's (the file comment): indices first, then positions.
+        const geometry: StagedGeometry = {
+            buffer: staging.buffer,
+            indicesWord: first,
+            indices16: indices instanceof Uint16Array,
+            positionsWord: first + (indices instanceof Uint16Array ? Math.ceil(indices.length / 2) : indices.length),
+        };
         if (indices instanceof Uint16Array) {
             // writeBuffer takes whole words: the even part straight from the host's array,
             // an odd last index as a word of its own with a high half of 0, as the CPU packer leaves it.
@@ -324,7 +358,7 @@ export class GpuMeshPacker {
 
         staging.used = cursor;
         staging.waiting++;
-        return { staging, parts: stagedParts(descriptor, layout, first), bytes: (cursor - first) * 4 };
+        return { staging, parts: stagedParts(descriptor, layout, first), bytes: (cursor - first) * 4, geometry };
     }
 
     /** A staged mesh that will never be packed (destroyed or replaced before its upload). */
@@ -416,7 +450,8 @@ export class GpuMeshPacker {
             buffer: this.device.createBuffer({
                 label: `${this.label} mesh staging`,
                 size: Math.ceil(bytes / 4) * 4,
-                usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+                // COPY_SRC: the GPU tree builder copies new meshes' indices and positions out of it (the file comment).
+                usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
             }),
             words: Math.floor(bytes / 4),
             used: 0,

@@ -21,5 +21,5 @@ showExplainer({
         cons: [{ text: 'A bake loads only into the same layout: the same probe grid and place, tile sizes, light groups and sun layer.', source: BAKES }],
     },
     api: API_PAGES.three,
-    more: [docsLink('api/platform.md#saved-bakes-ddgi-t52', 'The .ddgibake file')],
+    more: [docsLink('api/platform.md#saved-bakes-ddgi', 'The .ddgibake file')],
 });

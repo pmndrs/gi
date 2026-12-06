@@ -8,25 +8,45 @@
  * GPUs (tools/gpu/pages/trace-oracle).
  */
 
-import { SceneTrees, GpuTreeOutputs, type FirstTreeBuilder, type GpuTopLevelInstanceSource, type GpuMeshTreeRange, type GpuTreeBatchResult, type GpuTreeBuilds, type GpuTreeRequest } from '@pmndrs/bvh';
+import { SceneTrees, GpuTreeOutputs, isGpuMeshBuffers, type FirstTreeBuilder, type GpuMeshBuffers, type GpuTopLevelInstanceSource, type GpuMeshTreeRange, type GpuTreeBatchResult, type GpuTreeBuilds, type GpuTreeRequest } from '@pmndrs/bvh';
 import { createBvhWorkerPool } from '@pmndrs/bvh/worker';
 import { describe, expect, it } from 'vitest';
 import { PlatformKernelBuilder } from '../kernel-builder.ts';
 import { BUFFER_TRIM } from '../scene/buffer-trim.ts';
+import type { MeshLayout } from '../scene/mesh-packing.ts';
+import { PACK_MESH_ENTRY_POINT } from '../scene/pack-mesh-wgsl.ts';
 import { PlatformScene } from '../scene/platform-scene.ts';
-import { createFakeGpu, type FakeBuffer, type FakeGpu } from '../scene/testing/fake-gpu.ts';
+import { createFakeGpu, type FakeBinding, type FakeBuffer, type FakeGpu } from '../scene/testing/fake-gpu.ts';
+import { runPackMeshDispatch } from '../scene/testing/pack-mesh-cpu.ts';
 import { createCpuTracer } from './cpu-traversal.ts';
 import { TOP_HEADER_WORD } from './layout.ts';
 import { buildMeshBvhAsync } from './mesh-bvh-build.ts';
 import type { MeshGeometry } from './mesh-bvh.ts';
 import { PlatformRayQueries, type MeshTreeOptions } from './ray-queries.ts';
+import { StagedTreeGeometry } from './staged-tree-geometry.ts';
 import type { TraceSceneData } from './scene-assembly.ts';
 import type { TopLevelBvh } from './top-level.ts';
 import { traceModuleWgsl, type TraceLevers } from './wgsl.ts';
 
-/** The fake GPU plus what the tracer needs: features (none, so the top level is the CPU fallback) and layouts. */
+function wordsOf(binding: FakeBinding): Uint32Array {
+    return new Uint32Array(binding.buffer.bytes.buffer, binding.offset, binding.size / 4);
+}
+
+/**
+ * The fake GPU plus what the tracer needs: features (none, so the top level is the CPU fallback) and layouts.
+ * It runs the scene copy's packing kernel on the CPU, for scenes that pack on the GPU (`gpuPacking`).
+ */
 function createGpu(): FakeGpu {
-    const fake = createFakeGpu();
+    const fake = createFakeGpu(
+        {},
+        {
+            kernels: {
+                [PACK_MESH_ENTRY_POINT]: (bindings, workgroupsX, workgroupsY) => {
+                    runPackMeshDispatch(wordsOf(bindings.get(0)!), wordsOf(bindings.get(1)!), wordsOf(bindings.get(2)!), workgroupsX, workgroupsY);
+                },
+            },
+        },
+    );
     Object.assign(fake.device as unknown as Record<string, unknown>, {
         features: new Set<string>(),
         createBindGroupLayout: (descriptor: GPUBindGroupLayoutDescriptor) => ({ descriptor }),
@@ -72,7 +92,8 @@ class StandInGpuBuilder implements FirstTreeBuilder {
         const members = requests
             .filter(({ slot }) => !this.tooBig.has(slot))
             .map(({ slot, generation, geometry }) => {
-                // This stand-in builds from CPU arrays only (the tracer's drift rebuilds read the GPU; GPU pages test them).
+                // Buffers on the GPU (a mesh the scene copy staged) are read from the fake device's bytes, as H-PLOC copies them.
+                if (isGpuMeshBuffers(geometry)) return { slot, generation, ...readGpuMeshBuffers(geometry) };
                 const cpu = geometry as MeshGeometry;
                 return { slot, generation, positions: cpu.positions.slice(), indices: Uint32Array.from(cpu.indices ?? []) };
             });
@@ -132,6 +153,31 @@ class StandInGpuBuilder implements FirstTreeBuilder {
     }
 }
 
+/**
+ * What a GPU builder copies out of `GpuMeshBuffers` on the fake device, when it records the build:
+ * the buffers must be alive and copyable (`COPY_SRC`), as on a real device.
+ */
+function readGpuMeshBuffers(geometry: GpuMeshBuffers): { positions: Float32Array; indices: Uint32Array } {
+    const positionBuffer = geometry.positionBuffer as unknown as FakeBuffer;
+    const indexBuffer = geometry.indexBuffer as unknown as FakeBuffer | null | undefined;
+    for (const buffer of [positionBuffer, indexBuffer]) {
+        if (buffer?.destroyed) throw new Error(`the GPU build read the destroyed buffer "${buffer.label}"`);
+        if (buffer && (buffer.usage & GPUBufferUsage.COPY_SRC) === 0) throw new Error(`the GPU build copies from "${buffer.label}", which is not COPY_SRC`);
+    }
+    const stride = geometry.positionStrideFloats ?? 3;
+    const floats = new Float32Array(positionBuffer.bytes.buffer);
+    const positions = new Float32Array(geometry.vertexCount * 3);
+    for (let vertex = 0; vertex < geometry.vertexCount; vertex++) {
+        for (let axis = 0; axis < 3; axis++) positions[vertex * 3 + axis] = floats[(geometry.positionOffsetFloats ?? 0) + vertex * stride + axis];
+    }
+    const indexCount = geometry.triangleCount * 3;
+    let indices: Uint32Array;
+    if (!indexBuffer) indices = Uint32Array.from({ length: indexCount }, (_, index) => index);
+    else if (geometry.indexFormat === 'uint16') indices = Uint32Array.from(new Uint16Array(indexBuffer.bytes.buffer).subarray(geometry.indexOffset ?? 0, (geometry.indexOffset ?? 0) + indexCount));
+    else indices = new Uint32Array(indexBuffer.bytes.buffer).slice(geometry.indexOffset ?? 0, (geometry.indexOffset ?? 0) + indexCount);
+    return { positions, indices };
+}
+
 /** A square of `size` metres in the z = 0 plane at x = `x`, cut into a grid of triangles (so trees have a few levels). */
 function grid(x: number, size = 1, cells = 4): { positions: Float32Array; indices: Uint32Array } {
     const positions: number[] = [];
@@ -150,9 +196,11 @@ function grid(x: number, size = 1, cells = 4): { positions: Float32Array; indice
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
-async function setUp(options: { meshes?: number; meshTrees?: MeshTreeOptions; cells?: number } = {}) {
+async function setUp(options: { meshes?: number; meshTrees?: MeshTreeOptions; cells?: number; gpuPacking?: boolean } = {}) {
     const gpu = createGpu();
     const scene = new PlatformScene(gpu.device);
+    // As the platform's prepare does: meshes created from now on are staged and packed on the GPU.
+    if (options.gpuPacking) await scene.prepareGpuPacking();
     const gpuBuilder = new StandInGpuBuilder(gpu.device);
     const warnings: string[] = [];
     const rays = new PlatformRayQueries(gpu.device, scene, {
@@ -368,6 +416,111 @@ describe('mesh trees from the GPU, tinybvh only as the fallback (T2.12, #26)', (
         expect(rays.meshTreeCounts).toMatchObject({ gpuTreesBuilt: 3, onGpuTrees: 3, onTinybvhTrees: 0, tinybvhBuilding: 0 });
         for (const hit of hitsDown(rays, 3).slice(6)) expect(hit).toMatch(/\/6\.00000$/);
         rays.dispose();
+    });
+});
+
+/**
+ * A unit square at x = `x` in the z = 0 plane as three triangles fanned from one corner: 9 16-bit
+ * indices, an odd count, so the staged indices end in half a word.
+ */
+function oddFan(x: number): { positions: Float32Array; indices: Uint16Array } {
+    const positions = new Float32Array([x - 0.5, -0.5, 0, x + 0.5, -0.5, 0, x + 0.5, 0.5, 0, x - 0.5, 0.5, 0, x, 0.5, 0]);
+    return { positions, indices: new Uint16Array([0, 1, 2, 0, 2, 4, 0, 4, 3]) };
+}
+
+/** Bytes of a mesh's indices and positions as a builder uploads them (whole words). */
+function geometryBytes(mesh: { positions: Float32Array; indices: Uint16Array | Uint32Array }): number {
+    return mesh.positions.byteLength + Math.ceil(mesh.indices.byteLength / 4) * 4;
+}
+
+describe("the GPU builder reads staged meshes from the scene copy's staging buffers (#23)", () => {
+    it('hands H-PLOC the staging buffers instead of the arrays, uploading nothing twice, with the same hits', async () => {
+        const setup = await setUp({ gpuPacking: true });
+        const { rays, gpuBuilder, frame, scene, material, gpu } = setup;
+        // A 16-bit mesh with an odd index count beside the three 32-bit grids.
+        const fan = oddFan(9);
+        scene.createInstance({ mesh: scene.createMesh(fan), materials: [material], transform: IDENTITY });
+        frame();
+        const requests = gpuBuilder.requests[0];
+        expect(requests).toHaveLength(4);
+        for (const request of requests) expect(isGpuMeshBuffers(request.geometry)).toBe(true);
+        expect(requests[3].geometry).toMatchObject({ indexFormat: 'uint16', vertexCount: 5, triangleCount: 3 });
+        const staged = [grid(0), grid(3), grid(6), fan].reduce((sum, mesh) => sum + geometryBytes(mesh), 0);
+        expect(rays.treeBuildGeometryBytes).toEqual({ fromStaging: staged, uploadedFromArrays: 0 });
+
+        await gpuBuilder.finishBatch();
+        await rays.whenBuilt();
+        frame();
+        expect(rays.meshTreeCounts).toMatchObject({ onGpuTrees: 4, onTinybvhTrees: 0 });
+        const fromStaging = hitsDown(rays, 4);
+        expect(fromStaging.filter((hit) => hit === '-1')).toHaveLength(0);
+
+        // The same scene packed on the CPU (created before GPU packing): the builder gets the arrays, and hits the same.
+        const fromArrays = await setUp();
+        fromArrays.scene.createInstance({ mesh: fromArrays.scene.createMesh(oddFan(9)), materials: [fromArrays.material], transform: IDENTITY });
+        await gpuTreesIn(fromArrays);
+        for (const request of fromArrays.gpuBuilder.requests[0]) expect(isGpuMeshBuffers(request.geometry)).toBe(false);
+        expect(fromArrays.rays.treeBuildGeometryBytes).toEqual({ fromStaging: 0, uploadedFromArrays: staged });
+        expect(hitsDown(fromArrays.rays, 4)).toEqual(fromStaging);
+        fromArrays.rays.dispose();
+
+        // A mesh added at runtime is read from staging too; and the staging buffers still go afterwards.
+        scene.createInstance({ mesh: scene.createMesh(grid(12)), materials: [material], transform: IDENTITY });
+        frame();
+        expect(isGpuMeshBuffers(gpuBuilder.requests[1][0].geometry)).toBe(true);
+        expect(rays.treeBuildGeometryBytes.uploadedFromArrays).toBe(0);
+        await gpuBuilder.finishBatch();
+        frame();
+        frame();
+        expect(hitsDown(rays, 5).filter((hit) => hit === '-1')).toHaveLength(0);
+        expect(scene.memory.stagingBuffers).toBe(0);
+        expect(gpu.buffers.filter((buffer) => buffer.label.endsWith('mesh staging') && !buffer.destroyed)).toHaveLength(0);
+        rays.dispose();
+    });
+
+    it('gives the arrays for uploads queued before the trees existed', async () => {
+        const gpu = createGpu();
+        const scene = new PlatformScene(gpu.device);
+        await scene.prepareGpuPacking();
+        const gpuBuilder = new StandInGpuBuilder(gpu.device);
+        const rays = new PlatformRayQueries(gpu.device, scene, { buildIn: 'main', meshTrees: { firstTreeBuilder: gpuBuilder } });
+        const material = scene.createMaterial({});
+        scene.createInstance({ mesh: scene.createMesh(grid(0)), materials: [material], transform: IDENTITY });
+        const frame = (): void => {
+            const encoder = gpu.createEncoder();
+            rays.update(encoder, scene.encode(encoder));
+            gpu.submit(encoder);
+        };
+        // An update before prepare queues the upload; its staging buffer is destroyed at the next encode.
+        frame();
+        await rays.prepare(new PlatformKernelBuilder(gpu.device, 'test'), { batches: false });
+        frame();
+        expect(isGpuMeshBuffers(gpuBuilder.requests[0][0].geometry)).toBe(false);
+        expect(rays.treeBuildGeometryBytes).toEqual({ fromStaging: 0, uploadedFromArrays: geometryBytes(grid(0)) });
+        rays.dispose();
+    });
+
+    it('gives the arrays to a capped build, which may read a batch frames later', () => {
+        const gpu = createGpu();
+        const staging = new StagedTreeGeometry();
+        const seen: boolean[] = [];
+        const builder = staging.wrap({
+            prepare: () => Promise.resolve(),
+            build: (requests) => {
+                for (const request of requests) seen.push(isGpuMeshBuffers(request.geometry));
+                return { notBuilt: [], batches: [], buildingBytes: 0 };
+            },
+        });
+        const mesh = grid(0);
+        const layout = { vertexCount: mesh.positions.length / 3, triangleCount: mesh.indices.length / 3 } as MeshLayout;
+        const buffer = gpu.device.createBuffer({ size: 4096, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+        staging.offer(mesh, { buffer, indicesWord: 0, indices16: false, positionsWord: mesh.indices.length }, layout);
+        builder.build([{ slot: 0, generation: 1, geometry: mesh }], { maxBatchBytes: 1024 });
+        builder.build([{ slot: 0, generation: 1, geometry: mesh }], { maxBatchBytes: Infinity });
+        // Once cleared (after the update), nothing is offered.
+        staging.clear();
+        builder.build([{ slot: 0, generation: 1, geometry: mesh }], {});
+        expect(seen).toEqual([false, true, false]);
     });
 });
 
