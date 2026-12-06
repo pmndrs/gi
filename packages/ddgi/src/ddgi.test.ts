@@ -23,7 +23,7 @@ import {
 } from './layout.ts';
 import { borderSource, octDecode, octEncode, texelDirection } from './octahedral.ts';
 import { frameRayRotation, quaternionToMatrix, seededRandom, uniformRandomQuaternion } from './ray-rotation.ts';
-import { blendedRaysPerProbe, blendSettings, CHANGE_RULE_OFF, clockStep, FIXED_RAYS, MAX_CLOCK_STEP_SECONDS, distanceClamp, effectiveMaxRayDistance, effectiveRaysPerProbe, probeGrid, resolveBias, RTXGI_BACK_FACE_RAY_THRESHOLD, setAsideRays, UNBOUNDED_RAY_DISTANCE, withDefaults } from './settings.ts';
+import { blendedRaysPerProbe, blendSettings, CHANGE_RULE_OFF, clockStep, DEFAULT_DDGI_SETTINGS, FIXED_RAYS, MAX_CLOCK_STEP_SECONDS, distanceClamp, effectiveMaxRayDistance, effectiveRaysPerProbe, probeGrid, resolveBias, RTXGI_BACK_FACE_RAY_THRESHOLD, setAsideRays, UNBOUNDED_RAY_DISTANCE, withDefaults } from './settings.ts';
 import { cameraWeight, frustumPlanes } from './camera.ts';
 import { priorityBucket, priorityCount, scheduleOnCpu, scrambleStride } from './schedule.ts';
 import { scheduleKernelWgsl } from './wgsl/schedule.ts';
@@ -35,7 +35,7 @@ import { DDGI_COMMON_WGSL } from './wgsl/common.ts';
 import { DDGI_TRACE_WGSL } from './wgsl/trace.ts';
 import { writeKernelWgsl } from './wgsl/write.ts';
 import { composeKernelWgsl } from './wgsl/compose.ts';
-import { irradianceStorageSetting } from './ddgi-technique.ts';
+import { atlasPackingSetting, irradianceStorageSetting } from './ddgi-technique.ts';
 
 const DEFAULT_LIMITS = { maxTextureDimension2D: 8192, maxTextureArrayLayers: 256 };
 
@@ -211,6 +211,13 @@ describe('the atlases', () => {
         expect(irradianceStorageSetting(undefined)).toBe('rgba16float');
         expect(irradianceStorageSetting('rgb10a2unorm')).toBe('rgb10a2unorm');
         expect(() => irradianceStorageSetting('rgba8unorm')).toThrow(/irradianceStorage must be 'rgba16float' or 'rgb10a2unorm', got "rgba8unorm"/);
+    });
+
+    it('take atlasPacking as one of its two packings, a layer per row by default', () => {
+        expect(DEFAULT_DDGI_SETTINGS.atlasPacking).toBe('layer-per-row');
+        expect(atlasPackingSetting(undefined)).toBe('layer-per-row');
+        expect(atlasPackingSetting('tile-pool')).toBe('tile-pool');
+        expect(() => atlasPackingSetting('pool')).toThrow(/atlasPacking must be 'layer-per-row' or 'tile-pool', got "pool"/);
     });
 
     it('throw GILimitError past the default texture limits, naming the limit', () => {

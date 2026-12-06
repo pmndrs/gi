@@ -163,7 +163,9 @@ import {
 } from './settings.ts';
 import { cameraFalloffDistance, frustumPlanes, inViewMargin } from './camera.ts';
 import {
+    ATLAS_PACKINGS,
     planVolumes,
+    probeDataTexelIndex,
     UnitSharer,
     volumeFloorUnits,
     volumeSettingsList,
@@ -176,8 +178,10 @@ import {
     VOLUME_TABLE_TEXELS,
     FIXED_VOLUME_FADE,
     wholeGridExtent,
+    writeVolumeAtlas,
     writeVolumeParameters,
     writeVolumeWindow,
+    type AtlasPacking,
     type PlacedVolume,
     type VolumePlan,
 } from './volumes.ts';
@@ -316,9 +320,9 @@ export interface DDGIFieldVolume {
     readonly grid: ProbeGrid;
     /** Its priority (volumes.ts); the volumes are listed highest first, as the volume table's rows. */
     readonly priority: number;
-    /** The atlas layer of its probe row y = 0. */
+    /** The atlas layer of its probe row y = 0 (with the tile pool, the layer of its first tile: volumes.ts, `PlacedVolume`). */
     readonly layerBase: number;
-    /** Its first probe in the `points` debug view. */
+    /** Its first probe in the `points` debug view (and its first tile slot with the tile pool). */
     readonly probeBase: number;
     /**
      * Its four `vec4f` parameters of `ddgiSampleIrradiance` (the start of its
@@ -939,8 +943,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         if (this.disposed) throw new Error('@pmndrs/gi: this DDGI technique was disposed');
         const device = context.device;
 
-        // The volumes in priority order, each with its layers in the shared atlases (volumes.ts).
-        const volumePlan = planVolumes(volumeSettingsList(this.settings), device.limits.maxTextureArrayLayers);
+        // The volumes in priority order, each with its place in the shared atlases (volumes.ts).
+        const volumePlan = planVolumes(volumeSettingsList(this.settings), device.limits.maxTextureArrayLayers, atlasPackingSetting(this.settings.atlasPacking));
         const irradianceTexels = positiveInteger(this.settings.irradianceTexels, 'irradianceTexels');
         const distanceTexels = positiveInteger(this.settings.distanceTexels, 'distanceTexels');
         // Light groups (T2.5): one irradiance layer per group and one for the environment, or one layer with groups off;
@@ -1511,6 +1515,9 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         words[SCROLL_UNIFORM_WORD.probeBase] = resources.volume.probeBase;
         words[SCROLL_UNIFORM_WORD.everySlotEnters] = everySlot ? 1 : 0;
         words[SCROLL_UNIFORM_WORD.extentToTarget] = scroll.extentToTarget ? 1 : 0;
+        const atlas = atlasPlacement(resources.volumePlan);
+        words.set([atlas.tilesAcross, atlas.tilesDown], SCROLL_UNIFORM_WORD.atlasTiles);
+        words[SCROLL_UNIFORM_WORD.atlasTilePool] = atlas.tilePool ? 1 : 0;
         context.device.queue.writeBuffer(scroll.uniforms, 0, data);
         scroll.resetEverySlot = false;
         scroll.extentToTarget = false;
@@ -2485,6 +2492,9 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 // Only when turned: an axis-aligned volume is saved exactly as before rotations (saved-field.ts, format 3).
                 ...(isIdentityRotation(volume.grid.rotation) ? {} : { rotation: volume.grid.rotation }),
             })),
+            // Only when the tile pool lays the atlas out differently from a layer per row (volumes of different
+            // footprints); otherwise the two are the same bytes, saved exactly as before the pool (saved-field.ts).
+            ...(packingChangesLayout(first.volumePlan) ? { atlasPacking: first.volumePlan.atlasPacking } : {}),
         };
     }
 
@@ -2721,7 +2731,6 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         const context = this.context;
         if (!first || !context) return;
         const points = first.points;
-        const { width, height } = first.layout.probeData;
         const pointData = new Float32Array(points.width * points.height * 4);
         for (const resources of this.volumes) {
             const { grid, volume } = resources;
@@ -2730,9 +2739,9 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
             const window = resources.scroll?.window.window ?? [0, 0, 0];
             const placed = windowGrid(resources);
             for (let probe = 0; probe < grid.probeCount; probe++) {
-                const slot = [probe % nx, Math.floor(probe / (nx * nz)), Math.floor(probe / nx) % nz];
-                // A probe's texel: (x, z) in the layer of its row (volumes.ts).
-                const texel = probeData ? readProbeDataTexel(probeData, ((volume.layerBase + slot[1]) * height + slot[2]) * width + slot[0]) : null;
+                const slot: [number, number, number] = [probe % nx, Math.floor(probe / (nx * nz)), Math.floor(probe / nx) % nz];
+                // A probe's texel: one per tile, where the plan packs its tiles (volumes.ts, probeTile).
+                const texel = probeData ? readProbeDataTexel(probeData, probeDataTexelIndex(resources.volumePlan, volume, slot)) : null;
                 const lattice = slot.map((index, axis) => windowProbeOf(index, window[axis], grid.counts[axis]) + (texel?.offset[axis] ?? 0));
                 // Its grid point plus its offset, turned into world space with the volume (DV-09).
                 const at = latticeToWorld(placed, [lattice[0], lattice[1], lattice[2]]);
@@ -2789,6 +2798,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 irradianceRangeOf(first.layout.irradianceFormat),
                 volume.grid.rotation,
             );
+            writeVolumeAtlas(rows, offset, volume.volume, volume.volumePlan);
         });
         // Compare the CPU texels only: the extents in `rows` are the starting ones, not what the GPU holds.
         const cpuFloats = VOLUME_TABLE_CPU_TEXELS * 4;
@@ -2820,8 +2830,10 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         data.set([...(resources.scroll?.window.window ?? [0, 0, 0]), irradianceRangeOf(resources.layout.irradianceFormat)], UNIFORM_WORD.volumeWindow);
         // The volume's turn into world space (DV-09), as the table's rotation texel has it.
         data.set(grid.rotation, UNIFORM_WORD.volumeRotation);
-        // Its probes' points from here on in the points debug view (volumes.ts).
+        // Its probes' points from here on in the points debug view, and with the tile pool its first tile slot (volumes.ts);
+        // the packing as the table's atlas texel has it.
         words[UNIFORM_WORD.probeBase] = resources.volume.probeBase;
+        words[UNIFORM_WORD.atlasTilePool] = resources.volumePlan.atlasPacking === 'tile-pool' ? 1 : 0;
         const rotation = frameRayRotation(frame.frame);
         for (let column = 0; column < 3; column++) {
             data.set(rotation.slice(column * 3, column * 3 + 3), UNIFORM_WORD.rayRotation + column * MAT3_COLUMN_WORDS);
@@ -2937,7 +2949,20 @@ function probeResetVolume(resources: PreparedResources): ProbeResetVolume {
         layerBase: volume.layerBase,
         probeBase: volume.probeBase,
         rotation: grid.rotation,
+        atlas: atlasPlacement(resources.volumePlan),
     };
+}
+
+/** Whether the plan's packing puts any tile elsewhere than a layer per row would: a tile pool of volumes whose footprints (nx, nz) differ. */
+function packingChangesLayout(plan: VolumePlan): boolean {
+    if (plan.atlasPacking === 'layer-per-row') return false;
+    const [tilesAcross, , tilesDown] = plan.atlasCounts;
+    return plan.volumes.some((volume) => volume.grid.counts[0] !== tilesAcross || volume.grid.counts[2] !== tilesDown);
+}
+
+/** A layer's tiles across and down and whether they are a tile pool: what kernels outside the field's own uniforms need to find a tile (`ddgiAtlasTile`). */
+function atlasPlacement(plan: VolumePlan): { tilesAcross: number; tilesDown: number; tilePool: boolean } {
+    return { tilesAcross: plan.atlasCounts[0], tilesDown: plan.atlasCounts[2], tilePool: plan.atlasPacking === 'tile-pool' };
 }
 
 function windowGrid(resources: Pick<PreparedResources, 'grid' | 'scroll'>): ProbeGrid {
@@ -2988,4 +3013,12 @@ export function irradianceStorageSetting(value: unknown): IrradianceFormat {
     if (value === undefined) return DEFAULT_DDGI_SETTINGS.irradianceStorage;
     if (value === 'rgba16float' || value === 'rgb10a2unorm') return value;
     throw new Error(`@pmndrs/gi: irradianceStorage must be 'rgba16float' or 'rgb10a2unorm', got ${JSON.stringify(value)}`);
+}
+
+/** The `atlasPacking` setting, checked (a host in plain JavaScript can pass anything). */
+export function atlasPackingSetting(value: unknown): AtlasPacking {
+    if (value === undefined) return DEFAULT_DDGI_SETTINGS.atlasPacking;
+    const packing = ATLAS_PACKINGS.find((known) => known === value);
+    if (packing) return packing;
+    throw new Error(`@pmndrs/gi: atlasPacking must be ${ATLAS_PACKINGS.map((known) => `'${known}'`).join(' or ')}, got ${JSON.stringify(value)}`);
 }

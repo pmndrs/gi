@@ -11,12 +11,23 @@
  *   largest nx and nz over the volumes). *Why shared:* a shading module may
  *   bind at most 6 textures (docs/api/platform.md, gap 1); a set per volume
  *   would break that at the second volume.
+ * - **The tile pool (opt-in, `DDGISettings.atlasPacking: 'tile-pool'`).**
+ *   The layout above pads every layer of a volume with a smaller footprint
+ *   out to the largest one (in X3 with the curtains' volume, 38% of the
+ *   atlas is padding). The pool keeps the same layer size but forgets rows:
+ *   probe i of the technique-wide numbering (`probeBase + x + nx × (z + nz × y)`)
+ *   takes the i-th tile slot, filling each layer row by row, so only the last
+ *   layer can be partly empty (docs/internal/design/ddgi-atlas-packing.md,
+ *   option 2). With one volume, or volumes of equal footprint, it is the
+ *   default layout exactly. Every reader and writer finds a tile through one
+ *   lookup ({@link probeTile}, and its WGSL twin `ddgiAtlasTile` in
+ *   wgsl/sample.ts), whichever packing is on.
  * - **The volume table** is a small `rgba32float` texture, one row per
  *   volume in priority order: the volume's four sampling `vec4f`s (origin
  *   and normal bias, spacing and view bias, counts and layer base, texel
  *   sizes and the atlas's tiles), exactly what the update kernels get as
- *   their first four uniforms; then where its window is on the lattice, and
- *   its valid extent (the camera-following volume, scroll.ts; a fixed
+ *   their first four uniforms; then where its window is on the lattice, its
+ *   packing in the atlases, and its valid extent (the camera-following volume, scroll.ts; a fixed
  *   volume's window is 0 and its extent every probe). Renderers and the
  *   update's bounce light read every volume through it
  *   (`ddgiSampleVolumes`, wgsl/sample.ts).
@@ -38,6 +49,29 @@ import { worldToFrame, type Quaternion } from './volume-frame.ts';
 
 /** At most this many volumes in one technique (m3-moving.md §4.1). */
 export const MAX_VOLUMES = 8;
+
+/**
+ * How a technique's volumes share the atlases' tile slots
+ * (`DDGISettings.atlasPacking`; the file comment):
+ * - `layer-per-row` (the default): each probe row y of a volume is one array
+ *   layer as large as the largest footprint; a smaller volume leaves the
+ *   rest of each of its layers empty;
+ * - `tile-pool`: every probe takes the next tile slot in probe order, so
+ *   only the last layer can be partly empty. An experiment, off by default.
+ */
+export type AtlasPacking = 'layer-per-row' | 'tile-pool';
+export const ATLAS_PACKINGS: readonly AtlasPacking[] = ['layer-per-row', 'tile-pool'];
+
+/**
+ * The tile pool holds at most this many probes (2^20). *Why:* the WGSL
+ * lookup divides a probe's index by the layer's and the row's tile counts in
+ * 32-bit floats (`ddgiAtlasTile`, wgsl/sample.ts). `(i + 0.5) / d` lies at
+ * least `0.5 / d` from a whole number, and WGSL's float division is off by
+ * at most 2.5 units in the last place, so the quotient truncates to the
+ * exact one while `i` is under about 1.6 million. The largest setup
+ * measured (X3 with the curtains at 0.25 m everywhere) has 87,465.
+ */
+export const MAX_TILE_POOL_PROBES = 2 ** 20;
 
 /**
  * Timed passes one volume adds to a frame with one `gi/direct` round (up to
@@ -105,16 +139,21 @@ export const MAX_BLENDED_VOLUMES = 2;
  *   unit quaternion (x, y, z, w) about its first probe (DV-09,
  *   volume-frame.ts); (0, 0, 0, 1) for an axis-aligned volume, which every
  *   camera-following one is;
+ * - `atlas`: how the volume's tiles are packed ({@link probeTile}): x 1 with
+ *   the tile pool (`atlasPacking: 'tile-pool'`), 0 with a layer per row; y
+ *   its first probe in the technique-wide numbering (`probeBase`, a whole
+ *   number under {@link MAX_TILE_POOL_PROBES}, so exact as a float); zw
+ *   unused;
  * - `validMin`, `validMax`: xyz the valid extent's low and high sides in
  *   lattice units, where coverage fades (scroll.ts), w unused. For a fixed
  *   volume its first and last probes. **Written by the GPU** for a
  *   camera-following volume (`ddgi/scroll` copies them in every frame), so
  *   the CPU writes them only when the table is new.
  */
-export const VOLUME_TABLE_TEXEL = { sampling: 0, window: 4, fade: 5, rotation: 6, validMin: 7, validMax: 8 } as const;
+export const VOLUME_TABLE_TEXEL = { sampling: 0, window: 4, fade: 5, rotation: 6, atlas: 7, validMin: 8, validMax: 9 } as const;
 /** Texels in one row of the volume table. */
-export const VOLUME_TABLE_TEXELS = 9;
-/** The texels at the start of a row that the CPU keeps up to date every frame: the sampling `vec4f`s, the window, the fade and the rotation. The rest are the valid extent's. */
+export const VOLUME_TABLE_TEXELS = 10;
+/** The texels at the start of a row that the CPU keeps up to date every frame: the sampling `vec4f`s, the window, the fade, the rotation and the packing. The rest are the valid extent's. */
 export const VOLUME_TABLE_CPU_TEXELS = VOLUME_TABLE_TEXEL.validMin;
 export const VOLUME_TABLE_FORMAT: GPUTextureFormat = 'rgba32float';
 export const VOLUME_TABLE_TEXEL_BYTES = 16;
@@ -132,7 +171,11 @@ export interface PlacedVolume {
     readonly priority: number;
     /** It follows the camera (`follow: 'camera'`, scroll.ts). */
     readonly followsCamera: boolean;
-    /** The atlas layer of its probe row y = 0. */
+    /**
+     * With a layer per row, the atlas layer of its probe row y = 0 (it owns
+     * `ny` layers from here). With the tile pool, the layer that holds its
+     * first probe's tile; its tiles may start part-way into it.
+     */
     readonly layerBase: number;
     /**
      * Its first probe in the technique-wide numbering: the `points` debug
@@ -148,11 +191,14 @@ export interface VolumePlan {
     readonly volumes: readonly PlacedVolume[];
     /**
      * The shared atlas in probe tiles, as `ProbeGrid.counts` orders axes:
-     * [tiles across a layer (the largest nx), layers (the sum of ny), tiles
-     * down a layer (the largest nz)]. `fieldLayout` (layout.ts) sizes the
-     * textures from it.
+     * [tiles across a layer (the largest nx), layers (the sum of ny with a
+     * layer per row; the probes over a layer's tiles, rounded up, with the
+     * tile pool), tiles down a layer (the largest nz)]. `fieldLayout`
+     * (layout.ts) sizes the textures from it.
      */
     readonly atlasCounts: readonly [number, number, number];
+    /** How the volumes' tiles share the atlas ({@link probeTile}). */
+    readonly atlasPacking: AtlasPacking;
     /** Probes over every volume. */
     readonly probeCount: number;
 }
@@ -164,29 +210,77 @@ export function volumeSettingsList(settings: { readonly volume: DDGIVolumeSettin
 
 /**
  * Orders the volumes by priority (higher first; equal priorities keep the
- * settings' order), gives each its layers in the shared atlas and its first
- * probe, and sizes the atlas. Throws for more than {@link MAX_VOLUMES}
- * volumes, and `GILimitError` past the device's array layers.
+ * settings' order), gives each its place in the shared atlas and its first
+ * probe, and sizes the atlas for the packing. Throws for more than
+ * {@link MAX_VOLUMES} volumes, for a tile pool of more than
+ * {@link MAX_TILE_POOL_PROBES} probes, and `GILimitError` past the device's
+ * array layers.
  */
-export function planVolumes(settings: readonly DDGIVolumeSettings[], maxTextureArrayLayers: number): VolumePlan {
+export function planVolumes(settings: readonly DDGIVolumeSettings[], maxTextureArrayLayers: number, atlasPacking: AtlasPacking = 'layer-per-row'): VolumePlan {
     if (settings.length === 0) throw new Error('@pmndrs/gi: a DDGI technique needs at least one volume');
     if (settings.length > MAX_VOLUMES) throw new Error(`@pmndrs/gi: a DDGI technique takes at most ${MAX_VOLUMES} volumes, got ${settings.length}`);
     const ordered = settings
         .map((volume, settingsIndex) => ({ settingsIndex, grid: probeGrid(volume), priority: volumePriority(volume), followsCamera: volume.follow === 'camera' }))
         .sort((a, b) => b.priority - a.priority || a.settingsIndex - b.settingsIndex);
-    let layerBase = 0;
+    // A layer is as large as the largest footprint, whichever the packing.
+    const tilesX = Math.max(...ordered.map((volume) => volume.grid.counts[0]));
+    const tilesZ = Math.max(...ordered.map((volume) => volume.grid.counts[2]));
+    const layerTiles = tilesX * tilesZ;
+    const tilePool = atlasPacking === 'tile-pool';
+    let rowLayers = 0;
     let probeBase = 0;
     const volumes = ordered.map((volume): PlacedVolume => {
+        // With the tile pool a volume starts where the one before it ended, maybe part-way into a layer.
+        const layerBase = tilePool ? Math.floor(probeBase / layerTiles) : rowLayers;
         const placed = { ...volume, layerBase, probeBase };
-        layerBase += volume.grid.counts[1];
+        rowLayers += volume.grid.counts[1];
         probeBase += volume.grid.probeCount;
         return placed;
     });
-    // Each volume's probe rows are layers of their own, so the layers add up (m3-moving.md §4.1: past 256, prepare throws).
-    if (layerBase > maxTextureArrayLayers) throw new GILimitError('maxTextureArrayLayers', layerBase, maxTextureArrayLayers);
-    const tilesX = Math.max(...volumes.map((volume) => volume.grid.counts[0]));
-    const tilesZ = Math.max(...volumes.map((volume) => volume.grid.counts[2]));
-    return { volumes, atlasCounts: [tilesX, layerBase, tilesZ], probeCount: probeBase };
+    if (tilePool && probeBase > MAX_TILE_POOL_PROBES) {
+        throw new Error(`@pmndrs/gi: atlasPacking 'tile-pool' takes at most ${MAX_TILE_POOL_PROBES} probes over every volume, got ${probeBase}; use 'layer-per-row' or fewer probes`);
+    }
+    // A layer per row: each volume's probe rows are layers of their own, so the layers add up (m3-moving.md §4.1: past 256, prepare throws).
+    // The tile pool: only as many layers as the probes fill, never more than that sum.
+    const layers = tilePool ? Math.ceil(probeBase / layerTiles) : rowLayers;
+    if (layers > maxTextureArrayLayers) throw new GILimitError('maxTextureArrayLayers', layers, maxTextureArrayLayers);
+    return { volumes, atlasCounts: [tilesX, layers, tilesZ], probeCount: probeBase, atlasPacking };
+}
+
+/** Where one probe's tiles are in the shared atlases: tile (x, z) of array layer `layer`. */
+export interface ProbeTile {
+    readonly x: number;
+    readonly z: number;
+    readonly layer: number;
+}
+
+/**
+ * Where the probe in `slot` (x, y, z) of a volume keeps its tiles, as the
+ * plan packs them. The CPU twin of `ddgiAtlasTile` (wgsl/sample.ts), the one
+ * lookup every pass that reads or writes a tile goes through.
+ * - A layer per row: tile (x, z) of layer `layerBase + y`.
+ * - The tile pool: probe `i = probeBase + x + nx × (z + nz × y)` takes tile
+ *   slot i, layer by layer and row by row within a layer: layer
+ *   `floor(i / (W × H))`, then tile `(r mod W, floor(r / W))` for the
+ *   remainder r, where W × H are a layer's tiles across and down.
+ */
+export function probeTile(plan: VolumePlan, volume: PlacedVolume, slot: readonly [number, number, number]): ProbeTile {
+    const [x, y, z] = slot;
+    if (plan.atlasPacking === 'layer-per-row') return { x, z, layer: volume.layerBase + y };
+    const [tilesAcross, , tilesDown] = plan.atlasCounts;
+    const [nx, , nz] = volume.grid.counts;
+    const index = volume.probeBase + x + nx * (z + nz * y);
+    const layerTiles = tilesAcross * tilesDown;
+    const layer = Math.floor(index / layerTiles);
+    const inLayer = index - layer * layerTiles;
+    return { x: inLayer % tilesAcross, z: Math.floor(inLayer / tilesAcross), layer };
+}
+
+/** A probe's texel in the probe-data atlas read back whole (one texel a tile slot, layer by layer, row by row), as an index. */
+export function probeDataTexelIndex(plan: VolumePlan, volume: PlacedVolume, slot: readonly [number, number, number]): number {
+    const tile = probeTile(plan, volume, slot);
+    const [tilesAcross, , tilesDown] = plan.atlasCounts;
+    return (tile.layer * tilesDown + tile.z) * tilesAcross + tile.x;
 }
 
 /** A valid extent in lattice units (scroll.ts): its low and high sides per axis. */
@@ -280,6 +374,11 @@ export function writeVolumeWindow(
     target.set(rotation, offset + VOLUME_TABLE_TEXEL.rotation * 4);
     target.set([...extent.min, 0], offset + VOLUME_TABLE_TEXEL.validMin * 4);
     target.set([...extent.max, 0], offset + VOLUME_TABLE_TEXEL.validMax * 4);
+}
+
+/** A volume-table row's packing texel (VOLUME_TABLE_TEXEL.atlas), into `target` from `offset` (the row's start). */
+export function writeVolumeAtlas(target: Float32Array, offset: number, volume: PlacedVolume, plan: VolumePlan): void {
+    target.set([plan.atlasPacking === 'tile-pool' ? 1 : 0, volume.probeBase, 0, 0], offset + VOLUME_TABLE_TEXEL.atlas * 4);
 }
 
 /** A fixed volume's valid extent: its first and last probes, in lattice units. */
