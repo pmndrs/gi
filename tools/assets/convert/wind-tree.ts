@@ -1,6 +1,6 @@
 /**
  * Generates the wind tree: a game-style tree for the M3 wind scenario
- * (docs/design/m3-moving.md section 8.1), written as one GLB.
+ * (docs/internal/design/m3-moving.md section 8.1), written as one GLB.
  *
  *   node tools/assets/convert/wind-tree.ts --seed 20261109 <out.glb>
  *

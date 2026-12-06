@@ -5,7 +5,7 @@
  * the published `@pmndrs/bvh` (pmndrs/gi#63): the BVH package's own scan is
  * internal and subgroups-only, and its declared no-subgroups fallback is
  * tinybvh, so it never needs the workgroup-memory path below. This is gi's
- * code now (docs/plans/sibling-migration.md §3, item 3).
+ * code now (docs/internal/plans/sibling-migration.md §3, item 3).
  *
  * **Order without assumptions.** A prefix sum needs an order of the threads,
  * and the obvious one, `local_invocation_index`, says nothing about which

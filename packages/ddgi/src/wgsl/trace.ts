@@ -1,5 +1,5 @@
 /**
- * The `ddgi/trace` kernel (docs/design/ddgi.md, "Revision after T1.5a"):
+ * The `ddgi/trace` kernel (docs/internal/design/ddgi.md, "Revision after T1.5a"):
  * one thread per ray of every probe in this frame's update list. It traces
  * inline with `giTraceClosest`, shades the hit, and writes each ray's
  * radiance and signed distance to the ray results for `ddgi/blend`.
@@ -22,7 +22,7 @@
  *   kernel stores emission + albedo / π × bounce and, if a light can reach
  *   the hit, appends its surface record to the ray scratch's work list;
  *   `gi/direct` adds the direct light before `ddgi/blend` reads the ray
- *   (docs/design/m2-lights.md §2). It traces one round of at most
+ *   (docs/internal/design/m2-lights.md §2). It traces one round of at most
  *   {@link DIRECT_ROUND_PROBES} probes per dispatch, so the work list needs
  *   room for one round only.
  * - **inline** (M1's, {@link DDGI_TRACE_WGSL}): the kernel traces the shadow
@@ -66,7 +66,7 @@ export const DDGI_LIGHT_GROUP_MASK = 0xf;
  * Probes per deferred trace round. The work list needs room for one round's
  * blended rays (1,024 × 224 × 32 bytes = 7.3 MB at the default 256 rays a
  * probe), where a whole 4,096-probe warm-up batch would need 29 MB
- * (docs/design/m2-lights.md §2, "Memory"). Batches at Budget v2's calibrated
+ * (docs/internal/design/m2-lights.md §2, "Memory"). Batches at Budget v2's calibrated
  * sizes on Sponza are one round.
  */
 export const DIRECT_ROUND_PROBES = 1024;

@@ -1696,7 +1696,7 @@ export class PlatformScene implements SceneApi, SceneCopy {
     private prepareMeshData(given: MeshDescriptor): { layout: MeshLayout; pending: PendingMeshData } {
         // A deforming mesh is stored without normals: they would be the rest pose's. Hit shading then
         // uses each triangle's geometric normal (giInstanceNormalAt's fallback), worked out from the
-        // positions the scene copy holds now, so it follows every pose (docs/design/m3-moving.md §3).
+        // positions the scene copy holds now, so it follows every pose (docs/internal/design/m3-moving.md §3).
         const descriptor = given.deforming === true && given.normals ? { ...given, normals: undefined } : given;
         const plan = planMesh(descriptor);
         // Tree builders read positions and indices after this call has returned, when

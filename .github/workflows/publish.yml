@@ -3,7 +3,7 @@ name: Publish to npm
 # Publishes @pmndrs/gi (the package in packages/gi) to npm and creates its
 # GitHub Release. Adapted from @pmndrs/upscaler's publish.yml. Merges to main
 # never publish. Nothing runs until Dennis registers this file as the package's
-# trusted publisher on npmjs.com (docs/releasing.md, "Once").
+# trusted publisher on npmjs.com (docs/internal/releasing.md, "Once").
 #
 # Two ways to start it, which share every step after "Resolve release":
 #

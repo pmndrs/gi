@@ -20,7 +20,7 @@
  *
  * `backFaces` chooses what a path vertex on a back face does:
  * - `black`: the path ends there with no light, as DDGI's probe rays treat
- *   back faces (docs/design/ddgi.md, "Back-face hit");
+ *   back faces (docs/internal/design/ddgi.md, "Back-face hit");
  * - `shaded`: the back face is shaded like a front face (normal turned to the
  *   ray, as `giSurfaceAt` does), as Cycles shades every surface on both sides.
  * The primary hit of `renderIndirect` is always shaded, as the test view does.

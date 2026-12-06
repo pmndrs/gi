@@ -1,6 +1,6 @@
 /**
  * The field as L2 spherical harmonics per probe (T5.3,
- * docs/design/m5-coverage.md §3): what the `LightProbeGrid` export is built
+ * docs/internal/design/m5-coverage.md §3): what the `LightProbeGrid` export is built
  * from, and engine-free, so any engine's SH probe grid can take it.
  *
  * `exportIrradianceSH(technique)` projects every probe of one volume on the

@@ -2,11 +2,11 @@
 
 import { API_PAGES, docsLink, GUIDE, showExplainer } from '../../shared/explainer.ts';
 
-const SEVERAL_VOLUMES = docsLink('design/m3-moving.md#41-several-volumes-in-one-technique', 'm3-moving.md §4.1, "Several volumes in one technique"');
-const CAMERA_VOLUME = docsLink('design/m3-moving.md#42-the-camera-following-volume-scrolling', 'm3-moving.md §4.2, "The camera-following volume"');
+const SEVERAL_VOLUMES = docsLink('internal/design/m3-moving.md#41-several-volumes-in-one-technique', 'm3-moving.md §4.1, "Several volumes in one technique"');
+const CAMERA_VOLUME = docsLink('internal/design/m3-moving.md#42-the-camera-following-volume-scrolling', 'm3-moving.md §4.2, "The camera-following volume"');
 const SHARC_SETTINGS = docsLink('api/radiance-cache.md#variants', 'radiance-cache.md, "Variants", the sharc row');
-const VARIANT_MEMORY = docsLink('design/radiance-cache-variants.md#gpu-time', 'P6.5, radiance-cache-variants.md, "GPU time" (its memory table)');
-const VARIANT_TRADE_OFFS = docsLink('design/radiance-cache-variants.md#trade-offs', 'P6.5, radiance-cache-variants.md, "Trade-offs"');
+const VARIANT_MEMORY = docsLink('internal/design/radiance-cache-variants.md#gpu-time', 'P6.5, radiance-cache-variants.md, "GPU time" (its memory table)');
+const VARIANT_TRADE_OFFS = docsLink('internal/design/radiance-cache-variants.md#trade-offs', 'P6.5, radiance-cache-variants.md, "Trade-offs"');
 const PLANNED = docsLink('api/radiance-cache.md#variants-compared', 'radiance-cache.md, "Variants compared"');
 
 /** A row of dots: `count` across, `rows` down, from (x, y), `step` apart. */
@@ -83,5 +83,5 @@ showExplainer({
         ],
     },
     api: API_PAGES.radianceCache,
-    more: [API_PAGES.platform, docsLink('design/m3-moving.md#4-several-volumes-and-the-camera-following-volume', 'Several volumes and the camera-following volume (M3)'), docsLink('design/radiance-cache-variants.md', 'The world-cache variants compared (P6.5)')],
+    more: [API_PAGES.platform, docsLink('internal/design/m3-moving.md#4-several-volumes-and-the-camera-following-volume', 'Several volumes and the camera-following volume (M3)'), docsLink('internal/design/radiance-cache-variants.md', 'The world-cache variants compared (P6.5)')],
 });

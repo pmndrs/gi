@@ -1,5 +1,5 @@
 /**
- * DDGI settings (docs/design/ddgi.md, "Settings"), their defaults, and the
+ * DDGI settings (docs/internal/design/ddgi.md, "Settings"), their defaults, and the
  * volume they describe.
  *
  * Settings are a live object, as the technique contract asks: the host edits
@@ -27,13 +27,13 @@ export interface DDGIVolumeSettings {
      * they overlap. Higher first, default 0; equal priorities go in the
      * list's order. A dense volume inside a coarse one gets the higher
      * priority, and the coarse one fills in across its fade band
-     * (docs/design/m3-moving.md §4.1, volumes.ts).
+     * (docs/internal/design/m3-moving.md §4.1, volumes.ts).
      */
     readonly priority?: number;
     /**
      * `fixed` (the default): the probes stay where `center` and `size` put
      * them. `camera`: the box is a window of probes that follows the camera
-     * (docs/design/m3-moving.md §4.2, scroll.ts). Its probes sit on a lattice
+     * (docs/internal/design/m3-moving.md §4.2, scroll.ts). Its probes sit on a lattice
      * fixed in world space, through the box's probes at `spacing` steps; the
      * window starts where `center` and `size` put it, keeps its size, and
      * moves by whole planes of probes to stay centred on the camera, reusing
@@ -94,7 +94,7 @@ export interface DDGISettings {
      */
     irradianceStorage: IrradianceFormat;
     /**
-     * How much of a probe's old value each update keeps (docs/design/ddgi.md,
+     * How much of a probe's old value each update keeps (docs/internal/design/ddgi.md,
      * "Hysteresis that knows the time between updates"). On (the default):
      * per probe, from how many updates it remembers and how long ago they
      * were, so a probe updated often settles quietly and one updated rarely
@@ -122,7 +122,7 @@ export interface DDGISettings {
      * updates (since it was new, reset or back on), its history counts as at
      * most one update per `a`. Its first estimates read a field still filling
      * with bounce light and come out too dark; the ramp weights later updates
-     * more, so they fade fast (docs/design/ddgi.md). 1 is a plain running
+     * more, so they fade fast (docs/internal/design/ddgi.md). 1 is a plain running
      * average.
      */
     hysteresisUpdatesPerSample: number;
@@ -141,7 +141,7 @@ export interface DDGISettings {
      */
     irradianceChangeThreshold: number;
     /**
-     * Change-driven history (docs/design/m2-lights.md §4.1, §4.2). On (the
+     * Change-driven history (docs/internal/design/m2-lights.md §4.1, §4.2). On (the
      * default): when the scene reports a light change, `ddgi/mark` works out
      * from the light's own numbers how much the light at each probe changed,
      * and the probe's next update cuts its history to match, so the change
@@ -160,7 +160,7 @@ export interface DDGISettings {
     /**
      * ρ, the share of a probe's light taken to come back through the field
      * (bounces), 0..0.95, for how deep a change cuts the history (T2.4b,
-     * docs/design/ddgi.md "Change-driven history"). An update's estimate
+     * docs/internal/design/ddgi.md "Change-driven history"). An update's estimate
      * bounces off a field that still holds the old light, so its error shrinks
      * only by h + (1 − h)ρ an update; the cut is solved with it so the probe
      * is within {@link changeTolerance} after its {@link changeUpdates}
@@ -178,7 +178,7 @@ export interface DDGISettings {
     /**
      * The share of each frame's probes the GPU scheduler gives to probes that
      * are owed updates after a change, most urgent and nearest the camera
-     * first (docs/design/m2-lights.md §4.3). The rest always goes to the
+     * first (docs/internal/design/m2-lights.md §4.3). The rest always goes to the
      * round robin through every probe, so no probe is starved. 0..1.
      */
     priorityShare: number;
@@ -311,7 +311,7 @@ export interface DDGISettings {
     /** Largest number of probes updated in one frame: sizes the update list and the scratch buffer. New `prepare` when changed. */
     maxProbesPerFrame: number;
     /**
-     * Light groups (T2.5, light-groups.ts; docs/design/m2-lights.md §5): one
+     * Light groups (T2.5, light-groups.ts; docs/internal/design/m2-lights.md §5): one
      * irradiance layer per group plus one for the sky and emission, added up
      * with live weights, so dimming or recolouring a whole group shows in the
      * same frame with no update lag. Off (null, the default): one layer.
@@ -325,7 +325,7 @@ export interface DDGISettings {
      */
     lightGroups: DDGILightGroups | null;
     /**
-     * The sun layer (T2.6b, light-groups.ts; docs/design/m2-lights.md §6.1):
+     * The sun layer (T2.6b, light-groups.ts; docs/internal/design/m2-lights.md §6.1):
      * the sun, the scene's first directional light, traced at a white
      * reference in an irradiance layer of its own and weighed by its colour ×
      * intensity when the layers are added up. A change of the sun's colour or
@@ -351,7 +351,7 @@ export interface DDGISettings {
 
 /**
  * `hysteresisMemorySeconds` by default, τ = 5 s (T1.12, measured on the RTX
- * 3060 at 60 Hz; docs/design/ddgi.md has the table):
+ * 3060 at 60 Hz; docs/internal/design/ddgi.md has the table):
  * - Cornell, every probe each frame: any τ above about 3.4 s reaches the
  *   n_max cap, so 5 and 10 are equally quiet (per-pixel change 0.095%
  *   against 0.56% at the old fixed 0.97); 2 s stops short (0.155%).
@@ -374,7 +374,7 @@ export const ADAPTIVE_MAX_SAMPLES = 200;
 
 /**
  * The ramp by default: a = 8 for a probe's first K = 16 updates (T1.12, RTX
- * 3060; docs/design/ddgi.md has the table). Cornell right after the 16-pass
+ * 3060; docs/internal/design/ddgi.md has the table). Cornell right after the 16-pass
  * warm-up: -26% with no ramp, -10.5% at a = 3 and -5 to -7% at a = 8, then
  * within 1% after about 1 s instead of 19 s. Kept to the first 16 updates
  * because an endless a = 8 reaches n_max only after 1600 updates: 400 frames
@@ -634,7 +634,7 @@ export const AUTO_VIEW_BIAS_SHARE = 0.1;
 export const AUTO_MIN_FRONT_FACE_SHARE = 0.02;
 
 /**
- * `minProbesPerFrame: 'auto'` (budget v2, docs/design/ddgi.md): every probe
+ * `minProbesPerFrame: 'auto'` (budget v2, docs/internal/design/ddgi.md): every probe
  * updated at least once in this many seconds. Sponza (19,425 probes) at 60 Hz
  * needs 81 a frame, Cornell 8.
  */

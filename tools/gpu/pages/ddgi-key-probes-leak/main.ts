@@ -1,6 +1,6 @@
 /**
  * T2.4c check 3: no light crosses a wall through propagation
- * (docs/design/m2-lights.md §4.5, "The visibility test, from both ends").
+ * (docs/internal/design/m2-lights.md §4.5, "The visibility test, from both ends").
  *
  * Two-room at a test budget of UNITS probes a frame, so the volume takes the
  * key-probe path (1,071 probes × 8 updates / 64 > 120 frames) and

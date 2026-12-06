@@ -1,5 +1,5 @@
 /**
- * The world-cache slot (docs/design/radiance-cache.md, "The world-cache
+ * The world-cache slot (docs/internal/design/radiance-cache.md, "The world-cache
  * interface"): where the screen cache hands its traced probe rays to a world
  * cache, after tracing and before blending. Capsaicin's hash grid is the
  * default and, in phase 3, the only implementation (`HashGridCache`); a

@@ -1,7 +1,7 @@
 /**
  * T1.14 on Sponza with its curtains (`sponza`): the GI composite against GI
  * per fragment, and what showing GI costs each way
- * (`docs/design/three-composite.md`, DECISIONS 2026-11-05, T1.14 and
+ * (`docs/internal/design/three-composite.md`, DECISIONS 2026-11-05, T1.14 and
  * "curtained Sponza, option A").
  *
  * 1. **Cost**, GPU-bound, the field frozen (shading only; DECISIONS choice

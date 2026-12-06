@@ -1,5 +1,5 @@
 /**
- * T2.8, the viewer's lighting controls (docs/design/m2-lights.md "Draft
+ * T2.8, the viewer's lighting controls (docs/internal/design/m2-lights.md "Draft
  * done-whens", T2.8), on the viewer's own code: `ViewerCore` draws the scene
  * with DDGI exactly as the viewer page does, and the viewer's own
  * `MotionPlayer`, `TimeOfDay`, `LightEditor` and `ResponseMeter` drive it.

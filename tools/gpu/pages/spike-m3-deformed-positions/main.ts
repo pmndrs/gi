@@ -1,5 +1,5 @@
 /**
- * T3.0 spike, question 1 (docs/design/m3-moving.md §7, route 2): can a mesh
+ * T3.0 spike, question 1 (docs/internal/design/m3-moving.md §7, route 2): can a mesh
  * that three deforms on the GPU feed our refit without a CPU copy, and
  * without reaching into three's backend?
  *

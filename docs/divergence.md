@@ -137,4 +137,4 @@ These matter when comparing with native renders (T3.17, native parity), since na
 - Ours:
   - `DDGI/settings.ts`, `DDGI/wgsl/blend.ts`, `trace.ts`, `sample.ts`, `write.ts`, `scroll.ts`;
   - `PLAT/trace/wgsl.ts`, `PLAT/shade/wgsl.ts`.
-- Our records: docs/DECISIONS.md, docs/NOTES.md, docs/design/ddgi.md and m2-lights.md. Line numbers are as of `main` 9dddefe.
+- Our records: docs/DECISIONS.md, docs/NOTES.md, docs/internal/design/ddgi.md and m2-lights.md. Line numbers are as of `main` 9dddefe.

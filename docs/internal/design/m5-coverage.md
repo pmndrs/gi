@@ -51,4 +51,4 @@ SPEC's M5 lines: quality presets (with scaled-down settings for the correctness 
 
 ## 5. The coverage note (T5.5)
 
-`docs/milestones/M5.md`: a table of every SPEC v1 feature, with the page that checks it, its result on the M5 Pro, and its known misses (each with its DECISIONS entry). Then the proposed tuning pass, in order, for Dennis to pick from. Then Dennis's look, across the viewer's scenes and scenarios.
+`docs/internal/milestones/M5.md`: a table of every SPEC v1 feature, with the page that checks it, its result on the M5 Pro, and its known misses (each with its DECISIONS entry). Then the proposed tuning pass, in order, for Dennis to pick from. Then Dennis's look, across the viewer's scenes and scenarios.

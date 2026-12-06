@@ -1,6 +1,6 @@
 # Radiance-cache track: handoff (2026-11-10)
 
-Written on the Windows laptop for the next lead, a new agent on Dennis's Mac (M5 Pro) with no memory of this work. Read this first, then `CLAUDE.md`, the RC rows in `TASKS.md`, the newest RC entries in `progress/` and the `PROGRESS.md` archive, and `docs/design/radiance-cache.md`, which holds the design and the divergence register.
+Written on the Windows laptop for the next lead, a new agent on Dennis's Mac (M5 Pro) with no memory of this work. Read this first, then `CLAUDE.md`, the RC rows in `TASKS.md`, the newest RC entries in `progress/` and the `PROGRESS.md` archive, and `docs/internal/design/radiance-cache.md`, which holds the design and the divergence register.
 
 ## What this track is
 
@@ -30,7 +30,7 @@ Next rows in order: finish, review and merge RC2.2 and RC3.2; then RC3.3 (GI-1.2
 These were held in the old machine's local agent memory, so they're written out here.
 
 - **Faithful port first.** Build Capsaicin's default configuration as AMD built it: algorithms, ray counts, rates and cache sizes. Performance ideas are measured levers next to the faithful path, never up-front rewrites.
-- **Divergence register.** Record every difference from Capsaicin in `docs/design/radiance-cache.md` with its kind, its reason and a way back. Include workarounds other people or vendors use.
+- **Divergence register.** Record every difference from Capsaicin in `docs/internal/design/radiance-cache.md` with its kind, its reason and a way back. Include workarounds other people or vendors use.
 - **No timing for now** (2026-11-09). Correctness gates only; mark every timed check as deferred. Build as far as possible, and stop only for a decision that blocks the whole project. Note everything else in PROGRESS under "Next" and keep going.
 - **No WebGPU default caps.** Ask for the adapter's maximum limits and size buffers by need. The hash cache runs at Capsaicin's 1 GiB. "128 MB caps are far too low."
 - **Model tiers.** Code and review on Opus (medium effort or higher). Sonnet only for small jobs, test runs and measuring. Haiku for lookups.

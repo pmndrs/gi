@@ -104,7 +104,7 @@ function convert(material: Material): { descriptor: MaterialDescriptor; warnings
 }
 
 // ---------------------------------------------------------------------------
-// The material matrix (docs/design/m4-materials.md §4)
+// The material matrix (docs/internal/design/m4-materials.md §4)
 // ---------------------------------------------------------------------------
 
 interface MaterialType {

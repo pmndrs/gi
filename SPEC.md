@@ -1,6 +1,6 @@
 # webgpu-ddgi v1 spec
 
-30 October 2026. Written after the [audit](docs/AUDIT-2026-10-30.md). This is the spec for a **fresh start in a new private repository**: new core, new code, nothing ported automatically. The old project stays as it is, at its `review-baseline-2026-10-30` tag. This repo links the native RTXGI fork as a submodule at `native/rtxgi-ddgi`. The research notes and a few proven pieces of math and tests are reused deliberately, as listed below.
+30 October 2026. Written after the [audit](docs/internal/AUDIT-2026-10-30.md). This is the spec for a **fresh start in a new private repository**: new core, new code, nothing ported automatically. The old project stays as it is, at its `review-baseline-2026-10-30` tag. This repo links the native RTXGI fork as a submodule at `native/rtxgi-ddgi`. The research notes and a few proven pieces of math and tests are reused deliberately, as listed below.
 
 ## What we're building
 
@@ -513,7 +513,7 @@ These are carried over by rewriting, not by copying files. Source paths refer to
 | Energy/convolution GPU tests | `experiments/gpu-ddgi/tests` | Become core unit tests |
 | WebGPU call and timestamp counter idea | `scripts/browser/profile-probe.js` | Basis for stats |
 | Native fork and capture tools | `native/references/rtxgi-ddgi` | Comparison and timing |
-| Findings | [audit](docs/AUDIT-2026-10-30.md) | View bias, ray rotation, recursion-cap matching, camera-basis rays |
+| Findings | [audit](docs/internal/AUDIT-2026-10-30.md) | View bias, ray rotation, recursion-cap matching, camera-basis rays |
 
 ## What three.js already has (r187)
 

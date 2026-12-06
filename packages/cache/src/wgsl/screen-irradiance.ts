@@ -49,7 +49,7 @@
  * `HAS_OCCLUSION` branch). The GI denoiser that reads the interpolated image
  * is RC4.3; until then the shading module reads this kernel's output.
  *
- * Differences from Capsaicin, in the register (docs/design/radiance-cache.md):
+ * Differences from Capsaicin, in the register (docs/internal/design/radiance-cache.md):
  * the projection weight is a cell's solid angle (D25) and the basis the
  * cell's mean (D34), the SH live in a
  * texture (D26), the interpolation's jitter is white noise (D27), SH

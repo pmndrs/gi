@@ -1,5 +1,5 @@
 /**
- * The camera-following volume (docs/design/m3-moving.md §4.2): a fixed-size
+ * The camera-following volume (docs/internal/design/m3-moving.md §4.2): a fixed-size
  * window of probes over a lattice fixed in world space, RTXGI's "infinite
  * scrolling" with clipmap addressing. The CPU half, plain numbers and
  * unit-tested without a GPU: where the window is, when it moves, which

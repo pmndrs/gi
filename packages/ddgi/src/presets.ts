@@ -1,5 +1,5 @@
 /**
- * Quality presets (docs/design/m5-coverage.md §1): a host picks one word
+ * Quality presets (docs/internal/design/m5-coverage.md §1): a host picks one word
  * instead of thirty settings.
  *
  * A preset is plain data: the DDGI settings it changes (`ddgi`, spread into

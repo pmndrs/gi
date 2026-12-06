@@ -1,5 +1,5 @@
 /**
- * The scene's lights as the viewer edits them (docs/design/m2-lights.md §7):
+ * The scene's lights as the viewer edits them (docs/internal/design/m2-lights.md §7):
  * a small marker at each point and spot light, and three's own
  * `TransformControls` gizmo on the chosen one, to drag it (and turn a
  * spot). Clicking a marker chooses its light; the panel then shows its

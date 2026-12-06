@@ -2,7 +2,7 @@
  * Where the sun is for a time of day and a day of the year: the simple
  * textbook formula (declination from the day, hour angle from the time),
  * good to about a degree, which is all a viewer's time-of-day slider needs
- * (docs/design/m2-lights.md §7: "a simple solar-position formula").
+ * (docs/internal/design/m2-lights.md §7: "a simple solar-position formula").
  *
  * The scene frame: +y is up. A scene has no north of its own, so the viewer
  * turns the compass to match the manifest's sun (`fitSunToManifest`): at the

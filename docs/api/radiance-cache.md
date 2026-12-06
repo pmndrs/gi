@@ -16,7 +16,7 @@ It is built from AMD's GI-1.0, as GI-1.2 in [Capsaicin](https://github.com/GPUOp
 - the second bounce's 1 / (1 − p) weight and its misses, which counted no sample;
 - the bypass paths that added light to the wrong probe ray.
 
-Every difference from Capsaicin, with its reason, is in the design doc's divergence register ([docs/design/radiance-cache.md](../design/radiance-cache.md)). Its settings each name the register row they come from.
+Every difference from Capsaicin, with its reason, is in the design doc's divergence register ([docs/internal/design/radiance-cache.md](../internal/design/radiance-cache.md)). Its settings each name the register row they come from.
 
 The code is in [`packages/cache/src/`](../../packages/cache/src/). [Every export](#every-export-of-pmndrsgiradiance-cache) is listed at the end. Which of the two techniques to use, and how they stack, is in [the guide](../guides/ddgi-or-radiance-cache.md). The working example is [`examples/cache/c1-no-volume`](../../examples/cache/c1-no-volume/).
 
@@ -274,7 +274,7 @@ It also turns off, with a warning, with `worldCache: 'sharc'`, with the second b
 
 ## Variants compared
 
-P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-cache-variants.md](../design/radiance-cache-variants.md); DECISIONS 2026-11-28). The default is the GI-1.2 hash grid with DDGI's bounces when a volume is stacked: it has the smallest bias on every view (3.1% averaged). With no volume the default is SHaRC (`worldCache: 'auto'`, DECISIONS 2026-11-30): the grid alone reads 23-59% dark in closed rooms, SHaRC 0-12%. Budgeted cells (3.4%), the neural tail (11.3%), `cacheFeedback` and `useTemporalFeedback` stay opt-in. Don't stack DDGI under SHaRC: SHaRC ignores it. Planned: a smaller grid (P6.8). `RADIANCE_CACHE_VARIANT_PRESETS` sets every toggle of one variant at once.
+P6.5 compared ten variants on ten views against Cycles ([docs/internal/design/radiance-cache-variants.md](../internal/design/radiance-cache-variants.md); DECISIONS 2026-11-28). The default is the GI-1.2 hash grid with DDGI's bounces when a volume is stacked: it has the smallest bias on every view (3.1% averaged). With no volume the default is SHaRC (`worldCache: 'auto'`, DECISIONS 2026-11-30): the grid alone reads 23-59% dark in closed rooms, SHaRC 0-12%. Budgeted cells (3.4%), the neural tail (11.3%), `cacheFeedback` and `useTemporalFeedback` stay opt-in. Don't stack DDGI under SHaRC: SHaRC ignores it. Planned: a smaller grid (P6.8). `RADIANCE_CACHE_VARIANT_PRESETS` sets every toggle of one variant at once.
 
 ## Reading results and debug views
 

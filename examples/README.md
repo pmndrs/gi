@@ -13,7 +13,7 @@ The examples read the library straight from `packages/`, so a change to it shows
 
 ## The examples
 
-They are grouped by method, one folder each: `ddgi/`, `cache/` and `cascades/` (and `together/` for pages that combine techniques). Which method to use for what is in the guide, [DDGI or the radiance cache?](../docs/guides/ddgi-or-radiance-cache.md), and on the landing page. The plan for the sets is [docs/plans/examples.md](../docs/plans/examples.md).
+They are grouped by method, one folder each: `ddgi/`, `cache/` and `cascades/` (and `together/` for pages that combine techniques). Which method to use for what is in the guide, [DDGI or the radiance cache?](../docs/guides/ddgi-or-radiance-cache.md), and on the landing page. The plan for the sets is [docs/internal/plans/examples.md](../docs/internal/plans/examples.md).
 
 Every page has an explainer panel, top left: what you're seeing, how it works, what to try, and trade-offs with each number's source. Its text is plain data in the page's `about.ts`, so `main.ts` stays the example.
 

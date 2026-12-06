@@ -1,6 +1,6 @@
 /**
  * `ddgi/mark`'s table, built on the CPU from a frame's `SceneChanges`
- * (docs/design/m2-lights.md §4.2; the kernel is wgsl/mark.ts, the layout
+ * (docs/internal/design/m2-lights.md §4.2; the kernel is wgsl/mark.ts, the layout
  * MARK_* in layout.ts).
  *
  * Lights are walked one by one, never through the merged dirty boxes, which
@@ -8,7 +8,7 @@
  * one entry over the probes its change can reach; each global change gives
  * one entry over the whole volume.
  *
- * Geometry (T2.M1, docs/design/m3-moving.md §5.1): each geometry region (an
+ * Geometry (T2.M1, docs/internal/design/m3-moving.md §5.1): each geometry region (an
  * object's old or new box after a move, or its box when it was added,
  * removed, shown or hidden) gives one entry over the probes within
  * FAR_SET_SPACINGS of it: the kernel sorts them into the near set (within

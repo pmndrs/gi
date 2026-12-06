@@ -1,5 +1,5 @@
 /**
- * What `DDGIVolume.start(renderer, scene)` does (T1.14, `docs/design/three-composite.md`,
+ * What `DDGIVolume.start(renderer, scene)` does (T1.14, `docs/internal/design/three-composite.md`,
  * "The simple path"): everything between "I have a volume" and "GI is on",
  * so the simple path takes as many lines as three's `LightProbeGrid`
  * (construct, place, add, bake):

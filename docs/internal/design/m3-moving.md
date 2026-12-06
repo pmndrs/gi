@@ -1,8 +1,8 @@
 # M3 design draft: moving objects and the camera
 
-Status: **approved by Dennis 2026-11-06 and merged into main.** Written 2026-11-05, revised after an Opus review and again after Dennis's answers the same day (listed at the end). It is the input for M3's breakdown (the last task of M2). Rigid moving objects (T3.1 and T3.4, rigid parts) and the startup lane (T2.12–T2.14) run in M2; see [TASKS.md](../../TASKS.md). Dennis also approved the H-PLOC rebuild on drift (section 3.1; DECISIONS 2026-11-06).
+Status: **approved by Dennis 2026-11-06 and merged into main.** Written 2026-11-05, revised after an Opus review and again after Dennis's answers the same day (listed at the end). It is the input for M3's breakdown (the last task of M2). Rigid moving objects (T3.1 and T3.4, rigid parts) and the startup lane (T2.12–T2.14) run in M2; see [TASKS.md](../../../TASKS.md). Dennis also approved the H-PLOC rebuild on drift (section 3.1; DECISIONS 2026-11-06).
 
-It builds on [ddgi.md](ddgi.md), [bvh-framework.md](bvh-framework.md), [platform.md](../api/platform.md), [three.md](../api/three.md), the B1 hand-over (branch `bvh-b1`: `packages/bvh/README.md` and its PROGRESS entry) and the M2 draft, [m2-lights.md](m2-lights.md). M3 reuses M2's per-probe history and GPU scheduler (m2-lights.md section 4) for moved geometry; if M2 changes them, this page follows.
+It builds on [ddgi.md](ddgi.md), [bvh-framework.md](bvh-framework.md), [platform.md](../../api/platform.md), [three.md](../../api/three.md), the B1 hand-over (branch `bvh-b1`: `packages/bvh/README.md` and its PROGRESS entry) and the M2 draft, [m2-lights.md](m2-lights.md). M3 reuses M2's per-probe history and GPU scheduler (m2-lights.md section 4) for moved geometry; if M2 changes them, this page follows.
 
 ## In one paragraph
 

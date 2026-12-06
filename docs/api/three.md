@@ -312,7 +312,7 @@ Other members:
 
 ### Light groups
 
-Dimming or recolouring a whole group of lights in GI shows in the same frame, with no update lag and no noise (T2.5; docs/design/m2-lights.md §5). Put each light in a group with `userData.giLightGroup` (0 to 3), turn groups on in DDGI's settings, and set a weight:
+Dimming or recolouring a whole group of lights in GI shows in the same frame, with no update lag and no noise (T2.5; docs/internal/design/m2-lights.md §5). Put each light in a group with `userData.giLightGroup` (0 to 3), turn groups on in DDGI's settings, and set a weight:
 
 ```ts
 await volume.start(renderer, scene, { ddgi: { lightGroups: { count: 2, weights: [[1, 1, 1], [1, 1, 1]], environmentWeight: [1, 1, 1] } } });
@@ -329,7 +329,7 @@ threeGI.setEnvironmentWeight('white', 0.5); // the sky and emissive surfaces at 
 
 ### The sun layer
 
-With DDGI's `sunLayer` setting, a change of the sun's colour or brightness shows in GI exactly, in the frame it happens, with nothing traced again (T2.6b; docs/design/m2-lights.md §6.1). Change the sun as usual:
+With DDGI's `sunLayer` setting, a change of the sun's colour or brightness shows in GI exactly, in the frame it happens, with nothing traced again (T2.6b; docs/internal/design/m2-lights.md §6.1). Change the sun as usual:
 
 ```ts
 await volume.start(renderer, scene, { ddgi: { sunLayer: true } });
@@ -404,7 +404,7 @@ volume.threeGI?.markChanged(door); // optional: an edit, a hide or a move outsid
 
 ### Exporting a `LightProbeGrid`
 
-A snapshot of the GI as three's own `LightProbeGrid` (r187), for a static fallback where DDGI can't run (T5.3; docs/design/m5-coverage.md §3). It needs no `bake`: the grid is filled straight from our probes.
+A snapshot of the GI as three's own `LightProbeGrid` (r187), for a static fallback where DDGI can't run (T5.3; docs/internal/design/m5-coverage.md §3). It needs no `bake`: the grid is filled straight from our probes.
 
 ```ts
 import { lightProbeGridFromJSON, lightProbeGridToJSON } from '@pmndrs/gi/three';

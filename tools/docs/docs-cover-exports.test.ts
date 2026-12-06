@@ -1,5 +1,5 @@
 /**
- * The docs cover what ships (docs/design/m5-coverage.md §4): every public
+ * The docs cover what ships (docs/internal/design/m5-coverage.md §4): every public
  * export of `@pmndrs/gi/core` and `@pmndrs/gi/ddgi` is named in
  * docs/api/platform.md, every export of `@pmndrs/gi/three` in
  * docs/api/three.md and every export of `@pmndrs/gi/radiance-cache` in

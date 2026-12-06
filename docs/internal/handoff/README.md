@@ -4,7 +4,7 @@ This handoff moves the work from Dennis's Windows laptop (RTX 3060 Laptop 6 GB +
 
 Read in order:
 1. this file;
-2. `docs/handoff/M3.md` and `docs/handoff/M4.md`, the per-milestone state written by each lead;
+2. `docs/internal/handoff/M3.md` and `docs/internal/handoff/M4.md`, the per-milestone state written by each lead;
 3. `CLAUDE.md`, `SPEC.md`, `PLAN.md`, `TASKS.md`, and the decisions: `docs/decisions/` and the archive `docs/DECISIONS.md`.
 
 ## Where things stand
@@ -68,7 +68,7 @@ Then M5 (tiers and release prep) is outlined in `PLAN.md` and `SPEC.md`.
 
 - `assets/downloads/` (69.6 GB, 2,387 files, measured 2026-11-08): the Mac can re-fetch these with the repo's asset tools (sources and checksums are recorded), or copy them from the NAS.
 - `bench/references/` (Cycles references):
-  - everything is in the main checkout's `bench/references/` (`C:\Users\denni\Documents\dev\webgpu-ddgi\bench\references\`, about 17 GB, checked 2026-11-10). That covers M1's HD references, T2.16's re-renders and all 24 M4 textured references (`cycles-textured.json` plus six `cycles-textured-*.exr` per folder; skip the `-part*` halves; `docs/handoff/M4.md` lists the folders);
+  - everything is in the main checkout's `bench/references/` (`C:\Users\denni\Documents\dev\webgpu-ddgi\bench\references\`, about 17 GB, checked 2026-11-10). That covers M1's HD references, T2.16's re-renders and all 24 M4 textured references (`cycles-textured.json` plus six `cycles-textured-*.exr` per folder; skip the `-part*` halves; `docs/internal/handoff/M4.md` lists the folders);
   - copy the whole folder: re-rendering on a CPU takes hours.
 - `bench/recordings/` and `native/build/recordings` (the compare page's recordings): ours are in `webgpu-ddgi-m2-t210/bench/recordings/viewer`, native's in `webgpu-ddgi-m2-t27/native/build/recordings`. They're Windows-only. The native harness (D3D12/Vulkan) can't run on the Mac, so native comparisons pause until back on Windows.
 - `bench/results` CSVs are in git.

@@ -1,5 +1,5 @@
 /**
- * T2.5 light groups, the correctness checks (docs/design/m2-lights.md §5;
+ * T2.5 light groups, the correctness checks (docs/internal/design/m2-lights.md §5;
  * TASKS T2.5 done-when 1). Two-room with 2 light groups: its lamp in room A
  * (group 0) and a second lamp added in room B (group 1), every probe updated
  * every frame, GI only (the engine-free test view's indirect image) at the
