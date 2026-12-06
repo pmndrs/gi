@@ -668,8 +668,8 @@ struct DdgiProbeHistory {
     keyDeltaSlot: u32,       // a key whose latest update passed its change: the update-list slot of its key-delta entry
     moverMask: u32,          // the hot movers its latest blended update's rays hit (T2.M1)
     awaitingSinceFrame: u32, // a fine probe awaiting a change: the frame ddgi/mark flagged it (T2.4d)
-    spare1: u32,
-    spare2: u32,
+    quietUpdates: u32,       // DV-02: quiet updates in a row (ddgiNextQuietRun)
+    quietSinceFrame: u32,    // DV-02: the frame of that run's first
 }
 
 // This update's hysteresis for one probe, and the probe's history after it
@@ -735,6 +735,14 @@ fn ddgiHysteresisStep(history: DdgiProbeHistory, state: u32, changeClock: u32) -
         return DdgiHysteresisStep(1.0, held, DDGI_UPDATE_HELD);
     }
     let owed = (history.updates >> DDGI_OWED_SHIFT) & DDGI_OWED_MASK;
+    // A resting probe's re-check (DV-02; the scheduler asked the same of the
+    // same record): its history neither fades for the time it rested nor
+    // grows, so the re-check blends as an update did when it came to rest.
+    // Faded, a probe re-checked every 4 s would remember a fraction of its
+    // updates and take a large step towards one noisy estimate each time (a
+    // flicker every re-check); grown, it would follow a change it later
+    // finds more slowly than before it rested.
+    let resting = ddgiProbeRests(owed, flags, history.pendingChange, history.wakeUntil, history.quietUpdates, history.quietSinceFrame);
     // The cut is for the updates the probe was promised (ddgi/mark: K, or
     // fewer for far probes after a global change); K when none are owed.
     let promised = select(ddgi.changeUpdates, f32(owed), owed > 0u);
@@ -752,7 +760,8 @@ fn ddgiHysteresisStep(history: DdgiProbeHistory, state: u32, changeClock: u32) -
     let sinceLastUpdate = ddgi.clockSeconds - history.lastUpdateSeconds;
     let elapsedSeconds = select(sinceLastUpdate, sinceLastUpdate + DDGI_CLOCK_WRAP_SECONDS, sinceLastUpdate < 0.0);
     // The cut comes first, then T1.12's fade and ramp as usual (m2-lights.md §4.1).
-    let faded = select(min(history.samples, limit) * exp(-elapsedSeconds * ddgi.inverseMemorySeconds), 0.0, firstUpdate);
+    let fade = select(exp(-elapsedSeconds * ddgi.inverseMemorySeconds), 1.0, resting);
+    let faded = select(min(history.samples, limit) * fade, 0.0, firstUpdate);
     let remembered = min(faded, ddgiRampCap(updates));
     let adaptive = remembered / (remembered + 1.0);
     // The fixed rule keeps its h, lowered to what the cut allows. Only when
@@ -774,7 +783,7 @@ fn ddgiHysteresisStep(history: DdgiProbeHistory, state: u32, changeClock: u32) -
     // them replaces as much as the first. Then it grows by one an update,
     // as T1.12's rule has it.
     let holding = takingChange && nextOwed > 0u;
-    let samples = select(min(remembered + 1.0, ddgi.maxHistorySamples), remembered, holding);
+    let samples = select(min(remembered + 1.0, ddgi.maxHistorySamples), remembered, holding || resting);
     var next = history;
     next.samples = samples;
     next.lastUpdateSeconds = ddgi.clockSeconds;
@@ -1024,7 +1033,7 @@ fn ddgiBlendDistanceTexel(slot: u32, probeIndex: u32, probe: vec3i, texelIndex: 
 //   updates; only the feedback rule reads it.)
 // - The feedback rule compares a quiet update's change with that noise and
 //   may ask for more updates (ddgiFeedbackFires).
-fn ddgiWriteHistory(probeIndex: u32, probe: vec3i, estimateSum: vec3f, oldSum: vec3f, probeHysteresis: f32, fastHysteresis: bool) {
+fn ddgiWriteHistory(probeIndex: u32, probe: vec3i, estimateSum: vec3f, oldSum: vec3f, probeHysteresis: f32, fastHysteresis: bool, steady: bool) {
     let texelCount = f32(DDGI_IRRADIANCE_TEXEL_COUNT);
     let estimateMean = estimateSum / texelCount;
     let oldMean = oldSum / texelCount;
@@ -1041,6 +1050,9 @@ fn ddgiWriteHistory(probeIndex: u32, probe: vec3i, estimateSum: vec3f, oldSum: v
     // The updates blended before this one (the record already counts this one).
     let blendedBefore = (history.updates & DDGI_HISTORY_COUNT_MASK) - 1u;
     let fired = ddgiUpdateKind == DDGI_UPDATE_QUIET && ddgiFeedbackFires(relativeDeviation, previousNoise, blendedBefore);
+    // Quiet for resting (DV-02): an update the feedback rule could have
+    // fired on and didn't, whose state and offset stayed as they were.
+    let quiet = ddgiUpdateKind == DDGI_UPDATE_QUIET && ddgiFeedbackArmed(previousNoise, blendedBefore) && !fired && steady;
     var noise = previousNoise;
     if (ddgiUpdateKind == DDGI_UPDATE_FIRST) {
         noise = 0.0;
@@ -1054,6 +1066,7 @@ fn ddgiWriteHistory(probeIndex: u32, probe: vec3i, estimateSum: vec3f, oldSum: v
     }
     history.meanRedGreen = pack2x16float(mean.rg);
     history.meanBlueNoise = pack2x16float(vec2f(mean.b, noise));
+    history = ddgiNextQuietRun(history, quiet);
     ddgiProbeHistory[probeIndex] = history;
     atomicAdd(&ddgiCensus[DDGI_CENSUS_PROBES_BLENDED_TOTAL], 1u);
     if (fired) {
@@ -1070,10 +1083,33 @@ fn ddgiWriteHistory(probeIndex: u32, probe: vec3i, estimateSum: vec3f, oldSum: v
 // expected to move while bounce light fills in, and its noise isn't averaged
 // yet), nor before it has a noise at all.
 fn ddgiFeedbackFires(relativeDeviation: f32, noise: f32, blendedBefore: u32) -> bool {
-    if (ddgi.feedback == 0u || !(noise > 0.0) || f32(blendedBefore) < ddgi.rampUpdates) {
+    if (!ddgiFeedbackArmed(noise, blendedBefore)) {
         return false;
     }
     return relativeDeviation > DDGI_FEEDBACK_NOISE_MULTIPLE * noise && relativeDeviation > DDGI_FEEDBACK_MIN_SHARE;
+}
+
+// Whether the feedback rule can fire on a quiet update of this probe at all.
+fn ddgiFeedbackArmed(noise: f32, blendedBefore: u32) -> bool {
+    return ddgi.feedback != 0u && noise > 0.0 && f32(blendedBefore) >= ddgi.rampUpdates;
+}
+
+// The probe's quiet run after an update (DV-02; ddgiProbeRests in common.ts
+// reads it): one longer after a quiet update, starting at this frame when it
+// is the run's first, and over after any other. Saturating: the rule only
+// needs to know it reached DDGI_RESTING_QUIET_UPDATES.
+fn ddgiNextQuietRun(history: DdgiProbeHistory, quiet: bool) -> DdgiProbeHistory {
+    var next = history;
+    if (!quiet) {
+        next.quietUpdates = 0u;
+        return next;
+    }
+    // A run starts now, unless the feedback rule woke the probe and put its start ahead (ddgiEndQuietRun in schedule.ts).
+    if (history.quietUpdates == 0u && bitcast<i32>(history.quietSinceFrame - ddgi.frame) <= 0) {
+        next.quietSinceFrame = ddgi.frame;
+    }
+    next.quietUpdates = min(history.quietUpdates + 1u, DDGI_RESTING_QUIET_UPDATES);
+    return next;
 }
 
 // One more update for the probe at this urgency, and for its active face
@@ -1109,9 +1145,11 @@ fn ddgiRequestFeedback(probeIndex: u32, probe: vec3i, urgency: f32) {
 // pile up and owe it again every frame. Coming back on (new state 3, after
 // a change freed it, m3-moving.md §5.2), it keeps what it was owed, so its
 // two warming updates come at once. Either way it starts warming again.
-// A wake that has run out is cleared ('awake', ddgiAwake).
-fn ddgiForgetPromises(probeIndex: u32, newState: u32, awake: bool) {
-    var history = ddgiProbeHistory[probeIndex];
+// A wake that has run out is cleared ('awake', ddgiAwake). Its quiet run
+// (DV-02) goes on while it stays off as it was ('steady'), so an off probe
+// rests too, and ends when its state or offset changes.
+fn ddgiForgetPromises(probeIndex: u32, newState: u32, awake: bool, steady: bool) {
+    var history = ddgiNextQuietRun(ddgiProbeHistory[probeIndex], steady);
     history.scheduleAndFlags = history.scheduleAndFlags & ~DDGI_FLAG_WARMED_ONCE;
     history.wakeUntil = select(0u, history.wakeUntil, awake);
     if (newState != DDGI_STATE_NOT_UPDATED_YET) {
@@ -1158,9 +1196,16 @@ fn ddgiBlend(
         return;
     }
     let probeIndex = ddgiUpdateList[slot];
+    // An entry after the list's last (resting probes were passed over, DV-02).
+    if (probeIndex == DDGI_NO_PROBE) {
+        return;
+    }
     let probe = ddgiProbeCoordinates(probeIndex, ddgiProbeCount());
     let probeData = ddgiReadProbeData(ddgiProbeData, ddgiUniformVolume(), probe);
     let state = probeData.state;
+    // Thread 0's: whether phase B left the probe's state and offset as they
+    // were (as stored: the offset in half floats), for its quiet run (DV-02).
+    var steady = false;
     let tracedRays = ddgiTracedRays(state);
     // The rays after the fixed ones, or every ray with relocation and classification off (DV-07).
     let setAsideRays = ddgiSetAsideRays();
@@ -1213,6 +1258,9 @@ ${layered ? '' : '        ddgiRayRadiance[rayIndex] = record;'}
         // Woken near a receiver or a moved object (ddgi/mark, T3.4): kept on whatever its rays find around it.
         let awake = ddgiAwake(ddgiProbeHistory[probeIndex].wakeUntil);
         let decision = ddgiDecide(probe, probeData.offset, state, awake);
+        steady = decision.state == state
+            && pack2x16float(decision.offset.xy) == pack2x16float(probeData.offset.xy)
+            && pack2x16float(vec2f(decision.offset.z, 0.0)) == pack2x16float(vec2f(probeData.offset.z, 0.0));
         // Phase C runs for probes that traced all their rays and stay active.
         // (The write kernel copies the tiles exactly when the new state is active.)
         let blendThisUpdate = decision.state == DDGI_STATE_ACTIVE && !ddgiIsOff(state);
@@ -1247,8 +1295,8 @@ ${layered ? '' : '        ddgiRayRadiance[rayIndex] = record;'}
             ddgiNextHistory.wakeUntil = select(0u, history.wakeUntil, awake);
             ddgiUpdateKind = select(step.kind, DDGI_UPDATE_SKIPPED, skipped);
             if (step.kind == DDGI_UPDATE_HELD) {
-                // Its record without the owed updates; nothing else of it changes (ddgiWriteHistory is skipped).
-                ddgiProbeHistory[probeIndex] = step.history;
+                // Its record without the owed updates and its quiet run; nothing else of it changes (ddgiWriteHistory is skipped).
+                ddgiProbeHistory[probeIndex] = ddgiNextQuietRun(step.history, false);
             }
             if (skipped) {
                 // Nothing blended, so a probe in state 3 stays there: it is
@@ -1256,8 +1304,8 @@ ${layered ? '' : '        ddgiRayRadiance[rayIndex] = record;'}
                 if (state == DDGI_STATE_NOT_UPDATED_YET) {
                     newState = DDGI_STATE_NOT_UPDATED_YET;
                 }
-                // ddgiWriteHistory is skipped too, so the record is written here.
-                ddgiProbeHistory[probeIndex] = ddgiNextHistory;
+                // ddgiWriteHistory is skipped too, so the record is written here. Not a quiet update (DV-02).
+                ddgiProbeHistory[probeIndex] = ddgiNextQuietRun(ddgiNextHistory, false);
                 atomicAdd(&ddgiCensus[DDGI_CENSUS_BACK_FACE_SKIPS_TOTAL], 1u);
             }
             if (step.kind != DDGI_UPDATE_HELD && !skipped && ddgiPassesChange(probe, history, state)) {
@@ -1274,7 +1322,7 @@ ${layered ? '' : '        ddgiRayRadiance[rayIndex] = record;'}
                 atomicAdd(&ddgiCensus[DDGI_CENSUS_KEY_CHANGES_PASSED_TOTAL], 1u);
             }
         } else {
-            ddgiForgetPromises(probeIndex, decision.state, awake);
+            ddgiForgetPromises(probeIndex, decision.state, awake, steady);
         }
         // Offsets and states are small exact values in half floats; no rounding noise wanted.
         let base = slot * DDGI_SCRATCH_STRIDE + DDGI_SCRATCH_PROBE_DATA;
@@ -1331,7 +1379,7 @@ ${layered ? '' : '        ddgiRayRadiance[rayIndex] = record;'}
         ddgiChangedNow = select(0u, 1u, ruleOn && any(abs(estimateSum - oldSum) > ddgi.irradianceChangeThreshold * oldSum));
         // A held probe (the test mode) keeps its record as it is; a skipped one's was written in phase B.
         if (ddgiUpdateKind != DDGI_UPDATE_HELD && ddgiUpdateKind != DDGI_UPDATE_SKIPPED) {
-            ddgiWriteHistory(probeIndex, probe, estimateSum, oldSum, hysteresis, fastHysteresis);
+            ddgiWriteHistory(probeIndex, probe, estimateSum, oldSum, hysteresis, fastHysteresis, steady);
         }
     }
     let changedNow = workgroupUniformLoad(&ddgiChangedNow) != 0u;

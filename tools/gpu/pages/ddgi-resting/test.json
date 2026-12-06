@@ -1,0 +1,4 @@
+{
+    "description": "DV-02 (issue #16), resting probes, on two-room at 64 probes a frame after the warm-up: a still scene's update list falls to at most 25% of the batch with at least 80% of the probes resting, yet every probe is re-checked (listed within the re-check time plus a sweep); a reported change (the lamp halved) wakes every probe and the scene rests again afterwards; a change nobody reported (the crate starts to glow, the technique's changes hidden) has every resting nearby probe it changed by more than 5% updated within the re-check time plus a sweep, awake after it (3 updates in 60 frames), and within 10% of a run where the change was reported.",
+    "timeoutMs": 600000
+}

@@ -153,6 +153,10 @@ fn ddgiTrace(
     }
     let rayIndex = group.x * DDGI_TRACE_WORKGROUP_SIZE + thread;
     let probeIndex = ddgiUpdateList[slot];
+    // An entry after the list's last (resting probes were passed over, DV-02).
+    if (probeIndex == DDGI_NO_PROBE) {
+        return;
+    }
     let probe = ddgiProbeCoordinates(probeIndex, ddgiProbeCount());
     let probeData = ddgiReadProbeData(ddgiProbeData, ddgiUniformVolume(), probe);
     if (rayIndex >= ddgiTracedRays(probeData.state)) {
@@ -453,7 +457,9 @@ fn ddgiTrace(
     @builtin(local_invocation_index) thread: u32,
 ) {
     let slot = ddgiTraceRound.firstSlot + group.y;
-    if (group.y >= ddgiTraceRound.slotCount || slot >= ddgi.updateCount) {
+    // The whole workgroup or none: an entry after the list's last holds no
+    // probe (resting probes were passed over, DV-02). || stops at the first true.
+    if (group.y >= ddgiTraceRound.slotCount || slot >= ddgi.updateCount || ddgiUpdateList[slot] == DDGI_NO_PROBE) {
         return;
     }
     let rayIndex = group.x * DDGI_TRACE_WORKGROUP_SIZE + thread;

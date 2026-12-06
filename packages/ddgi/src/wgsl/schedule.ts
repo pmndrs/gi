@@ -8,7 +8,12 @@
  *
  * Four dispatches, every frame:
  * 1. `ddgi/schedule-count`, one thread per probe: takes the probe's feedback
- *    request (m2-lights.md §4.6) into its record; a fine probe awaiting its
+ *    request (m2-lights.md §4.6) into its record, which also ends its quiet
+ *    run and starts no new one for `restWokenHoldFrames` (DV-02: a change
+ *    nobody reported is near, so it stays awake while the field around it
+ *    takes the change in, as the whole field does after a reported one), and ends
+ *    every probe's quiet run in a frame whose scene changes ask for it
+ *    (`restartQuietRuns`); counts the probes that rest; a fine probe awaiting its
  *    keys' change is flagged as still waiting while any of its key
  *    neighbours is taking the change in (T2.4d; at most KEY_WAIT_FRAMES
  *    since its mark), and a waiting probe is listed by nobody; a probe owed
@@ -34,8 +39,17 @@
  *    compaction is a workgroup scan: subgroups first, the declared fallback
  *    in workgroup memory.
  *
- * With nothing owed, the list is exactly M1's cursor order: the first
- * `updateCount` entries from the cursor.
+ *    **Resting probes** (DV-02, issue #16; `ddgiProbeRests` in common.ts): a
+ *    resting probe whose re-check isn't due yet takes its place in the
+ *    window as if it were updated, so the cursor moves at the same pace and
+ *    the sweep takes as long as before, but it isn't listed. The list then
+ *    holds fewer than `updateCount` probes; the fill records how many
+ *    (`listLength`) and writes UPDATE_LIST_NO_PROBE into the entries after
+ *    them, which the trace, blend, write and compose kernels skip. A probe
+ *    owed updates never rests, so the priority share is untouched.
+ *
+ * With nothing owed and nothing resting, the list is exactly M1's cursor
+ * order: the first `updateCount` entries from the cursor.
  *
  * Bindings (group 1, one layout for all four): uniforms, the probe history
  * (plain words: each thread owns its probe's record in these dispatches),
@@ -43,7 +57,16 @@
  * update list: 4 storage buffers.
  */
 
-import { KEY_NEIGHBOURS, PRIORITY_BUCKET_OFFSET, PRIORITY_BUCKETS, PROBE_HISTORY_FLAG, PROBE_HISTORY_UPDATES, PROBE_HISTORY_WORD, PROBE_HISTORY_WORDS, SCHEDULE_STATE_WORD } from '../layout.ts';
+import {
+    KEY_NEIGHBOURS,
+    PRIORITY_BUCKET_OFFSET,
+    PRIORITY_BUCKETS,
+    PROBE_HISTORY_FLAG,
+    PROBE_HISTORY_UPDATES,
+    PROBE_HISTORY_WORD,
+    PROBE_HISTORY_WORDS,
+    SCHEDULE_STATE_WORD,
+} from '../layout.ts';
 import { KEY_WAIT_FRAMES } from '../settings.ts';
 import { DDGI_COMMON_WGSL } from './common.ts';
 import type { PhaseBReduction } from './blend.ts';
@@ -225,6 +248,19 @@ const DDGI_FLAG_AWAITING_CHANGE: u32 = ${PROBE_HISTORY_FLAG.awaitingChange}u;
 const DDGI_FLAG_TAKING_CHANGE: u32 = ${PROBE_HISTORY_FLAG.takingChange}u;
 const DDGI_FLAG_WAITING_FOR_KEYS: u32 = ${PROBE_HISTORY_FLAG.waitingForKeys}u;
 const DDGI_HISTORY_AWAITING_SINCE: u32 = ${PROBE_HISTORY_WORD.awaitingSinceFrame}u;
+const DDGI_HISTORY_PENDING_CHANGE: u32 = ${PROBE_HISTORY_WORD.pendingChange}u;
+const DDGI_HISTORY_WAKE_UNTIL: u32 = ${PROBE_HISTORY_WORD.wakeUntil}u;
+const DDGI_HISTORY_QUIET_UPDATES: u32 = ${PROBE_HISTORY_WORD.quietUpdates}u;
+const DDGI_HISTORY_QUIET_SINCE: u32 = ${PROBE_HISTORY_WORD.quietSinceFrame}u;
+// The scheduler's 24-bit frame stamps, for the frames since a probe was last listed.
+const DDGI_STAMP_MASK: u32 = 0xffffffu;
+// The fill's scan counts two things at once, one in each half of a word (a
+// chunk holds at most DDGI_SCHEDULE_WORKGROUP_SIZE of either, far below
+// 2^16): the window's entries used in the low half, the probes listed in the high.
+const DDGI_FILL_USES: u32 = 1u;
+const DDGI_FILL_LISTS: u32 = 1u << 16u;
+const DDGI_FILL_USES_MASK: u32 = 0xffffu;
+const DDGI_FILL_LISTS_SHIFT: u32 = 16u;
 const DDGI_KEY_NEIGHBOURS: u32 = ${KEY_NEIGHBOURS}u;
 // The longest a fine probe waits for its keys, in frames since its mark (KEY_WAIT_FRAMES in settings.ts).
 const DDGI_KEY_WAIT_FRAMES: u32 = ${KEY_WAIT_FRAMES}u;
@@ -237,6 +273,8 @@ const DDGI_STATE_BOUNDARY_BUCKET: u32 = ${SCHEDULE_STATE_WORD.boundaryBucket}u;
 const DDGI_STATE_BOUNDARY_ROOM: u32 = ${SCHEDULE_STATE_WORD.boundaryRoom}u;
 const DDGI_STATE_LISTED: u32 = ${SCHEDULE_STATE_WORD.listed}u;
 const DDGI_STATE_OWED: u32 = ${SCHEDULE_STATE_WORD.owed}u;
+const DDGI_STATE_LIST_LENGTH: u32 = ${SCHEDULE_STATE_WORD.listLength}u;
+const DDGI_STATE_RESTING: u32 = ${SCHEDULE_STATE_WORD.resting}u;
 const DDGI_STATE_HISTOGRAM: u32 = ${SCHEDULE_STATE_WORD.histogram}u;
 
 @group(1) @binding(0) var<uniform> ddgi: DdgiUniforms;
@@ -249,10 +287,19 @@ const DDGI_STATE_HISTOGRAM: u32 = ${SCHEDULE_STATE_WORD.histogram}u;
 var<workgroup> ddgiFillScan: array<u32, DDGI_SCHEDULE_WORKGROUP_SIZE>;
 var<workgroup> ddgiFillSubgroupTotals: array<u32, ${SCHEDULE_WORKGROUP_SIZE / MIN_SUBGROUP_SIZE}>;
 var<workgroup> ddgiFillChunkTotal: u32;
-var<workgroup> ddgiFillPicked: u32;
+// The window's entries used so far (probes listed, and resting probes passed over).
+var<workgroup> ddgiFillWindowUsed: u32;
+// The round robin's probes listed before this chunk.
+var<workgroup> ddgiFillListedBefore: u32;
+// Probes listed at priority (the list's first entries).
 var<workgroup> ddgiFillListed: u32;
 var<workgroup> ddgiFillCursor: u32;
+// Positions after the cursor the fill used: the last used one's plus 1 (0: it never filled the window).
 var<workgroup> ddgiFillUsed: u32;
+// The round robin's probes listed up to and including the window's last entry.
+var<workgroup> ddgiFillListedAtEnd: u32;
+// The list's length this frame.
+var<workgroup> ddgiFillListLength: u32;
 var<workgroup> ddgiFillUnordered: atomic<u32>;
 // A plain copy of ddgiFillUnordered for workgroupUniformLoad (see the fill kernel).
 var<workgroup> ddgiFillUnorderedCopy: u32;
@@ -326,6 +373,38 @@ fn ddgiStillWaitsForKeys(probeIndex: u32) -> bool {
     return false;
 }
 
+// Whether the probe rests this frame (ddgiProbeRests in common.ts), from its record.
+fn ddgiRecordRests(probeIndex: u32) -> bool {
+    let base = probeIndex * DDGI_HISTORY_WORDS;
+    let owed = (ddgiHistoryWords[base + DDGI_HISTORY_UPDATES] >> DDGI_OWED_SHIFT) & DDGI_OWED_MASK;
+    let flags = ddgiHistoryWords[base + DDGI_HISTORY_SCHEDULE_AND_FLAGS] & DDGI_FLAGS_MASK;
+    return ddgiProbeRests(
+        owed,
+        flags,
+        bitcast<f32>(ddgiHistoryWords[base + DDGI_HISTORY_PENDING_CHANGE]),
+        ddgiHistoryWords[base + DDGI_HISTORY_WAKE_UNTIL],
+        ddgiHistoryWords[base + DDGI_HISTORY_QUIET_UPDATES],
+        ddgiHistoryWords[base + DDGI_HISTORY_QUIET_SINCE],
+    );
+}
+
+// Whether a resting probe's re-check is due: restRecheckFrames or more since
+// it was last listed (its stamp; 24-bit stamps compare modulo 2^24).
+fn ddgiRecheckDue(probeIndex: u32) -> bool {
+    return ((ddgiFrameStamp() - ddgiStampOf(probeIndex)) & DDGI_STAMP_MASK) >= ddgi.restRecheckFrames;
+}
+
+// Starts the probe's quiet run again: it may not rest until it has had
+// DDGI_RESTING_QUIET_UPDATES quiet updates again (ddgi/blend counts them).
+fn ddgiEndQuietRun(probeIndex: u32, holdFrames: u32) {
+    let base = probeIndex * DDGI_HISTORY_WORDS;
+    ddgiHistoryWords[base + DDGI_HISTORY_QUIET_UPDATES] = 0u;
+    if (holdFrames > 0u) {
+        // The next run may start no sooner than this (ddgiNextQuietRun keeps a start that lies ahead).
+        ddgiHistoryWords[base + DDGI_HISTORY_QUIET_SINCE] = ddgi.frame + holdFrames;
+    }
+}
+
 // Sets or clears the probe's waitingForKeys flag (keeps the rest of word 5).
 fn ddgiSetWaitingForKeys(probeIndex: u32, waiting: bool) {
     let word = probeIndex * DDGI_HISTORY_WORDS + DDGI_HISTORY_SCHEDULE_AND_FLAGS;
@@ -346,12 +425,17 @@ fn ddgiOwedBucket(probeIndex: u32) -> u32 {
 
 // A feedback request (written by last frame's ddgi/blend with atomicMax on
 // the urgency's bits) becomes one owed update at that urgency, and is cleared.
+// It ends the probe's quiet run too: the request means its own update or a
+// neighbour's found a change nobody reported, so it must not go back to rest
+// until its updates are quiet again (DV-02, the wake path for such changes).
 fn ddgiTakeFeedbackRequest(probeIndex: u32) {
     let request = ddgiFeedbackRequests[probeIndex];
     if (request == 0u) {
         return;
     }
     ddgiFeedbackRequests[probeIndex] = 0u;
+    // A change nobody reported is near: the probe stays awake while the field around it takes the change in (DV-02).
+    ddgiEndQuietRun(probeIndex, ddgi.restWokenHoldFrames);
     let base = probeIndex * DDGI_HISTORY_WORDS;
     let updates = ddgiHistoryWords[base + DDGI_HISTORY_UPDATES];
     let owed = max((updates >> DDGI_OWED_SHIFT) & DDGI_OWED_MASK, 1u);
@@ -404,13 +488,21 @@ fn ${SCHEDULE_ENTRY_POINTS.count}(
 ) {
     let probeIndex = ddgiScheduleProbe(group, groups, thread);
     var bucket = DDGI_NO_BUCKET;
+    var rests = false;
     if (probeIndex < ddgiTotalProbes()) {
+        // The scene reported a change this frame: every quiet run starts again (DV-02).
+        if (ddgi.restartQuietRuns != 0u) {
+            ddgiEndQuietRun(probeIndex, 0u);
+        }
         ddgiTakeFeedbackRequest(probeIndex);
         ddgiSetWaitingForKeys(probeIndex, ddgiStillWaitsForKeys(probeIndex));
         bucket = ddgiOwedBucket(probeIndex);
+        rests = ddgiRecordRests(probeIndex);
     }
     // Every thread, in uniform control flow (the subgroup form needs it).
     ddgiCountBucket(bucket);
+    // The resting count, for the census: one atomic per subgroup, as a slot reservation.
+    _ = ddgiReserveSlot(rests, DDGI_STATE_RESTING);
 }
 
 // ---- 2. select ----
@@ -490,13 +582,16 @@ fn ${SCHEDULE_ENTRY_POINTS.fill}(
     if (thread == 0u) {
         ddgiFillListed = atomicLoad(&ddgiScheduleState[DDGI_STATE_LISTED]);
         ddgiFillCursor = atomicLoad(&ddgiScheduleState[DDGI_STATE_CURSOR_PROBE]);
-        ddgiFillPicked = 0u;
+        ddgiFillWindowUsed = 0u;
+        ddgiFillListedBefore = 0u;
         ddgiFillUsed = 0u;
+        ddgiFillListedAtEnd = 0u;
         atomicStore(&ddgiFillUnordered, 0u);
     }
     // Read through workgroupUniformLoad, so the loop below stays in uniform control flow.
     let listed = workgroupUniformLoad(&ddgiFillListed);
     let cursorProbe = workgroupUniformLoad(&ddgiFillCursor);
+    // The round robin's share of the window: the entries the priority share left.
     let need = ddgi.updateCount - min(listed, ddgi.updateCount);
     ${reduction === 'subgroups' ? '// Subgroups hold consecutive threads in order (see fillScanWgsl), or this dispatch takes the workgroup scan.\n    if (subgroupBroadcastFirst(thread) + lane != thread) {\n        atomicStore(&ddgiFillUnordered, 1u);\n    }' : ''}
     // Safari 26's compiler lacks workgroupUniformLoad's atomic overload (light-grid.ts has the
@@ -512,35 +607,58 @@ fn ${SCHEDULE_ENTRY_POINTS.fill}(
     // updateCount positions are enough, as before T2.4d.
     let positions = 2u * probeCount;
     for (var start = 0u; start < positions; start += DDGI_SCHEDULE_WORKGROUP_SIZE) {
-        let picked = workgroupUniformLoad(&ddgiFillPicked);
-        if (picked >= need) {
+        let windowUsed = workgroupUniformLoad(&ddgiFillWindowUsed);
+        if (windowUsed >= need) {
             break;
         }
+        let listedBefore = workgroupUniformLoad(&ddgiFillListedBefore);
         let position = start + thread;
         var probeIndex = 0u;
-        var free = false;
+        // The position uses one of the window's entries...
+        var uses = false;
+        // ...and its probe is listed: always, unless it rests and its re-check isn't due.
+        var lists = false;
         if (position < positions) {
             probeIndex = ddgiOrderAfterCursor(cursorProbe, position, probeCount);
             let secondPass = position >= probeCount;
-            free = ddgiStampOf(probeIndex) != ddgiFrameStamp() && ddgiWaitingForKeys(probeIndex) == secondPass;
+            uses = ddgiStampOf(probeIndex) != ddgiFrameStamp() && ddgiWaitingForKeys(probeIndex) == secondPass;
+            lists = uses && (!ddgiRecordRests(probeIndex) || ddgiRecheckDue(probeIndex));
         }
-        let flag = select(0u, 1u, free);
-        let rank = ddgiChunkScan(flag, thread, ${laneArguments}, ordered);
-        if (free && picked + rank < need) {
-            ddgiUpdateList[listed + picked + rank] = probeIndex;
-            ddgiStamp(probeIndex);
-            if (picked + rank == need - 1u) {
-                // The last entry taken: the cursor moves past it.
+        let counts = select(0u, DDGI_FILL_USES, uses) | select(0u, DDGI_FILL_LISTS, lists);
+        let ranks = ddgiChunkScan(counts, thread, ${laneArguments}, ordered);
+        let useRank = ranks & DDGI_FILL_USES_MASK;
+        let listRank = ranks >> DDGI_FILL_LISTS_SHIFT;
+        if (uses && windowUsed + useRank < need) {
+            if (lists) {
+                ddgiUpdateList[listed + listedBefore + listRank] = probeIndex;
+                ddgiStamp(probeIndex);
+            }
+            if (windowUsed + useRank == need - 1u) {
+                // The window's last entry: the cursor moves past it, and the
+                // round robin listed every listed position up to it.
                 ddgiFillUsed = position + 1u;
+                ddgiFillListedAtEnd = listedBefore + listRank + select(0u, 1u, lists);
             }
         }
         if (thread == 0u) {
-            ddgiFillPicked = picked + ddgiFillChunkTotal;
+            // Whole chunks only while the window isn't full (the loop ends at the chunk that fills it).
+            ddgiFillWindowUsed = windowUsed + (ddgiFillChunkTotal & DDGI_FILL_USES_MASK);
+            ddgiFillListedBefore = listedBefore + (ddgiFillChunkTotal >> DDGI_FILL_LISTS_SHIFT);
         }
     }
     workgroupBarrier();
     if (thread == 0u) {
         atomicStore(&ddgiScheduleState[DDGI_STATE_CURSOR_PROBE], ddgiOrderAfterCursor(cursorProbe, ddgiFillUsed, probeCount));
+        // A window that filled up counts to its last entry; one the order ran
+        // out before (every chunk taken whole) counts every chunk.
+        let roundRobinListed = select(ddgiFillListedBefore, ddgiFillListedAtEnd, ddgiFillUsed > 0u);
+        ddgiFillListLength = min(listed + roundRobinListed, ddgi.updateCount);
+        atomicStore(&ddgiScheduleState[DDGI_STATE_LIST_LENGTH], ddgiFillListLength);
+    }
+    // The entries after the list's last hold no probe (resting probes were passed over).
+    let listLength = workgroupUniformLoad(&ddgiFillListLength);
+    for (var entry = listLength + thread; entry < ddgi.updateCount; entry += DDGI_SCHEDULE_WORKGROUP_SIZE) {
+        ddgiUpdateList[entry] = DDGI_NO_PROBE;
     }
 }
 `;

@@ -6,7 +6,8 @@
  * includes it once; none of it binds anything.
  */
 
-import { FIXED_RAYS, MAX_RAYS_PER_PROBE, OUT_OF_VIEW_WEIGHT } from '../settings.ts';
+import { PROBE_HISTORY_FLAG, UPDATE_LIST_NO_PROBE } from '../layout.ts';
+import { FIXED_RAYS, MAX_RAYS_PER_PROBE, OUT_OF_VIEW_WEIGHT, RESTING_QUIET_UPDATES } from '../settings.ts';
 import { DDGI_SAMPLE_WGSL } from './sample.ts';
 
 /** `DdgiUniforms`; its byte layout is `UNIFORM_WORD` in layout.ts (checked by a unit test). */
@@ -96,6 +97,11 @@ struct DdgiUniforms {
     // lattice coordinates of its window's first probe, whose world position
     // is volumeOrigin (whole numbers; 0 for a fixed volume); w unused.
     volumeWindow: vec4f,
+    // Resting probes (DV-02, issue #16; RESTING_* in settings.ts), in frames.
+    restRecheckFrames: u32,   // a resting probe is listed again once this many frames have passed since it was last listed; 0: no probe rests this frame
+    restQuietFrames: u32,     // a quiet run must span this many frames before its probe rests
+    restartQuietRuns: u32,    // 1: the scene reported a change this frame, so ddgi/schedule-count starts every probe's quiet run again
+    restWokenHoldFrames: u32, // a probe the feedback rule woke starts no quiet run for this many frames
 }
 
 const DDGI_MAX_RAYS: u32 = ${MAX_RAYS_PER_PROBE}u;
@@ -106,6 +112,36 @@ const DDGI_FIXED_RAYS: u32 = ${FIXED_RAYS}u;
 // 1 / golden ratio, for spherical Fibonacci points.
 const DDGI_GOLDEN_FRACTION: f32 = 0.618033988749895;
 const DDGI_TWO_PI: f32 = 6.28318530717959;
+// An update-list entry that holds no probe (UPDATE_LIST_NO_PROBE in layout.ts):
+// the entries after the list's last when the round robin passed resting
+// probes over. Every kernel that reads the list returns on it.
+const DDGI_NO_PROBE: u32 = ${UPDATE_LIST_NO_PROBE}u;
+// Resting probes (ddgiProbeRests): the quiet updates a probe needs in a row,
+// and the flags that keep it awake whatever its quiet run (marked, awaiting a
+// change, taking one in, waiting for its keys; PROBE_HISTORY_FLAG in layout.ts).
+const DDGI_RESTING_QUIET_UPDATES: u32 = ${RESTING_QUIET_UPDATES}u;
+const DDGI_REST_BLOCKING_FLAGS: u32 = ${PROBE_HISTORY_FLAG.marked | PROBE_HISTORY_FLAG.awaitingChange | PROBE_HISTORY_FLAG.takingChange | PROBE_HISTORY_FLAG.waitingForKeys}u;
+
+// Whether a probe rests this frame (DV-02, issue #16; RESTING_* in
+// settings.ts), from its history record: nothing owed, no change marked or
+// being taken in, not woken, and a quiet run of at least
+// DDGI_RESTING_QUIET_UPDATES updates spanning at least restQuietFrames
+// (a run whose start lies ahead, as the feedback rule sets it, spans none).
+// The round robin passes a resting probe over until restRecheckFrames have
+// passed since it was last listed (ddgi/schedule-fill), and its re-check
+// keeps the history length it rested with (ddgi/blend). The scheduler and the
+// blend both ask this of the same record in the same frame (nothing writes
+// the record between them), so they agree on which updates are re-checks.
+fn ddgiProbeRests(owed: u32, flags: u32, pendingChange: f32, wakeUntil: u32, quietUpdates: u32, quietSinceFrame: u32) -> bool {
+    if (ddgi.restRecheckFrames == 0u) {
+        return false;
+    }
+    if (owed != 0u || (flags & DDGI_REST_BLOCKING_FLAGS) != 0u || pendingChange > 0.0 || wakeUntil != 0u) {
+        return false;
+    }
+    // Frames compare modulo 2^32, as the frame counter wraps: signed, so a start ahead spans less than 0.
+    return quietUpdates >= DDGI_RESTING_QUIET_UPDATES && bitcast<i32>(ddgi.frame - quietSinceFrame) >= i32(ddgi.restQuietFrames);
+}
 
 // This volume. The kernels never read its valid extent (only sampling's
 // coverage does, through the volume table), so the whole window stands in.

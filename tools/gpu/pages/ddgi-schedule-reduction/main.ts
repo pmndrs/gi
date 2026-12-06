@@ -19,6 +19,16 @@
  *   the set above the boundary must be the same; which probes of the
  *   boundary bucket get in is whichever reserve first, so only their number
  *   is compared. The list must hold no probe twice.
+ * - `resting` (DV-02, issue #16): nothing owed; two probes in three rest
+ *   (a quiet run of RESTING_QUIET_UPDATES updates, long past the quiet
+ *   span), and one in seven was last listed long enough ago that its
+ *   re-check is due. The round robin must pass over the resting probes whose
+ *   re-check isn't due, list the rest exactly as the CPU twin does, move its
+ *   cursor as far as with nothing resting, count the resting probes, and
+ *   fill the entries after the list's length with UPDATE_LIST_NO_PROBE.
+ * - `restart`: the same records in a frame whose scene changes restart every
+ *   quiet run: nothing rests, the list is the plain round robin's, and every
+ *   record's quiet run is 0 afterwards.
  * In every scenario the histogram is checked against the probes' buckets
  * counted on the CPU from the same records, after the kernels ran.
  *
@@ -43,11 +53,12 @@ import {
     SCHEDULE_STATE_WORD,
     SCHEDULE_STATE_WORDS,
     UNIFORM_BYTES,
+    UPDATE_LIST_NO_PROBE,
     UNIFORM_WORD,
     UNIFORM_WORDS,
 } from '../../../../packages/ddgi/src/layout.ts';
 import { priorityBucket, priorityCount, scheduleOnCpu, scrambleStride } from '../../../../packages/ddgi/src/schedule.ts';
-import { DEFAULT_PRIORITY_SHARE, probeGrid } from '../../../../packages/ddgi/src/settings.ts';
+import { DEFAULT_PRIORITY_SHARE, probeGrid, RESTING_QUIET_UPDATES, restingFrames } from '../../../../packages/ddgi/src/settings.ts';
 import { SCHEDULE_ENTRY_POINTS, SCHEDULE_WORKGROUP_SIZE, scheduleKernelWgsl, type ScheduleReduction } from '../../../../packages/ddgi/src/wgsl/schedule.ts';
 import { readBuffer, releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
 import { bookmarkCamera } from '../ddgi-shared/response.ts';
@@ -73,8 +84,13 @@ const LOCAL_OWED_SHARE = 0.005;
 /** Check 4's bar. */
 const MAX_SCHEDULE_MS = 0.05;
 
-type Scenario = 'still' | 'local' | 'global';
-const SCENARIOS: readonly Scenario[] = ['still', 'local', 'global'];
+type Scenario = 'still' | 'local' | 'global' | 'resting' | 'restart';
+const SCENARIOS: readonly Scenario[] = ['still', 'local', 'global', 'resting', 'restart'];
+/** The resting scenarios' spans, at 60 Hz (resting.ts). */
+const RESTING = restingFrames(60);
+/** In the resting scenarios: probes that rest (two in three), and those whose re-check is due (one in seven). */
+const restsInScenario = (probe: number): boolean => probe % 3 !== 0;
+const recheckDueInScenario = (probe: number): boolean => probe % 7 === 0;
 
 const SCHEDULE_GROUP: GPUBindGroupLayoutDescriptor = {
     label: 'ddgi/schedule group 1 (test)',
@@ -110,6 +126,14 @@ function scenarioInput(scenario: Scenario): { history: Uint32Array<ArrayBuffer>;
         const base = probe * PROBE_HISTORY_WORDS;
         // Every probe stamped by an earlier frame (the scheduler skips this frame's only).
         history[base + PROBE_HISTORY_WORD.scheduleAndFlags] = ((FRAME - 1 - (probe % 50)) & 0xffffff) << 8;
+        if (scenario === 'resting' || scenario === 'restart') {
+            // A quiet run long enough, begun long enough ago, for two probes in three; one in seven last listed before its re-check.
+            if (restsInScenario(probe)) {
+                history[base + PROBE_HISTORY_WORD.quietUpdates] = RESTING_QUIET_UPDATES;
+                history[base + PROBE_HISTORY_WORD.quietSinceFrame] = FRAME - 2 * RESTING.quietFrames;
+            }
+            if (recheckDueInScenario(probe)) history[base + PROBE_HISTORY_WORD.scheduleAndFlags] = ((FRAME - RESTING.recheckFrames - 1) & 0xffffff) << 8;
+        }
         const owed = scenario === 'global' ? 1 + Math.floor(random() * 8) : scenario === 'local' && random() < LOCAL_OWED_SHARE ? 8 : 0;
         history[base + PROBE_HISTORY_WORD.updates] = 20 | (owed << PROBE_HISTORY_UPDATES.owedShift);
         // Urgencies from the tolerance (0.05) to MAX_GLOBAL_CHANGE (100), spread on a log scale.
@@ -119,7 +143,7 @@ function scenarioInput(scenario: Scenario): { history: Uint32Array<ArrayBuffer>;
     return { history, requests };
 }
 
-function uniformData(cursorStride: number): ArrayBuffer {
+function uniformData(cursorStride: number, scenario: Scenario): ArrayBuffer {
     const buffer = new ArrayBuffer(UNIFORM_BYTES);
     const floats = new Float32Array(buffer, 0, UNIFORM_WORDS);
     const words = new Uint32Array(buffer, 0, UNIFORM_WORDS);
@@ -130,6 +154,11 @@ function uniformData(cursorStride: number): ArrayBuffer {
     words[UNIFORM_WORD.frame] = FRAME;
     words[UNIFORM_WORD.priorityCount] = priorityCount(UPDATE_COUNT, DEFAULT_PRIORITY_SHARE);
     words[UNIFORM_WORD.scrambleStride] = cursorStride;
+    if (scenario === 'resting' || scenario === 'restart') {
+        words[UNIFORM_WORD.restRecheckFrames] = RESTING.recheckFrames;
+        words[UNIFORM_WORD.restQuietFrames] = RESTING.quietFrames;
+        words[UNIFORM_WORD.restartQuietRuns] = scenario === 'restart' ? 1 : 0;
+    }
     floats[UNIFORM_WORD.cameraFalloffDistance] = cameraFalloffDistance(grid);
     floats.set([...camera.position, inViewMargin(grid)], UNIFORM_WORD.cameraPosition);
     planes.forEach((plane, index) => floats.set(plane, FRUSTUM_PLANE_WORDS[index]));
@@ -155,7 +184,7 @@ async function runScheduler(device: GPUDevice, platform: GIPlatformImpl, reducti
     const requests = device.createBuffer({ size: input.requests.byteLength, usage });
     const state = device.createBuffer({ size: SCHEDULE_STATE_WORDS * 4, usage });
     const list = device.createBuffer({ size: UPDATE_COUNT * 4, usage });
-    device.queue.writeBuffer(uniforms, 0, uniformData(stride));
+    device.queue.writeBuffer(uniforms, 0, uniformData(stride, scenario));
     const group = device.createBindGroup({
         layout: kernels[0].ownLayouts[0],
         entries: [uniforms, history, requests, state, list].map((buffer, binding) => ({ binding, resource: { buffer } })),
@@ -169,7 +198,8 @@ async function runScheduler(device: GPUDevice, platform: GIPlatformImpl, reducti
         device.queue.writeBuffer(state, 0, stateWords);
     };
     const encodeFrame = (encoder: GPUCommandEncoder, timestampWrites?: GPUComputePassTimestampWrites) => {
-        encoder.clearBuffer(state, SCHEDULE_STATE_WORD.histogram * 4, PRIORITY_BUCKETS * 4);
+        // The resting count and the histogram, as the technique clears them each frame.
+        encoder.clearBuffer(state, SCHEDULE_STATE_WORD.resting * 4, (SCHEDULE_STATE_WORDS - SCHEDULE_STATE_WORD.resting) * 4);
         const pass = encoder.beginComputePass({ timestampWrites });
         kernels.forEach((kernel, index) => {
             kernel.bind(pass);
@@ -295,9 +325,33 @@ await runGpuTest(
                 if (scenario !== 'global' && first.run.list.subarray(listed).join(',') !== other.run.list.subarray(listed).join(',')) failures.push(`${label}: the round robin's part differs`);
             }
             for (const run of runs) {
-                if (new Set(run.run.list).size !== UPDATE_COUNT) failures.push(`${scenario} (${run.reduction}): a probe is listed twice`);
+                const length = word(run.run, 'listLength');
+                if (new Set(run.run.list.subarray(0, length)).size !== length) failures.push(`${scenario} (${run.reduction}): a probe is listed twice`);
+                if (run.run.list.subarray(length).some((entry) => entry !== UPDATE_LIST_NO_PROBE)) failures.push(`${scenario} (${run.reduction}): an entry after the list's length holds a probe`);
+                if (scenario !== 'resting' && length !== UPDATE_COUNT) failures.push(`${scenario} (${run.reduction}): the list holds ${length} probes, not ${UPDATE_COUNT}`);
             }
-            if (scenario !== 'global') {
+            if (scenario === 'resting' || scenario === 'restart') {
+                // Nothing owed: the whole list is the round robin's. Resting probes whose re-check isn't due are passed over (not after a restart).
+                const resting = scenario === 'resting';
+                const probes = Array.from({ length: grid.probeCount }, (_, probe) => ({ owed: 0, priority: 0, resting: resting && restsInScenario(probe) && !recheckDueInScenario(probe) }));
+                const cpu = scheduleOnCpu(probes, UPDATE_COUNT, DEFAULT_PRIORITY_SHARE, cursorProbe, first.stride);
+                const still = scheduleOnCpu(probes.map((probe) => ({ ...probe, resting: false })), UPDATE_COUNT, DEFAULT_PRIORITY_SHARE, cursorProbe, first.stride);
+                const length = word(first.run, 'listLength');
+                const restingCount = word(first.run, 'resting');
+                const expectedResting = resting ? probes.filter((_, probe) => restsInScenario(probe)).length : 0;
+                summary.listLength = length;
+                summary.restingCount = restingCount;
+                summary.restingPassed = cpu.restingPassed.length;
+                if (cpu.roundRobin.join(',') !== [...first.run.list.subarray(0, length)].join(',')) failures.push(`${scenario}: the list is not the CPU twin's (${length} against ${cpu.roundRobin.length} probes)`);
+                if (cpu.cursorProbe !== word(first.run, 'cursorProbe')) failures.push(`${scenario}: the cursor moved to ${word(first.run, 'cursorProbe')}, the CPU twin to ${cpu.cursorProbe}`);
+                if (cpu.cursorProbe !== still.cursorProbe) failures.push(`${scenario}: the CPU twin's cursor moved differently with probes resting`);
+                if (restingCount !== expectedResting) failures.push(`${scenario}: ${restingCount} probes counted resting, ${expectedResting} expected`);
+                if (resting && !(length < UPDATE_COUNT)) failures.push(`resting: the list holds all ${UPDATE_COUNT} entries`);
+                if (scenario === 'restart') {
+                    const quiet = Array.from({ length: grid.probeCount }, (_, probe) => first.run.history[probe * PROBE_HISTORY_WORDS + PROBE_HISTORY_WORD.quietUpdates]);
+                    if (quiet.some((updates) => updates !== 0)) failures.push('restart: a quiet run was left as it was');
+                }
+            } else if (scenario !== 'global') {
                 // Every owed probe fits: the list is the owed probes, then the round robin from the cursor skipping them (the CPU twin).
                 const owedProbes = new Set([...first.run.list.subarray(0, listed)]);
                 const probes = Array.from({ length: grid.probeCount }, (_, probe) => ({ owed: owedProbes.has(probe) ? 1 : 0, priority: 1 }));

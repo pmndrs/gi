@@ -128,7 +128,12 @@ fn ${COMPOSE_ENTRY_POINTS.updated}(
     if (slot >= ddgi.updateCount) {
         return;
     }
-    ddgiComposeTile(ddgiProbeCoordinates(ddgiComposeList[slot], ddgiProbeCount()), thread);
+    let probeIndex = ddgiComposeList[slot];
+    // An entry after the list's last (resting probes were passed over, DV-02).
+    if (probeIndex == DDGI_NO_PROBE) {
+        return;
+    }
+    ddgiComposeTile(ddgiProbeCoordinates(probeIndex, ddgiProbeCount()), thread);
 }
 
 // A list built on the GPU (propagation's): a fixed number of workgroups, each

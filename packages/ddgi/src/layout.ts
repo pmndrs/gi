@@ -229,9 +229,13 @@ export const UNIFORM_WORD = {
     probeBase: 96,
     backFaceRayThreshold: 97,
     volumeWindow: 100,
+    restRecheckFrames: 104,
+    restQuietFrames: 105,
+    restartQuietRuns: 106,
+    restWokenHoldFrames: 107,
 } as const;
-/** 104 words: probeBase and backFaceRayThreshold padded to the next vec4f, then the window. */
-export const UNIFORM_WORDS = 104;
+/** 108 words: probeBase and backFaceRayThreshold padded to the next vec4f, the window, then resting's row. */
+export const UNIFORM_WORDS = 108;
 /** The six frustum planes in UNIFORM_WORD, in the order `frustumPlanes` (camera.ts) returns them. */
 export const FRUSTUM_PLANE_WORDS = [
     UNIFORM_WORD.frustumLeft,
@@ -312,7 +316,15 @@ export const RAY_RECORD_BYTES = 8;
  *   frame `ddgi/mark` first flagged it (the full frame number, compared
  *   modulo 2^32), so the scheduler can bound how long it waits for its keys
  *   ({@link PROBE_HISTORY_FLAG}'s `waitingForKeys`);
- * - words 14-15: spare, so the record stays a whole number of 16-byte rows.
+ * - `quietUpdates` (DV-02, issue #16; settings.ts, RESTING_*): how many
+ *   updates in a row have been quiet: no reported change, the feedback rule
+ *   armed and silent, state and offset unchanged. Written by every update
+ *   (`ddgi/blend`); `ddgi/schedule-count` sets it to 0 when the probe takes in
+ *   a feedback request, and for every probe in a frame whose scene changes
+ *   restart the quiet runs;
+ * - `quietSinceFrame`: the frame of the first update of that quiet run (the
+ *   full frame number, compared modulo 2^32). With `quietUpdates` it says
+ *   whether the probe rests (`ddgiProbeRests` in wgsl/common.ts).
  *
  * The history buffer (`DDGIField.probeHistory`) holds one per probe in
  * probe-index order, the order of the `points` debug view's texels. It starts
@@ -333,8 +345,10 @@ export const PROBE_HISTORY_WORD = {
     keyDeltaSlot: 11,
     moverMask: 12,
     awaitingSinceFrame: 13,
+    quietUpdates: 14,
+    quietSinceFrame: 15,
 } as const;
-/** 64 bytes: 14 words used, padded to 16 (T2.M1 added the mover mask to T2.4a's 48 bytes, T2.4d the awaiting frame). */
+/** 64 bytes, every word used (T2.M1 added the mover mask to T2.4a's 48 bytes, T2.4d the awaiting frame, DV-02 the quiet run). */
 export const PROBE_HISTORY_WORDS = 16;
 export const PROBE_HISTORY_BYTES = PROBE_HISTORY_WORDS * 4;
 
@@ -445,7 +459,7 @@ export const CENSUS_CHANGE_CLOCK = 15;
  * counters ("probes owed", "probes updated at priority").
  */
 export const CENSUS_SCHEDULE_STATE = 16;
-export const SCHEDULE_STATE_REPORTED_WORDS = 8;
+export const SCHEDULE_STATE_REPORTED_WORDS = 10;
 /**
  * Then, with direct light deferred, a copy of the ray scratch's two counts
  * for the frame (`RayScratch.countsOffset`): the hits `gi/direct` lit, and
@@ -580,6 +594,11 @@ export const PROPAGATE_WORKGROUPS = 256;
  * - `boundaryRoom`: how many probes of the boundary bucket fit;
  * - `listed`: probes listed at priority this frame (min(owed, P));
  * - `owed`: probes owed updates this frame;
+ * - `listLength`: the probes the list really holds this frame, written by
+ *   `ddgi/schedule-fill`: `updateCount` less the resting probes the round
+ *   robin passed over (DV-02; the entries after it hold UPDATE_LIST_NO_PROBE);
+ * - `resting`: probes resting this frame, counted by `ddgi/schedule-count`
+ *   (cleared with the histogram before it);
  * - `histogram`: probes per priority bucket (PRIORITY_BUCKETS words).
  */
 export const SCHEDULE_STATE_WORD = {
@@ -591,7 +610,9 @@ export const SCHEDULE_STATE_WORD = {
     boundaryRoom: 5,
     listed: 6,
     owed: 7,
-    histogram: 8,
+    listLength: 8,
+    resting: 9,
+    histogram: 10,
 } as const;
 /** Priority buckets, each twice as urgent as the one below (m2-lights.md §4.3). */
 export const PRIORITY_BUCKETS = 32;
@@ -604,6 +625,16 @@ export const PRIORITY_BUCKETS = 32;
  */
 export const PRIORITY_BUCKET_OFFSET = 20;
 export const SCHEDULE_STATE_WORDS = SCHEDULE_STATE_WORD.histogram + PRIORITY_BUCKETS;
+
+/**
+ * An update-list entry that holds no probe (DV-02, issue #16): when the round
+ * robin passes over resting probes, the list holds fewer than `updateCount`
+ * probes, and `ddgi/schedule-fill` writes this into the entries after the
+ * last. The trace, blend, write and compose kernels are still dispatched for
+ * `updateCount` entries (the CPU doesn't know the list's length without a
+ * readback), and a workgroup whose entry holds this returns at once.
+ */
+export const UPDATE_LIST_NO_PROBE = 0xffffffff;
 
 /**
  * `ddgi/mark`'s table (`DdgiMarkTable` in wgsl/mark.ts), written by the CPU
