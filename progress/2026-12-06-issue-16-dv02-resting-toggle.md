@@ -11,7 +11,7 @@ Verified (RTX 3060 Laptop, headless Chrome 158, no bench lock):
 - With resting off: 64 of 64 probes listed every still frame, 0 resting, and the hidden glow 0.66% from the reported run (0.33% measured before resting existed).
 - Lint, typecheck and tests pass.
 
-Not verified: the viewer boxes by eye (only unit-tested through the URL round-trip); every other GPU page after the default flip (with resting off they run the code path of main).
+Not verified: the viewer boxes by eye (only unit-tested through the URL round-trip). After the default flip, `ddgi-feedback`, `ddgi-change-still`, `ddgi-schedule-reduction`, `ddgi-wgsl-units`, `platform-recompiles`, `ddgi-warmup` and `ddgi-furnace` were rerun and pass; the other pages were not (with resting off they run main's code path).
 
 Numbers:
 - Crate glow on two-room, resting on, against a run with resting off:
