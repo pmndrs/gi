@@ -788,7 +788,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 - [#12](https://github.com/pmndrs/gi/issues/12) GI behind glass in the three composite.
 - [#15](https://github.com/pmndrs/gi/issues/15) Timing on the target GPUs, the re-timing of M2's clock-sensitive checks, the `04-moving-objects` spike, and the saved bake's start-up win.
 - [#21](https://github.com/pmndrs/gi/issues/21) Trim DDGI buffers grown by doubling (T3.13). Vertex and node buffers trimmed once the scene settles: review (2026-12-06). Still open: the tracer's triangle buffer, which needs a trim in @pmndrs/bvh.
-- [#22](https://github.com/pmndrs/gi/issues/22) Budget v2 calibration on Bistro, and the change cost model (T3.14, T3.15).
+- [#22](https://github.com/pmndrs/gi/issues/22) Budget v2 calibration on Bistro, and the change cost model (T3.14, T3.15). The budget page's own check (frames before the frame rate is known): review (`ddgi-batch-cost`, 2026-12-06). Still open: Bistro's calibration and the change cost model (quiet machine).
 - [#23](https://github.com/pmndrs/gi/issues/23) Scene-copy follow-ups (T3.16). GPU tests of the packing fallbacks: review (page `scene-gpu-packing-fallbacks`, 2026-12-05). Still open: H-PLOC reading the staging buffers (step E, #99) and the main-thread bar.
 - [#24](https://github.com/pmndrs/gi/issues/24) Native RTXGI parity on Sponza (T3.17).
 - [#26](https://github.com/pmndrs/gi/issues/26) Whether the tinybvh swap is still needed: decided 2026-11-28, swap removed on branch `gpu-trees-only` (DECISIONS 2026-11-28); trace bench before/after measured (H-PLOC 0.86-1.01× tinybvh's, PROGRESS 2026-11-28); DDGI's VALID before/after and `ddgi-batch-cost` wait for the VALID-timing slot.
