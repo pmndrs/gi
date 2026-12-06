@@ -174,6 +174,27 @@ export interface WorldCacheLookup {
     createBindGroup(layout: GPUBindGroupLayout): GPUBindGroup;
 }
 
+/**
+ * What `worldCacheDebugCells` answers for a surface point (EX.1's cells view):
+ *
+ * - `found`: how many of the cache's cells hold the point (0: none). The hash
+ *   grid keys a cell by the arriving ray's direction too, so one point can
+ *   be in several cells; SHaRC has one per point.
+ * - `fill`: the samples of the fullest of them over what the cache counts as
+ *   enough, 0 to 1 (the hash grid: its sample cap, `max_sample_count`;
+ *   SHaRC: `minSamples`, the weight a level needs to be read). 0 when none.
+ * - `cellSize`: the edge of a cell at this point in scene units, at the
+ *   point's own level of detail (cells grow with distance from the eye),
+ *   whether or not the cache has one there.
+ */
+export const WORLD_CACHE_DEBUG_CELLS_WGSL = /* wgsl */ `
+struct WorldCacheDebugCells {
+    found: u32,
+    fill: f32,
+    cellSize: f32,
+}
+`;
+
 /** A world cache the technique owns. */
 export interface WorldCache {
     /** Short stable id: `hash-grid` (Capsaicin's) or `sharc` (P6.1). */
@@ -208,6 +229,20 @@ export interface WorldCache {
     readonly stats: Readonly<Record<string, number>>;
     /** WGSL lookups for other readers; absent when the cache can't answer them. */
     readonly lookup?: WorldCacheLookup;
+    /**
+     * Optional (EX.1): WGSL for the radiance cache's world-cache cells debug
+     * view, in the same shape as {@link lookup}: `code(group)` declares the
+     * cache's bindings in `group` and defines
+     *
+     * ```wgsl
+     * fn worldCacheDebugCells(position: vec3f, normal: vec3f) -> WorldCacheDebugCells
+     * ```
+     *
+     * ({@link WORLD_CACHE_DEBUG_CELLS_WGSL}, which the code includes): the
+     * cache's cells at a surface point, read only. A debug tool: nothing on
+     * the cache's own path calls it.
+     */
+    readonly debugCells?: WorldCacheLookup;
     /**
      * The indirect light alone, for another technique (the platform
      * contract's `SurfaceLightLookup`, pmndrs/gi#151), which the radiance

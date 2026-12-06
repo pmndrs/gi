@@ -23,7 +23,8 @@
  * - `probes`     `1` draws DDGI's probes as spheres coloured by state
  * - `debug`      one of DDGI's screen debug views: `gi-only`, `coverage`, `probe-states`, `gi-albedo`, or a screen input
  *                (RC1.1): `screen-depth`, `screen-normal`, `screen-velocity`, `screen-albedo`, `screen-instance`
- * - `rcdebug`    one of the radiance cache's debug views (RC2.2): `probe-atlas`, `probe-mask`, `probe-sh`
+ * - `rcdebug`    one of the radiance cache's debug views (RC2.2): `probe-atlas`, `probe-mask`, `probe-sh`,
+ *                or the world cache's cells (EX.1): `world-cache-cells`
  * - `rcblend`, `rcfill`, `rccap`, ... the radiance cache's compare toggles (RC4.5), each under its
  *                registry entry's `urlName` (packages/cache/src/compare-toggles.ts),
  *                written only when it differs from ours: `rcblend=capsaicin-hysteresis&rcfill=capsaicin`
@@ -88,8 +89,8 @@ export type DdgiScreenViewName = 'gi-only' | 'coverage' | 'probe-states' | 'gi-a
 export const DDGI_SCREEN_VIEW_NAMES: readonly DdgiScreenViewName[] = ['gi-only', 'coverage', 'probe-states', 'gi-albedo', 'screen-depth', 'screen-normal', 'screen-velocity', 'screen-albedo', 'screen-instance'];
 
 /** The radiance cache's debug views by their link names (ids in `techniques/radiance-cache-technique.ts`). */
-export type RadianceCacheScreenViewName = 'probe-atlas' | 'probe-mask' | 'probe-sh';
-export const RADIANCE_CACHE_SCREEN_VIEW_NAMES: readonly RadianceCacheScreenViewName[] = ['probe-atlas', 'probe-mask', 'probe-sh'];
+export type RadianceCacheScreenViewName = 'probe-atlas' | 'probe-mask' | 'probe-sh' | 'world-cache-cells';
+export const RADIANCE_CACHE_SCREEN_VIEW_NAMES: readonly RadianceCacheScreenViewName[] = ['probe-atlas', 'probe-mask', 'probe-sh', 'world-cache-cells'];
 
 export type ProbeColorName = 'state' | 'history' | 'irradiance';
 export type AtlasName = 'irradiance' | 'distance';

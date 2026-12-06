@@ -25,6 +25,7 @@ import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import type { ComputeKernel } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { verticalFieldOfView } from '../hash-grid-cpu.ts';
 import type { WorldCache, WorldCacheChanges, WorldCacheContext, WorldCacheFrame, WorldCacheLookup, WorldCacheProbeRays } from '../world-cache.ts';
+import { sharcDebugCellsWgsl } from '../debug-cells-wgsl.ts';
 import { createLateCountReadback, type LateCount, type LateCountReadback } from '../late-count-readback.ts';
 import { sharcCellSizePerMetre } from './sharc-cpu.ts';
 import { resolveSharcSettings, type SharcSettings } from './sharc-settings.ts';
@@ -271,19 +272,29 @@ export class SharcCache implements WorldCache {
     readonly lookup: WorldCacheLookup = {
         code: (group: number) => sharcLookupFunctionWgsl(group, this.require().compile),
         entries: SHARC_LOOKUP_GROUP_ENTRIES,
-        createBindGroup: (layout: GPUBindGroupLayout) => {
-            const { device, buffers } = this.require();
-            return device.createBindGroup({
-                label: 'radiance-cache/sharc lookup',
-                layout,
-                entries: [
-                    { binding: SHARC_CACHE_BINDING.params, resource: { buffer: buffers.params } },
-                    { binding: SHARC_CACHE_BINDING.accum, resource: { buffer: buffers.accum } },
-                    { binding: SHARC_CACHE_BINDING.resolved, resource: { buffer: buffers.resolved } },
-                ],
-            });
-        },
+        createBindGroup: (layout: GPUBindGroupLayout) => this.createReadOnlyGroup(layout, 'radiance-cache/sharc lookup'),
     };
+
+    /** The cells debug view's read (EX.1, debug-cells-wgsl.ts): the point's own cell, read only. */
+    readonly debugCells: WorldCacheLookup = {
+        code: (group: number) => sharcDebugCellsWgsl(group, this.require().compile),
+        entries: SHARC_LOOKUP_GROUP_ENTRIES,
+        createBindGroup: (layout: GPUBindGroupLayout) => this.createReadOnlyGroup(layout, 'radiance-cache/sharc debug cells'),
+    };
+
+    /** The cache's buffers for a layout made from `SHARC_LOOKUP_GROUP_ENTRIES` (outside readers). */
+    private createReadOnlyGroup(layout: GPUBindGroupLayout, label: string): GPUBindGroup {
+        const { device, buffers } = this.require();
+        return device.createBindGroup({
+            label,
+            layout,
+            entries: [
+                { binding: SHARC_CACHE_BINDING.params, resource: { buffer: buffers.params } },
+                { binding: SHARC_CACHE_BINDING.accum, resource: { buffer: buffers.accum } },
+                { binding: SHARC_CACHE_BINDING.resolved, resource: { buffer: buffers.resolved } },
+            ],
+        });
+    }
 
     async prepare(context: WorldCacheContext): Promise<void> {
         const { device, kernels, compute, shade } = context;

@@ -419,7 +419,7 @@ Every name `@pmndrs/gi/core` exports, in one place: the platform, with no techni
 | `ShadingModule` | `gi.shading`: the WGSL, its `parameters`, `globalsCode(group)`, `writeUniforms`, `version` ([the adapter guide, step 9](../guides/adapter.md#step-9-sampling-gi-in-your-shaders)). |
 | `ShadingParameter` | One resource the module's functions take: a texture, a sampler or a `vec4f`. |
 | `ShadingEntryPoints` | The WGSL names a module gives the contract's entry points (`ShadingModule.entryPoints`): `irradiance`, `coverage`, `debugColor`, and `radiance` when it has one. |
-| `DebugView` | A debug view a technique offers: a screen view by id, or points (probes) in a texture, optionally with the shading-module function that gives each point's own light (`irradianceFunction`). |
+| `DebugView` | A debug view a technique offers: a screen view by id, points (probes) in a texture, optionally with the shading-module function that gives each point's own light (`irradianceFunction`), or an image the technique draws itself (`encode(encoder, target)` into an `rgba8unorm` storage texture at least the screen's size, in display colours) for views of data the shading module can't bind, such as storage buffers. |
 
 ### Stats and GPU timing
 

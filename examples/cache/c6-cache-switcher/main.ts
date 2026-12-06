@@ -33,7 +33,7 @@ import { createRendererAndDevice } from '../../shared/renderer.ts';
 import { loadScene } from '../../shared/scene.ts';
 import { showCacheStats } from '../../shared/cache-stats.ts';
 import { showPassTiming } from '../../shared/pass-timing.ts';
-import { CacheDebugOverlay } from './debug-overlay.ts';
+import { CacheDebugOverlay } from '../../shared/cache-debug-overlay.ts';
 import { keepCamera, showSwitcher } from './panel.ts';
 
 const SCENES = [
@@ -45,6 +45,7 @@ const OVERLAYS = [
     { id: 'probe-atlas', label: 'Probe atlas', view: RADIANCE_CACHE_DEBUG_VIEW.probeAtlas },
     { id: 'probe-mask', label: 'Probe mask', view: RADIANCE_CACHE_DEBUG_VIEW.probeMask },
     { id: 'probe-sh', label: "Probes' SH", view: RADIANCE_CACHE_DEBUG_VIEW.sphericalHarmonics },
+    { id: 'cells', label: "World cache's cells", view: RADIANCE_CACHE_DEBUG_VIEW.worldCacheCells },
 ] as const;
 
 const params = new URLSearchParams(location.search);
