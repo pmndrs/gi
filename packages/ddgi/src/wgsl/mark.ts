@@ -1,5 +1,5 @@
 /**
- * The `ddgi/mark` kernel: the change estimate (docs/design/m2-lights.md
+ * The `ddgi/mark` kernel: the change estimate (docs/internal/design/m2-lights.md
  * §4.2). It runs only in frames whose `SceneChanges` report a change, before
  * the trace, and tells each probe how much its light changed, from the
  * lights' own numbers and the field's stored data, never from new rays. So
@@ -34,7 +34,7 @@
  *   directions. A `setEnvironment` that changed nothing gives 0 and marks
  *   nothing;
  * - **everywhere:** `r` from the CPU as it is;
- * - **geometry** (T2.M1, docs/design/m3-moving.md §5.1; one entry per old or
+ * - **geometry** (T2.M1, docs/internal/design/m3-moving.md §5.1; one entry per old or
  *   new box of a moved object, or the box of one added, removed, shown or
  *   hidden): with `s = min(1, moved / spacing)` for a move and 1 for a whole
  *   change,

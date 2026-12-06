@@ -10,7 +10,7 @@ showExplainer({
     how: [
         'The core hands out debug data, and the page draws it in three.js. Everything stays on the GPU: three reads the same textures DDGI writes.',
         'Probe states: green active, red inside geometry, blue with no surface nearby, yellow not updated yet. Probes inside walls move out where they can.',
-        'The atlas holds each probe\'s light as a small tile, one picture per row of probes ([design/ddgi.md](https://github.com/pmndrs/gi/blob/main/docs/design/ddgi.md#the-textures)).',
+        'The atlas holds each probe\'s light as a small tile, one picture per row of probes ([design/ddgi.md](https://github.com/pmndrs/gi/blob/main/docs/internal/design/ddgi.md#the-textures)).',
     ],
     tryThis: [
         'Set `view` to `gi-only`: every surface white, lit by GI alone.',
@@ -18,5 +18,5 @@ showExplainer({
         'Look at the probes along the wall between the rooms: their colours show which ones are inside it or moved out.',
     ],
     api: API_PAGES.three,
-    more: [docsLink('design/ddgi.md#debug-data-and-counters', 'Debug data and counters')],
+    more: [docsLink('internal/design/ddgi.md#debug-data-and-counters', 'Debug data and counters')],
 });

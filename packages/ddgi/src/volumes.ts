@@ -1,5 +1,5 @@
 /**
- * Several DDGI volumes in one technique (docs/design/m3-moving.md §4.1):
+ * Several DDGI volumes in one technique (docs/internal/design/m3-moving.md §4.1):
  * where each volume's probes live in the shared atlases, the volume table
  * renderers read, the order volumes blend in, and how a frame's probe
  * updates are shared between them. Plain numbers, unit-tested without a GPU.

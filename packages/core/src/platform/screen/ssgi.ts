@@ -45,7 +45,7 @@
  * near-field light (register D60: Capsaicin uses one frame's slices).
  *
  * Differences from Capsaicin, in the radiance cache's register
- * (docs/design/radiance-cache.md): the near-field light is scaled by π to be
+ * (docs/internal/design/radiance-cache.md): the near-field light is scaled by π to be
  * irradiance (D52), its projected-normal weight is applied once per slice
  * (D53), the slice angles are uniform on the image plane with the same radius
  * every way (D58), the occluder-thickness step works around the eye as h3r2tic's

@@ -1,6 +1,6 @@
 # BVH builders: how they work
 
-How each builder in `packages/bvh` works inside. To learn what the package is and how to use it, read [packages/bvh/README.md](../../packages/bvh/README.md) first. The plan and the stages are in [bvh-framework.md](bvh-framework.md), and the measured numbers are in PROGRESS (B0, B0b, B1a, B1, B2, B3).
+How each builder in `packages/bvh` works inside. To learn what the package is and how to use it, read [packages/bvh/README.md](../../../packages/bvh/README.md) first. The plan and the stages are in [bvh-framework.md](bvh-framework.md), and the measured numbers are in PROGRESS (B0, B0b, B1a, B1, B2, B3).
 
 Paths below are relative to `packages/bvh/`.
 

@@ -1,5 +1,5 @@
 /**
- * `ddgi/export-sh` (T5.3, docs/design/m5-coverage.md §3): projects each
+ * `ddgi/export-sh` (T5.3, docs/internal/design/m5-coverage.md §3): projects each
  * probe's irradiance tile onto L2 spherical harmonics, for the
  * `LightProbeGrid` export (irradiance-sh.ts).
  *

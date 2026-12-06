@@ -11,7 +11,7 @@
  * metalness (register D8); `gi1_disable_specular_materials` and
  * `gi1_disable_albedo_textures` are left out because the platform has neither
  * specular materials (D8, D16) nor textures at hits (D2); the debug and DXR 1.0
- * options are left out for good (docs/design/radiance-cache.md, "The baseline is Capsaicin's default
+ * options are left out for good (docs/internal/design/radiance-cache.md, "The baseline is Capsaicin's default
  * configuration").
  */
 
@@ -20,7 +20,7 @@ import type { HashGridCacheSize, SecondBounceSource } from './world-cache/capaci
 import type { SharcSettings } from './world-cache/sharc/sharc-settings.ts';
 
 /**
- * Which backend fills the world-cache slot (docs/design/radiance-cache.md,
+ * Which backend fills the world-cache slot (docs/internal/design/radiance-cache.md,
  * "World cache as a slot"): Capsaicin's GI-1.2 hash grid, or
  * the SHaRC-style hash cache ported from pmndrs/pathtracer (phase 6
  * experiment P6.1, register E1-E7).
@@ -41,7 +41,7 @@ export type WorldCacheSetting = WorldCacheKind | 'auto';
  * (`secondBounce: 'auto'`, E10), and SHaRC when nothing is: P6.5 measured the
  * grid alone 25-62% dark in closed rooms, and SHaRC alone 2-5 points behind
  * the grid over DDGI at under a third of the memory
- * (docs/design/radiance-cache-variants.md). SHaRC doesn't read a stacked
+ * (docs/internal/design/radiance-cache-variants.md). SHaRC doesn't read a stacked
  * field, so over DDGI it would pay for the volume and not use it.
  */
 export function resolveWorldCache(setting: WorldCacheSetting, worldSpaceFallbackStacked: boolean): WorldCacheKind {
@@ -255,7 +255,7 @@ export interface RadianceCacheSettings {
      * priority (new or changed cells, then cells still converging, then each
      * cell's turn, then the rest at random); a cell not lit this frame keeps
      * its value. Rays shorter than their cell are still lit per hit (they read
-     * no cell). Read every frame (docs/design/radiance-cache.md, "Lever E8").
+     * no cell). Read every frame (docs/internal/design/radiance-cache.md, "Lever E8").
      */
     cellShading: 'per-hit' | 'budgeted';
     /** Cells lit a frame with `cellShading: 'budgeted'` (id Tech 8 lights about 20,000). A whole number, 0 or more. Read every frame. */

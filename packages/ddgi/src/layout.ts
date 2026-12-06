@@ -1,5 +1,5 @@
 /**
- * Where DDGI's data lives on the GPU (docs/design/ddgi.md, "The textures",
+ * Where DDGI's data lives on the GPU (docs/internal/design/ddgi.md, "The textures",
  * "The write kernel", "Bindings"): atlas sizes and formats, the scratch
  * buffer's layout, and the uniform buffer's layout. Plain numbers, so they are
  * unit-tested without a GPU and shared by the TypeScript and the WGSL.
@@ -257,7 +257,7 @@ export const RAY_RECORD_BYTES = 8;
 
 /**
  * One probe's history (`DdgiProbeHistory` in wgsl/blend.ts): T1.12's sample
- * count, cut by changes the scene reports (docs/design/m2-lights.md §4.1).
+ * count, cut by changes the scene reports (docs/internal/design/m2-lights.md §4.1).
  * 48 bytes, in 32-bit words. One record and one blend rule for every kind of
  * change; later tasks fill the words marked so, and until then they stay 0.
  *

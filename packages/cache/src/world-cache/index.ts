@@ -1,5 +1,5 @@
 // The radiance cache's world cache (phase 3): the slot the screen cache hands its probe rays
-// to, and Capsaicin's hash grid behind it (docs/design/radiance-cache.md, "World cache as a slot").
+// to, and Capsaicin's hash grid behind it (docs/internal/design/radiance-cache.md, "World cache as a slot").
 export {
     checkHashGridCacheLimits,
     COMPACT_HASH_GRID_CACHE_SIZE,

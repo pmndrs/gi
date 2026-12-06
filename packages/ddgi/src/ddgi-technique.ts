@@ -1,5 +1,5 @@
 /**
- * DDGI as a platform technique (docs/design/ddgi.md): a box of probes whose
+ * DDGI as a platform technique (docs/internal/design/ddgi.md): a box of probes whose
  * irradiance and distance atlases are updated a budget of probes per frame.
  *
  * Each frame, into the host's encoder:
@@ -8,7 +8,7 @@
  *    lights' own numbers or how far an object moved and how much of the
  *    probe's view it covers (wgsl/mark.ts, mark-table.ts), so its next blend
  *    cuts its history to match, and promises it updates at priority
- *    (docs/design/m2-lights.md §4.1, §4.2; m3-moving.md §5.1). The hot movers
+ *    (docs/internal/design/m2-lights.md §4.1, §4.2; m3-moving.md §5.1). The hot movers
  *    (mover-table.ts) follow the frame's moves first: their mask bits go in
  *    the mark table, and their boxes to `ddgi/blend`'s mover table;
  * 0b. `ddgi/schedule`: the GPU scheduler's four dispatches fill the update
@@ -47,7 +47,7 @@
  * out of the budget's calibration. A host's loading screen runs them, so
  * the first frame a user sees has converged GI.
  *
- * **Several volumes** (M3, docs/design/m3-moving.md §4.1, volumes.ts): the
+ * **Several volumes** (M3, docs/internal/design/m3-moving.md §4.1, volumes.ts): the
  * volumes share the atlases, the kernels and the volume table, and each has
  * its own uniforms, buffers and bind groups (`PreparedResources`, one per
  * volume, with the shared parts the same objects in each). Each frame every
@@ -264,7 +264,7 @@ export interface DDGITechniqueOptions {
      * Where a blended ray's direct light is computed:
      * - `deferred` (the default): `ddgi/trace` puts each hit a light can
      *   reach on a work list, and the platform's `gi/direct` traces the
-     *   shadow rays over that list only (docs/design/m2-lights.md §2; 2.2×
+     *   shadow rays over that list only (docs/internal/design/m2-lights.md §2; 2.2×
      *   the probes at 2 ms on Sponza, T2.0);
      * - `inline`: M1's `ddgi/trace`, which traces the shadow rays itself.
      *   Kept for comparison.

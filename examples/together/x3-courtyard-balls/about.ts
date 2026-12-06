@@ -3,12 +3,12 @@
 import { API_PAGES, docsLink, showExplainer } from '../../shared/explainer.ts';
 
 const HOW_LATE = docsLink('api/three.md#how-changes-are-found-and-how-late', 'three.md, "How changes are found"');
-const DDGI_MOVES = docsLink('design/ddgi.md#moving-geometry-t2m1-m3-movingmd-1-and-5-rigid-objects-as-built', 'design/ddgi.md, "Moving geometry"');
+const DDGI_MOVES = docsLink('internal/design/ddgi.md#moving-geometry-t2m1-m3-movingmd-1-and-5-rigid-objects-as-built', 'design/ddgi.md, "Moving geometry"');
 const DEFAULTS = docsLink('api/radiance-cache.md#the-defaults-that-matter', 'radiance-cache.md, "The defaults that matter"');
 const LIMITS = docsLink('api/radiance-cache.md#known-limits', 'radiance-cache.md, "Known limits"');
-const SUMMARY = docsLink('design/radiance-cache-variants.md#summary', 'radiance-cache-variants.md, "Summary"');
-const TRADE_OFFS = docsLink('design/radiance-cache-variants.md#trade-offs', 'radiance-cache-variants.md, "Trade-offs"');
-const LAG = docsLink('design/radiance-cache-variants.md#where-the-lag-comes-from', 'radiance-cache-variants.md, "Where the lag comes from"');
+const SUMMARY = docsLink('internal/design/radiance-cache-variants.md#summary', 'radiance-cache-variants.md, "Summary"');
+const TRADE_OFFS = docsLink('internal/design/radiance-cache-variants.md#trade-offs', 'radiance-cache-variants.md, "Trade-offs"');
+const LAG = docsLink('internal/design/radiance-cache-variants.md#where-the-lag-comes-from', 'radiance-cache-variants.md, "Where the lag comes from"');
 
 // A ball rolls from where it was to where it lands: its old light and shadow fade at the old place, new light fills in at the new one.
 const DIAGRAM = `<svg viewBox="0 0 300 120" width="300" height="120" role="img" aria-label="A glowing ball moves from one place to another. Where it was, its light fades over frames; where it lands, its light fills in over frames." fill="none" stroke="currentColor" font-size="10" font-family="system-ui, sans-serif">

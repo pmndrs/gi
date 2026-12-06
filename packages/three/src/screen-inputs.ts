@@ -1,5 +1,5 @@
 /**
- * Screen inputs (RC1.1, docs/design/radiance-cache.md "Screen inputs: the
+ * Screen inputs (RC1.1, docs/internal/design/radiance-cache.md "Screen inputs: the
  * flexible route"): the platform's `FrameScreen` filled from the host's own
  * MRT scene pass, the T1.14 pattern, every frame and through resizes.
  *

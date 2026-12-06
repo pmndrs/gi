@@ -1,6 +1,6 @@
 /**
  * The numbers the GPU needs to make a `procedural` sky itself (T2.6a,
- * docs/design/m2-lights.md §6.2), and when a new environment needs a new
+ * docs/internal/design/m2-lights.md §6.2), and when a new environment needs a new
  * bake. The GPU kernels (`projection-wgsl.ts`) evaluate the same Preetham
  * model as `preetham.ts` and are calibrated the same way as
  * `calibrated-sky.ts`:

@@ -3,7 +3,7 @@
  * the two-level BVH, plus a batch kernel that traces a buffer of rays.
  *
  * The walk itself is `@pmndrs/bvh`'s (`traceModuleWgsl`; sibling migration
- * step C, pmndrs/gi#97, docs/plans/sibling-migration.md). gi's own copy of it,
+ * step C, pmndrs/gi#97, docs/internal/plans/sibling-migration.md). gi's own copy of it,
  * the pre-split code that package grew from, is gone. What stays here is gi's
  * *platform contract* (contract/queries.ts): the `GiRay` and `GiHit` types and
  * the two functions techniques call, as thin wrappers over `bvhTraceClosest`
@@ -13,7 +13,7 @@
  * How the walk works (one loop and one stack for both levels, object-space
  * rays that keep `t` in world units, the watertight triangle test, far-first
  * any-hit) is documented with it, in `@pmndrs/bvh` (docs/internals/design/trace.md
- * there; docs/design/trace.md here keeps gi's measurements).
+ * there; docs/internal/design/trace.md here keeps gi's measurements).
  *
  * The walk is compiled with {@link TRACE_WALK_OPTIONS}: 64-byte f32 nodes, the
  * format gi's builders write, and ray masks compiled out. Quantized nodes and

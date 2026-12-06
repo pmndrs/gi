@@ -1,5 +1,5 @@
 /**
- * T3.4 items 3 and 5 (docs/design/m3-moving.md §5.2, §5.3): an object moving
+ * T3.4 items 3 and 5 (docs/internal/design/m3-moving.md §5.2, §5.3): an object moving
  * through empty space gets GI. Classification switches off probes with no
  * surface within reach ("no surface nearby", 347 of Cornell's 1,728), so a
  * ball in mid-air used to read no probes at all. Probes near a receiver are

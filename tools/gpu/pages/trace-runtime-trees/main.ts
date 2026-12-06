@@ -1,5 +1,5 @@
 /**
- * T3.2 (docs/design/m3-moving.md §2.2 and "Draft done-whens"): mesh trees for
+ * T3.2 (docs/internal/design/m3-moving.md §2.2 and "Draft done-whens"): mesh trees for
  * meshes added or replaced while the scene runs. Their trees are built on the
  * GPU (H-PLOC) in the frame they are uploaded and placed after a small stats
  * readback; nothing replaces them later (#26: tinybvh is only the fallback).

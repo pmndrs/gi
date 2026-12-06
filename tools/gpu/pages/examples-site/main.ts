@@ -41,7 +41,7 @@ import { reportGpuTest, summarizeAdapter } from '../../client.ts';
 import { EXAMPLES_SITE_BASE, EXAMPLES_SITE_DOWNLOADS, EXAMPLES_SITE_DOWNLOADS_LIST, EXAMPLES_SITE_FILES, type AdapterSummary } from '../../contract.ts';
 import { imageMean, waitForRailControl } from '../rc-rail/frame.ts';
 
-/** The built site may be at most this big (docs/design/m5-release.md). */
+/** The built site may be at most this big (docs/internal/design/m5-release.md). */
 const MAX_SITE_BYTES = 50 * 2 ** 20;
 /**
  * X3's compressed copy of Intel's Sponza (DECISIONS 2026-11-29, 2026-12-05

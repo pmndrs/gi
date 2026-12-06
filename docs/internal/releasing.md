@@ -1,11 +1,11 @@
 # Releasing @pmndrs/gi
 
-**Merging to `main` never publishes.** A release happens only when you ask for one, and it runs entirely in GitHub Actions ([`publish.yml`](../.github/workflows/publish.yml)), with no step on your computer. The workflow is adapted from `@pmndrs/upscaler`'s, with two differences:
+**Merging to `main` never publishes.** A release happens only when you ask for one, and it runs entirely in GitHub Actions ([`publish.yml`](../../.github/workflows/publish.yml)), with no step on your computer. The workflow is adapted from `@pmndrs/upscaler`'s, with two differences:
 
 - **You always say the version.** Upscaler can work out the next version from its commit messages ("Conventional Commits"). Ours aren't written that way, so there is no `auto`: the version comes from the tag, or you type it.
-- **The release notes are written by hand,** in [CHANGELOG.md](../CHANGELOG.md): one `## X.Y.Z` section per version. The workflow refuses a version without one.
+- **The release notes are written by hand,** in [CHANGELOG.md](../../CHANGELOG.md): one `## X.Y.Z` section per version. The workflow refuses a version without one.
 
-The published package, `@pmndrs/gi`, is `packages/gi`, not the repository root (which is a private workspace). Its subpaths re-export the private workspace packages beside it (`core`, `ddgi`, `cache`, `three`, `ddgi-three`; [DECISIONS](DECISIONS.md), 2026-11-27), which the build bundles in. The repository installs with pnpm; versioning and publishing use the npm CLI, because npm's Trusted Publishing is an npm CLI feature.
+The published package, `@pmndrs/gi`, is `packages/gi`, not the repository root (which is a private workspace). Its subpaths re-export the private workspace packages beside it (`core`, `ddgi`, `cache`, `three`, `ddgi-three`; [DECISIONS](../DECISIONS.md), 2026-11-27), which the build bundles in. The repository installs with pnpm; versioning and publishing use the npm CLI, because npm's Trusted Publishing is an npm CLI feature.
 
 **Nothing has been published yet, and the workflow can't publish until the one-time steps below are done.**
 
@@ -20,7 +20,7 @@ The published package, `@pmndrs/gi`, is `packages/gi`, not the repository root (
    This needs publish rights in npm's `pmndrs` organisation. There is no token or secret, and npm attaches provenance by itself. npm says a new trusted-publisher setting must publish within 2 days, or it lapses.
 
    **Not checked:** whether npmjs.com lets you register a publisher for a package name that has never been published. Its settings page belongs to an existing package. If it doesn't offer it for `@pmndrs/gi`, publish `0.1.0` once by hand from a clean checkout of the tagged commit (`pnpm install --frozen-lockfile`, then in `packages/gi`: `npm version 0.1.0 --no-git-tag-version` and `npm publish --access public`, which runs every check first), then register the publisher. Every later release goes through the workflow. The run for that tag then finds 0.1.0 already on npm, skips publishing, and still creates the GitHub Release.
-3. **Turn on GitHub Pages** for the examples site (Settings → Pages → Source: GitHub Actions). That is [`deploy-pages.yml`](../.github/workflows/deploy-pages.yml), not this workflow; it builds with `PAGES_BASE=/gi/`, for `https://pmndrs.github.io/gi/`.
+3. **Turn on GitHub Pages** for the examples site (Settings → Pages → Source: GitHub Actions). That is [`deploy-pages.yml`](../../.github/workflows/deploy-pages.yml), not this workflow; it builds with `PAGES_BASE=/gi/`, for `https://pmndrs.github.io/gi/`.
 4. **Check that Actions may push to `main`.** The workflow pushes a version commit (and, from the button, a tag) with its own token. `main` has no branch protection today. If protection is added, allow GitHub Actions to bypass it, or the button and the catch-up commit fail (a tag you push yourself still publishes).
 
 ## Cutting a release
@@ -79,13 +79,13 @@ Every step is safe to repeat. If a run failed after npm took the package (say, a
 | `0.2.0-rc.0` | `rc` | `npm i @pmndrs/gi@rc` | prerelease |
 | `0.2.0-0` | `next` | `npm i @pmndrs/gi@next` | prerelease |
 
-`latest` only moves forward: a fix for an older line goes to that line's tag, so `npm install @pmndrs/gi` never goes back a version. The rules are in [`tools/release/release-version.ts`](../tools/release/release-version.ts).
+`latest` only moves forward: a fix for an older line goes to that line's tag, so `npm install @pmndrs/gi` never goes back a version. The rules are in [`tools/release/release-version.ts`](../../tools/release/release-version.ts).
 
-The tree keeps `packages/gi/package.json` at `0.0.0` until the first release: the first publish is `0.1.0`, after v1's sign-off ([docs/design/m5-release.md](design/m5-release.md), the lead's defaults).
+The tree keeps `packages/gi/package.json` at `0.0.0` until the first release: the first publish is `0.1.0`, after v1's sign-off ([docs/internal/design/m5-release.md](design/m5-release.md), the lead's defaults).
 
 ## What CI checks, and what it doesn't
 
-[`ci.yml`](../.github/workflows/ci.yml) runs on every pull request and every push to `main`, on Ubuntu and Windows:
+[`ci.yml`](../../.github/workflows/ci.yml) runs on every pull request and every push to `main`, on Ubuntu and Windows:
 
 1. `pnpm install --frozen-lockfile`
 2. `pnpm lint`
@@ -99,7 +99,7 @@ The tree keeps `packages/gi/package.json` at `0.0.0` until the first release: th
 
 ### The packed-consumer check
 
-`pnpm verify:packed` ([`tools/release/verify-packed.ts`](../tools/release/verify-packed.ts), adapted from upscaler's `verify-packed-subpaths`) checks the package as a user gets it:
+`pnpm verify:packed` ([`tools/release/verify-packed.ts`](../../tools/release/verify-packed.ts), adapted from upscaler's `verify-packed-subpaths`) checks the package as a user gets it:
 
 - it builds the package and packs it with `npm pack`, the tool that publishes;
 - the tarball must hold `README.md`, `LICENSE`, `THIRD_PARTY.md`, the bundled code's licence texts (`licenses/`) and every file `exports` names, and its manifest must ask for nothing from this workspace and pin `@pmndrs/bvh` at an exact version;
@@ -115,7 +115,7 @@ It installs from the npm registry, so it needs the network. `--keep-temp` keeps 
 
 ## What's in the package
 
-`files` in `packages/gi/package.json` lists it: `dist/` (the six entries `index`, `core`, `ddgi`, `three`, `radiance-cascades` and `radiance-cache`, their types, one chunk per layer (`platform`, `ddgi`, `three`, `rc`, `radiance-cache`); the package starts no worker of its own, the BVH workers are `@pmndrs/bvh`'s), `README.md`, `LICENSE`, `THIRD_PARTY.md` and `licenses/`. The build (`pnpm build`) copies the README and LICENSE from the repository root ([`tools/release/package-files.ts`](../tools/release/package-files.ts)):
+`files` in `packages/gi/package.json` lists it: `dist/` (the six entries `index`, `core`, `ddgi`, `three`, `radiance-cascades` and `radiance-cache`, their types, one chunk per layer (`platform`, `ddgi`, `three`, `rc`, `radiance-cache`); the package starts no worker of its own, the BVH workers are `@pmndrs/bvh`'s), `README.md`, `LICENSE`, `THIRD_PARTY.md` and `licenses/`. The build (`pnpm build`) copies the README and LICENSE from the repository root ([`tools/release/package-files.ts`](../../tools/release/package-files.ts)):
 
 - **README.md** is the root README down to the line `<!-- The npm package README ends here. ... -->`; everything below it ("Working on this repository") stays on GitHub. Relative links become absolute `github.com/pmndrs/gi` links, since npmjs.com can't follow them. Edit the root README, never the copy (it's git-ignored).
 - **THIRD_PARTY.md** is the package's own (`packages/gi/THIRD_PARTY.md`, committed): only the code that ships in it: the radiance cache's port of AMD Capsaicin (with the platform's SSGI pass) and of pmndrs/pathtracer's hash grid. (Split RC's raytracer code shipped until pmndrs/gi#129 removed its stand-alone transport.) tinybvh's WebAssembly with its Emscripten runtime and the GPU tree builders ported from tinybvh and HIPRT ship in `@pmndrs/bvh`'s distribution, with its own notices. The root `THIRD_PARTY.md` also lists test scenes and tools, which don't ship.

@@ -1,5 +1,5 @@
 /**
- * T2.4c check 5's cost (docs/design/m2-lights.md §4.5, "Its cost"): Sponza
+ * T2.4c check 5's cost (docs/internal/design/m2-lights.md §4.5, "Its cost"): Sponza
  * through the three adapter, GPU-bound (two frames in flight, as Budget v2
  * is measured), at the batch the platform calibrates for `gpuMs` 2 on this
  * code. A timing page: run it alone under the bench lock, which judges the
@@ -49,7 +49,7 @@ import { yieldToCallbacks } from '../ddgi-shared/viewer-scene.ts';
 import { runThreePage } from '../three-shared/harness.ts';
 
 const BUDGET_MS = 2;
-/** Budget v2's margin (docs/design/ddgi.md, "Defined measurements": ≤ gpuMs +10%). */
+/** Budget v2's margin (docs/internal/design/ddgi.md, "Defined measurements": ≤ gpuMs +10%). */
 const BUDGET_MARGIN = 0.1;
 /**
  * T2.18 (lead ruling, DECISIONS 2026-11-08): the 60 frames after the step

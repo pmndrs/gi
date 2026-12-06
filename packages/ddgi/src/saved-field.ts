@@ -1,5 +1,5 @@
 /**
- * Saved bakes: the `.ddgibake` file (docs/design/m5-coverage.md §2). A
+ * Saved bakes: the `.ddgibake` file (docs/internal/design/m5-coverage.md §2). A
  * converged DDGI field, saved so a page can start with finished GI and keep
  * updating from there. Plain bytes and plain numbers, so the format is
  * engine-neutral and unit-tested without a GPU; the technique's `saveField`

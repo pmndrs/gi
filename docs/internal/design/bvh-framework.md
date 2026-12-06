@@ -1,11 +1,11 @@
 # BVH framework (proposal, 2026-11-04)
 
 Status: **package and H-PLOC target decided by Dennis 2026-11-04** (see "Decided" below). The milestone fit ("How the BVH track fits the milestones") is a recommendation waiting for his answer. It is built from three research notes:
-- [research/bvh-gpu-build.md](../../research/bvh-gpu-build.md) (algorithms);
-- [research/bvh-libraries.md](../../research/bvh-libraries.md) (code we can port);
-- [research/webgpu-compute-for-bvh.md](../../research/webgpu-compute-for-bvh.md) (what WebGPU allows).
+- [research/bvh-gpu-build.md](../../../research/bvh-gpu-build.md) (algorithms);
+- [research/bvh-libraries.md](../../../research/bvh-libraries.md) (code we can port);
+- [research/webgpu-compute-for-bvh.md](../../../research/webgpu-compute-for-bvh.md) (what WebGPU allows).
 
-It extends [trace.md](trace.md), which covers the T0.10 spike. How the builders work inside is in [bvh-builders.md](bvh-builders.md), how to use the package in [packages/bvh/README.md](../../packages/bvh/README.md), and an outline for splitting it out in [bvh-package-split.md](bvh-package-split.md). Decisions it relies on are in [DECISIONS](../DECISIONS.md) (2026-11-04):
+It extends [trace.md](trace.md), which covers the T0.10 spike. How the builders work inside is in [bvh-builders.md](bvh-builders.md), how to use the package in [packages/bvh/README.md](../../../packages/bvh/README.md), and an outline for splitting it out in [bvh-package-split.md](bvh-package-split.md). Decisions it relies on are in [DECISIONS](../../DECISIONS.md) (2026-11-04):
 - BVH work on the GPU where possible;
 - subgroups first, with one declared fallback;
 - three.js is the only adapter until v1.

@@ -5,8 +5,8 @@
  * radiance cache's screen-stage passes, which run after `encode`.
  *
  * Each pass gets one line on what it does (`describePass`), written from
- * docs/design/radiance-cache.md, docs/design/ddgi.md and
- * docs/design/m2-lights.md. Hover a pass, or tap it, to read it.
+ * docs/internal/design/radiance-cache.md, docs/internal/design/ddgi.md and
+ * docs/internal/design/m2-lights.md. Hover a pass, or tap it, to read it.
  *
  * Timings arrive a few frames late and vary frame to frame, so each row is
  * the mean over the last frames timed (30 by default), a pass that didn't
@@ -20,7 +20,7 @@ import './pass-timing.css';
 
 /** One line per pass, by its full name in `stats.passes`. */
 const PASS_DESCRIPTIONS: Readonly<Record<string, string>> = {
-    // DDGI (docs/design/ddgi.md, docs/design/m2-lights.md).
+    // DDGI (docs/internal/design/ddgi.md, docs/internal/design/m2-lights.md).
     'ddgi/scroll': "Moves a camera-following volume's window, and resets the probes that enter it.",
     'ddgi/mark': "After a light, sky or object change, works out how much each probe's light changed and gives it updates to catch up.",
     'ddgi/schedule': "Picks this frame's probes on the GPU: the most urgent first, as many as the budget allows.",
@@ -39,7 +39,7 @@ const PASS_DESCRIPTIONS: Readonly<Record<string, string>> = {
     'platform/sky bake': 'Bakes the sky into the small map that rays read when they hit nothing.',
     'platform/top-level refit': 'Refits the tree over all objects after some moved, so rays find them where they are now.',
     'platform/mesh refit': "Refits a deforming mesh's own tree to its new pose.",
-    // The radiance cache's screen stage (docs/design/radiance-cache.md, phases 2 and 4).
+    // The radiance cache's screen stage (docs/internal/design/radiance-cache.md, phases 2 and 4).
     'radiance-cache/SSGI': 'Screen-space occlusion and near-field light, from the depth and normals (off by default).',
     'radiance-cache/ClearCounters': "Clears the frame's counters.",
     'radiance-cache/ReprojectScreenProbes': "Moves last frame's screen probes to where their surfaces are now, by the motion vectors.",
@@ -55,7 +55,7 @@ const PASS_DESCRIPTIONS: Readonly<Record<string, string>> = {
     'radiance-cache/FilterScreenProbes': 'Smooths each probe with its neighbours on the same surface.',
     'radiance-cache/ProjectScreenProbes': 'Turns each probe into nine spherical-harmonic numbers per colour.',
     'radiance-cache/InterpolateScreenProbes': 'Gives every pixel its light from up to four nearby probes on its surface.',
-    // The world cache: GI-1.2's hash grid (docs/design/radiance-cache.md, phase 3, levers E8 to E10).
+    // The world cache: GI-1.2's hash grid (docs/internal/design/radiance-cache.md, phase 3, levers E8 to E10).
     'radiance-cache/PurgeRadianceCache': "Ages the world cache's cells and frees those no ray has used for a while.",
     'radiance-cache/GenerateReservoirs': 'Picks one light for each hit in the world cache, for its shadow ray.',
     'radiance-cache/PopulateRadianceCache': "Traces those shadow rays and adds each hit's light to its cell.",
@@ -69,7 +69,7 @@ const PASS_DESCRIPTIONS: Readonly<Record<string, string>> = {
     'radiance-cache/PrioritizeCells': 'Budgeted shading: orders the cells, new and changed first, and keeps as many as the budget allows.',
     'radiance-cache/SharedCellBounce': "Budgeted shading: one second-bounce ray per chosen cell, shared by the cell's hits.",
     'radiance-cache/ShadeCells': 'Budgeted shading: lights the chosen cells, one light and one shadow ray each.',
-    // SHaRC, the other world cache (docs/design/radiance-cache.md, P6.1).
+    // SHaRC, the other world cache (docs/internal/design/radiance-cache.md, P6.1).
     'radiance-cache/SharcBegin': "SHaRC: starts an update path at each probe ray's hit.",
     'radiance-cache/SharcBounce1': "SHaRC: the path's first bounce ray.",
     'radiance-cache/SharcBounce2': "SHaRC: the path's second bounce ray.",
@@ -77,7 +77,7 @@ const PASS_DESCRIPTIONS: Readonly<Record<string, string>> = {
     'radiance-cache/SharcCombine': 'SHaRC: adds up each path, the cache itself giving its tail, into its cells.',
     'radiance-cache/SharcResolve': "SHaRC: blends the frame's paths into each cell's mean.",
     'radiance-cache/SharcLookup': "SHaRC: reads each probe ray's light back from its cell.",
-    // The neural tail (docs/design/radiance-cache.md, P6.4).
+    // The neural tail (docs/internal/design/radiance-cache.md, P6.4).
     'radiance-cache/NeuralTailGather': 'The neural tail: gathers the hits the network trains on or answers for.',
     'radiance-cache/NeuralTailTraining': 'The neural tail: one training step of the small network.',
     'radiance-cache/NeuralTailInference': "The neural tail: the network's answers for the later bounces.",

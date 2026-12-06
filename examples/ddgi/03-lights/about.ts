@@ -23,7 +23,7 @@ showExplainer({
     tradeOffs: {
         pros: [{ text: 'Light groups show a weight change in the same frame, with no lag and no noise.', source: LIGHT_GROUPS }],
         cons: [
-            { text: "A changed light re-traces the probes it reaches, so GI follows over frames, not at once.", source: docsLink('design/ddgi.md#change-driven-history-m2-t24a-m2-lightsmd-41-42-as-built', 'design/ddgi.md, "Change-driven history"') },
+            { text: "A changed light re-traces the probes it reaches, so GI follows over frames, not at once.", source: docsLink('internal/design/ddgi.md#change-driven-history-m2-t24a-m2-lightsmd-41-42-as-built', 'design/ddgi.md, "Change-driven history"') },
             { text: 'Each light group costs a layer of the field: on Sponza about 25 MB and 5% of each probe update.', source: LIGHT_GROUPS },
         ],
     },

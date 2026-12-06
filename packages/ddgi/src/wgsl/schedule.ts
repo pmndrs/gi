@@ -1,5 +1,5 @@
 /**
- * The GPU scheduler (docs/design/m2-lights.md §4.3): which probes this
+ * The GPU scheduler (docs/internal/design/m2-lights.md §4.3): which probes this
  * frame's update list holds. It replaces M1's CPU cursor, because the
  * urgencies it orders by live on the GPU (`ddgi/mark` and the feedback rule
  * write them). The list is still one buffer filled with exactly

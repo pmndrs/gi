@@ -1,5 +1,5 @@
 /**
- * `ddgi/compose` (T2.5, docs/design/m2-lights.md §5): the composed
+ * `ddgi/compose` (T2.5, docs/internal/design/m2-lights.md §5): the composed
  * irradiance atlas, Σ weight × layer per texel, borders included, from the
  * light-group layers of the layered atlas. Renderers sample the composed
  * atlas, so shading costs the same with any number of layers (sampling five

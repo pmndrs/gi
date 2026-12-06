@@ -1,7 +1,7 @@
 /**
  * Shared by the `three-lightprobegrid-export` (Cornell) and
  * `three-lightprobegrid-export-sponza` pages (T5.3,
- * docs/design/m5-coverage.md §3): the scene lit by the exported
+ * docs/internal/design/m5-coverage.md §3): the scene lit by the exported
  * `LightProbeGrid` against our live GI.
  *
  * 1. The scene loads the viewer's way, DDGI runs on the manifest's volume
@@ -46,7 +46,7 @@ import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts'
 import type { CameraBookmark } from '../../../../scenes/src/manifest.ts';
 import { runSteps, type ThreePageContext } from '../three-shared/harness.ts';
 
-/** The done-when: the test view's mean through the exported grid within 15% of live GI's (docs/design/m5-coverage.md §3). */
+/** The done-when: the test view's mean through the exported grid within 15% of live GI's (docs/internal/design/m5-coverage.md §3). */
 export const MEAN_TOLERANCE = 0.15;
 
 /** Each measured image and each screenshot panel; the page's canvas is two by two of them. */

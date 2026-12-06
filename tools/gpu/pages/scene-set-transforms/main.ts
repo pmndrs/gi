@@ -1,5 +1,5 @@
 /**
- * T2.M1 item 1 (docs/design/m3-moving.md §1, T3.1 check 1): 10,000
+ * T2.M1 item 1 (docs/internal/design/m3-moving.md §1, T3.1 check 1): 10,000
  * transforms through `setTransforms` cost ≤ 2 ms of CPU. B1a measured
  * 10,000 `setTransform` calls at 18-20 ms, about 2 µs each, all bookkeeping.
  *

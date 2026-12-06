@@ -1,6 +1,6 @@
 /**
  * `ddgiSampleIrradiance`: reading the DDGI field at a surface point
- * (docs/design/ddgi.md, "Sampling the field").
+ * (docs/internal/design/ddgi.md, "Sampling the field").
  *
  * One function, two users. The update kernel calls it for bounce light, and
  * the shading module (wgsl/shading.ts) wraps it for renderers as

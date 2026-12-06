@@ -1,5 +1,5 @@
 /**
- * The viewer's moving-geometry scenarios (T3.8, docs/design/m3-moving.md §8):
+ * The viewer's moving-geometry scenarios (T3.8, docs/internal/design/m3-moving.md §8):
  * each is a scene, a camera view and one of the scene's manifest motions,
  * picked from one list in the panel ("Moving things"), so anyone can watch
  * GI follow a moving object without knowing where things are.

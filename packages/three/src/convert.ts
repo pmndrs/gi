@@ -526,7 +526,7 @@ function materialName(material: Material): string {
 }
 
 /**
- * The platform material for a three material (docs/design/m4-materials.md
+ * The platform material for a three material (docs/internal/design/m4-materials.md
  * §4). The platform samples the textures at ray hits, so nothing is folded
  * or averaged here.
  *

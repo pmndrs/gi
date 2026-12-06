@@ -1,5 +1,5 @@
 /**
- * The explainer panel every example page has (docs/plans/examples.md, "What
+ * The explainer panel every example page has (docs/internal/plans/examples.md, "What
  * every page has"): a collapsible box, top left, with four parts.
  *
  * - **What you're seeing:** two or three sentences.

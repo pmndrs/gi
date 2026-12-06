@@ -1,5 +1,5 @@
 /**
- * The `ddgi/write` kernel (docs/design/ddgi.md, "The write kernel"): copies
+ * The `ddgi/write` kernel (docs/internal/design/ddgi.md, "The write kernel"): copies
  * each updated probe's scratch slot into the atlases, fills the tile borders,
  * and writes the probe-data texel and the probe's point for the `points`
  * debug view. One workgroup per updated probe.

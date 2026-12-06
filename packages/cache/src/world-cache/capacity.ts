@@ -8,7 +8,7 @@
  * with three coarser levels (4 × 4, 2 × 2, 1 × 1): 85 cells, so 22,282,240
  * cells. Every cell has a direct and an indirect value (a `uint2` of four
  * halves each) and two update scratch arrays (four `uint`s each): about 1 GiB
- * (`research/gi-1.0/source-map.md` §4.2; docs/design/radiance-cache.md,
+ * (`research/gi-1.0/source-map.md` §4.2; docs/internal/design/radiance-cache.md,
  * "World-cache memory").
  *
  * Capsaicin keeps about 30 separate buffers in unbounded arrays

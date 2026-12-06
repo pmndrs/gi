@@ -1,6 +1,6 @@
 /**
  * The SHaRC-style spatial hash cache's WGSL (phase 6 experiment P6.1,
- * docs/design/radiance-cache.md register E1-E7): an alternative backend for
+ * docs/internal/design/radiance-cache.md register E1-E7): an alternative backend for
  * the radiance cache's world-cache slot, beside Capsaicin's hash grid.
  *
  * Ported from the pmndrs/pathtracer project's hash-grid radiance cache

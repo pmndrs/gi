@@ -8,7 +8,7 @@
  *   and nothing under it.
  * - The cache's defaults: with no DDGI volume the world cache is SHaRC
  *   (`worldCache: 'auto'`), which carries every bounce
- *   (docs/design/radiance-cache-variants.md).
+ *   (docs/internal/design/radiance-cache-variants.md).
  * - three draws the scene pass with `mrt()`: three's colour, `giAlbedo`, the
  *   normal and the screen inputs the cache reads (depth, normal, velocity).
  * - `screen.encodeBefore` runs the cache's screen work once a frame, then

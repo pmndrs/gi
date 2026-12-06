@@ -1,5 +1,5 @@
 /**
- * Materials in the walk (T4.2; docs/design/m4-materials.md §3): the rules
+ * Materials in the walk (T4.2; docs/internal/design/m4-materials.md §3): the rules
  * that let a ray pass a triangle it hit, kept in one file so the walk, the
  * flags kernel and the CPU reference tracers can't drift apart.
  *

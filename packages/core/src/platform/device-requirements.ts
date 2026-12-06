@@ -14,7 +14,7 @@ import type { TechniqueRequirements } from './contract/technique.ts';
 
 /**
  * The platform's binding budget assumes the default 8 storage buffers per
- * shader stage: a DDGI update kernel uses 7 (docs/design/ddgi.md, "Bindings").
+ * shader stage: a DDGI update kernel uses 7 (docs/internal/design/ddgi.md, "Bindings").
  */
 export const MIN_STORAGE_BUFFERS_PER_STAGE = 8;
 

@@ -1,6 +1,6 @@
 /**
  * Capsaicin's hash-grid radiance cache behind the {@link WorldCache} slot
- * (docs/design/radiance-cache.md, "World cache as a slot").
+ * (docs/internal/design/radiance-cache.md, "World cache as a slot").
  *
  * The grid itself (RC3.1): the buffers at Capsaicin's default capacity
  * (`capacity.ts`), the shared WGSL every hash-grid pass includes

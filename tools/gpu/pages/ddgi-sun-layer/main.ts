@@ -1,6 +1,6 @@
 /**
  * T2.6b, the sun layer (TASKS, "T2.6b, re-scoped to the sun layer";
- * docs/design/m2-lights.md §6.1): the correctness checks. The sun is traced
+ * docs/internal/design/m2-lights.md §6.1): the correctness checks. The sun is traced
  * at a white reference in an irradiance layer of its own and weighed by its
  * colour × intensity, so a change of its colour or brightness is a new
  * weight, composed in the frame it happens.

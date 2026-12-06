@@ -1,7 +1,7 @@
 /**
  * T4.2: materials in the walk, through the platform on this GPU, against the
  * brute-force CPU reference with the same materials
- * (docs/design/m4-materials.md §3).
+ * (docs/internal/design/m4-materials.md §3).
  *
  * 1. **Agreement** (done-when 1 of both halves). Each case goes through the
  *    scene API (textures as `PixelData`, meshes with their uv sets),

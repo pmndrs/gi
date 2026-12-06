@@ -1,5 +1,5 @@
 /**
- * T5.2's done-when (docs/design/m5-coverage.md §2): saved bakes.
+ * T5.2's done-when (docs/internal/design/m5-coverage.md §2): saved bakes.
  *
  * Per scene (Cornell, two-room), DDGI with its default settings (the
  * technique's own warm-up on):

@@ -58,7 +58,7 @@ Folders become `examples/ddgi/01-hello/`, `examples/cache/c1-.../` and so on. No
 - **Explainer:**
   - Why a grid blurs at contacts: probe spacing against object size.
   - Why screen probes don't: they sit on the visible surface.
-  - P6.5's per-block p95 numbers: SHaRC beats the grid over DDGI on block error in the open scenes. Source: `docs/design/radiance-cache-variants.md`.
+  - P6.5's per-block p95 numbers: SHaRC beats the grid over DDGI on block error in the open scenes. Source: `docs/internal/design/radiance-cache-variants.md`.
 - **Depends on:** a shared split-wipe helper, which the viewer already has.
 
 ### C3 · Light through a doorway (bounces in closed rooms)
@@ -105,7 +105,7 @@ Folders become `examples/ddgi/01-hello/`, `examples/cache/c1-.../` and so on. No
   - A **card** per variant:
     - how it works (two or three sentences and a diagram);
     - pros and cons;
-    - P6.5's measured numbers: bias against Cycles, memory, frames to follow a change. Source: `docs/design/radiance-cache-variants.md`;
+    - P6.5's measured numbers: bias against Cycles, memory, frames to follow a change. Source: `docs/internal/design/radiance-cache-variants.md`;
     - what it needs from the host (a DDGI volume, `shader-f16`, the optional MLP).
   - **Live readouts:** GPU ms per pass, memory, live cells.
   - **Debug overlays:** the probe atlas, the hash-grid cells in world space coloured by sample count, SHaRC's cells, and the screen-probe mask.

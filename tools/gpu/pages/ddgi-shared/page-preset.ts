@@ -1,5 +1,5 @@
 /**
- * A quality preset for a DDGI page run (T5.1, docs/design/m5-coverage.md §1):
+ * A quality preset for a DDGI page run (T5.1, docs/internal/design/m5-coverage.md §1):
  * `VITE_DDGI_PRESET=low pnpm test:gpu --filter ddgi-furnace` runs the page
  * with the preset's DDGI settings (rays, tile sizes) and its texture store
  * size. Pages that set their own budget in units (every probe every frame)

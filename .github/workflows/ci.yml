@@ -5,7 +5,7 @@ name: CI
 #
 # No GPU checks run here: GitHub's hosted runners have no GPU, so WebGPU can't
 # start. The GPU suite (`pnpm test:gpu`) runs on the target and correctness
-# devices instead (docs/releasing.md, "What CI checks"). Everything below runs
+# devices instead (docs/internal/releasing.md, "What CI checks"). Everything below runs
 # without a GPU: lint, types, the unit tests, the build, and the packed-package
 # check, which installs the tarball in a fresh project as a user would.
 
