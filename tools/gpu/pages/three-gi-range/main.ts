@@ -38,16 +38,19 @@
  *   0 and back.
  * The far mean is read after the dip and at each of RECOVERY_CHECKPOINTS.
  *
- * Why: the far wall is beyond the light's 3 m range, so it sees the light
- * only as bounce. DDGI's change marking (`ddgi/mark`) measures a light change
- * by the light's own direct light at each probe, over the light's range for a
- * light that has one, so no change to a ranged light marks the far wall's
- * probes, and their history (up to 200 samples at every-frame updates) takes
- * seconds to follow the bounce (issue #25's note,
- * docs/notes/2026-12-06-ddgi-bounce-beyond-range-recovers-slowly.md). A range
- * change must be no slower than an intensity change: the same report and the
- * same marking. The light with no range is marked at every probe (T2.4b), so
- * its row shows what marking the far probes gives.
+ * Why (issues #25 and #218): the far wall is beyond the light's 3 m range,
+ * so it sees the light only as bounce. Until #218, DDGI's change marking
+ * (`ddgi/mark`) judged a ranged light's change only within its range, so no
+ * change to it marked the far wall's probes, and their history (up to 200
+ * samples at every-frame updates) took seconds to follow the bounce
+ * (docs/notes/2026-12-06-ddgi-bounce-beyond-range-recovers-slowly.md: 39%
+ * left after the dip, 74% back 200 frames after restoring). Since #218 a
+ * ranged light's change marks every probe, as a light with no range's does
+ * (T2.4b), so all three rows must follow in frames. The range dip is the
+ * same light change as the intensity dip (the same report and the same
+ * marking), and the light with no range shows what T2.4b's rule gives.
+ * The recovery part's first frames are the noisy start of a cut history
+ * (a few frames at 90-115%), so the bars read from RECOVERY_BAR_FRAMES on.
  *
  * Pass:
  * - GI's far mean (the middle of the GI-only picture) is at least
@@ -56,8 +59,9 @@
  * - step 4 is back within `RETURN_TOLERANCE` of step 1;
  * - the direct-only picture is the same in every step (max pixel difference
  *   within `DIRECT_TOLERANCE` of its mean), and not black;
- * - the range dip and recovery follow the intensity one: after the dip and
- *   at every checkpoint, within `PARITY_TOLERANCE` of it.
+ * - in each dip and recovery, the far mean is at most `DIPPED_CEILING` of
+ *   settled after the dip, and within `1 - RECOVERED_SHARE` of settled at
+ *   every checkpoint from `RECOVERY_BAR_FRAMES` on (issue #218).
  */
 
 import { Color, MeshLambertMaterial, Mesh, PerspectiveCamera, PlaneGeometry, PointLight, RenderTarget, Scene } from 'three/webgpu';
@@ -108,17 +112,27 @@ const DIRECT_TOLERANCE = 1e-5;
 const DIP_FRAMES = 200;
 /** The recovery part's dimmed GI range, in metres: the near walls' distance, so GI is nearly black on the far wall. */
 const DIP_GI_RANGE = 1;
-/**
- * The range dip's far mean, as a share of settled, may differ from the
- * intensity dip's by this much after the dip and at each checkpoint. Both
- * are the same change to DDGI (measured within 1 point of each other on the
- * Intel UHD); 0.05 leaves room for DDGI's noise (step 4 against step 1: up
- * to 2%). A range change that wasn't sent, or not as a light change, leaves
- * the far mean near 1 through the dip.
- */
-const PARITY_TOLERANCE = 0.05;
 /** Frames after restoring the light at which the far mean is read. */
-const RECOVERY_CHECKPOINTS = [15, 30, 60, 120, 200];
+const RECOVERY_CHECKPOINTS = [5, 10, 15, 30, 60, 120, 200];
+/** "Recovered": the far mean back to this share of settled (SPEC's "within 5% of settled"). */
+const RECOVERED_SHARE = 0.95;
+/**
+ * Issue #218: in every dip, ranged or not, the far mean is within
+ * 1 - RECOVERED_SHARE of settled at every checkpoint from this many frames
+ * after restoring the light. The light with no range, which T2.4b marks at
+ * every probe, measured 98-99.5% at 15 frames and within 1% from 30 on
+ * (RTX 3060 and Intel UHD); 30 leaves twice that for DDGI's noise. Before
+ * #218's fix the ranged light's far wall was at 46% at 30 frames and 74% at
+ * 200.
+ */
+const RECOVERY_BAR_FRAMES = 30;
+/**
+ * Issue #218: after DIP_FRAMES dimmed, the far mean is at most this share of
+ * settled. The intensity dip's settled value is 0 and the range dip's (GI's
+ * range at the near walls' distance) nearly 0; before #218's fix both were
+ * still at 39%.
+ */
+const DIPPED_CEILING = 0.1;
 
 /** One dip and recovery of the far wall's GI, with DDGI's history kept. */
 interface Recovery {
@@ -129,6 +143,8 @@ interface Recovery {
     readonly dipped: number;
     /** The far mean at each of RECOVERY_CHECKPOINTS after restoring, as a share of `settled`. */
     readonly shares: readonly number[];
+    /** The first checkpoint at which the share is RECOVERED_SHARE or more; null when none is. */
+    readonly recoveredAt: number | null;
 }
 
 interface Corridor {
@@ -316,11 +332,13 @@ await runThreePage(async (context) => {
             framesRun = checkpoint;
             shares.push(farMean(await renderGIOnly(context, corridor)) / settled);
         }
+        const recoveredAt = RECOVERY_CHECKPOINTS.find((_, index) => shares[index] >= RECOVERED_SHARE) ?? null;
         log(
             `${label}: far mean ${(dipped * 100).toFixed(1)}% of settled after ${DIP_FRAMES} frames dimmed; after restoring, ` +
-                RECOVERY_CHECKPOINTS.map((frames, index) => `${frames} frames ${(shares[index] * 100).toFixed(1)}%`).join(', '),
+                RECOVERY_CHECKPOINTS.map((frames, index) => `${frames} frames ${(shares[index] * 100).toFixed(1)}%`).join(', ') +
+                `; ${RECOVERED_SHARE * 100}% reached by ${recoveredAt === null ? `none of the checkpoints (over ${RECOVERY_CHECKPOINTS[RECOVERY_CHECKPOINTS.length - 1]} frames)` : `${recoveredAt} frames`}`,
         );
-        return { label, settled, dipped, shares };
+        return { label, settled, dipped, shares, recoveredAt };
     };
     // The light with three's 3 m: its range shrunk, then its intensity to 0, the same dip by two routes.
     const rangeRecovery = await recoveryAfter(
@@ -376,15 +394,19 @@ await runThreePage(async (context) => {
     for (const [index, difference] of directDifferences.entries()) {
         assert(difference <= DIRECT_TOLERANCE, `three's direct light changed with giRange ${steps[index].giRange}: a pixel differs by ${difference.toExponential(2)} of the mean`);
     }
-    const rangeReadings = [rangeRecovery.dipped, ...rangeRecovery.shares];
-    const intensityReadings = [intensityRecovery.dipped, ...intensityRecovery.shares];
-    const readingNames = ['after the dip', ...RECOVERY_CHECKPOINTS.map((frames) => `${frames} frames after restoring`)];
-    for (const [index, name] of readingNames.entries()) {
-        const gap = rangeReadings[index] - intensityReadings[index];
+    // Issue #218: the bounce beyond a ranged light's range follows a change in frames, as a light with no range does.
+    for (const recovery of [rangeRecovery, intensityRecovery, unrangedRecovery]) {
         assert(
-            Math.abs(gap) <= PARITY_TOLERANCE,
-            `${name}, the range change's far mean is ${(rangeReadings[index] * 100).toFixed(1)}% of settled against the intensity change's ${(intensityReadings[index] * 100).toFixed(1)}% (tolerance ${PARITY_TOLERANCE * 100} points): DDGI didn't take the range change as it takes a light change`,
+            recovery.dipped <= DIPPED_CEILING,
+            `${recovery.label}: the far wall still had ${(recovery.dipped * 100).toFixed(1)}% of its settled GI after ${DIP_FRAMES} frames dimmed (ceiling ${DIPPED_CEILING * 100}%): the probes beyond the light's range kept the old bounce`,
         );
+        for (const [index, frames] of RECOVERY_CHECKPOINTS.entries()) {
+            if (frames < RECOVERY_BAR_FRAMES) continue;
+            assert(
+                Math.abs(recovery.shares[index] - 1) <= 1 - RECOVERED_SHARE,
+                `${recovery.label}: ${frames} frames after restoring the light the far wall had ${(recovery.shares[index] * 100).toFixed(1)}% of its settled GI (within ${(1 - RECOVERED_SHARE) * 100}% from ${RECOVERY_BAR_FRAMES} frames on): the probes beyond the light's range follow the change slowly`,
+            );
+        }
     }
     assert(light.distance === THREE_DISTANCE, `three's distance changed to ${light.distance}`);
     assert(warnings.length === 0, `warnings: ${warnings.join(' | ')}`);

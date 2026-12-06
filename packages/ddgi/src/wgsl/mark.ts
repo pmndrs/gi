@@ -8,18 +8,19 @@
  * estimates biasing the field).
  *
  * One thread per (table entry, probe in the entry's box). The CPU writes the
- * table (mark-table.ts): one entry per changed point or spot light, its box
- * the light's influence radius around where it was and where it is, clipped
- * to the volume; and one entry per global change (a directional light, the
- * environment, more light changes than are listed), its box the whole
- * volume. Each entry's threads start at its `firstThread`, so a thread finds
- * its entry by binary search.
+ * table (mark-table.ts): one entry per changed point or spot light over the
+ * whole volume (past MAX_LOCAL_LIGHT_ENTRIES in a frame, a small box around
+ * each and one bound over every probe); and one entry per global change (a
+ * directional light, the environment, more light changes than are listed),
+ * its box the whole volume. Each entry's threads start at its `firstThread`,
+ * so a thread finds its entry by binary search.
  *
  * Per probe, for an entry:
  * - **a local light:** its unshadowed irradiance vector per colour channel,
- *   `E_c × direction to the light`, before and after (three's falloff, range
- *   window and cone: the light-falloff module hit shading uses, without a
- *   surface cosine). `r_c = lightChangeScale × |after_c − before_c| / mean_c
+ *   `E_c × direction to the light`, before and after (three's falloff and
+ *   cone: the light-falloff module hit shading uses, without a surface
+ *   cosine; the range window counted back as bounce, issue #218,
+ *   ddgiMarkIrradianceVectors). `r_c = lightChangeScale × |after_c − before_c| / mean_c
  *   × max(visibility, 0.25)`, with `mean_c` the probe's stored mean
  *   irradiance in that channel; where the light at the probe got weaker,
  *   against what is left, `r_c / (1 − r_c)`; `r = max_c r_c`;
@@ -235,6 +236,8 @@ const DDGI_MARK_DARK_IRRADIANCE: f32 = ${MARK_DARK_IRRADIANCE};
 // A darkening leaves at least this share of the light, as far as its change is
 // measured (so a light switched off counts as a change of 100x, MAX_GLOBAL_CHANGE).
 const DDGI_MARK_SMALLEST_REMAINDER: f32 = ${1 / MAX_GLOBAL_CHANGE};
+// A light with no range reaches this far (ddgiMarkReach): further than any range.
+const DDGI_MARK_UNLIMITED_REACH: f32 = 3.0e38;
 // The largest relative change a global change carries (MAX_GLOBAL_CHANGE in mark-table.ts).
 const DDGI_MARK_LARGEST_CHANGE: f32 = ${MAX_GLOBAL_CHANGE}.0;
 // Keeps ln(rho) finite in ddgiNeededUpdates.
@@ -330,15 +333,45 @@ fn ddgiMarkEntryOf(thread: u32) -> u32 {
     return low;
 }
 
-// A point or spot light's unshadowed irradiance vector at a point, per colour
-// channel: column c is E_c times the unit direction to the light. No surface
-// cosine: the vector is what a probe at the point gets from the light, before
-// any surface turns it into a bounce.
-fn ddgiMarkIrradianceVectors(light: DdgiMarkLight, point: vec3f) -> mat3x3f {
+// How far a light reaches, for the mark: its range, or no limit for a light
+// with none (range 0, three's distance 0).
+fn ddgiMarkReach(light: DdgiMarkLight) -> f32 {
+    return select(light.range, DDGI_MARK_UNLIMITED_REACH, light.range <= 0.0);
+}
+
+// The share of a light's light beyond its range window that the mark counts
+// for one side of a change (issue #218): 1 for the side that reaches as far
+// as the other or further, the ratio of the reaches for the side that
+// reaches less (0 against a side with no range).
+fn ddgiMarkReachShare(light: DdgiMarkLight, widestReach: f32) -> f32 {
+    let reach = ddgiMarkReach(light);
+    return select(reach / widestReach, 1.0, reach >= widestReach);
+}
+
+// A point or spot light's irradiance vector at a point, per colour channel,
+// as the mark judges a change by it: column c is E_c times the unit direction
+// to the light. No surface cosine: the vector is what a probe at the point
+// gets from the light, before any surface turns it into a bounce.
+//
+// Three's falloff and cone, and its range window only partly (issue #218): a
+// light with a range lights nothing past it directly, but its bounce does
+// reach past it, and the probes there see only that bounce. So the light the
+// window cuts is counted back, as if the light reached, which is the estimate
+// T2.4b's rule makes for a light with no range at the probes that see only its
+// bounce. With the same range on both sides that is the light without its
+// window: a ranged light's change is judged at every probe as an unranged
+// light's is. A change of the range itself moves how much of the light the
+// surfaces within it catch and bounce on, which the unwindowed light doesn't
+// show, so on the side that reaches less the part beyond its window counts
+// for the ratio of the reaches ('widestReach' is the larger of the two).
+fn ddgiMarkIrradianceVectors(light: DdgiMarkLight, point: vec3f, widestReach: f32) -> mat3x3f {
     let toLight = light.position - point;
     let lightDistance = length(toLight);
     let direction = toLight / max(lightDistance, 1.0e-20);
-    var attenuation = giShadeDistanceAttenuation(lightDistance, light.range);
+    let unwindowed = giShadeDistanceAttenuation(lightDistance, 0.0);
+    // three's window at this distance, 0..1 (1 for a light with no range).
+    let window = giShadeDistanceAttenuation(lightDistance, light.range) / unwindowed;
+    var attenuation = unwindowed * (window + ddgiMarkReachShare(light, widestReach) * (1.0 - window));
     if (light.kind == DDGI_MARK_LIGHT_SPOT) {
         attenuation *= giShadeSpotAttenuation(dot(-direction, light.direction), light.cosOuterCone, light.cosInnerCone);
     }
@@ -375,8 +408,9 @@ struct DdgiProbeChange {
 
 // A local light's change at one probe (the file comment).
 fn ddgiMarkLocalChange(entry: DdgiMarkEntry, probe: vec3i, position: vec3f, mean: vec3f) -> DdgiProbeChange {
-    let before = ddgiMarkIrradianceVectors(entry.before, position);
-    let after = ddgiMarkIrradianceVectors(entry.after, position);
+    let widestReach = max(ddgiMarkReach(entry.before), ddgiMarkReach(entry.after));
+    let before = ddgiMarkIrradianceVectors(entry.before, position, widestReach);
+    let after = ddgiMarkIrradianceVectors(entry.after, position, widestReach);
     // Per channel, as vectors: a light that keeps its distance but moves to
     // the other side of the probe changes the vector and not its length, and
     // a colour change at equal brightness changes a channel and not the

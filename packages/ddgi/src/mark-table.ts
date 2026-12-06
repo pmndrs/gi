@@ -5,8 +5,8 @@
  *
  * Lights are walked one by one, never through the merged dirty boxes, which
  * lose which light changed and how. Each changed point or spot light gives
- * one entry over the probes its change can reach; each global change gives
- * one entry over the whole volume.
+ * one entry over every probe (up to MAX_LOCAL_LIGHT_ENTRIES a frame; past
+ * that, folded); each global change gives one entry over the whole volume.
  *
  * Geometry (T2.M1, docs/internal/design/m3-moving.md §5.1): each geometry region (an
  * object's old or new box after a move, or its box when it was added,
@@ -155,9 +155,10 @@ export const OVERFLOW_CHANGE = 1;
 export const STALE_FIELD_CHANGE = 1;
 
 /**
- * Up to this many changes of lights with no range in one frame are each
- * marked over every probe, against each probe's own light (T2.4b's rule).
- * Past it the frame's unranged changes are folded (T2.1, DECISIONS
+ * Up to this many point and spot light changes in one frame are each marked
+ * over every probe, against each probe's own light (T2.4b's rule; for lights
+ * with a range too since issue #218, {@link localLightMarks}).
+ * Past it the frame's light changes are folded (T2.1, DECISIONS
  * 2026-11-06): each light is marked exactly only within
  * FOLDED_NEAR_SPACINGS of where it was and where it is, and one entry over
  * every probe carries a bound on what any of them changes farther away
@@ -167,7 +168,7 @@ export const STALE_FIELD_CHANGE = 1;
  * 20 M threads. 8 is `exactLightLimit`'s count (m2-lights.md §3): a few
  * lamps stay exact.
  */
-export const MAX_UNRANGED_LIGHT_ENTRIES = 8;
+export const MAX_LOCAL_LIGHT_ENTRIES = 8;
 
 /**
  * How far around a folded light (in probe spacings, the largest axis) its
@@ -327,12 +328,29 @@ function probeBox(grid: ProbeGrid, min: Vec3, max: Vec3): { min: Vec3; size: Vec
     return { min: [low[0], low[1], low[2]], size: [size[0], size[1], size[2]] };
 }
 
-/** Whether a light change is one of a light with no range (a point or spot light with range 0 on either side): T2.4b marks those over every probe. */
-function isUnrangedLocal(change: LightChange): boolean {
-    for (const light of [change.before, change.after]) {
-        if (light && light.type !== 'directional' && !(light.range > 0)) return true;
-    }
-    return false;
+/** Whether a light change is one of a point or spot light (on either side). */
+function isLocalLight(change: LightChange): boolean {
+    return (change.before !== null && change.before.type !== 'directional') || (change.after !== null && change.after.type !== 'directional');
+}
+
+/** How far a light reaches, for the mark (wgsl/mark.ts, ddgiMarkReach): its range, or no limit for a light with none. */
+function reachOf(light: LightRecord): number {
+    return light.range > 0 ? light.range : Infinity;
+}
+
+/**
+ * The share of a light's light beyond its range window that the mark counts
+ * for one side of a change (wgsl/mark.ts, ddgiMarkReachShare; issue #218): 1
+ * for the side that reaches as far as the other or further, the ratio of the
+ * reaches for the side that reaches less (0 against a side with no range).
+ * The kernel weights each side's unwindowed light by its window plus this
+ * share of what the window cuts, so at any point the weight lies between
+ * this share and 1.
+ */
+export function reachShare(light: LightRecord, other: LightRecord): number {
+    const reach = reachOf(light);
+    const widest = Math.max(reach, reachOf(other));
+    return reach >= widest ? 1 : reach / widest;
 }
 
 function sameVector(a: Vec3, b: Vec3): boolean {
@@ -341,13 +359,14 @@ function sameVector(a: Vec3, b: Vec3): boolean {
 
 /**
  * A folded light's change beyond `radius` of both its positions (T2.1): an
- * upper bound on the relative change of its own unshadowed irradiance
- * vector there, per colour channel, the largest. Where a channel got weaker
- * it is measured against what is left, as the kernel does (T2.4b). A
- * probe's light is this light's plus others', so the relative change of
- * the probe's whole light is at most the largest such bound over the
- * changed lights (a weighted average of their changes): one number covers
- * them all.
+ * upper bound on the relative change of its irradiance vector there as the
+ * kernel judges it (unshadowed, its range window counted back as bounce:
+ * wgsl/mark.ts, ddgiMarkIrradianceVectors), per colour channel, the
+ * largest. Where a channel got weaker it is measured against what is left,
+ * as the kernel does (T2.4b). A probe's light is this light's plus others',
+ * so the relative change of the probe's whole light is at most the largest
+ * such bound over the changed lights (a weighted average of their changes):
+ * one number covers them all.
  *
  * - Colour or intensity alone: |new / old - 1| per channel (old / new - 1
  *   for a dimming), the same at every distance.
@@ -356,34 +375,42 @@ function sameVector(a: Vec3, b: Vec3): boolean {
  *   factor between (R / (R + d))^2 and ((R + d) / R)^2, and the direction
  *   by at most asin(d / R). The vector's change is at most the magnitudes'
  *   difference plus the smaller magnitude times that angle.
+ * - A range changed (issue #218): the kernel weights each side's light by
+ *   between its {@link reachShare} and 1, so the bound takes each side at
+ *   both ends of that.
  * - Anything that can switch the light on or off at a far probe (on from
- *   black, off to black, a spot's cone or aim changed, a range window set
- *   or changed, a move of `radius` or more): MAX_GLOBAL_CHANGE.
+ *   black, off to black, a spot's cone or aim changed, a range set on a light
+ *   that had none or taken off one, a move of `radius` or more):
+ *   MAX_GLOBAL_CHANGE.
  *
- * Only the direct light is bounded. Its bounce off surfaces near the light
- * can change more, as with the per-light rule, which also measures direct
- * light only.
+ * Only the kernel's estimate is bounded. The real bounce off surfaces near
+ * the light can change more, as with the per-light rule, which measures the
+ * same estimate.
  */
 export function foldedFarChange(before: LightRecord, after: LightRecord, radius: number): number {
-    const reshaped = before.kind !== after.kind || before.range !== after.range || before.cosInnerCone !== after.cosInnerCone || before.cosOuterCone !== after.cosOuterCone;
+    const reshaped = before.kind !== after.kind || before.cosInnerCone !== after.cosInnerCone || before.cosOuterCone !== after.cosOuterCone;
     const moved = Math.hypot(after.position[0] - before.position[0], after.position[1] - before.position[1], after.position[2] - before.position[2]);
     const reaimed = after.kind === MARK_LIGHT_KIND.spot && (!sameVector(before.direction, after.direction) || moved > 0);
-    if (reshaped || reaimed || before.range > 0 || !(moved < radius)) return MAX_GLOBAL_CHANGE;
+    if (reshaped || reaimed || !(moved < radius)) return MAX_GLOBAL_CHANGE;
     // The irradiance at the new position over that at the old: its smallest and largest, and the largest turn.
     const nearer = ((radius + moved) / radius) ** 2;
     const farther = (radius / (radius + moved)) ** 2;
     const turn = Math.asin(moved / radius);
+    // The weight the kernel gives each side's light at a point lies between its reach share and 1.
+    const beforeShare = reachShare(before, after);
+    const afterShare = reachShare(after, before);
     let largest = 0;
     for (let channel = 0; channel < 3; channel++) {
         const old = before.intensity[channel];
         const next = after.intensity[channel];
         if (old <= 0 && next <= 0) continue;
-        if (old <= 0 || next <= 0) return MAX_GLOBAL_CHANGE;
-        for (const magnitude of [farther, nearer]) {
-            const now = next * magnitude;
-            const difference = Math.abs(now - old) + Math.min(now, old) * turn;
-            const against = now < old ? now : old;
-            largest = Math.max(largest, difference / against);
+        // The relative difference is largest between the ends of the two sides' spans.
+        for (const was of [old * beforeShare, old]) {
+            for (const now of [next * afterShare * farther, next * nearer]) {
+                if (!(was > 0) || !(now > 0)) return MAX_GLOBAL_CHANGE;
+                const difference = Math.abs(now - was) + Math.min(now, was) * turn;
+                largest = Math.max(largest, difference / Math.min(now, was));
+            }
         }
     }
     return Math.min(largest, MAX_GLOBAL_CHANGE);
@@ -405,8 +432,9 @@ function foldedNearBox(change: LightChange, grid: ProbeGrid, radius: number): { 
 }
 
 /**
- * The probe box of a local light's change: its range around where it was and
- * where it is, or every probe for a light with no range.
+ * Whether a point or spot light's change is marked, at every probe: when
+ * either side lights anything (an influence radius above 0; a side that
+ * doesn't exist, or a light at intensity 0, has none).
  *
  * *Why every probe for a light with no range (T2.4b, DECISIONS 2026-11-06):*
  * the change log's influence radius is set against the scene's reference
@@ -416,27 +444,28 @@ function foldedNearBox(change: LightChange, grid: ProbeGrid, radius: number): { 
  * and the probes beyond it that its light reached through the colonnade
  * changed by far more than 5% (dark ones by thousands of percent): recall
  * 59%. Over the whole volume the mark measures each probe against its own
- * stored mean, as it already does. A light with a range can't reach past it,
- * so that box stays. Cost: one thread per probe for each such light that
- * changes in a frame (Sponza: 19,425 each).
+ * stored mean, as it already does.
+ *
+ * *Why every probe for a light with a range too (issue #218, DECISIONS
+ * 2026-12-07):* its direct light stops at its range, but its bounce doesn't.
+ * Marked only within its range, the probes beyond it that see only that
+ * bounce kept their whole history (up to 200 samples) and took any change in
+ * at about 1/200 an update: in a corridor, the far wall 6 m past a lamp's
+ * 3 m range still held 39% of the lamp's old bounce 200 frames after it went
+ * out, and had 74% of the new one 200 frames after it came back on. The
+ * kernel counts the light the range window cuts back in as that bounce
+ * (wgsl/mark.ts, ddgiMarkIrradianceVectors).
+ *
+ * Cost: one thread per probe for each such light that changes in a frame
+ * (Sponza: 19,425 each), up to MAX_LOCAL_LIGHT_ENTRIES of them; past that
+ * the frame's light changes are folded.
  */
-function localBox(change: LightChange, grid: ProbeGrid): { min: Vec3; size: Vec3 } | null {
-    const min = [Infinity, Infinity, Infinity];
-    const max = [-Infinity, -Infinity, -Infinity];
+function localLightMarks(change: LightChange): boolean {
     const sides: Array<[LightDescriptor | null, number]> = [
         [change.before, change.influenceRadius.before],
         [change.after, change.influenceRadius.after],
     ];
-    for (const [light, radius] of sides) {
-        if (!light || light.type === 'directional' || !(radius > 0)) continue;
-        if (!(light.range > 0)) return { min: [0, 0, 0], size: [grid.counts[0], grid.counts[1], grid.counts[2]] };
-        for (let axis = 0; axis < 3; axis++) {
-            min[axis] = Math.min(min[axis], light.position[axis] - radius);
-            max[axis] = Math.max(max[axis], light.position[axis] + radius);
-        }
-    }
-    if (!(min[0] <= max[0])) return null;
-    return probeBox(grid, [min[0], min[1], min[2]], [max[0], max[1], max[2]]);
+    return sides.some(([light, radius]) => light !== null && light.type !== 'directional' && radius > 0);
 }
 
 /** Every light group in the one layer (groups off). */
@@ -485,11 +514,11 @@ function byLayer(changes: readonly LightChange[], groupLayers: readonly number[]
  * The table for one frame, or null when nothing changed that marks probes
  * (then `ddgi/mark` doesn't run at all).
  *
- * - A point or spot light: one entry, over its influence box (every probe
- *   for a light with no range).
- * - More than MAX_UNRANGED_LIGHT_ENTRIES lights with no range changing in
- *   one frame (T2.1): each gets one entry over FOLDED_NEAR_SPACINGS around
- *   it, and one entry over every probe carries the largest of their bounds
+ * - A point or spot light: one entry over every probe, with a range or
+ *   without ({@link localLightMarks}).
+ * - More than MAX_LOCAL_LIGHT_ENTRIES point or spot lights changing in one
+ *   frame (T2.1): each gets one entry over FOLDED_NEAR_SPACINGS around it,
+ *   and one entry over every probe carries the largest of their bounds
  *   beyond that ({@link foldedFarChange}), served as a global change.
  * - A directional light: one entry over every probe with its r. A change of
  *   colour or intensity is in the field's light, so it marks every probe by
@@ -538,9 +567,9 @@ export function buildMarkTable(
     // The sun keeps its layer this frame: its changes are judged at the white reference.
     const steadySun = sunLayer && sunLayer.sun !== null && sunLayer.sun === sunLayer.previousSun ? sunLayer.sun : null;
     const lightChanges = byLayer(changes.lights, groupLayers, steadySun);
-    let unranged = 0;
-    for (const change of lightChanges) if (isUnrangedLocal(change)) unranged++;
-    const fold = unranged > MAX_UNRANGED_LIGHT_ENTRIES;
+    let localLights = 0;
+    for (const change of lightChanges) if (isLocalLight(change)) localLights++;
+    const fold = localLights > MAX_LOCAL_LIGHT_ENTRIES;
     const foldedRadius = FOLDED_NEAR_SPACINGS * Math.max(grid.spacing[0], grid.spacing[1], grid.spacing[2]);
     let foldedChange = 0;
     for (const change of lightChanges) {
@@ -559,15 +588,14 @@ export function buildMarkTable(
             if (globalChange > 0) entries.push({ kind: MARK_KIND.directionalLight, ...everywhere, globalChange, before: beforeFacing, after: afterFacing });
             continue;
         }
-        if (fold && isUnrangedLocal(change)) {
+        if (fold) {
             foldedChange = Math.max(foldedChange, foldedFarChange(before, after, foldedRadius));
             const near = foldedNearBox(change, grid, foldedRadius);
             if (near) entries.push({ kind: MARK_KIND.localLight, boxMin: near.min, boxSize: near.size, globalChange: 0, before, after, geometry: NO_GEOMETRY });
             continue;
         }
-        const box = localBox(change, grid);
-        if (!box) continue;
-        entries.push({ kind: MARK_KIND.localLight, boxMin: box.min, boxSize: box.size, globalChange: 0, before, after, geometry: NO_GEOMETRY });
+        if (!localLightMarks(change)) continue;
+        entries.push({ kind: MARK_KIND.localLight, ...everywhere, globalChange: 0, before, after });
     }
     if (foldedChange > 0) {
         entries.push({ kind: MARK_KIND.everywhere, ...everywhere, globalChange: foldedChange, before: NO_LIGHT, after: NO_LIGHT });

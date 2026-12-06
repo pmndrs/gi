@@ -9,7 +9,7 @@
  * - **mark** (the TASKS addition to check 5; timed, one VALID run under the
  *   clock rule): `ddgi/mark`'s GPU time with every candle changing at once,
  *   which the folded rule bounds (DECISIONS 2026-11-06; mark-table.ts,
- *   MAX_UNRANGED_LIGHT_ENTRIES): all 1,024 flickering every frame, all
+ *   MAX_LOCAL_LIGHT_ENTRIES): all 1,024 flickering every frame, all
  *   drifting 1 cm a frame, and all switched off and on. Beside it, the
  *   per-light rule's cost (T2.4b: one thread per probe per light) measured
  *   at 1 and at 8 candles changing a frame (the most it still serves light
@@ -34,7 +34,7 @@
 import type { PointLight } from 'three/webgpu';
 import { assert } from '../../client.ts';
 import { loadAllManifests } from '../../../../apps/viewer/src/scene/manifests.ts';
-import { MAX_UNRANGED_LIGHT_ENTRIES } from '../../../../packages/ddgi/src/mark-table.ts';
+import { MAX_LOCAL_LIGHT_ENTRIES } from '../../../../packages/ddgi/src/mark-table.ts';
 import { startViewerScene, yieldToCallbacks, type ViewerScene } from '../ddgi-shared/viewer-scene.ts';
 import { runThreePage } from '../three-shared/harness.ts';
 
@@ -244,7 +244,7 @@ await runThreePage(async ({ device, data, log: logLine }) => {
 
             // The per-light rule: 1 and 8 candles changing a frame, each over every probe.
             const perLight: Record<string, ReturnType<typeof summary>> = {};
-            for (const count of [1, MAX_UNRANGED_LIGHT_ENTRIES]) {
+            for (const count of [1, MAX_LOCAL_LIGHT_ENTRIES]) {
                 let next = 0;
                 const range = await run(CHANGE_FRAMES, { units }, (frame) => {
                     for (let index = 0; index < count; index++) {
@@ -260,7 +260,7 @@ await runThreePage(async ({ device, data, log: logLine }) => {
                 send(light);
             });
             await run(30, { units });
-            const slope = (perLight[String(MAX_UNRANGED_LIGHT_ENTRIES)].median - perLight['1'].median) / (MAX_UNRANGED_LIGHT_ENTRIES - 1);
+            const slope = (perLight[String(MAX_LOCAL_LIGHT_ENTRIES)].median - perLight['1'].median) / (MAX_LOCAL_LIGHT_ENTRIES - 1);
             const perLightEstimate = perLight['1'].median + slope * (CANDLES - 1);
 
             // The folded rule: every candle at once.
@@ -301,7 +301,7 @@ await runThreePage(async ({ device, data, log: logLine }) => {
             log(
                 `ddgi/mark, every one of ${CANDLES} candles changing in a frame (folded): flicker median ${folded.flicker.median} ms (p90 ${folded.flicker.p90}), drift ${folded.drift.median} ms, ` +
                     `switched off and on ${folded.switchedOffAndOn.median} ms (largest ${folded.switchedOffAndOn.largest}); ` +
-                    `the per-light rule: 1 candle ${perLight['1'].median} ms, ${MAX_UNRANGED_LIGHT_ENTRIES} candles ${perLight[String(MAX_UNRANGED_LIGHT_ENTRIES)].median} ms, ` +
+                    `the per-light rule: 1 candle ${perLight['1'].median} ms, ${MAX_LOCAL_LIGHT_ENTRIES} candles ${perLight[String(MAX_LOCAL_LIGHT_ENTRIES)].median} ms, ` +
                     `so ${CANDLES} would be about ${round(perLightEstimate, 2)} ms (${(CANDLES * scene.probeCount).toLocaleString('en')} threads)`,
             );
             for (const [name, entry] of Object.entries(folded)) if (!(entry.frames > 0)) failures.push(`no ddgi/mark timings for ${name}`);
