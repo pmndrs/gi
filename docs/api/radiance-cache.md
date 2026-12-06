@@ -283,7 +283,7 @@ P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-ca
 | `cache.debugViews` | The technique's three screen debug views: the probe atlas, the probe mask and the probes' SH. A host draws them through the shading module's debug colour (`shading.entryPoints.debugColor`) by id (`RADIANCE_CACHE_DEBUG_VIEW`). |
 | `cache.encodeDebugView(encoder, view, target, exposure?)` | Draws a debug view into your own `rgba8unorm` storage texture, engine-free. |
 | `cache.probes` | The latest screen's GPU resources (`RadianceCacheProbes`): the layout, the probe atlas and mask, the SH, the irradiance and `denoisedIrradiance`, and more. Null before the first screen stage. For tests, debug views and your own composites. |
-| `cache.counters` | What the CPU knows without a readback: the spawn tiles, the most probe rays, the world cache's capacity and memory. |
+| `cache.counters` | What the CPU knows without a readback: the spawn tiles, the most probe rays, the world cache's capacity and memory. Plus `world cache cells in use` (and the hash grid's `world cache tiles in use`), read back from the GPU a few frames late without waiting; absent until the first count lands. |
 | `cache.memoryBytes` | GPU bytes the technique holds. |
 | `cache.resetHistory()` | Forgets the world cache and the probes' history at the next frame (a scene swap). |
 | `cache.resetScreenHistory()` | Forgets the probes' history only (a camera cut). The world cache keeps its cells. |

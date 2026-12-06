@@ -332,9 +332,23 @@ export class RadianceCacheViewerTechnique implements GiTechnique {
                 const bounce = under
                     ? `later bounces from a DDGI volume under it (${(under.field?.grid.probeCount ?? 0).toLocaleString('en')} probes, ${STACKED_DDGI_PROBES_PER_FRAME} updated a frame)`
                     : "alone: GI-1.2's own second-bounce rays";
-                return `Screen probes: up to ${tiles.toLocaleString('en')} a frame (one per 16 × 16 pixels), 64 rays each, kept from frame to frame, lit through the world cache; ${bounce}`;
+                return `Screen probes: up to ${tiles.toLocaleString('en')} a frame (one per 16 × 16 pixels), 64 rays each, kept from frame to frame, lit through the world cache; ${bounce}${this.describeCellsInUse()}`;
             }
         }
+    }
+
+    /**
+     * EX.2: the world cache's cells in use against its room, read back from the GPU a few
+     * frames late (`world cache cells in use`); empty until the first count lands.
+     */
+    private describeCellsInUse(): string {
+        const counters = this.technique?.counters;
+        const inUse = counters?.['world cache cells in use'];
+        if (!counters || inUse === undefined) return '';
+        // The hash grid's room is its cells; SHaRC's is its slots, one cell each.
+        const room = counters['world cache cells'] ?? counters['world cache slots'] ?? 0;
+        const share = room > 0 ? ` (${((inUse / room) * 100).toFixed(1)}%)` : '';
+        return `. World cache: ${inUse.toLocaleString('en')} of ${room.toLocaleString('en')} cells in use${share}`;
     }
 
     /**

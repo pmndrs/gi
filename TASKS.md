@@ -678,7 +678,7 @@ Same rules (no timing; correctness gates; faithful port with sources cited; regi
     - a probe displaced by an occluder is cached and its cells are reused when the surface is uncovered (*amended, RC4.1 review 2026-11-19:* Capsaicin caches only a probe displaced in its tile by another surface, gi1.comp:762-765, 863-872; a probe that scrolls off the screen is dropped);
     - with history, `SampleScreenProbes` sends rays in proportion to its CDF (a chi-square check on a probe with one bright cell).
   - From RC2.1's review: a miss stores 65,504 (D19), which the blend's ×1e4 quantised sum overflows at 7 rays in one cell. Ray guiding can pile rays into sky cells, so check the cell sum can't wrap (what Capsaicin does with `FLT_MAX` there, and clamp or count as it does), with a GPU test of a probe whose CDF sends every ray to one sky cell.
-  - Flicker on Cornell and Sponza with a still camera: T1.12's measure (per-pixel frame-to-frame change of the GI term), reported against DDGI's thresholds (mean ≤ 0.1%, p95 ≤ 0.5%), as information.
+  - Flicker on Cornell and Sponza with a still camera: T1.12's measure (per-pixel frame-to-frame change of the GI term), reported against DDGI's thresholds (mean ≤ 0.1%, p95 ≤ 0.5%), as information. (The cache's own bar, set 2026-12-06 in #109: mean ≤ 0.21% on Sponza with a still camera, `docs/decisions/2026-12-06-issue-109-radiance-cache-flicker-bar.md`.)
 - **RC4.2 done-when.**
   - `FilterScreenProbes` (radius 3, plane, hemisphere and hit-angle tests, depth weight) and the SSGI technique ported, the latter as a platform or technique module that reads `FrameScreen`.
   - GPU tests:
@@ -721,7 +721,7 @@ Found while building the example pages (C1-C6, X1-X3); each is library work the 
 | ID | Task | Agent | Size | Depends on | Status |
 | --- | --- | --- | --- | --- | --- |
 | EX.1 | World-space debug views of the world caches: the GI-1.2 hash grid's cells drawn where they are in the scene, coloured by sample count, and SHaRC's cells the same way. Today the radiance cache has only its three screen-space probe views (`debugViews`: probe atlas, probe mask, probe SH). C6's debug overlays and X2's "show cells" need them | implementer | M | none | todo (#106) |
-| EX.2 | A live count of the world cache's cells in use (the hash grid's and SHaRC's), read back a frame or more late so it never stalls the GPU, in `cache.counters` or the platform's stats. Today `cache.counters` gives only the capacity. C6's live readouts need it | implementer | S | none | todo (#107) |
+| EX.2 | A live count of the world cache's cells in use (the hash grid's and SHaRC's), read back a frame or more late so it never stalls the GPU, in `cache.counters` or the platform's stats. Today `cache.counters` gives only the capacity. C6's live readouts need it | implementer | S | none | review (#107) |
 | EX.3 | Two GI platforms in one scene pass: each platform's shading module declares its WGSL functions under the same names (`giIrradiance`, `giCoverage`, `giDebugColor`), so two `ddgi()` composites in one node graph, or two GI lights in one scene pass, fail with "redeclaration of 'giIrradiance'". C2 (#80) works around it by rendering each composite to its own texture and putting one GI light on a hidden layer. Fix: per-platform names for those functions. X3 and C2 need it | implementer | M | none | review (#108) |
 
 ## Carried to M2 (collected during M1)
@@ -787,7 +787,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 - [#11](https://github.com/pmndrs/gi/issues/11) The other outliers over ±10% without GTAO: the alpha-checker floor and Bistro exterior.
 - [#12](https://github.com/pmndrs/gi/issues/12) GI behind glass in the three composite.
 - [#15](https://github.com/pmndrs/gi/issues/15) Timing on the target GPUs, the re-timing of M2's clock-sensitive checks, the `04-moving-objects` spike, and the saved bake's start-up win.
-- [#21](https://github.com/pmndrs/gi/issues/21) Trim DDGI buffers grown by doubling (T3.13).
+- [#21](https://github.com/pmndrs/gi/issues/21) Trim DDGI buffers grown by doubling (T3.13). Vertex and node buffers trimmed once the scene settles: review (2026-12-06). Still open: the tracer's triangle buffer, which needs a trim in @pmndrs/bvh.
 - [#22](https://github.com/pmndrs/gi/issues/22) Budget v2 calibration on Bistro, and the change cost model (T3.14, T3.15). The budget page's own check (frames before the frame rate is known): review (`ddgi-batch-cost`, 2026-12-06). Still open: Bistro's calibration and the change cost model (quiet machine).
 - [#23](https://github.com/pmndrs/gi/issues/23) Scene-copy follow-ups (T3.16). GPU tests of the packing fallbacks: review (page `scene-gpu-packing-fallbacks`, 2026-12-05). Still open: H-PLOC reading the staging buffers (step E, #99) and the main-thread bar.
 - [#24](https://github.com/pmndrs/gi/issues/24) Native RTXGI parity on Sponza (T3.17).
@@ -801,7 +801,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 - [#20](https://github.com/pmndrs/gi/issues/20) The XS items: DV-06, DV-07, DV-08, DV-12, and the §6 doc errors.
 
 **Features after v1**
-- [#25](https://github.com/pmndrs/gi/issues/25) `userData.giRange` in the three adapter (T3.18).
+- [#25](https://github.com/pmndrs/gi/issues/25) `userData.giRange` in the three adapter (T3.18). Fixed on branch `fix/issue-25` (2026-12-06), in review: GI's range per light, `Infinity` for none, `distance` when unset.
 - [#29](https://github.com/pmndrs/gi/issues/29) Area lights on the platform.
 - [#30](https://github.com/pmndrs/gi/issues/30) A public "acceleration structures built" signal.
 - [#31](https://github.com/pmndrs/gi/issues/31) `giRadiance`, the rough-only reflection fallback.

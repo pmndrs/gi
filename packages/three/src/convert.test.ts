@@ -65,6 +65,7 @@ import {
     usesUvChannel1,
     uvMapping,
 } from './convert.ts';
+import { giRangeIsUnusable } from './user-data.ts';
 
 const HANDLE = 7 as TextureHandle;
 const noTextures = () => undefined;
@@ -722,6 +723,75 @@ describe('lights', () => {
         // Only a boolean counts.
         light.userData.giCastsShadows = 'yes';
         expect(lightDescriptor(light)!.castsShadows).toBe(true);
+    });
+
+    describe("userData.giRange (GI's range alone; DECISIONS 2026-12-06)", () => {
+        const rangeOf = (light: PointLight | SpotLight): number => {
+            const descriptor = lightDescriptor(light)!;
+            return descriptor.type === 'point' || descriptor.type === 'spot' ? descriptor.range : Number.NaN;
+        };
+
+        it("follows three's distance when unset", () => {
+            const light = new PointLight(0xffffff, 1, 3);
+            light.updateMatrixWorld();
+            expect(rangeOf(light)).toBe(3);
+            light.distance = 0;
+            expect(rangeOf(light)).toBe(0);
+        });
+
+        it('replaces distance for GI with a number of metres, leaving distance alone', () => {
+            const light = new PointLight(0xffffff, 1, 3);
+            light.userData.giRange = 12;
+            light.updateMatrixWorld();
+            expect(rangeOf(light)).toBe(12);
+            expect(light.distance).toBe(3);
+            // Shorter than three's reach works too.
+            light.userData.giRange = 1.5;
+            expect(rangeOf(light)).toBe(1.5);
+            // And on a spot light, whose three distance is 0 (no limit).
+            const spot = new SpotLight(0xffffff, 10, 0, Math.PI / 4);
+            spot.userData.giRange = 6;
+            spot.updateMatrixWorld();
+            spot.target.updateMatrixWorld();
+            expect(rangeOf(spot)).toBe(6);
+        });
+
+        it("sends Infinity as the platform's range 0 (no limit), while three keeps its distance", () => {
+            const light = new PointLight(0xffffff, 1, 3);
+            light.userData.giRange = Infinity;
+            light.updateMatrixWorld();
+            expect(rangeOf(light)).toBe(0);
+            expect(light.distance).toBe(3);
+        });
+
+        it('ignores values that are not a positive number, following distance', () => {
+            const light = new PointLight(0xffffff, 1, 3);
+            light.updateMatrixWorld();
+            for (const unusable of [0, -2, Number.NaN, '5', null, true]) {
+                light.userData.giRange = unusable;
+                expect(rangeOf(light)).toBe(3);
+                expect(giRangeIsUnusable(light)).toBe(true);
+            }
+            delete light.userData.giRange;
+            expect(giRangeIsUnusable(light)).toBe(false);
+        });
+
+        it("puts GI's range in the light's numbers, so a change to giRange alone is seen", () => {
+            const light = new PointLight(0xffffff, 1, 3);
+            light.updateMatrixWorld();
+            const unset = new Float64Array(LIGHT_NUMBER_COUNT);
+            const infinite = new Float64Array(LIGHT_NUMBER_COUNT);
+            const sameAsDistance = new Float64Array(LIGHT_NUMBER_COUNT);
+            readLightNumbers(light, 1, unset);
+            light.userData.giRange = Infinity;
+            readLightNumbers(light, 1, infinite);
+            expect([...infinite]).not.toEqual([...unset]);
+            // Every number stays finite, so comparing them never meets NaN or Infinity.
+            expect(infinite.every((value) => Number.isFinite(value))).toBe(true);
+            light.userData.giRange = 3;
+            readLightNumbers(light, 1, sameAsDistance);
+            expect([...sameAsDistance]).toEqual([...unset]);
+        });
     });
 });
 

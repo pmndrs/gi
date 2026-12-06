@@ -101,6 +101,24 @@ export class RangeAllocator {
         this.capacityUnits = newCapacity;
     }
 
+    /**
+     * Cuts the capacity to `newCapacity`, giving back free space at the end
+     * only: no range moves, so the offsets handed out stay valid. It can't
+     * go below {@link highWaterMark}.
+     */
+    shrink(newCapacity: number): void {
+        if (newCapacity > this.capacityUnits) throw new RangeError(`shrinking to ${newCapacity} would grow the capacity ${this.capacityUnits}`);
+        if (newCapacity < this.highWaterMark) {
+            throw new RangeError(`shrinking to ${newCapacity} would cut ranges in use (they reach ${this.highWaterMark})`);
+        }
+        if (newCapacity === this.capacityUnits) return;
+        // Above the high-water mark, so the last free range reaches the end and covers the cut.
+        const last = this.free[this.free.length - 1];
+        last.size -= this.capacityUnits - newCapacity;
+        if (last.size === 0) this.free.pop();
+        this.capacityUnits = newCapacity;
+    }
+
     /** Capacity needed so that a range of `size` fits, if the allocator grew. */
     capacityToFit(size: number): number {
         return this.highWaterMark + size;

@@ -499,6 +499,7 @@ This is the mirroring on its own, for hosts that call `gi.encode` themselves: `c
 - `distance = 0` means no range limit.
 - A spot light's `angle` and `penumbra` become the outer and inner cones.
 - `userData.giLightGroup` (0 to 3) sets the light group.
+- `userData.giRange` (metres, on a point or spot light) sets how far the light reaches in GI, in place of `distance`. `Infinity` means no limit. Only GI's range changes: three keeps `distance` for its own falloff and for culling the light. Use it when you shorten `distance` only so three's clustered lighting can cull many small lights (candles), but want their light to reach further in GI, where it is shadowed. When it's unset, GI uses `distance`. Other values (0, negatives, non-numbers) are ignored with a warning; 0 doesn't mean "no limit" here as it does for `distance`. A change is picked up like a change to `distance`, with no `markChanged`.
 - GI traces shadows for a light when three's `castShadow` is on, or when `userData.giCastsShadows` is `true`. Use the second for lights three draws without shadows only because there are too many for shadow maps (hundreds of candles under three's `ClusteredLighting`, which skips shadowed lights). Without GI shadows their light leaks through walls into GI. `false` turns GI's shadows off for a light three shadows.
 
 **The sky**, the first of these that applies:

@@ -68,6 +68,7 @@ import type { RayQueries } from '../contract/queries.ts';
 import type { SceneChanges } from '../contract/scene-copy.ts';
 import type { BindingSlot, ComputeKernel, KernelBuilder, WgslModule } from '../contract/wgsl.ts';
 import { SHADER_STAGE_COMPUTE } from '../kernel-builder.ts';
+import { SettleCounter, trimmedCapacity } from '../scene/buffer-trim.ts';
 import type { MeshLayout } from '../scene/mesh-packing.ts';
 import { MATERIAL_FLAG, MATERIAL_WORD, NONE } from '../scene/layout.ts';
 import type { PlatformScene, SceneUpload } from '../scene/platform-scene.ts';
@@ -253,6 +254,8 @@ export class PlatformRayQueries implements RayQueries {
     private readonly poses = new Map<number, GivenPose>();
     /** The scene copy's vertex buffer at the end of the last update (valid until the scene's next encode). */
     private lastVertexBuffer: GPUBuffer | null = null;
+    /** Frames since a mesh was handed to the trees or removed: the node buffer is trimmed once they settle (#21). */
+    private readonly treeSettle = new SettleCounter();
 
     /** The instance source's bind group layout (the scene module's entries) and its group, made again when the scene's buffers change. */
     private readonly sceneSourceLayout: GPUBindGroupLayout;
@@ -438,6 +441,11 @@ export class PlatformRayQueries implements RayQueries {
         return { nodes, nodesInUse, triangles, trianglesInUse, topLevel, gpuBuildOutputs, meshRefits, total: nodes + triangles + topLevel + gpuBuildOutputs + meshRefits };
     }
 
+    /** Times the node buffer gave back the room a doubling left, once the scene settled (askForNodeTrim, #21). */
+    get nodeTrims(): number {
+        return this.trees?.trimCount ?? 0;
+    }
+
     /** Whether builds run in a worker. */
     get usesWorker(): boolean {
         return this.pool.usesWorkers;
@@ -605,6 +613,7 @@ export class PlatformRayQueries implements RayQueries {
         }
         let instancesChanged = upload.instancesChanged;
         let instanceSetChanged = upload.instanceSetChanged;
+        let meshesChanged = upload.meshesUploaded.length > 0 || upload.meshesRemoved.length > 0;
         // Every upload is handed over in full, queued ones first: a mesh the trees refuse is reported after
         // the update (below), and never stops the meshes behind it.
         const refused: unknown[] = [];
@@ -612,8 +621,11 @@ export class PlatformRayQueries implements RayQueries {
             this.takeMeshes(trees, queued, refused);
             instancesChanged ||= queued.instancesChanged;
             instanceSetChanged ||= queued.instanceSetChanged;
+            meshesChanged ||= queued.meshesUploaded.length > 0 || queued.meshesRemoved.length > 0;
         }
         this.takeMeshes(trees, upload, refused);
+        this.treeSettle.frame(meshesChanged);
+        this.askForNodeTrim(trees);
 
         // Writes for the two passes, reserved in the order the update records them (stats.passes lists
         // passes in reservation order, and examples/shared/pass-timing.ts shows them in that order);
@@ -643,6 +655,21 @@ export class PlatformRayQueries implements RayQueries {
         // Flags asked for by material changes alone (no tree placed this update): after every write, before anything traces.
         this.encodeTriangleFlags(encoder, trees.buffers.triangles);
         if (refused.length > 0) throw limitError(refused[0], this.device);
+    }
+
+    /**
+     * Once the scene has settled with nothing building, asks the trees to
+     * give back the node buffer's spare room when its trees fill less than
+     * the share buffer-trim.ts sets. `SceneTrees.trim` packs the trees into a
+     * buffer of their exact size in this frame's update (trees move; the
+     * trees' version changes, so kernels make their bind groups again).
+     *
+     * The triangle buffer keeps its room: the package has no trim for it yet.
+     */
+    private askForNodeTrim(trees: SceneTrees): void {
+        if (!this.treeSettle.settled || trees.building) return;
+        const { nodes, nodesInUse } = trees.memory;
+        if (trimmedCapacity(nodes, nodesInUse, 0) !== null) trees.trim();
     }
 
     /**
