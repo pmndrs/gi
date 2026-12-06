@@ -8,7 +8,13 @@
  */
 
 export interface SharcSettings {
-    /** Table size: 2^log2Entries slots (20: 1M slots, 40 MiB). Read at `prepare`. */
+    /**
+     * Table size: 2^log2Entries slots (20: 1M slots). A slot is 14 words, 56
+     * bytes: 9 accumulator words and its key word (40 bytes, in one buffer),
+     * plus a vec4f resolved value (16 bytes), so the table is 56 MiB at 20
+     * (40 MiB of accumulators and keys, 16 MiB resolved) before the per-ray
+     * buffers. Read at `prepare`.
+     */
     log2Entries: number;
     /** The smallest cell, in scene units (metres). */
     minCell: number;
