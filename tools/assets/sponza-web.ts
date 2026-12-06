@@ -11,28 +11,44 @@
  * `sponza-main.glb` and `sponza-curtains.glb` there. It never writes into
  * the downloads folder; the steps between go through a temporary folder.
  *
- * Each part goes through four `@gltf-transform/cli` commands (pinned below,
- * run with npx), in this order:
+ * Each part goes through these steps, in this order. All but the second are
+ * `@gltf-transform/cli` commands (pinned below, run with npx); the second
+ * uses the same version's library.
  *
  * 1. `optimize` with textures and compression left out: dedup, instance,
- *    palette, flatten, weld, prune and sparse. Two of its steps are off
- *    because they changed how surfaces reflect (issue #92):
- *    - `join`: merging meshes bakes each node's rotation into its vertices,
- *      and 4.5.1 rotates tangents wrongly (`applyTangentMatrix` overwrites
- *      x before it computes y and z). Every curtain is rotated, so 62% of
- *      their tangents came out more than 1° off (median 32°), and the normal
- *      maps lit them from the wrong direction.
- *    - `simplify`: it only looks at positions, so it moved vertex normals
- *      by 32° and texture coordinates by 3.5 texels at the 95th percentile.
+ *    palette, flatten, weld, prune and sparse. Its `join` waits for step 2,
+ *    and its `simplify` is off because it changed how surfaces reflect
+ *    (issue #92): it only looks at positions, so it moved vertex normals by
+ *    32° and texture coordinates by 3.5 texels at the 95th percentile.
  *    `flatten` keeps each node's matrix, and `weld` changes no vertex
  *    attribute on this source: renders of their output match the source's
  *    pixel for pixel.
- * 2. `webp` on the normal maps only, near-lossless. Lossy WebP turns the
+ * 2. Join (issue #192), which merges meshes that share a material into one
+ *    draw each, in three parts:
+ *    - Bake each mesh node's transform into its vertices, leaving the node at
+ *      the identity (./bake-node-transforms.ts). `join` would do it itself,
+ *      but 4.5.1 rotates tangents wrongly there (`applyTangentMatrix`
+ *      overwrites x before it computes y and z): every node in Sponza is
+ *      rotated, so 62% of the curtains' tangents came out more than 1° off
+ *      (median 32°), and the normal maps lit the fabric from the wrong side
+ *      (#92, #188). Nodes whose vertices or triangle lists are stored once
+ *      for several nodes now keep their transforms and stay out of the
+ *      join: joining them would store each copy again (+6.5 MB). That
+ *      leaves 311 draws of the 448, where joining everything gave 77.
+ *    - Quantize the texture coordinates that lie in [0, 1] to 12 bits, as
+ *      step 5 would anyway. `quantize` leaves coordinates outside [0, 1] as
+ *      floats, so a joined primitive with any such vertex would keep all its
+ *      coordinates as floats; quantizing first keeps the two kinds apart,
+ *      because `join` only merges primitives whose attributes have the same
+ *      type.
+ *    - `join` the nodes at the identity. It moves none of their vertices,
+ *      so the source's tangents arrive as they were.
+ * 3. `webp` on the normal maps only, near-lossless. Lossy WebP turns the
  *    fabric's weave into smears at any quality: it always stores colour at
  *    half resolution (4:2:0), and a normal map keeps its X and Y in colour.
- * 3. `webp` on the remaining PNG textures (base colour, metal/roughness and
+ * 4. `webp` on the remaining PNG textures (base colour, metal/roughness and
  *    the palette swatches), lossy at the CLI's default quality.
- * 4. `meshopt`: geometry quantized and compressed (`EXT_meshopt_compression`,
+ * 5. `meshopt`: geometry quantized and compressed (`EXT_meshopt_compression`,
  *    decoded by three's `MeshoptDecoder`, no wasm to host). Its 8-bit
  *    octahedral normals and tangents are off by 0.3° on average and 0.65°
  *    at the 95th percentile, too little to see.
@@ -46,6 +62,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { join as joinMeshes, quantize } from '@gltf-transform/functions';
+import { bakeMeshNodeTransforms, isAtIdentity } from './bake-node-transforms.ts';
 
 const CLI = '@gltf-transform/cli@4.5.1';
 const PARTS = [
@@ -74,16 +94,30 @@ function gltfTransform(args: string[]): void {
     execFileSync('npx', ['-y', CLI, ...args], { stdio: ['ignore', 'inherit', 'inherit'], shell: process.platform === 'win32' });
 }
 
+/** Step 2: reads a part, joins its meshes (keeping their tangents) and writes it back out. */
+async function joinKeepingTangents(input: string, output: string): Promise<void> {
+    // Every extension registered, so the source's (its lights) survive the round trip.
+    const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+    const document = await io.read(input);
+    const { bakedNodes, keptNodes } = bakeMeshNodeTransforms(document);
+    console.log(`baked the transforms of ${bakedNodes} mesh nodes; ${keptNodes} share or repeat geometry and keep theirs`);
+    // The same 12 bits as step 5's `meshopt` (its default), so step 5 leaves these coordinates as they are.
+    await document.transform(quantize({ pattern: /^TEXCOORD_/, quantizeTexcoord: 12 }), joinMeshes({ filter: isAtIdentity }));
+    await io.write(output, document);
+}
+
 const workFolder = mkdtempSync(join(tmpdir(), 'sponza-web-'));
 try {
     for (const part of PARTS) {
         const geometry = join(workFolder, `geometry-${part.output}`);
+        const joined = join(workFolder, `joined-${part.output}`);
         const normalMaps = join(workFolder, `normal-maps-${part.output}`);
         const allTextures = join(workFolder, `all-textures-${part.output}`);
         const output = join(outFolder, part.output);
 
         gltfTransform(['optimize', join(downloads, part.input), geometry, '--join', 'false', '--simplify', 'false', '--compress', 'false', '--texture-compress', 'false']);
-        gltfTransform(['webp', geometry, normalMaps, '--slots', 'normalTexture', '--near-lossless', 'true', '--quality', WEBP.normalMapNearLosslessLevel]);
+        await joinKeepingTangents(geometry, joined);
+        gltfTransform(['webp', joined, normalMaps, '--slots', 'normalTexture', '--near-lossless', 'true', '--quality', WEBP.normalMapNearLosslessLevel]);
         // The normal maps are WebP by now, so `--formats png` picks up every other texture.
         gltfTransform(['webp', normalMaps, allTextures, '--formats', 'png']);
         gltfTransform(['meshopt', allTextures, output]);
