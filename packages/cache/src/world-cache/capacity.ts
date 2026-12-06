@@ -90,6 +90,12 @@ export interface HashGridCacheOptions {
      */
     cellChangeResetIndirect?: 'one-sample' | 'replace';
     /**
+     * How a cell's update scratch adds up a frame's samples (pmndrs/gi#60;
+     * {@link CellSampleSums}). Read at `prepare` (the kernels are built for
+     * one); leaving it out means `'fixed-point'`.
+     */
+    cellSampleSums?: CellSampleSums;
+    /**
      * `gi1_use_multibounce` (gi1.h:55, default true): GI-1.2's second bounce.
      * With it, `PopulateMultibounceCells`, `GenerateMultibounceReservoirs` and
      * `UpdateMultibounceCells` run and the indirect values are read; without
@@ -200,6 +206,38 @@ export const COMPACT_HASH_GRID_CACHE_SIZE: Readonly<Pick<HashGridCacheOptions, '
     hashGridCacheNumTilesPerBucket: 6,
 });
 
+/**
+ * How a cell's update scratch adds up the frame's samples (pmndrs/gi#60).
+ * Both keep four words per cell: three sums and a count (which also holds
+ * experiment E9's mark), so neither saves memory, a buffer or a binding.
+ *
+ * - `'fixed-point'` (GI-1.0's, the default): each sample's radiance times
+ *   1,000, rounded to a whole number and added with the integer `atomicAdd`
+ *   (`HashGridCache_QuantizeRadiance`, hash_grid_cache.hlsl:300-315). A
+ *   sample below 0.0005 adds nothing, and a channel's sum wraps past 2³²
+ *   thousandths, 4,294,967, a cell a frame: about 135 hits of a white
+ *   floor (albedo 1) under a 100,000 lux sun overhead, each about 31,800.
+ * - `'float'`: each sum is a float kept as its bits in the word, added to by
+ *   compare-and-swap (WGSL has no float atomics). No rounding and no wrap;
+ *   the sums differ in their last bits from run to run, since threads add in
+ *   any order. A sample's channel adds at most {@link MAX_CELL_SAMPLE_RADIANCE},
+ *   and a channel that is not a positive number (NaN, below 0) adds nothing.
+ */
+export type CellSampleSums = 'fixed-point' | 'float';
+
+/**
+ * The most one sample adds to a `'float'` sum, per channel. Not a limit on
+ * light: no real radiance comes near it. It keeps the sum finite: infinity
+ * never leaves a sum, and the blend would turn it into not-a-number. The
+ * same bound as Split RC's deposits (`MAX_RAY_RADIANCE`).
+ *
+ * Why 1e30: a float sum stops growing once each addend is below half its
+ * last bit, about 2⁻²⁴ of the sum. So however many samples land in a cell,
+ * a sum of addends no larger than 1e30 stops near 2²⁴ × 1e30, at 2¹²⁴
+ * (about 2.1e37), far below the largest float (3.4e38), and stays finite.
+ */
+export const MAX_CELL_SAMPLE_RADIANCE = 1e30;
+
 /** Experiment E10's setting for the second-bounce estimator (`HashGridCacheOptions.secondBounce`). */
 export type SecondBounceSource = 'auto' | SecondBounceInUse;
 
@@ -220,6 +258,7 @@ export const DEFAULT_HASH_GRID_CACHE_OPTIONS: Readonly<HashGridCacheOptions> = O
     cellChangeReset: true,
     cellChangeResetHistory: 0,
     cellChangeResetIndirect: 'replace',
+    cellSampleSums: 'fixed-point',
     useMultibounce: true,
     hashGridCacheDiscardMultibounceRayProbability: 0.7,
     hashGridCacheMaxMultibounceSampleCount: 16,
@@ -415,6 +454,8 @@ export interface HashGridCacheBufferLayout {
      * without multibounce, register D67).
      */
     readonly updateScratch: {
+        /** How the scratch's sums are added and read (`cellSampleSums` at `prepare`). */
+        readonly sampleSums: CellSampleSums;
         readonly updateCellValueBuffer: number;
         readonly updateCellValueIndirectBuffer: number | null;
         readonly bytes: number;
@@ -462,7 +503,8 @@ export function cellResetFrameWords(capacity: HashGridCacheCapacity): number {
  * out shortens the two buffers and moves nothing else: the same two bindings
  * either way.
  */
-export function hashGridCacheBufferLayout(capacity: HashGridCacheCapacity, multibounce: boolean): HashGridCacheBufferLayout {
+export function hashGridCacheBufferLayout(capacity: HashGridCacheCapacity, multibounce: boolean, sampleSums: CellSampleSums = 'fixed-point'): HashGridCacheBufferLayout {
+    if (sampleSums !== 'fixed-point' && sampleSums !== 'float') throw new RangeError(`@pmndrs/gi: the world cache's cellSampleSums is 'fixed-point' or 'float', got ${String(sampleSums)}`);
     const { numTiles, numCells } = capacity;
     const hashBuffer = COUNTER_WORDS;
     const decayTileBuffer = hashBuffer + numTiles;
@@ -480,6 +522,7 @@ export function hashGridCacheBufferLayout(capacity: HashGridCacheCapacity, multi
         multibounce,
         tileWords: { hashBuffer, decayTileBuffer, packedTileIndexBuffer0, packedTileIndexBuffer1, updateListedTileBuffer, bytes: tileWordsEnd * WORD_BYTES },
         updateScratch: {
+            sampleSums,
             updateCellValueBuffer: scratchStart,
             updateCellValueIndirectBuffer: multibounce ? scratchStart + scratchWordsPerArray : null,
             bytes: arrays * scratchWordsPerArray * WORD_BYTES,

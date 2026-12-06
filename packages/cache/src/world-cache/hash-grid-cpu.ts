@@ -37,7 +37,7 @@ THE SOFTWARE.
 
 import type { Vec3 } from '@pmndrs/gi-core/platform/contract/math';
 import { halfBitsToFloat } from '../capsaicin-math.ts';
-import type { HashGridCacheCapacity } from './capacity.ts';
+import type { CellSampleSums, HashGridCacheCapacity } from './capacity.ts';
 
 const f32 = Math.fround;
 
@@ -52,6 +52,25 @@ export const INVALID_ID = 0xffffffff;
 export const TILE_DECAY = 50;
 /** `kHashGridCache_FloatQuantize` (hash_grid_cache.hlsl:32): fixed-point scale for atomic accumulation. */
 export const FLOAT_QUANTIZE = 1e3;
+/** The count word's top bit: experiment E9's mark (`CELL_CHANGE_RESET_BIT`), not part of the count. */
+const COUNT_MARK_BIT = 0x80000000;
+
+/**
+ * A cell's update scratch as read back (its four words), as `UpdateTiles`
+ * takes it: rgb sums and the sample count (pmndrs/gi#60). `'fixed-point'`
+ * sums are whole numbers of 1/1,000 (`HashGridCache_RecoverRadiance`);
+ * `'float'` sums are the floats' bits. The count leaves out E9's mark.
+ */
+export function cellScratchSamples(words: ArrayLike<number>, sampleSums: CellSampleSums): [number, number, number, number] {
+    const count = (words[3] & ~COUNT_MARK_BIT) >>> 0;
+    if (sampleSums === 'fixed-point') {
+        return [words[0] / FLOAT_QUANTIZE, words[1] / FLOAT_QUANTIZE, words[2] / FLOAT_QUANTIZE, count];
+    }
+    const bits = new Uint32Array([words[0], words[1], words[2]]);
+    const floats = new Float32Array(bits.buffer);
+    return [floats[0], floats[1], floats[2], count];
+}
+
 /** `HASHGRIDCACHE_STEP_FACTOR` (hash_grid_cache.hlsl:92): cell sizes are powers of two in millimetres. */
 export const STEP_FACTOR = 1e3;
 /** `HASHGRIDCACHE_SIZE_FACTOR` (hash_grid_cache.hlsl:93). */

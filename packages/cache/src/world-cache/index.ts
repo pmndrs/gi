@@ -1,10 +1,12 @@
 // The radiance cache's world cache (phase 3): the slot the screen cache hands its probe rays
 // to, and Capsaicin's hash grid behind it (docs/design/radiance-cache.md, "World cache as a slot").
 export {
+    type CellSampleSums,
     checkHashGridCacheLimits,
     COMPACT_HASH_GRID_CACHE_SIZE,
     DEFAULT_HASH_GRID_CACHE_OPTIONS,
     HASH_GRID_COUNTER,
+    MAX_CELL_SAMPLE_RADIANCE,
     hashGridCacheBufferLayout,
     hashGridCacheCapacity,
     type HashGridCacheBufferLayout,

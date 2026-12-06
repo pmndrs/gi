@@ -215,6 +215,7 @@ import { RadianceCacheTechnique } from '../../../../packages/cache/src/radiance-
 import { HASH_GRID_COUNTER, type HashGridCacheCapacity } from '../../../../packages/cache/src/world-cache/capacity.ts';
 import type { HashGridCache } from '../../../../packages/cache/src/world-cache/hash-grid-cache.ts';
 import {
+    cellScratchSamples,
     hashGridCacheCellIndex,
     hashGridCacheCellOffsetMip0,
     hashGridCacheCellSizeConstant,
@@ -243,6 +244,7 @@ import type { RadianceCacheSettings } from '../../../../packages/cache/src/setti
 import { WORLD_CACHE_PROBE_RAY_BYPASS, WORLD_CACHE_PROBE_RAY_BYTES, WORLD_CACHE_PROBE_RAYS_HEADER_BYTES } from '../../../../packages/cache/src/world-cache/world-cache.ts';
 import { assert, drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
 import { releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
+import { PAGE_CELL_SAMPLE_SUMS } from '../radiance-cache-cell-sums/page-setting.ts';
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 
 const WIDTH = 1280;
@@ -465,7 +467,8 @@ function frameInput(camera: PageCamera): FrameInput {
 
 async function startScenario(device: GPUDevice, name: string, lights: readonly LightDescriptor[], extras: CornerExtras, settings: Partial<RadianceCacheSettings>): Promise<Scenario> {
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-world-cache ${name}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
+    // VITE_RC_CELL_SAMPLE_SUMS=float: every section with the world cache's float sums (pmndrs/gi#60).
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', cellSampleSums: PAGE_CELL_SAMPLE_SUMS, ...settings }));
     platform.setOutput(technique);
     await platform.prepare();
     const lightHandles = describeCorner(platform, lights, extras);
@@ -1213,14 +1216,15 @@ async function checkBlend(device: GPUDevice, scenario: Scenario): Promise<Checks
     const after = finestCells(await readTiles(device, scenario.cache, tiles), capacity, tiles);
 
     // This frame's samples per cell: one per shadow ray (PopulateCells adds a count of 1 for
-    // each, lit or not), each L2 quantised to 1/1000 as HashGridCache_QuantizeRadiance does.
+    // each, lit or not), each L2 quantised to 1/1000 as HashGridCache_QuantizeRadiance does
+    // (with the float sums, pmndrs/gi#60, L2 as it is).
     const samples = new Map<number, number>();
     for (const entry of state.visibilityRay) {
         const cell = state.visibilityCell[entry & ~BYPASS_CACHE_BIT];
         samples.set(cell, (samples.get(cell) ?? 0) + 1);
     }
     const changedRadiance = (ALBEDO / Math.PI) * CHANGED_SUN_INTENSITY * Math.SQRT1_2;
-    const quantizedSample = Math.round(1000 * changedRadiance) / 1000;
+    const quantizedSample = PAGE_CELL_SAMPLE_SUMS === 'float' ? changedRadiance : Math.round(1000 * changedRadiance) / 1000;
 
     const kinds: Record<'capped' | 'uncapped' | 'noSample', Tally> = {
         // At the cap before and after: the mean moves (L2 - L1) / 16.
@@ -1847,8 +1851,8 @@ async function checkLag(device: GPUDevice, scenario: Scenario): Promise<Checks> 
             countsOff++;
             if (countsOff <= 3) fail(`cell ${cell}'s indirect scratch counts ${count}, its second-bounce entries ${expected}`);
         }
-        // Quantised at 1/1000 (kHashGridCache_FloatQuantize); a miss is a sample of no light.
-        const mean = scratch[index * 4] / 1000 / Math.max(count, 1);
+        // Quantised at 1/1000 (kHashGridCache_FloatQuantize), or a float sum (pmndrs/gi#60); a miss is a sample of no light.
+        const mean = cellScratchSamples(scratch.subarray(index * 4, index * 4 + 4), PAGE_CELL_SAMPLE_SUMS)[0] / Math.max(count, 1);
         const expectedMean = (expectedSums.get(cell) ?? 0) / Math.max(expected, 1);
         // Each sample is rounded to 1/1000 before it is summed, so a cell of small samples (its
         // landings in floor cells that share a column with the unlit ceiling) may be off by that.
@@ -1882,7 +1886,7 @@ async function checkLag(device: GPUDevice, scenario: Scenario): Promise<Checks> 
         const record = analyticCells.get(cell);
         if (!record?.nearOnly) return;
         const count = scratch[index * 4 + 3];
-        const mean = scratch[index * 4] / 1000 / Math.max(count, 1);
+        const mean = cellScratchSamples(scratch.subarray(index * 4, index * 4 + 4), PAGE_CELL_SAMPLE_SUMS)[0] / Math.max(count, 1);
         const expectedMean = (CEILING_INDIRECT * record.hits) / Math.max(record.entries, 1);
         analyticJudged++;
         if (Math.abs(mean - expectedMean) / Math.max(expectedMean, QUANTISATION_STEP / TOLERANCE) > TOLERANCE) analyticOff++;

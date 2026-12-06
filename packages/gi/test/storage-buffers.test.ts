@@ -188,6 +188,8 @@ const CACHE_AXES: readonly Axis<CacheConfiguration>[] = [
         [
             ['worldCache', ['gi1-hash-grid', 'sharc']],
             ['cellShading', ['per-hit', 'budgeted']],
+            // pmndrs/gi#60: float sums share the scratch's words, so this must not be found to change a binding.
+            ['cellSampleSums', ['fixed-point', 'float']],
             ['secondBounce', ['auto', 'gi1-rays', 'fallback', 'shared-cell']],
             ['neuralCache', ['off', 'tail']],
             ['denoiserHistoryClamp', ['neighbourhood', 'none']],

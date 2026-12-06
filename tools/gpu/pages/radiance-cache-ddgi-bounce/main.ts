@@ -121,6 +121,7 @@ import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
 import { describeScene, loadManifest, releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
+import { PAGE_CELL_SAMPLE_SUMS } from '../radiance-cache-cell-sums/page-setting.ts';
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 import { readSecondBounceLandings } from '../radiance-cache-world-cache/second-bounce-landings.ts';
 
@@ -256,7 +257,8 @@ function describeOpenFloorSky(platform: GIPlatformImpl): void {
 
 async function startScenario(device: GPUDevice, name: string, options: ScenarioOptions): Promise<Scenario> {
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-ddgi-bounce ${name}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...options.settings }));
+    // VITE_RC_CELL_SAMPLE_SUMS=float: the world cache's float sums (pmndrs/gi#60).
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', cellSampleSums: PAGE_CELL_SAMPLE_SUMS, ...options.settings }));
     platform.setOutput(technique);
     const openFloor = options.scene.kind === 'openFloorSky';
     let camera: PageCamera = openFloor ? OPEN_FLOOR_CAMERA : FURNACE.camera;
@@ -704,7 +706,7 @@ async function runSponzaLag(device: GPUDevice, label: string, settings: Partial<
     const bookmark = manifest.cameras[0];
     const camera: PageCamera = { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 1000 };
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-ddgi-bounce sponza ${label}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', cellSampleSums: PAGE_CELL_SAMPLE_SUMS, ...settings }));
     platform.setOutput(technique);
     const ddgi = platform.addTechnique(new DDGITechnique({ volume: { center: manifest.volume.center, size: manifest.volume.size, spacing: manifest.volume.probeSpacing } }));
     platform.setFallback(technique, ddgi);
