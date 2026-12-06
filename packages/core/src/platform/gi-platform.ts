@@ -344,6 +344,12 @@ export class GIPlatformImpl implements GIPlatform {
         this.prepared = true;
     }
 
+    whenTreesBuilt(): Promise<void> {
+        // The host-facing name for the tracer's own signal (`PlatformRayQueries.whenBuilt`), so hosts and
+        // adapters needn't reach into `rays`, which the contract doesn't give them.
+        return this.rays.whenBuilt();
+    }
+
     encode(encoder: GPUCommandEncoder, frame: FrameInput): void {
         this.checkUsable();
         if (!this.prepared) throw new GINotReadyError('preparing');
