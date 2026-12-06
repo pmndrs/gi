@@ -30,6 +30,9 @@ Flags:
 - `examples-site` and `rc-rail` failed at first on my own build: Git Bash rewrote `PAGES_BASE=/gi/`, which NOTES already warns about. Rebuilt from PowerShell, both pass.
 - The runner's self-tests (`wgsl-error`, the no-WebGPU Chrome) run only without a filter, so they were not run.
 
-Intel half: RESULT_INTEL
+#169's Intel half, on the Intel UHD (`vendor=intel architecture=gen-12lp`, correctness only, with no other run on Intel at the time). It used the same chunks, but only the 11 radiance-cache pages that take under 10 s on the RTX. The other 19 radiance-cache pages (`change-noise`, `stability` and the like) would take hours on Intel and are still owed.
+- **Batched: 90 of 102 pass.** 11 pages lost the device with `DXGI_ERROR_DEVICE_HUNG`: `ddgi-change-still`, `-distance-format`, `-furnace`, `-sun-layer`, `-trees-no-subgroups`, `-warmup`, `radiance-cache-probe-mask`, `rc-split-deposit`, `rc-split-solver`, `m4-see-through-walls` and `trace-inline`. Separately, `trace-oracle` failed: "only 0 of 3 meshes are on GPU trees".
+- **Each page alone, in a fresh runner:** all 12 pass, except `radiance-cache-probe-mask`, which fails as on the RTX ("encodeScreen submitted 0 times and mapped 6 buffers").
+- **Flag:** 11 hangs in one batched run is many more than M2's 2 in 18 runs.
 
-Next: #22 needs a look at budget v2's Bistro calibration, which lands short, not a rerun. #212 suggests resting saves about 1.2 ms a frame on a still Sponza; whether to turn it on by default is Dennis's call. #192 X3 frame time and #15's spike and saved-bake start-up need pages first. #110's accuracy half needs the untextured Cycles render redone.
+Next: #169's two failures need their own issues (`radiance-cache-depth-motion`, and `radiance-cache-probe-mask` on both GPUs), and so do the Intel hangs in batched runs. Intel's long radiance-cache pages are still owed. #22 needs a look at budget v2's Bistro calibration, which lands short, not a rerun. #212 suggests resting saves about 1.2 ms a frame on a still Sponza; whether to turn it on by default is Dennis's call. #192 X3 frame time and #15's spike and saved-bake start-up need pages first. #110's accuracy half needs the untextured Cycles render redone.
