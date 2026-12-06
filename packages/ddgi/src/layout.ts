@@ -12,7 +12,78 @@ export const TILE_BORDER = 1;
 
 /** Probe data: one texel per probe. xyz: relocation offset ÷ spacing; w: state. */
 export const PROBE_DATA_FORMAT: GPUTextureFormat = 'rgba16float';
-export const IRRADIANCE_FORMAT: GPUTextureFormat = 'rgba16float';
+
+/**
+ * The irradiance atlas's texel format (`DDGISettings.irradianceStorage`, DV-05
+ * in docs/divergence.md). `rgba16float` (the default) holds E as it is.
+ * `rgb10a2unorm` (RTXGI's default) holds half the bytes, in an encoding
+ * ({@link encodeIrradiance10Bit}); it is a storage format only with the
+ * optional `texture-formats-tier1`, and without it the field falls back to
+ * `rgba16float` (the one declared fallback; {@link irradianceFormatFor}).
+ * Both are filterable. The composed atlas (light groups) has the same format.
+ */
+export type IrradianceFormat = 'rgba16float' | 'rgb10a2unorm';
+
+export const IRRADIANCE_BYTES_PER_TEXEL: Readonly<Record<IrradianceFormat, number>> = { rgba16float: 8, rgb10a2unorm: 4 };
+
+/**
+ * The 10-bit irradiance encoding: the atlas stores (E / range)^(1 / gamma),
+ * RTXGI's `probeIrradianceEncodingGamma` curve, so dark tones get finer steps
+ * than bright ones (one step is about gamma / 1023 / stored of E, relative:
+ * 0.5% at the top of the range, 1.2% a hundredth of the way down, 3.1% at
+ * 1/10,000). Unlike RTXGI (DV-04, not shipped: issue #17), the blend still
+ * mixes linear E: it decodes the old value, blends and encodes again, so a
+ * noisy probe isn't read low.
+ *
+ * Why a range: unorm stops at 1, and our light isn't normalised as RTXGI's
+ * is. 64 holds every texel of the converged test scenes but a few next to a
+ * light (two-room's brightest is 72; 0.014% of its light is clipped), with
+ * the finest steps where most of the light is. Brighter light clips at the
+ * range: such a host keeps the default `rgba16float`.
+ *
+ * Why gamma 5 and not a gentler curve: converged atlases measured on the RTX
+ * 3060 (issue #17) put the mean step at 0.86-1.15% of E with gamma 5 and
+ * 0.76-1.28% with gamma 3, but gamma 3 is 2.5x coarser at a thousandth of the
+ * range, where the issue's banding was. Readers decode each texel before
+ * they filter (`ddgiReadIrradiance`): filtering the encoded values reads low
+ * between unlike texels, as the decode is convex (-2.0% on ddgi-change-step's
+ * lit room with gamma 5; on the Cornell atlases gamma 3's error between
+ * texels was about four fifths of gamma 5's, so a gentler curve would not
+ * have removed it).
+ */
+export const IRRADIANCE_ENCODING_GAMMA = 5;
+export const IRRADIANCE_10BIT_RANGE = 64;
+/** The largest 10-bit unorm value: the encoding's steps are 1 / 1023 apart. */
+export const IRRADIANCE_10BIT_STEPS = 1023;
+
+/**
+ * The irradiance format for the setting on this device, and whether it had
+ * to fall back: `rgb10a2unorm` needs `texture-formats-tier1` for storage use.
+ */
+export function irradianceFormatFor(setting: IrradianceFormat, features: ReadonlySet<string>): { readonly format: IrradianceFormat; readonly fellBack: boolean } {
+    if (setting === 'rgb10a2unorm' && !features.has('texture-formats-tier1')) return { format: 'rgba16float', fellBack: true };
+    return { format: setting, fellBack: false };
+}
+
+/**
+ * What the volume table and the kernels' uniforms carry for the format
+ * (`DdgiVolume.irradianceRange`, wgsl/sample.ts): 0 for E as it is, else the
+ * 10-bit encoding's range.
+ */
+export function irradianceRangeOf(format: IrradianceFormat): number {
+    return format === 'rgb10a2unorm' ? IRRADIANCE_10BIT_RANGE : 0;
+}
+
+/** The 10-bit encoding of irradiance E, in [0, 1] before rounding (the CPU twin of `ddgiEncodeIrradiance`). */
+export function encodeIrradiance10Bit(irradiance: number): number {
+    if (!(irradiance > 0)) return 0;
+    return Math.min(1, Math.pow(irradiance / IRRADIANCE_10BIT_RANGE, 1 / IRRADIANCE_ENCODING_GAMMA));
+}
+
+/** Irradiance E from a stored 10-bit value in [0, 1] (the CPU twin of `ddgiDecodeIrradiance`). */
+export function decodeIrradiance10Bit(stored: number): number {
+    return IRRADIANCE_10BIT_RANGE * Math.pow(stored, IRRADIANCE_ENCODING_GAMMA);
+}
 
 /**
  * The distance atlas is `rg16float` (mean, mean squared) when the device has
@@ -74,6 +145,8 @@ export interface FieldLayout {
     readonly distance: AtlasSize;
     readonly probeData: AtlasSize;
     readonly distanceFormat: DistanceFormat;
+    /** The irradiance atlases' format (the layered one and the composed one). */
+    readonly irradianceFormat: IrradianceFormat;
     /** Irradiance layers (light groups, light-groups.ts): 1 with groups off. */
     readonly irradianceLayers: number;
     /**
@@ -85,7 +158,14 @@ export interface FieldLayout {
     readonly layeredIrradiance: AtlasSize;
 }
 
-export function fieldLayout(tiles: AtlasTiles, irradianceTexels: number, distanceTexels: number, distanceFormat: DistanceFormat, irradianceLayers = 1): FieldLayout {
+export function fieldLayout(
+    tiles: AtlasTiles,
+    irradianceTexels: number,
+    distanceTexels: number,
+    distanceFormat: DistanceFormat,
+    irradianceLayers = 1,
+    irradianceFormat: IrradianceFormat = 'rgba16float',
+): FieldLayout {
     const irradiance = atlasSize(tiles, irradianceTexels);
     return {
         irradiance,
@@ -93,6 +173,7 @@ export function fieldLayout(tiles: AtlasTiles, irradianceTexels: number, distanc
         // One texel per probe, no border.
         probeData: { width: tiles.counts[0], height: tiles.counts[2], layers: tiles.counts[1], tile: 1 },
         distanceFormat,
+        irradianceFormat,
         irradianceLayers,
         layeredIrradiance: { ...irradiance, width: irradiance.width * irradianceLayers },
     };
@@ -113,8 +194,9 @@ export function checkFieldLimits(layout: FieldLayout, limits: Pick<GPUSupportedL
 /** Bytes of the atlases: the layered irradiance, the composed one when there are layers to compose, distance and probe data. */
 export function fieldBytes(layout: FieldLayout): number {
     const bytes = (atlas: AtlasSize, bytesPerTexel: number): number => atlas.width * atlas.height * atlas.layers * bytesPerTexel;
-    const composed = layout.irradianceLayers > 1 ? bytes(layout.irradiance, 8) : 0;
-    return bytes(layout.layeredIrradiance, 8) + composed + bytes(layout.distance, BYTES_PER_TEXEL[layout.distanceFormat]) + bytes(layout.probeData, 8);
+    const irradianceTexelBytes = IRRADIANCE_BYTES_PER_TEXEL[layout.irradianceFormat];
+    const composed = layout.irradianceLayers > 1 ? bytes(layout.irradiance, irradianceTexelBytes) : 0;
+    return bytes(layout.layeredIrradiance, irradianceTexelBytes) + composed + bytes(layout.distance, BYTES_PER_TEXEL[layout.distanceFormat]) + bytes(layout.probeData, 8);
 }
 
 /**
@@ -145,14 +227,22 @@ export const SCRATCH_WORDS_PER_IRRADIANCE_TEXEL = 2;
 export const SCRATCH_WORDS_PER_DISTANCE_TEXEL = 1;
 /**
  * The probe-data part of a scratch slot: the new offset and state (two
- * words of half floats), then whether the blend wrote this probe's tiles
- * (1 or 0). Why a word of its own: since T2.M1 a probe's first blended
- * update keeps it in state 3 (m3-moving.md §5.2), so "the new state is
- * active" no longer says whether there are tiles to copy.
+ * words of half floats), then which of this probe's tiles the blend wrote
+ * ({@link SCRATCH_TILES_WRITTEN}). Why a word of its own: since T2.M1 a
+ * probe's first blended update keeps it in state 3 (m3-moving.md §5.2), so
+ * "the new state is active" no longer says whether there are tiles to copy.
  */
 export const SCRATCH_PROBE_DATA_WORDS = 3;
 /** Where the probe-data words sit inside that part. */
 export const SCRATCH_PROBE_DATA_WORD = { offsetXy: 0, offsetZAndState: 1, tilesWritten: 2 } as const;
+/**
+ * The tiles-written word's values. `distanceOnly`: an update that kept its
+ * irradiance as it was (the back-face rule's skip, or `holdFineProbes`)
+ * blended its distances only, so `ddgi/write` leaves the irradiance tiles
+ * alone. Writing the old values back would be exact for half floats but not
+ * for the 10-bit encoding, where each write rounds again.
+ */
+export const SCRATCH_TILES_WRITTEN = { none: 0, all: 1, distanceOnly: 2 } as const;
 
 export function scratchLayout(irradianceTexels: number, distanceTexels: number, irradianceLayers = 1): ScratchLayout {
     const irradianceWords = irradianceTexels * irradianceTexels * SCRATCH_WORDS_PER_IRRADIANCE_TEXEL;

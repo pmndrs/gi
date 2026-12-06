@@ -36,17 +36,41 @@
  */
 
 import type { SceneFingerprint } from '@pmndrs/gi-core/platform/contract/scene-copy';
-import { halfToFloat } from '@pmndrs/gi-core/platform/contract/helpers';
-import { BYTES_PER_TEXEL, PROBE_HISTORY_FLAG, PROBE_HISTORY_UPDATES, PROBE_HISTORY_WORD, PROBE_HISTORY_WORDS, type DistanceFormat } from './layout.ts';
+import { floatToHalf, halfToFloat } from '@pmndrs/gi-core/platform/contract/helpers';
+import {
+    BYTES_PER_TEXEL,
+    decodeIrradiance10Bit,
+    encodeIrradiance10Bit,
+    IRRADIANCE_10BIT_STEPS,
+    IRRADIANCE_BYTES_PER_TEXEL,
+    PROBE_HISTORY_FLAG,
+    PROBE_HISTORY_UPDATES,
+    PROBE_HISTORY_WORD,
+    PROBE_HISTORY_WORDS,
+    type DistanceFormat,
+    type IrradianceFormat,
+} from './layout.ts';
 
 /** The first four bytes of every saved field. */
 export const SAVED_FIELD_MAGIC = 'DDGB';
 /**
- * The format this code writes and the only one it reads. Bump it on any
- * change to the header's meaning or a section's layout; an old file is then
- * refused with a message, never misread.
+ * The newest format this code writes and reads. Bump it on any change to the
+ * header's meaning or a section's layout; a library that only knows older
+ * formats then refuses the file with a message, never misreads it.
+ *
+ * - 1: the irradiance section is `rgba16float` and holds E.
+ * - 2 (DV-05, issue #17): the layout's `irradianceFormat` names the
+ *   irradiance section's format, and `rgb10a2unorm` holds the 10-bit
+ *   encoding (layout.ts, `encodeIrradiance10Bit`).
+ *
+ * A field is written in the oldest format that holds it
+ * ({@link savedFieldVersionFor}): one with half-float irradiance is still
+ * format 1, byte for byte as before, so older versions of the library keep
+ * loading it. This code reads both.
  */
-export const SAVED_FIELD_FORMAT_VERSION = 1;
+export const SAVED_FIELD_FORMAT_VERSION = 2;
+/** The oldest format this code still reads. */
+export const SAVED_FIELD_OLDEST_FORMAT_VERSION = 1;
 /** Sections start on this boundary, so a reader can map them straight into GPU buffers (WebGPU's copy-offset and row-pitch alignment). */
 export const SECTION_ALIGNMENT = 256;
 /** Bytes before the header: magic, version, header length. */
@@ -85,6 +109,12 @@ export interface SavedFieldLayout {
     readonly irradianceLayers: readonly string[];
     /** The distance atlas's texel format. Not part of the match: a load converts between the two (layout.ts, `DistanceFormat`). */
     readonly distanceFormat: DistanceFormat;
+    /**
+     * The irradiance atlas's texel format (format 2 on; absent, as in every
+     * format-1 file, it is `rgba16float`). Not part of the match: a load
+     * converts between the two ({@link convertIrradianceTexels}).
+     */
+    readonly irradianceFormat?: IrradianceFormat;
     readonly volumes: readonly SavedVolumeLayout[];
 }
 
@@ -162,6 +192,16 @@ export function fileBytes(bytes: Uint8Array | ArrayBuffer): FileBytes {
     return bytes.buffer instanceof ArrayBuffer ? (bytes as FileBytes) : new Uint8Array(bytes);
 }
 
+/** The format a field with this layout is written in: the oldest that holds it (see {@link SAVED_FIELD_FORMAT_VERSION}). */
+export function savedFieldVersionFor(layout: SavedFieldLayout): number {
+    return savedIrradianceFormat(layout) === 'rgba16float' ? 1 : 2;
+}
+
+/** A saved layout's irradiance format (`rgba16float` when it doesn't say, as format 1 never does). */
+export function savedIrradianceFormat(layout: SavedFieldLayout): IrradianceFormat {
+    return layout.irradianceFormat ?? 'rgba16float';
+}
+
 /** Rounds up to the next multiple of `alignment`. */
 export function alignUp(value: number, alignment: number): number {
     return Math.ceil(value / alignment) * alignment;
@@ -173,6 +213,7 @@ export function alignUp(value: number, alignment: number): number {
  */
 export function encodeSavedField(header: Omit<SavedFieldHeader, 'sections' | 'formatVersion'>, sections: readonly SectionData[]): FileBytes {
     const encoder = new TextEncoder();
+    const formatVersion = savedFieldVersionFor(header.layout);
     // The header holds the sections' offsets, and its own length moves where they start: a few rounds settle it
     // (each round can only add digits, and an offset's digits stop growing at once).
     let dataStart = alignUp(SAVED_FIELD_PREAMBLE_BYTES, SECTION_ALIGNMENT);
@@ -185,7 +226,7 @@ export function encodeSavedField(header: Omit<SavedFieldHeader, 'sections' | 'fo
             offset = alignUp(offset + bytes.byteLength, SECTION_ALIGNMENT);
             return entry;
         });
-        const full: SavedFieldHeader = { formatVersion: SAVED_FIELD_FORMAT_VERSION, ...header, sections: placed };
+        const full: SavedFieldHeader = { formatVersion, ...header, sections: placed };
         headerBytes = encoder.encode(JSON.stringify(full));
         const needed = alignUp(SAVED_FIELD_PREAMBLE_BYTES + headerBytes.byteLength, SECTION_ALIGNMENT);
         if (needed === dataStart) break;
@@ -196,7 +237,7 @@ export function encodeSavedField(header: Omit<SavedFieldHeader, 'sections' | 'fo
     const file = new Uint8Array(total);
     const view = new DataView(file.buffer);
     file.set(encoder.encode(SAVED_FIELD_MAGIC), 0);
-    view.setUint32(4, SAVED_FIELD_FORMAT_VERSION, true);
+    view.setUint32(4, formatVersion, true);
     view.setUint32(8, headerBytes.byteLength, true);
     file.set(headerBytes, SAVED_FIELD_PREAMBLE_BYTES);
     placed.forEach((section, index) => file.set(sections[index].bytes, section.byteOffset));
@@ -221,9 +262,12 @@ export function decodeSavedField(file: FileBytes): DecodedSavedField {
     if (magic !== SAVED_FIELD_MAGIC) throw notAField(`it doesn't start with "${SAVED_FIELD_MAGIC}"`);
     const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
     const version = view.getUint32(4, true);
-    if (version !== SAVED_FIELD_FORMAT_VERSION) {
+    if (version < SAVED_FIELD_OLDEST_FORMAT_VERSION || version > SAVED_FIELD_FORMAT_VERSION) {
         const which = version > SAVED_FIELD_FORMAT_VERSION ? 'a newer version of the library' : 'an older version of the library';
-        throw new SavedFieldError('format version', `this saved field is in format ${version}, from ${which}; this one reads format ${SAVED_FIELD_FORMAT_VERSION} only. Save the field again with this version.`);
+        throw new SavedFieldError(
+            'format version',
+            `this saved field is in format ${version}, from ${which}; this one reads formats ${SAVED_FIELD_OLDEST_FORMAT_VERSION} to ${SAVED_FIELD_FORMAT_VERSION}. Save the field again with this version.`,
+        );
     }
     const headerLength = view.getUint32(8, true);
     if (SAVED_FIELD_PREAMBLE_BYTES + headerLength > file.byteLength) throw notAField('its header runs past the end of the file; it may be cut short');
@@ -339,6 +383,43 @@ export function convertDistanceTexels(bytes: FileBytes, from: DistanceFormat, to
     const out = new Uint8Array(texels * toTexel);
     // Both formats start with the same two halves (4 bytes); the wider one has two zero halves after them.
     for (let texel = 0; texel < texels; texel++) out.set(bytes.subarray(texel * fromTexel, texel * fromTexel + 4), texel * toTexel);
+    return out;
+}
+
+/** The 10-bit steps and the 2-bit alpha's top value of an `rgb10a2unorm` texel. */
+const TEN_BIT_MASK = 0x3ff;
+const TWO_BIT_TOP = 3;
+
+/**
+ * Irradiance texels in another of the two formats (layout.ts,
+ * `IrradianceFormat`), so a field saved with one `irradianceStorage` loads
+ * into a field with the other. `rgba16float` holds E and, in alpha, the
+ * big-change verdict (0 or 1); `rgb10a2unorm` is one little-endian 32-bit
+ * word a texel, red in the low 10 bits, then green, blue, and the verdict in
+ * the top 2 bits (0 or 3). Into 10 bits, E is encoded and rounded to the
+ * nearest step (once, at load: nothing to stall); out of them it is decoded
+ * and rounded to the nearest half float.
+ */
+export function convertIrradianceTexels(bytes: FileBytes, from: IrradianceFormat, to: IrradianceFormat): FileBytes {
+    if (from === to) return bytes;
+    const texels = bytes.byteLength / IRRADIANCE_BYTES_PER_TEXEL[from];
+    const source = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const out = new Uint8Array(texels * IRRADIANCE_BYTES_PER_TEXEL[to]);
+    const target = new DataView(out.buffer);
+    for (let texel = 0; texel < texels; texel++) {
+        if (from === 'rgba16float') {
+            const channel = (index: number): number => halfToFloat(source.getUint16(texel * 8 + index * 2, true));
+            const tenBit = (index: number): number => Math.round(encodeIrradiance10Bit(channel(index)) * IRRADIANCE_10BIT_STEPS);
+            const verdict = channel(3) > 0.5 ? TWO_BIT_TOP : 0;
+            // >>> 0 keeps the word unsigned once the verdict sets the top bit.
+            target.setUint32(texel * 4, (tenBit(0) | (tenBit(1) << 10) | (tenBit(2) << 20) | (verdict << 30)) >>> 0, true);
+        } else {
+            const word = source.getUint32(texel * 4, true);
+            const channel = (shift: number): number => decodeIrradiance10Bit(((word >>> shift) & TEN_BIT_MASK) / IRRADIANCE_10BIT_STEPS);
+            const verdict = (word >>> 30) / TWO_BIT_TOP > 0.5 ? 1 : 0;
+            [channel(0), channel(10), channel(20), verdict].forEach((value, index) => target.setUint16(texel * 8 + index * 2, floatToHalf(value), true));
+        }
+    }
     return out;
 }
 

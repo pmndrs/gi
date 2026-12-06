@@ -55,11 +55,11 @@ All three are `texture_2d_array`s with **one layer per probe row `y`**. Inside a
 
 | Texture | Tile (interior + 1-texel border) | Format | Contents |
 | --- | --- | --- | --- |
-| irradiance | 6×6 + border = 8×8 | `rgba16float` | irradiance E (not E/π), rgb |
+| irradiance | 6×6 + border = 8×8 | `rgba16float`; or, as an opt-in (`irradianceStorage`, DV-05), `rgb10a2unorm` with `texture-formats-tier1` | irradiance E (not E/π), rgb; the 10-bit atlas holds (E / 64)^(1/5) |
 | distance | 14×14 + border = 16×16 | `rg16float` with the `texture-formats-tier1` feature; otherwise `rgba16float` (declared fallback) | mean distance, mean squared distance |
 | probe data | 1 texel per probe | `rgba16float` | xyz: relocation offset ÷ spacing (within ±0.45); w: state |
 
-- **Why these formats:** fragments sample irradiance and distance with bilinear filtering, so they must be filterable without `float32-filterable`. `rg16float` is not a storage format in core WebGPU; `texture-formats-tier1` adds it. Without the feature, distance uses `rgba16float` and twice the memory. A test covers that path.
+- **Why these formats:** fragments sample irradiance and distance with bilinear filtering, so they must be filterable without `float32-filterable`. `rg16float` is not a storage format in core WebGPU; `texture-formats-tier1` adds it. Without the feature, distance uses `rgba16float` and twice the memory. A test covers that path. The 10-bit irradiance atlas (issue #17) halves that texture: the update decodes, blends linear E and encodes again with stochastic rounding (rounding to the nearest 10-bit step stalls a slow blend), and readers decode each texel before they filter it (filtering the encoding reads low between unlike texels). Without the feature it falls back to `rgba16float` with a warning.
 - **fp16 range:** values up to 65,504. Scenes in three.js-style units (sun intensity around 1–10) are far below that. A host using real lux (around 100,000) would overflow; that's recorded as a known limit, not handled in M1.
 - **Borders:** the border texels copy the octahedral neighbour (the mirrored texel across the edge; corners take the diagonally opposite corner), so bilinear filtering is seamless across octahedral seams.
 - **Sizes and atlas sizes are fixed at `prepare`.** Changing counts or texel sizes needs a new `prepare`, as the technique contract says.
