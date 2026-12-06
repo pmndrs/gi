@@ -22,7 +22,7 @@ import { createCpuTracer } from './cpu-traversal.ts';
 import { TOP_HEADER_WORD } from './layout.ts';
 import { buildMeshBvhAsync } from './mesh-bvh-build.ts';
 import type { MeshGeometry } from './mesh-bvh.ts';
-import { PlatformRayQueries, type MeshTreeOptions } from './ray-queries.ts';
+import { PlatformRayQueries, type MeshTreeOptions, type RayQueriesTimer } from './ray-queries.ts';
 import { StagedTreeGeometry } from './staged-tree-geometry.ts';
 import type { TraceSceneData } from './scene-assembly.ts';
 import type { TopLevelBvh } from './top-level.ts';
@@ -500,6 +500,34 @@ describe("the GPU builder reads staged meshes from the scene copy's staging buff
         rays.dispose();
     });
 
+    it("drops an update's offers when it throws before its builds start: their staging buffers are gone by the next update", async () => {
+        const { rays, gpuBuilder, scene, material, gpu, frame } = await setUp({ gpuPacking: true, meshes: 0 });
+        const fan = oddFan(0);
+        scene.createInstance({ mesh: scene.createMesh(fan), materials: [material], transform: IDENTITY });
+        // A timer that throws once the mesh is offered and handed to the trees, before the trees' update starts its build.
+        const brokenTimer: RayQueriesTimer = {
+            computePass: () => {
+                throw new Error('the timer broke');
+            },
+            dropPass: () => {},
+        };
+        const encoder = gpu.createEncoder();
+        expect(() => rays.update(encoder, scene.encode(encoder), brokenTimer)).toThrow('the timer broke');
+        gpu.submit(encoder);
+        expect(gpuBuilder.requests).toHaveLength(0);
+
+        // This frame's scene encode destroys the staging buffer: the build must take the arrays, not the stale offer.
+        frame();
+        expect(gpu.buffers.filter((buffer) => buffer.label.endsWith('mesh staging') && !buffer.destroyed)).toHaveLength(0);
+        expect(isGpuMeshBuffers(gpuBuilder.requests[0][0].geometry)).toBe(false);
+        expect(rays.treeBuildGeometryBytes).toEqual({ fromStaging: 0, uploadedFromArrays: geometryBytes(fan) });
+        await gpuBuilder.finishBatch();
+        await rays.whenBuilt();
+        frame();
+        expect(hitsDown(rays, 1).filter((hit) => hit === '-1')).toHaveLength(0);
+        rays.dispose();
+    });
+
     it('gives the arrays to a capped build, which may read a batch frames later', () => {
         const gpu = createGpu();
         const staging = new StagedTreeGeometry();
@@ -521,6 +549,34 @@ describe("the GPU builder reads staged meshes from the scene copy's staging buff
         staging.clear();
         builder.build([{ slot: 0, generation: 1, geometry: mesh }], {});
         expect(seen).toEqual([false, true, false]);
+    });
+
+    it('counts no bytes for a mesh the builder did not start, or a build that threw', () => {
+        const gpu = createGpu();
+        const staging = new StagedTreeGeometry();
+        let tooBig = false;
+        let throws = false;
+        const builder = staging.wrap({
+            prepare: () => Promise.resolve(),
+            build: (requests) => {
+                if (throws) throw new Error('the build failed to start');
+                return { notBuilt: tooBig ? requests.map(({ slot, generation }) => ({ slot, generation, reason: 'too big' })) : [], batches: [], buildingBytes: 0 };
+            },
+        });
+        const mesh = grid(0);
+        const layout = { vertexCount: mesh.positions.length / 3, triangleCount: mesh.indices.length / 3 } as MeshLayout;
+        const buffer = gpu.device.createBuffer({ size: 4096, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+        staging.offer(mesh, { buffer, indicesWord: 0, indices16: false, positionsWord: mesh.indices.length }, layout);
+        const request = { slot: 0, generation: 1, geometry: mesh };
+        tooBig = true;
+        builder.build([request], {});
+        tooBig = false;
+        throws = true;
+        expect(() => builder.build([request], {})).toThrow('the build failed to start');
+        expect(staging.bytes).toEqual({ fromStaging: 0, uploadedFromArrays: 0 });
+        throws = false;
+        builder.build([request], {});
+        expect(staging.bytes).toEqual({ fromStaging: geometryBytes(mesh), uploadedFromArrays: 0 });
     });
 });
 

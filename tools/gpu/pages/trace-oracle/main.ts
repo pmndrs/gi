@@ -23,8 +23,10 @@
  *     (needs subgroups; skipped without);
  *   `platform` copies the case's scene in while the platform prepares, as a
  *   host does: the scene copy stages the meshes for the GPU, and H-PLOC reads
- *   them from its staging buffers (#23; checked: no geometry uploaded from
- *   arrays). The other two create theirs before `prepare`, so those meshes are
+ *   them from its staging buffers (#23; checked: exactly each staged mesh's
+ *   bytes read from staging, none uploaded from arrays). The `indices-16bit`
+ *   case adds 16-bit indices, and one mesh made before `prepare`, so one
+ *   batch holds staged and array meshes. The other two create theirs before `prepare`, so those meshes are
  *   packed on the CPU and the builders get the arrays;
  * - `watertight-tinybvh`: the same trees assembled and traced directly;
  * - `watertight-tmbuild`: trees built by three-mesh-bvh and converted;
@@ -279,16 +281,21 @@ async function traceThroughPlatform(
         meshTrees: trees === 'host' ? {} : trees === 'tinybvh' ? { gpuFirst: false } : { gpuMaxDepth: REFUSED_DEPTH },
         traceLevers: TRACE_LEVERS,
     });
-    // `host` copies the scene in while preparing (staged for the GPU); the fallbacks before (packed on the CPU).
-    const preparing = trees === 'host' ? platform.prepare() : null;
+    // `host` copies the scene in while preparing (staged for the GPU), but for the case's meshes packed on the CPU;
+    // the fallbacks copy it all in before (packed on the CPU).
+    const descriptors = oracleCase.meshes.map((mesh) => ({
+        positions: mesh.positions,
+        indices: mesh.indices ?? Uint32Array.from({ length: mesh.positions.length / 3 }, (_, index) => index),
+    }));
+    const packedOnCpu = new Set(trees === 'host' ? (oracleCase.platformMeshesPackedOnCpu ?? []) : []);
+    let preparing: Promise<void> | null = null;
     try {
+        const madeBeforePrepare = descriptors.map((descriptor, meshIndex) => (packedOnCpu.has(meshIndex) ? platform.scene.createMesh(descriptor) : null));
+        preparing = trees === 'host' ? platform.prepare() : null;
+        // Awaited below; handled here too, so a throw before then (createMesh, say) doesn't leave it rejected unhandled.
+        preparing?.catch(() => {});
         const material = platform.scene.createMaterial({ albedo: [1, 1, 1] });
-        const meshes = oracleCase.meshes.map((mesh) =>
-            platform.scene.createMesh({
-                positions: mesh.positions,
-                indices: mesh.indices ?? Uint32Array.from({ length: mesh.positions.length / 3 }, (_, index) => index),
-            }),
-        );
+        const meshes = descriptors.map((descriptor, meshIndex) => madeBeforePrepare[meshIndex] ?? platform.scene.createMesh(descriptor));
         const caseIndexBySlot = new Map<number, number>();
         for (const instance of oracleCase.instances) {
             const handle = platform.scene.createInstance({
@@ -329,7 +336,16 @@ async function traceThroughPlatform(
         geometryLog.fromStaging += geometry.fromStaging;
         geometryLog.uploadedFromArrays += geometry.uploadedFromArrays;
         if (hostOnGpu) {
-            assert(geometry.uploadedFromArrays === 0 && geometry.fromStaging > 0, `${oracleCase.name}: H-PLOC read ${geometry.fromStaging} bytes from staging and was given ${geometry.uploadedFromArrays} bytes of arrays`);
+            // Exactly each mesh's bytes, by where the scene copy put it: staged, or packed on the CPU (one batch may hold both).
+            const expected = { fromStaging: 0, uploadedFromArrays: 0 };
+            descriptors.forEach((descriptor, meshIndex) => {
+                if (packedOnCpu.has(meshIndex)) expected.uploadedFromArrays += builderGeometryBytes(descriptor);
+                else expected.fromStaging += builderGeometryBytes(descriptor);
+            });
+            assert(
+                geometry.fromStaging === expected.fromStaging && geometry.uploadedFromArrays === expected.uploadedFromArrays,
+                `${oracleCase.name}: H-PLOC read ${geometry.fromStaging} bytes from staging and was given ${geometry.uploadedFromArrays} bytes of arrays; expected ${expected.fromStaging} and ${expected.uploadedFromArrays}`,
+            );
         }
 
         const answers = await traceOnGpu(device, (encoder, batch) => {
@@ -346,6 +362,12 @@ async function traceThroughPlatform(
     } finally {
         platform.dispose();
     }
+}
+
+/** Bytes a GPU tree builder reads for a mesh's indices and positions: whole words, so an odd count of 16-bit indices takes one more. */
+function builderGeometryBytes(mesh: { readonly positions: Float32Array; readonly indices: Uint16Array | Uint32Array }): number {
+    const indexBytes = mesh.indices instanceof Uint16Array ? Math.ceil(mesh.indices.length / 2) * 4 : mesh.indices.byteLength;
+    return mesh.positions.byteLength + indexBytes;
 }
 
 /** Reported for a hit on a slot that holds none of the case's instances, so the checks fail it. */

@@ -534,6 +534,7 @@ export class PlatformRayQueries implements RayQueries {
             // The walk (wgsl.ts, TRACE_WALK_OPTIONS) reads 64-byte f32 nodes and 48-byte triangle records;
             // with the quantizedNodes lever (step E), 32-byte quantized nodes, compiled into the walk too.
             nodeFormat: this.traceLevers.quantizedNodes ? 'quantized' : 'f32',
+            // Must agree with the H-PLOC builder made in firstTreeBuilder (also 'records').
             triangleLeaves: 'records',
             // The GPU's tree is final; tinybvh builds only what the GPU can't (DECISIONS 2026-11-28).
             refine: false,
@@ -571,6 +572,7 @@ export class PlatformRayQueries implements RayQueries {
     private firstTreeBuilder(): FirstTreeBuilder | undefined {
         const meshTrees = this.options.meshTrees ?? {};
         if (meshTrees.gpuFirst === false) return undefined;
+        // `triangleLeaves` must agree with treeOptions' (both 'records'): the trees no longer make this builder themselves.
         const builder = meshTrees.firstTreeBuilder ?? (GpuFirstTrees.isSupported(this.device) ? new GpuFirstTrees(this.device, { label: this.label, triangleLeaves: 'records' }) : undefined);
         if (!builder) return undefined;
         return this.stagedGeometry.wrap(meshTrees.gpuMaxDepth === undefined ? builder : gpuTreesNoDeeperThan(builder, meshTrees.gpuMaxDepth));
@@ -613,6 +615,9 @@ export class PlatformRayQueries implements RayQueries {
      */
     update(encoder: GPUCommandEncoder, upload: SceneUpload, timer?: RayQueriesTimer): void {
         this.checkLive();
+        // Offers last one update. An update that threw before its `finally` (below) leaves its offers
+        // behind, and their staging buffers were destroyed at this frame's scene encode: drop them first.
+        this.stagedGeometry.clear();
         // A new frame number for the stochastic hash: rays that repeat exactly get new answers each frame.
         this.walkFrame = (this.walkFrame + 1) >>> 0;
         this.device.queue.writeBuffer(this.walkFrameUniform, 0, new Uint32Array([this.walkFrame, 0, 0, 0]));
