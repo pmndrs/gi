@@ -29,7 +29,9 @@
  * The sum goes through f32 and is rounded to the nearest half float before
  * it is stored. A `textureStore` to an `rgba16float` texture truncates on the
  * RTX 3060 (NOTES: 0.035% low on average), and the composed value, unlike
- * the layers', is not already a half float.
+ * the layers', is not already a half float. With the 10-bit atlas (DV-05)
+ * the layers are decoded, summed in linear E, and the sum encoded and
+ * rounded to the nearest 10-bit step (composedStoreWgsl).
  *
  * Bindings (group 1, no platform module): DDGI's uniforms, the list (storage,
  * read), the list's state (storage, read), the layered atlas (sampled, read
@@ -39,7 +41,7 @@
  */
 
 import { MAX_IRRADIANCE_LAYERS } from '../light-groups.ts';
-import { PROPAGATION_STATE_WORD } from '../layout.ts';
+import { PROPAGATION_STATE_WORD, type IrradianceFormat } from '../layout.ts';
 import { DDGI_COMMON_WGSL } from './common.ts';
 
 export const COMPOSE_WORKGROUP_SIZE = 64;
@@ -54,10 +56,24 @@ export interface ComposeKernelShape {
     readonly irradianceTexels: number;
     /** Irradiance layers (at least 2: with one, nothing is composed). */
     readonly irradianceLayers: number;
+    /** The irradiance atlases' format (layout.ts), the layers' and the composed one's. Default `rgba16float`. */
+    readonly irradianceFormat?: IrradianceFormat;
+}
+
+/**
+ * The composed sum as stored, by format: the nearest half float, or the
+ * nearest 10-bit step of its encoding. Nearest, not stochastic: the sum is
+ * worked out afresh from the layers every time, and nothing blends it with
+ * itself, so it can't stall.
+ */
+function composedStoreWgsl(format: IrradianceFormat): string {
+    if (format === 'rgba16float') return 'vec3f(ddgiNearestHalf(composed.r), ddgiNearestHalf(composed.g), ddgiNearestHalf(composed.b))';
+    return 'ddgiNearestTenBit(ddgiEncodeIrradiance(composed, ddgiIrradianceRange()))';
 }
 
 export function composeKernelWgsl(shape: ComposeKernelShape): string {
     const { irradianceTexels, irradianceLayers } = shape;
+    const irradianceFormat = shape.irradianceFormat ?? 'rgba16float';
     if (irradianceLayers < 2 || irradianceLayers > MAX_IRRADIANCE_LAYERS) {
         throw new RangeError(`@pmndrs/gi: ddgi/compose adds 2 to ${MAX_IRRADIANCE_LAYERS} layers, got ${irradianceLayers}`);
     }
@@ -83,7 +99,7 @@ struct DdgiComposeWeights {
 // ddgiComposeListed only: the word holding its list's length.
 @group(1) @binding(2) var<storage, read> ddgiComposeListState: array<u32>;
 @group(1) @binding(3) var ddgiLayeredIrradiance: texture_2d_array<f32>;
-@group(1) @binding(4) var ddgiComposedOut: texture_storage_2d_array<rgba16float, write>;
+@group(1) @binding(4) var ddgiComposedOut: texture_storage_2d_array<${irradianceFormat}, write>;
 @group(1) @binding(5) var<uniform> ddgiComposeWeights: DdgiComposeWeights;
 
 // The half float nearest a value, so the store below is exact (see the file
@@ -109,11 +125,10 @@ fn ddgiComposeTile(probe: vec3i, thread: u32) {
         var composed = vec3f(0.0);
         for (var layer = 0u; layer < DDGI_IRRADIANCE_LAYERS; layer++) {
             let layerTile = vec2i(probe.x + i32(layer) * tilesAcross, probe.z);
-            let texel = textureLoad(ddgiLayeredIrradiance, layerTile * i32(tile) + inTile, atlasLayer, 0).rgb;
-            composed += ddgiComposeWeights.layers[layer].rgb * texel;
+            let stored = textureLoad(ddgiLayeredIrradiance, layerTile * i32(tile) + inTile, atlasLayer, 0).rgb;
+            composed += ddgiComposeWeights.layers[layer].rgb * ddgiDecodeIrradiance(stored, ddgiIrradianceRange());
         }
-        let rounded = vec3f(ddgiNearestHalf(composed.r), ddgiNearestHalf(composed.g), ddgiNearestHalf(composed.b));
-        textureStore(ddgiComposedOut, probe.xz * i32(tile) + inTile, atlasLayer, vec4f(rounded, 0.0));
+        textureStore(ddgiComposedOut, probe.xz * i32(tile) + inTile, atlasLayer, vec4f(${composedStoreWgsl(irradianceFormat)}, 0.0));
     }
 }
 
@@ -128,7 +143,12 @@ fn ${COMPOSE_ENTRY_POINTS.updated}(
     if (slot >= ddgi.updateCount) {
         return;
     }
-    ddgiComposeTile(ddgiProbeCoordinates(ddgiComposeList[slot], ddgiProbeCount()), thread);
+    let probeIndex = ddgiComposeList[slot];
+    // An entry after the list's last (resting probes were passed over, DV-02).
+    if (probeIndex == DDGI_NO_PROBE) {
+        return;
+    }
+    ddgiComposeTile(ddgiProbeCoordinates(probeIndex, ddgiProbeCount()), thread);
 }
 
 // A list built on the GPU (propagation's): a fixed number of workgroups, each

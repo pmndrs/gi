@@ -6,7 +6,8 @@
  * includes it once; none of it binds anything.
  */
 
-import { FIXED_RAYS, MAX_RAYS_PER_PROBE, OUT_OF_VIEW_WEIGHT } from '../settings.ts';
+import { IRRADIANCE_10BIT_STEPS, IRRADIANCE_ENCODING_GAMMA, PROBE_HISTORY_FLAG, UPDATE_LIST_NO_PROBE } from '../layout.ts';
+import { FIXED_RAYS, MAX_RAYS_PER_PROBE, OUT_OF_VIEW_WEIGHT, RESTING_QUIET_UPDATES } from '../settings.ts';
 import { DDGI_SAMPLE_WGSL } from './sample.ts';
 
 /** `DdgiUniforms`; its byte layout is `UNIFORM_WORD` in layout.ts (checked by a unit test). */
@@ -94,8 +95,15 @@ struct DdgiUniforms {
     backFaceRayThreshold: f32,
     // The camera-following volume (m3-moving.md §4.2, scroll.ts): xyz the
     // lattice coordinates of its window's first probe, whose world position
-    // is volumeOrigin (whole numbers; 0 for a fixed volume); w unused.
+    // is volumeOrigin (whole numbers; 0 for a fixed volume); w the irradiance
+    // atlas's range (DdgiVolume.irradianceRange: 0 for half floats holding E),
+    // as the volume table's window texel has them.
     volumeWindow: vec4f,
+    // Resting probes (DV-02, issue #16; RESTING_* in settings.ts), in frames.
+    restRecheckFrames: u32,   // a resting probe is listed again once this many frames have passed since it was last listed; 0: no probe rests this frame
+    restQuietFrames: u32,     // a quiet run must span this many frames before its probe rests
+    restartQuietRuns: u32,    // 1: the scene reported a change this frame, so ddgi/schedule-count starts every probe's quiet run again
+    restWokenHoldFrames: u32, // a probe the feedback rule woke starts no quiet run for this many frames
 }
 
 const DDGI_MAX_RAYS: u32 = ${MAX_RAYS_PER_PROBE}u;
@@ -106,13 +114,85 @@ const DDGI_FIXED_RAYS: u32 = ${FIXED_RAYS}u;
 // 1 / golden ratio, for spherical Fibonacci points.
 const DDGI_GOLDEN_FRACTION: f32 = 0.618033988749895;
 const DDGI_TWO_PI: f32 = 6.28318530717959;
+// The 10-bit irradiance encoding (IRRADIANCE_ENCODING_GAMMA, IRRADIANCE_10BIT_STEPS in layout.ts).
+const DDGI_IRRADIANCE_ENCODING_GAMMA: f32 = ${IRRADIANCE_ENCODING_GAMMA}.0;
+const DDGI_IRRADIANCE_10BIT_STEPS: f32 = ${IRRADIANCE_10BIT_STEPS}.0;
+// An update-list entry that holds no probe (UPDATE_LIST_NO_PROBE in layout.ts):
+// the entries after the list's last when the round robin passed resting
+// probes over. Every kernel that reads the list returns on it.
+const DDGI_NO_PROBE: u32 = ${UPDATE_LIST_NO_PROBE}u;
+// Resting probes (ddgiProbeRests): the quiet updates a probe needs in a row,
+// and the flags that keep it awake whatever its quiet run (marked, awaiting a
+// change, taking one in, waiting for its keys; PROBE_HISTORY_FLAG in layout.ts).
+const DDGI_RESTING_QUIET_UPDATES: u32 = ${RESTING_QUIET_UPDATES}u;
+const DDGI_REST_BLOCKING_FLAGS: u32 = ${PROBE_HISTORY_FLAG.marked | PROBE_HISTORY_FLAG.awaitingChange | PROBE_HISTORY_FLAG.takingChange | PROBE_HISTORY_FLAG.waitingForKeys}u;
+
+// Whether a probe rests this frame (DV-02, issue #16; RESTING_* in
+// settings.ts), from its history record: nothing owed, no change marked or
+// being taken in, not woken, and a quiet run of at least
+// DDGI_RESTING_QUIET_UPDATES updates spanning at least restQuietFrames
+// (a run whose start lies ahead, as the feedback rule sets it, spans none).
+// The round robin passes a resting probe over until restRecheckFrames have
+// passed since it was last listed (ddgi/schedule-fill), and its re-check
+// keeps the history length it rested with (ddgi/blend). The scheduler and the
+// blend both ask this of the same record in the same frame (nothing writes
+// the record between them), so they agree on which updates are re-checks.
+fn ddgiProbeRests(owed: u32, flags: u32, pendingChange: f32, wakeUntil: u32, quietUpdates: u32, quietSinceFrame: u32) -> bool {
+    if (ddgi.restRecheckFrames == 0u) {
+        return false;
+    }
+    if (owed != 0u || (flags & DDGI_REST_BLOCKING_FLAGS) != 0u || pendingChange > 0.0 || wakeUntil != 0u) {
+        return false;
+    }
+    // Frames compare modulo 2^32, as the frame counter wraps: signed, so a start ahead spans less than 0.
+    return quietUpdates >= DDGI_RESTING_QUIET_UPDATES && bitcast<i32>(ddgi.frame - quietSinceFrame) >= i32(ddgi.restQuietFrames);
+}
 
 // This volume. The kernels never read its valid extent (only sampling's
 // coverage does, through the volume table), so the whole window stands in.
 fn ddgiUniformVolume() -> DdgiVolume {
     let volume = ddgiVolume(ddgi.volumeOrigin, ddgi.volumeSpacing, ddgi.volumeCounts, ddgi.volumeTexels);
     let window = vec3i(round(ddgi.volumeWindow.xyz));
-    return ddgiVolumeInWindow(volume, window, vec3f(window), vec3f(window + volume.counts - 1), volume.fade);
+    var placed = ddgiVolumeInWindow(volume, window, vec3f(window), vec3f(window + volume.counts - 1), volume.fade);
+    placed.irradianceRange = ddgiIrradianceRange();
+    return placed;
+}
+
+// ---- Writing the irradiance atlas (DV-05; wgsl/sample.ts decodes) ----
+
+// How this technique's irradiance atlas stores E (DdgiVolume.irradianceRange):
+// 0 for half floats holding E, else the 10-bit encoding's range.
+fn ddgiIrradianceRange() -> f32 {
+    return ddgi.volumeWindow.w;
+}
+
+// The 10-bit encoding of irradiance E, in [0, 1] before rounding:
+// (E / range)^(1 / gamma), clipped at the range. pow is undefined for a
+// base of 0, hence the select.
+fn ddgiEncodeIrradiance(irradiance: vec3f, irradianceRange: f32) -> vec3f {
+    let relative = clamp(irradiance / irradianceRange, vec3f(0.0), vec3f(1.0));
+    return select(pow(relative, vec3f(1.0 / DDGI_IRRADIANCE_ENCODING_GAMMA)), vec3f(0.0), relative <= vec3f(0.0));
+}
+
+// An encoded value rounded to one of the 1023 steps a unorm channel holds,
+// up or down with the probability of being nearer that way ('random' in
+// [0, 1) per channel): stochastic rounding. Why: the blend reads the stored
+// value back next update, and one update moves a converged texel by less
+// than a step (1 - hysteresis is 0.005 when every probe updates every
+// frame), so rounding to the nearest step would never move it at all: the
+// furnace would stall wherever it started (measured on the RTX 3060: 1.5%
+// low after 1800 frames, -0.2% with this). Stochastic rounding moves it a
+// step with the right probability, so the stored value is right on average.
+// The result is an exact multiple of 1 / 1023, which the store keeps as it is.
+fn ddgiStochasticTenBit(encoded: vec3f, random: vec3f) -> vec3f {
+    return min(floor(encoded * DDGI_IRRADIANCE_10BIT_STEPS + random), vec3f(DDGI_IRRADIANCE_10BIT_STEPS)) / DDGI_IRRADIANCE_10BIT_STEPS;
+}
+
+// The same, rounded to the nearest step: for values computed afresh each
+// time from values already stored (the composed atlas), which nothing reads
+// back into a blend, so they can't stall.
+fn ddgiNearestTenBit(encoded: vec3f) -> vec3f {
+    return round(encoded * DDGI_IRRADIANCE_10BIT_STEPS) / DDGI_IRRADIANCE_10BIT_STEPS;
 }
 
 fn ddgiProbeCount() -> vec3u {

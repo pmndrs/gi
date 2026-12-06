@@ -18,7 +18,8 @@
  * Colours:
  * - irradiance: E / π, the light a white matte surface facing that way would
  *   show, times 2^(atlas exposure), then the viewer's exposure, tone mapping
- *   and output colour, as the picture gets them;
+ *   and output colour, as the picture gets them (a 10-bit atlas, DV-05, is
+ *   decoded to E first);
  * - distance: the mean distance as a display grey, black at the probe and
  *   white at DISTANCE_WHITE_CELL_DIAGONALS cell diagonals, the most the atlas
  *   stores; no tone mapping, so the greys mean the same in every scene.
@@ -29,7 +30,7 @@
 
 import { mix, renderOutput, screenUV, uniform, vec4, wgslFn } from 'three/tsl';
 import { Vector2, Vector4, type Node, type WebGPURenderer } from 'three/webgpu';
-import type { DDGIField, ShadingModule } from './library';
+import { IRRADIANCE_10BIT_RANGE, IRRADIANCE_ENCODING_GAMMA, type DDGIField, type ShadingModule } from './library';
 import { ShadingNodes } from './shading-nodes';
 
 export type AtlasChoice = 'irradiance' | 'distance';
@@ -62,7 +63,7 @@ const OVERLAY_WGSL = /* wgsl */ `
 //  placement:   the overlay's rectangle in screen UV: x, y of its top-left corner, then width, height
 //  arrangement: one layer's width and height in texels, the layer count, the columns of layers
 //  display:     x: 0 irradiance, 1 distance; y: the irradiance scale (2^stops / pi);
-//               z: 1 / the distance shown white; w: unused
+//               z: 1 / the distance shown white; w: the 10-bit irradiance encoding's range, 0 for half floats (DV-05)
 // Irradiance comes back linear (the caller tone maps it), distance as a display grey.
 fn viewerDdgiAtlasOverlay(
     screenPosition: vec2f,
@@ -93,7 +94,9 @@ fn viewerDdgiAtlasOverlay(
     }
     let texel = textureLoad(atlas, vec2u(inLayer), layer, 0);
     if (display.x < 0.5) {
-        return vec4f(texel.rgb * display.y, 1.0);
+        // A 10-bit atlas stores (E / range)^(1 / gamma) (gi-ddgi's layout.ts); half floats hold E.
+        let irradiance = select(texel.rgb, display.w * pow(texel.rgb, vec3f(${IRRADIANCE_ENCODING_GAMMA}.0)), display.w > 0.0);
+        return vec4f(irradiance * display.y, 1.0);
     }
     // The distance atlas holds the mean distance and its square; show the mean.
     return vec4f(vec3f(saturate(texel.r * display.z)), 1.0);
@@ -172,7 +175,7 @@ export class AtlasOverlay {
             this.choice === 'irradiance' ? 0 : 1,
             2 ** options.exposureStops / Math.PI,
             1 / (DISTANCE_WHITE_CELL_DIAGONALS * cellDiagonal),
-            0,
+            field.layout.irradianceFormat === 'rgb10a2unorm' ? IRRADIANCE_10BIT_RANGE : 0,
         );
     }
 }

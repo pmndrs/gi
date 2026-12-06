@@ -50,16 +50,39 @@ export function hasCompositeMark(contextData: object | null | undefined): boolea
 }
 
 /**
+ * Context key for the split-pass glass mode (issue #12, composite-glass.ts):
+ * a {@link GlassSighting} the `giAlbedo` node tells when it builds a
+ * material that samples the scene behind it, so the composite learns the
+ * pass has glass without walking the scene each frame.
+ */
+export const GI_GLASS_SIGHTING = 'threeGiGlassSighting';
+
+/**
+ * Context key for the same-pass glass mode (issue #12, composite-glass.ts):
+ * `true` makes glass write its transmittance into `giAlbedo`, with alpha 0
+ * as the sign that the composite takes the surface behind from the copy.
+ */
+export const GI_GLASS_SAME_PASS = 'threeGiGlassSamePass';
+
+/** What the `giAlbedo` node reports in a split-pass composite's pass: that a material sampling the scene behind it was built. */
+export interface GlassSighting {
+    seen: boolean;
+}
+
+/** The glass keys a composite adds to its mark: one of the two above, or none. */
+export type GlassMarkKeys = { readonly [GI_GLASS_SIGHTING]: GlassSighting } | { readonly [GI_GLASS_SAME_PASS]: true } | Record<string, never>;
+
+/**
  * Marks a scene pass as composited, keeping whatever context it already has
  * (GTAO's `builtinAOContext`, say). The existing context node becomes the
  * child of the new one; `getFlowContextData` merges every context node in
  * the chain, so both sets of keys reach the materials. Marking twice is a
- * no-op.
+ * no-op. `glassKeys` go in with the mark (issue #12).
  */
-export function markCompositePass(scenePass: MarkablePass): void {
+export function markCompositePass(scenePass: MarkablePass, glassKeys: GlassMarkKeys = {}): void {
     const existing = scenePass.contextNode;
     if (existing && hasCompositeMark(flowContextData(existing))) return;
-    scenePass.contextNode = compositeMarkContext(existing);
+    scenePass.contextNode = compositeMarkContext(existing, glassKeys);
     // PassNode caches the merged context by its own version (`_getContextNode`).
     scenePass.needsUpdate = true;
 }
@@ -71,10 +94,42 @@ export function markCompositePass(scenePass: MarkablePass): void {
  * that draws the scene itself and sets the context of that render
  * (composite.ts, the texture form of `ddgi()`).
  */
-export function compositeMarkContext(existing: ContextNode | null = null): ContextNode {
+export function compositeMarkContext(existing: ContextNode | null = null, glassKeys: GlassMarkKeys = {}): ContextNode {
     if (existing && hasCompositeMark(flowContextData(existing))) return existing;
-    const mark = { [GI_COMPOSITE_MARK]: true };
+    const mark = { [GI_COMPOSITE_MARK]: true, ...glassKeys };
     return existing ? context(existing as unknown as Node, mark) : context(mark);
+}
+
+/** The split-pass mode's sighting record in a builder's context, if the pass has one. */
+export function glassSightingOf(contextData: object | null | undefined): GlassSighting | null {
+    const sighting = (contextData as Record<string, unknown> | null | undefined)?.[GI_GLASS_SIGHTING] as GlassSighting | undefined;
+    return sighting ?? null;
+}
+
+/** Whether a builder's context is a same-pass glass composite's pass. */
+export function hasSamePassGlassMark(contextData: object | null | undefined): boolean {
+    return (contextData as Record<string, unknown> | null | undefined)?.[GI_GLASS_SAME_PASS] === true;
+}
+
+/**
+ * Whether a material samples the scene colour behind it through three's
+ * viewport copy: glass (`transmission` above 0, or a `transmissionNode`)
+ * or a `backdropNode`. three puts these in its transparent list whatever
+ * their `transparent` flag (r187 `RenderList.push`), and copies the pass's
+ * colour before drawing them, so what they show behind them is whatever
+ * the colour target held at that moment.
+ */
+export function samplesSceneBehind(material: Material | null | undefined): boolean {
+    const flags = material as (Material & { transmission?: number; transmissionNode?: unknown; backdropNode?: unknown }) | null | undefined;
+    if (!flags) return false;
+    return (typeof flags.transmission === 'number' && flags.transmission > 0) || (flags.transmissionNode ?? null) !== null || (flags.backdropNode ?? null) !== null;
+}
+
+/** Whether a material is glass in three's sense: `transmission` above 0, or a `transmissionNode`. */
+export function hasTransmission(material: Material | null | undefined): boolean {
+    const flags = material as (Material & { transmission?: number; transmissionNode?: unknown }) | null | undefined;
+    if (!flags) return false;
+    return (typeof flags.transmission === 'number' && flags.transmission > 0) || (flags.transmissionNode ?? null) !== null;
 }
 
 /** Every context value in a context-node chain, merged (three's `ContextNode.getFlowContextData`, missing from the typings). */
@@ -115,7 +170,8 @@ export type CompositedModel = 'physical' | 'lambert';
  *
  * Physical materials with clearcoat, sheen, iridescence, transmission,
  * dispersion or rough diffuse (EON) change that weight in ways `giAlbedo`
- * doesn't reproduce, so they stay per fragment.
+ * doesn't reproduce, so they stay per fragment. So does any material with a
+ * `backdropNode` (issue #12).
  */
 export function compositedModel(material: Material | null | undefined): CompositedModel | null {
     const flags = material as MaterialFlags | null | undefined;
@@ -124,6 +180,9 @@ export function compositedModel(material: Material | null | undefined): Composit
     if (flags.isNodeMaterial && flags.lights !== true) return null;
     // A custom lights list or a custom fragment replaces three's lighting.
     if (flags.lightsNode || flags.fragmentNode) return null;
+    // A backdrop mixes the scene behind into the diffuse light, GI included, so `giAlbedo` can't
+    // stand for its weight; and in a split-pass composite it is drawn after the composite (issue #12).
+    if (flags.backdropNode) return null;
     if (flags.isMeshPhysicalMaterial) {
         for (const feature of UNSUPPORTED_PHYSICAL_FEATURES) {
             const amount = flags[feature];

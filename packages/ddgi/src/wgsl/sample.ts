@@ -35,7 +35,8 @@
  *   not a second path. The four-`vec4f` entry points (`ddgiSampleIrradiance`,
  *   `ddgiAccumulateField`) describe a fixed volume; read a camera-following
  *   one through the table. They also have no live `samplingWeightFloors`
- *   (DV-06): they use its default, where the table has the setting.
+ *   (DV-06) or `irradianceStorage` (DV-05): they use their defaults, where
+ *   the table has the settings. A 10-bit atlas is read through the table.
  *
  * ```wgsl
  * fn ddgiSampleIrradiance(
@@ -52,7 +53,7 @@
  * viewer.
  */
 
-import { PROBE_STATE, TILE_BORDER } from '../layout.ts';
+import { IRRADIANCE_ENCODING_GAMMA, PROBE_STATE, TILE_BORDER } from '../layout.ts';
 import { BLEND_COMPLETE_WEIGHT, COVERAGE_FADE_SPACINGS, COVERAGE_FULL_MARGIN_SPACINGS, COVERAGE_FULL_WEIGHT, MAX_BLENDED_VOLUMES, VOLUME_TABLE_TEXEL } from '../volumes.ts';
 import { DEFAULT_DDGI_SETTINGS } from '../settings.ts';
 
@@ -90,6 +91,67 @@ const DDGI_DEFAULT_WEIGHT_FLOORS: bool = ${DEFAULT_DDGI_SETTINGS.samplingWeightF
 const DDGI_MIN_PROBE_DISTANCE: f32 = 1.0e-4;
 // Keeps the final division defined when no probe has any weight (then the sum is 0 too).
 const DDGI_MIN_WEIGHT_SUM: f32 = 1.0e-30;
+// The four-vec4f entry points (ddgiVolume) describe an atlas in the default storage, half floats holding E.
+const DDGI_DEFAULT_IRRADIANCE_RANGE: f32 = 0.0;
+
+// ---- The irradiance atlas's storage (DV-05, settings.irradianceStorage) ----
+// A volume's irradianceRange says how its atlas stores E: 0 for half floats
+// holding E as it is (the default), else the range of the 10-bit encoding,
+// (E / range)^(1 / ${IRRADIANCE_ENCODING_GAMMA}) (layout.ts). Every reader
+// decodes before it filters (ddgiReadIrradiance), the kernels that write the
+// atlas encode (ddgiEncodeIrradiance, wgsl/common.ts), and everything in
+// between (the blend, the history, propagation's changes, the composed sums)
+// works in linear E.
+
+// Irradiance E from one stored atlas texel.
+fn ddgiDecodeIrradiance(stored: vec3f, irradianceRange: f32) -> vec3f {
+    if (irradianceRange <= 0.0) {
+        return stored;
+    }
+    // stored^5 by multiplication: exact at 0 and cheaper than pow (a unit
+    // test keeps IRRADIANCE_ENCODING_GAMMA at 5 for it).
+    let squared = stored * stored;
+    return irradianceRange * squared * squared * stored;
+}
+
+// Bilinearly filtered E at uv in one layer of an irradiance atlas. Half
+// floats are filtered by the sampler, as before. The 10-bit encoding is
+// decoded texel by texel and filtered here: filtering the encoded values
+// would read low between unlike texels, since the decode is convex. Measured
+// on the RTX 3060: -2.0% on ddgi-change-step's lit room after its lamp moves,
+// 0.00% decoded first. The three gathers read the 2x2 texels the sampler
+// would (rgb10a2unorm gathers one channel at a time), and the weights are
+// its bilinear weights.
+fn ddgiReadIrradiance(
+    irradianceAtlas: texture_2d_array<f32>,
+    irradianceSampler: sampler,
+    uv: vec2f,
+    layer: i32,
+    irradianceRange: f32,
+) -> vec3f {
+    if (irradianceRange <= 0.0) {
+        return textureSampleLevel(irradianceAtlas, irradianceSampler, uv, layer, 0.0).rgb;
+    }
+    let reds = textureGather(0, irradianceAtlas, irradianceSampler, uv, layer);
+    let greens = textureGather(1, irradianceAtlas, irradianceSampler, uv, layer);
+    let blues = textureGather(2, irradianceAtlas, irradianceSampler, uv, layer);
+    // Where uv falls between the four texel centres. A gather returns them as
+    // (left, bottom), (right, bottom), (right, top), (left, top), with
+    // "bottom" the larger v.
+    let between = fract(uv * vec2f(textureDimensions(irradianceAtlas)) - 0.5);
+    let weights = vec4f(
+        (1.0 - between.x) * between.y,
+        between.x * between.y,
+        between.x * (1.0 - between.y),
+        (1.0 - between.x) * (1.0 - between.y),
+    );
+    var irradiance = vec3f(0.0);
+    for (var texel = 0u; texel < 4u; texel++) {
+        let stored = vec3f(reds[texel], greens[texel], blues[texel]);
+        irradiance += weights[texel] * ddgiDecodeIrradiance(stored, irradianceRange);
+    }
+    return irradiance;
+}
 
 fn ddgiSignNotZero(value: vec2f) -> vec2f {
     return select(vec2f(-1.0), vec2f(1.0), value >= vec2f(0.0));
@@ -149,6 +211,7 @@ struct DdgiVolume {
     validMax: vec3f,         // its high sides
     fade: vec3f,             // the fade band's width per axis, spacings
     weightFloors: bool,      // RTXGI's floors on the sampling weights (DDGI_TRILINEAR_AXIS_FLOOR, DDGI_WEIGHT_FLOOR)
+    irradianceRange: f32,    // 0: the irradiance atlas holds E; else its 10-bit encoding's range (ddgiDecodeIrradiance)
 }
 
 // value mod divisor in 0..divisor - 1, also for negative values (WGSL's % keeps the dividend's sign).
@@ -168,6 +231,7 @@ fn ddgiVolume(volumeOrigin: vec4f, volumeSpacing: vec4f, volumeCounts: vec4f, vo
         volumeTexels.x, volumeTexels.y, volumeTexels.zw,
         vec3i(0), vec3i(0), vec3f(0.0), vec3f(counts - 1), vec3f(DDGI_COVERAGE_FADE),
         DDGI_DEFAULT_WEIGHT_FLOORS,
+        DDGI_DEFAULT_IRRADIANCE_RANGE,
     );
 }
 
@@ -402,7 +466,7 @@ fn ddgiAccumulateVolume(
             continue;
         }
         let uv = ddgiTileUv(normalInTile, weighted.slot, irradianceScale);
-        let irradiance = textureSampleLevel(irradianceAtlas, irradianceSampler, uv, ddgiAtlasLayer(volume, weighted.slot), 0.0).rgb;
+        let irradiance = ddgiReadIrradiance(irradianceAtlas, irradianceSampler, uv, ddgiAtlasLayer(volume, weighted.slot), volume.irradianceRange);
         irradianceSum += weighted.weight * irradiance;
         weightSum += weighted.weight;
     }
@@ -538,13 +602,15 @@ fn ddgiTableVolume(volumeTable: texture_2d<f32>, index: u32) -> DdgiVolume {
         textureLoad(volumeTable, vec2i(${VOLUME_TABLE_TEXEL.sampling + 2}, row), 0),
         textureLoad(volumeTable, vec2i(${VOLUME_TABLE_TEXEL.sampling + 3}, row), 0),
     );
-    // Whole numbers stored as floats; round, so no conversion can land one below.
-    let window = vec3i(round(textureLoad(volumeTable, vec2i(DDGI_TABLE_WINDOW_TEXEL, row), 0).xyz));
+    // Whole numbers stored as floats; round, so no conversion can land one below. w: the irradiance range.
+    let windowAndRange = textureLoad(volumeTable, vec2i(DDGI_TABLE_WINDOW_TEXEL, row), 0);
+    let window = vec3i(round(windowAndRange.xyz));
     let validMin = textureLoad(volumeTable, vec2i(DDGI_TABLE_VALID_MIN_TEXEL, row), 0).xyz;
     let validMax = textureLoad(volumeTable, vec2i(DDGI_TABLE_VALID_MAX_TEXEL, row), 0).xyz;
     let fadeAndFloors = textureLoad(volumeTable, vec2i(DDGI_TABLE_FADE_TEXEL, row), 0);
     var placed = ddgiVolumeInWindow(volume, window, validMin, validMax, fadeAndFloors.xyz);
     placed.weightFloors = fadeAndFloors.w > 0.5;
+    placed.irradianceRange = windowAndRange.w;
     return placed;
 }
 

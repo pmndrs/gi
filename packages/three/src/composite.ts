@@ -107,7 +107,7 @@
  * leave `occlusion` off with it, or turn its SSGI off. The node warns.
  */
 
-import { BlendMode, MaterialBlending, Node, NodeUpdateType, NormalBlending, type Camera, type MRTNode, type NodeBuilder, type PassNode, type Texture, type TextureNode } from 'three/webgpu';
+import { BlendMode, MaterialBlending, Node, NodeUpdateType, NormalBlending, type Camera, type MRTNode, type NodeBuilder, type NodeFrame, type PassNode, type Renderer, type Texture, type TextureNode } from 'three/webgpu';
 import GTAONode from 'three/addons/tsl/display/GTAONode.js';
 import {
     Fn,
@@ -115,6 +115,7 @@ import {
     ambientOcclusion,
     diffuseColor,
     diffuseContribution,
+    type float,
     getViewPosition,
     isBackgroundDepth,
     nodeObject,
@@ -129,7 +130,24 @@ import {
     vec3,
     vec4,
 } from 'three/tsl';
-import { compositeMarkContext, compositeTakesGI, compositedModel, flowContextData, hasCompositeMark, markCompositePass, type MarkablePass } from './composite-mark.ts';
+import {
+    GI_GLASS_SAME_PASS,
+    GI_GLASS_SIGHTING,
+    compositeMarkContext,
+    compositeTakesGI,
+    compositedModel,
+    flowContextData,
+    glassSightingOf,
+    hasCompositeMark,
+    hasSamePassGlassMark,
+    hasTransmission,
+    markCompositePass,
+    samplesSceneBehind,
+    type GlassMarkKeys,
+    type GlassSighting,
+    type MarkablePass,
+} from './composite-mark.ts';
+import { GlassSnapshot, GlassSplitPass, sceneHasGlass, thinGlassTransmittance, type GIBehindGlass } from './composite-glass.ts';
 import { GI_COMPOSITE_WON, ShadingModuleNodes, physicalMultiScatterWeight, sharedEntry, type GILight } from './gi-light.ts';
 
 /** The MRT output name the composite reads the GI weight from. */
@@ -191,6 +209,9 @@ function renderedGILight(builder: NodeBuilder): { readonly replaceEnvironmentDif
  * - Every other surface: 0, because it shades GI itself or gets none. A
  *   transparent surface writes its alpha, so the material's blending dims
  *   what's behind it (file comment).
+ * - Glass in a `giBehindGlass: 'same-pass'` composite's pass (issue #12,
+ *   composite-glass.ts): its transmittance, alpha 0. The composite reads
+ *   that alpha as "light the copy of the surface behind, times this".
  *
  * Use one instance, {@link giAlbedo}, like three's `diffuseColor`.
  */
@@ -208,7 +229,15 @@ export class GIAlbedoNode extends Node {
     setup(builder: NodeBuilder): Node {
         const material = builder.material;
         const light = renderedGILight(builder);
+        // A split-pass composite learns here, at no cost per frame, that its pass draws glass (issue #12, composite-glass.ts).
+        const sighting = glassSightingOf(builder.context as object);
+        if (sighting && samplesSceneBehind(material)) sighting.seen = true;
         if (!compositeTakesGI(builder) || !light) {
+            // Same-pass glass (issue #12): its transmittance, and alpha 0 to tell the composite to light the copy of what's behind.
+            // Only unblended glass: a blended material would mix that alpha with what's behind.
+            if (hasSamePassGlassMark(builder.context as object) && hasTransmission(material) && material?.transparent !== true) {
+                return vec4(thinGlassTransmittance(), 0) as unknown as Node;
+            }
             const alpha = material?.transparent ? diffuseColor.a : 1;
             return vec4(0, 0, 0, alpha) as unknown as Node;
         }
@@ -379,6 +408,25 @@ export interface DDGICompositeOptions {
      * from a pass.
      */
     readonly occlusion?: false | GIOcclusionSettings | { readonly source: GIOcclusionSource };
+    /**
+     * How the surfaces seen through glass (`transmission`) get their GI
+     * (issue #12, composite-glass.ts, docs/api/three.md):
+     * - `'split-pass'` (the default): once the pass is seen to hold glass,
+     *   the opaque surfaces are drawn, the composite adds their GI, and the
+     *   glass and other see-through materials are drawn on top, so the glass
+     *   refracts, tints and blurs a scene with GI in it. A pass without glass
+     *   is drawn as before, at no added cost. three's public API only.
+     * - `'same-pass'`: one pass, thin glass only, three r187 only (throws on
+     *   any other revision). The composite copies `giAlbedo`, the normal and
+     *   the depth when three copies the colour for the glass, and adds the GI
+     *   of the surface behind each glass pixel, times the glass's
+     *   transmittance. Makes the pass's depth 32-bit float.
+     * - `'off'`: no GI behind glass, as before issue #12.
+     *
+     * The texture form of `ddgi()` takes `'off'` only (the default there):
+     * the host draws its own scene, so it splits its own render if it needs to.
+     */
+    readonly giBehindGlass?: GIBehindGlass;
 }
 
 /** 1 / π: three's Lambert BRDF factor (`BRDF_Lambert`), which turns irradiance into reflected radiance. */
@@ -434,6 +482,19 @@ export class DDGICompositeNode extends Node {
     /** The pass context the mark was last checked on. */
     private markedContext: PassNode['contextNode'] = null;
     private warnedLostMark = false;
+    /** How the surfaces seen through glass get GI (`DDGICompositeOptions.giBehindGlass`, issue #12). */
+    readonly giBehindGlass: GIBehindGlass;
+    /** The keys that go into the pass's mark with it: the split pass's sighting, or the same-pass flag. */
+    private readonly glassKeys: GlassMarkKeys = {};
+    /** Split pass: set by `giAlbedo` when the pass builds a material that samples the scene behind it. */
+    private readonly glassSighting: GlassSighting | null = null;
+    /** Split pass: whether the next build splits the pass, and whether the current shader does. */
+    private splitWanted = false;
+    private splitBuilt = false;
+    /** Split pass: the second half (made at the first split build). */
+    private glassSplit: GlassSplitPass | null = null;
+    /** Same pass: the copies taken when three copies the colour for the glass. */
+    private readonly glassSnapshot: GlassSnapshot | null = null;
     private readonly intensity = uniform(1);
     private readonly computeCoverage = uniform(1);
 
@@ -448,6 +509,12 @@ export class DDGICompositeNode extends Node {
             // The texture form: the host marks its render and prepares its MRT itself (file comment).
             this.scenePass = null;
             this.textures = scene;
+            this.giBehindGlass = options.giBehindGlass ?? 'off';
+            if (this.giBehindGlass !== 'off') {
+                throw new Error(
+                    `@pmndrs/gi/three: ddgi() with textures takes giBehindGlass: 'off' only. The host draws its own scene: to light what is seen through glass, draw the glass after the composite.`,
+                );
+            }
             if (occlusion !== false) {
                 if (!('source' in occlusion)) {
                     throw new Error(
@@ -469,7 +536,16 @@ export class DDGICompositeNode extends Node {
                 this.occlusionSource = this.ownOcclusion;
             }
         }
-        markCompositePass(scenePass as unknown as MarkablePass);
+        this.giBehindGlass = options.giBehindGlass ?? 'split-pass';
+        if (this.giBehindGlass === 'split-pass') {
+            this.glassSighting = { seen: false };
+            this.glassKeys = { [GI_GLASS_SIGHTING]: this.glassSighting };
+        } else if (this.giBehindGlass === 'same-pass') {
+            // Throws on a three other than r187, a multisampled pass and a depth-stencil pass; makes the pass depth 32-bit float.
+            this.glassSnapshot = new GlassSnapshot(scenePass);
+            this.glassKeys = { [GI_GLASS_SAME_PASS]: true };
+        }
+        markCompositePass(scenePass as unknown as MarkablePass, this.glassKeys);
         this.markedContext = scenePass.contextNode;
         if (occlusion !== false && 'source' in occlusion && passAppliesAO(scenePass)) {
             console.warn(
@@ -488,7 +564,7 @@ export class DDGICompositeNode extends Node {
         if (!scenePass) return;
         if (scenePass.contextNode === this.markedContext) return;
         if (!scenePass.contextNode || !hasCompositeMark(flowContextData(scenePass.contextNode))) {
-            markCompositePass(scenePass as unknown as MarkablePass);
+            markCompositePass(scenePass as unknown as MarkablePass, this.glassKeys);
             if (!this.warnedLostMark) {
                 this.warnedLostMark = true;
                 console.warn('@pmndrs/gi/three: the scene pass got a new contextNode after ddgi(); the GI composite merged its mark into it again. Set the pass context before calling ddgi().');
@@ -497,24 +573,64 @@ export class DDGICompositeNode extends Node {
         this.markedContext = scenePass.contextNode;
     }
 
-    update(): boolean | undefined {
-        this.keepMark();
+    /** The light's settings and the shading module's values, into the composite's uniforms and textures. */
+    private refreshFromLight(): void {
         const light = this.source.light;
         this.intensity.value = light.intensity;
         this.computeCoverage.value = light.computeCoverage ? 1 : 0;
         const nodes = this.moduleNodes;
-        if (!nodes) return undefined;
+        if (!nodes) return;
         if (nodes.fits(light.shading)) {
             nodes.refresh();
         } else if (!this.warnedStale) {
             this.warnedStale = true;
             console.warn('@pmndrs/gi/three: the GI shading module changed shape; set pipeline.needsUpdate = true to rebuild the GI composite.');
         }
+    }
+
+    /** three calls this on every render of the shader that holds the node (`frame` is optional for a direct call). */
+    update(frame?: NodeFrame): boolean | undefined {
+        this.keepMark();
+        this.refreshFromLight();
+        if (!frame) return undefined;
+        // Split pass: `giAlbedo` saw glass in the pass. The shader that holds this node is rebuilt as the split one for the
+        // next frame: the material's new version makes three recompute its cache key, which includes `splitWanted`.
+        if (this.glassSighting?.seen === true && !this.splitWanted) {
+            this.splitWanted = true;
+            const material = (frame as unknown as { material: { needsUpdate: boolean } | null }).material;
+            if (material) material.needsUpdate = true;
+        }
+        this.glassSnapshot?.update(frame.renderer as unknown as Renderer);
         return undefined;
     }
 
+    /**
+     * Split pass only (issue #12): once per frame, after the opaque pass and
+     * before the pipeline reads this node, the composite into its own target
+     * and the see-through materials over it (composite-glass.ts).
+     */
+    updateBefore(frame: NodeFrame): boolean | undefined {
+        if (!this.splitBuilt || !this.glassSplit) return undefined;
+        this.keepMark();
+        // The composite draws before this node's `update` runs: give it this frame's values first.
+        this.refreshFromLight();
+        this.glassSplit.render(frame);
+        return undefined;
+    }
+
+    /** The split or single-pass shader: part of the key, so the switch to the split pass rebuilds it. */
+    customCacheKey(): number {
+        return this.id * 2 + (this.splitWanted ? 1 : 0);
+    }
+
+    /** Frees the split pass's target and the same-pass copies, and stops watching three's copies. */
+    dispose(): void {
+        this.glassSplit?.dispose();
+        this.glassSnapshot?.dispose();
+        super.dispose();
+    }
+
     setup(builder: NodeBuilder): Node {
-        void builder;
         this.keepMark();
         const scenePass = this.scenePass;
         if (scenePass) {
@@ -553,21 +669,47 @@ export class DDGICompositeNode extends Node {
         const normalTexture = scenePass ? scenePass.getTextureNode(GI_NORMAL_OUTPUT) : textureInput(textures!.normal);
         const depthTexture = scenePass ? scenePass.getTextureNode('depth') : textureInput(textures!.depth);
         const occlusionTexture = this.occlusionSource?.getTextureNode() ?? null;
+        // Same pass (issue #12): the copies of the weight, normal and depth taken when three copied the colour for the glass.
+        const snapshot = this.glassSnapshot;
+        const behindGlass = snapshot
+            ? { weight: texture(snapshot.weightTexture), normal: texture(snapshot.normalTexture), depth: texture(snapshot.depthTexture), valid: snapshot.valid }
+            : null;
 
         const composite = Fn(() => {
             const screen = uv();
             // Unnamed variables: three numbers them, so two composites in one node graph don't meet (issue #108).
             const sceneColor = colorTexture.sample(screen).toVar();
             const result = vec4(sceneColor).toVar();
-            const weight = weightTexture.sample(screen).rgb.toVar();
-            const depth = depthTexture.sample(screen).r;
+            let weight: TslNode;
+            let depth: ReturnType<typeof float>;
+            let packedNormal: TslNode;
+            if (behindGlass) {
+                // Glass wrote its transmittance with alpha 0 (giAlbedo). There, light the surface behind it, as copied
+                // before the glass drew: its weight times the glass's transmittance, at its depth, with its normal.
+                const weightSample = weightTexture.sample(screen);
+                const passDepth = depthTexture.sample(screen).r;
+                weight = weightSample.rgb.toVar() as unknown as TslNode;
+                depth = passDepth.toVar() as unknown as ReturnType<typeof float>;
+                packedNormal = normalTexture.sample(screen).rgb.toVar() as unknown as TslNode;
+                const throughGlass = weightSample.a.equal(0).and(isBackgroundDepth(passDepth).not());
+                If(throughGlass, () => {
+                    // No copies this frame (no glass drew, or the copies were being resized): the glass's weight is no GI weight.
+                    weight.assign(weight.mul(behindGlass.weight.sample(screen).rgb).mul(behindGlass.valid));
+                    depth.assign(behindGlass.depth.sample(screen).r);
+                    packedNormal.assign(behindGlass.normal.sample(screen).rgb);
+                });
+            } else {
+                weight = weightTexture.sample(screen).rgb.toVar() as unknown as TslNode;
+                depth = depthTexture.sample(screen).r as unknown as ReturnType<typeof float>;
+                packedNormal = null as unknown as TslNode;
+            }
             // Background pixels and surfaces that shade GI themselves (weight 0) skip the probe lookup.
             const lit = isBackgroundDepth(depth).not().and(weight.r.add(weight.g).add(weight.b).greaterThan(0));
             If(lit, () => {
                 const viewPosition = getViewPosition(screen, depth, projectionMatrixInverse);
                 const worldPosition = cameraWorldMatrix.mul(vec4(viewPosition, 1)).xyz.toVar();
                 // The pass stores the view-space shading normal; the camera's world matrix turns it into world space.
-                const viewNormal = unpackRGBToNormal(normalTexture.sample(screen).rgb);
+                const viewNormal = unpackRGBToNormal(behindGlass ? packedNormal : normalTexture.sample(screen).rgb);
                 const worldNormal = cameraWorldMatrix.mul(vec4(viewNormal, 0)).xyz.normalize();
                 const eye = cameraWorldMatrix.mul(vec4(0, 0, 0, 1)).xyz;
                 // From the eye towards the point, as the shading module expects (gi-light.ts does the same).
@@ -593,6 +735,22 @@ export class DDGICompositeNode extends Node {
             });
             return result;
         });
+
+        // Split pass (issue #12): glass seen in the pass by `giAlbedo` (update), or in the scene now, before the first frame.
+        if (scenePass && this.glassSighting && !this.splitWanted && sceneHasGlass(scenePass.scene, samplesSceneBehind)) this.splitWanted = true;
+        if (scenePass && this.splitWanted) {
+            // The pass draws the opaque surfaces only; the see-through ones are drawn after the composite (composite-glass.ts).
+            scenePass.transparent = false;
+            // Built into this shader, so three sets the pass up and draws it before this node's updateBefore.
+            scenePass.build(builder);
+            this.glassSplit ??= new GlassSplitPass(scenePass);
+            this.glassSplit.setComposite(composite() as unknown as Node, depthTexture.sample(uv()).r as unknown as Node);
+            this.updateBeforeType = NodeUpdateType.FRAME;
+            this.splitBuilt = true;
+            return this.glassSplit.outputNode();
+        }
+        this.updateBeforeType = NodeUpdateType.NONE;
+        this.splitBuilt = false;
         return composite() as unknown as Node;
     }
 }

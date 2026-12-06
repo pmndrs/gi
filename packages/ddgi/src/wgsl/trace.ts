@@ -153,6 +153,10 @@ fn ddgiTrace(
     }
     let rayIndex = group.x * DDGI_TRACE_WORKGROUP_SIZE + thread;
     let probeIndex = ddgiUpdateList[slot];
+    // An entry after the list's last (resting probes were passed over, DV-02).
+    if (probeIndex == DDGI_NO_PROBE) {
+        return;
+    }
     let probe = ddgiProbeCoordinates(probeIndex, ddgiProbeCount());
     let probeData = ddgiReadProbeData(ddgiProbeData, ddgiUniformVolume(), probe);
     if (rayIndex >= ddgiTracedRays(probeData.state)) {
@@ -278,7 +282,8 @@ fn ddgiLayeredVolume(volume: DdgiVolume, position: vec3f, normal: vec3f, viewDir
         }
         let uv = ddgiTileUv(normalInTile, weighted.slot, irradianceScale);
         let atlasLayer = ddgiAtlasLayer(volume, weighted.slot);
-${perLayer(plan, (layer) => `        sums.layer${layer} += weighted.weight * textureSampleLevel(ddgiIrradianceAtlas, ddgiAtlasSampler, uv + vec2f(${layer}.0 / DDGI_IRRADIANCE_LAYERS, 0.0), atlasLayer, 0.0).rgb;`)}
+        // Each layer read as sampling reads a tile (DV-05's 10-bit atlas decoded before filtering).
+${perLayer(plan, (layer) => `        sums.layer${layer} += weighted.weight * ddgiReadIrradiance(ddgiIrradianceAtlas, ddgiAtlasSampler, uv + vec2f(${layer}.0 / DDGI_IRRADIANCE_LAYERS, 0.0), atlasLayer, volume.irradianceRange);`)}
         weightSum += weighted.weight;
     }
     return DdgiLayeredField(sums, weightSum);
@@ -453,7 +458,9 @@ fn ddgiTrace(
     @builtin(local_invocation_index) thread: u32,
 ) {
     let slot = ddgiTraceRound.firstSlot + group.y;
-    if (group.y >= ddgiTraceRound.slotCount || slot >= ddgi.updateCount) {
+    // The whole workgroup or none: an entry after the list's last holds no
+    // probe (resting probes were passed over, DV-02). || stops at the first true.
+    if (group.y >= ddgiTraceRound.slotCount || slot >= ddgi.updateCount || ddgiUpdateList[slot] == DDGI_NO_PROBE) {
         return;
     }
     let rayIndex = group.x * DDGI_TRACE_WORKGROUP_SIZE + thread;

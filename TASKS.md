@@ -785,7 +785,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 **Accuracy and tuning**
 - [#10](https://github.com/pmndrs/gi/issues/10) Sponza is 22–25% brighter than Cycles (the curtains; nested finer volumes; DV-01 ruled out).
 - [#11](https://github.com/pmndrs/gi/issues/11) The other outliers over ±10% without GTAO: the alpha-checker floor and Bistro exterior.
-- [#12](https://github.com/pmndrs/gi/issues/12) GI behind glass in the three composite.
+- [#12](https://github.com/pmndrs/gi/issues/12) GI behind glass in the three composite. Fixed on branch `fix/issue-12-glass` (2026-12-06), in review: `giBehindGlass`, split pass by default, same-pass copy opt-in (page `three-composite-glass`).
 - [#15](https://github.com/pmndrs/gi/issues/15) Timing on the target GPUs, the re-timing of M2's clock-sensitive checks, the `04-moving-objects` spike, and the saved bake's start-up win.
 - [#21](https://github.com/pmndrs/gi/issues/21) Trim DDGI buffers grown by doubling (T3.13). Vertex and node buffers trimmed once the scene settles: review (2026-12-06). Still open: the tracer's triangle buffer, which needs a trim in @pmndrs/bvh.
 - [#22](https://github.com/pmndrs/gi/issues/22) Budget v2 calibration on Bistro, and the change cost model (T3.14, T3.15). The budget page's own check (frames before the frame rate is known): review (`ddgi-batch-cost`, 2026-12-06). Still open: Bistro's calibration and the change cost model (quiet machine).
@@ -795,7 +795,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 
 **RTXGI divergence experiments** ([docs/divergence.md](docs/divergence.md))
 - [#16](https://github.com/pmndrs/gi/issues/16) DV-02: stop updating settled probes.
-- [#17](https://github.com/pmndrs/gi/issues/17) DV-04 and DV-05: gamma-5 blending, then 10-bit irradiance. DV-04 tried and not shipped: review (2026-12-06; the gamma-5 blend reads low on noisy probes, code on branch `exp/issue-17-dv04-gamma5`). DV-05 still open.
+- [#17](https://github.com/pmndrs/gi/issues/17) DV-04 and DV-05: gamma-5 blending, then 10-bit irradiance. DV-04 tried and not shipped: review (2026-12-06; the gamma-5 blend reads low on noisy probes, code on branch `exp/issue-17-dv04-gamma5`). DV-05: review (2026-12-06; opt-in `irradianceStorage: 'rgb10a2unorm'`, off by default, viewer `irradiance=10bit`).
 - [#18](https://github.com/pmndrs/gi/issues/18) DV-09: rotated volumes.
 - [#19](https://github.com/pmndrs/gi/issues/19) DV-10 and DV-11: normal maps at hits, and blending in place.
 - [#20](https://github.com/pmndrs/gi/issues/20) The XS items: DV-06, DV-07, DV-08, DV-12, and the §6 doc errors.

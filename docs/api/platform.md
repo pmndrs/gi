@@ -444,12 +444,13 @@ A technique gets the platform's services when attached, and never sees the host.
 | `TechniqueRequirements` | What it needs: query kinds, ray batches, screen buffers, a fallback, device limits above the defaults. |
 | `ScreenChannelRequest`, `ScreenChannelNeed` | `TechniqueRequirements.screen` in its long form: which optional screen channels it reads (RC1.1), each `true` (needed: `encodeScreen` throws without it), `'preferred'` (read when the screen has it; the technique checks `FrameScreen` itself) or `false`. `TechniqueRequirements.missingScreenChannelHelp` is one sentence the throw adds, such as the setting that lets the technique run without the channel (step F, 2026-12-01). |
 | `TechniqueContext` | What it gets when attached: the device, the scene copy, queries, hit shading, the kernel builder, the timer, a fallback's shading module and a surface light source's lookup (each when the host stacked one under it). |
-| `TechniqueFrame`, `TechniqueScreenFrame` | What its `encode` (and screen stage) gets each frame: the camera, the changes, its share of the budget. |
+| `TechniqueFrame`, `TechniqueScreenFrame` | What its `encode` (and screen stage) gets each frame: the camera, the changes, its share of the budget, and `calibrating` (true while the platform measures the budget, so the technique keeps its work at full size). |
 | `WorkFloorRate` | What its fewest units per frame may depend on: the frame rate and the calibrated batch. |
 | `SceneCopy` | The scene as techniques read it: WGSL accessors, counts, memory, the first directional light. |
 | `SceneFingerprint` | `SceneCopy.fingerprint()`: content hashes of the scene by part (geometry, materials, textures, lights, sky), which saved bakes match against. |
 | `fingerprintDifferences(saved, current)` | Which parts (geometry, materials, textures, lights, sky) of two `SceneFingerprint`s differ; every part when their versions differ. For saved bakes. |
 | `halfToFloat(bits)` | A binary16 value's 16 bits to a number; reads saved bakes' half-float fields. |
+| `floatToHalf(value)` | A number to binary16 bits, rounded to the nearest; saved bakes convert 10-bit irradiance into half floats with it. |
 | `SceneChanges`, `DirtyRegion`, `ChangeReason`, `LightChange` | The change feed ("Moving, adding and removing objects" above). |
 | `ChangeEventTracker`, `ChangeEvent`, `ChangeEventOptions` | For techniques: the change feed as events over time (`change-events.ts`): one event per source with a box grown to cover it, epochs at its start, every `rearmFrames` while it goes on and once when it stops, so a technique forgets history once per epoch rather than on every frame of a change that goes on (the radiance cache's E8, E9 and D46). |
 | `SceneQueries`, `QueryKind`, `RayQueries` | Scene queries; v1 has one backend, `rays` (`giTraceClosest`, `giTraceAny`, batches). |
@@ -480,7 +481,8 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 | --- | --- |
 | `DDGITechnique` | DDGI. `new DDGITechnique(settings)`; then `settings` (live), `field`, `counters`, `debugViews`, `shading`, `setGroupWeight`, `setEnvironmentWeight`, `resetHistory`, `resetProbes` ("Resetting offsets and states" below). |
 | `ProbeResetRequest` | What `DDGITechnique.resetProbes` takes: `{ offsets?: boolean; states?: boolean }`, each false unless given. |
-| `DDGISettings` | Every DDGI setting. Most are read every frame; the volumes, tile sizes, `maxProbesPerFrame`, `lightGroups.count` and `sunLayer` need a new `prepare`. |
+| `DDGISettings` | Every DDGI setting. Most are read every frame; the volumes, tile sizes, `irradianceStorage`, `maxProbesPerFrame`, `lightGroups.count` and `sunLayer` need a new `prepare`. |
+| `DDGISettings.probeResting` | Resting probes (DV-02, pmndrs/gi#16), live, **off by default** (`docs/decisions/2026-12-06-ddgi-resting-probes.md`). Set `ddgi.settings.probeResting = true` and, once the scene has been still for 20 s, probes whose light has settled are passed over and only re-checked every 4 s, so a still scene costs a fraction of the update budget; it takes effect on the next frame. Any change the host reports that can alter light (`SceneChanges` regions, global changes, lights) wakes every probe. The trade: light still building up through bounces stops where it is when the probes rest (after a big change in a dark room, a few % dark), and a change the host doesn't report (an emissive texture animated on the GPU, a mesh moved without telling GI) reaches probes away from it only at their re-checks. Nothing rests with `feedback` or `adaptiveHysteresis` off either. The counters "probes listed" and "probes resting" show it working. |
 | `DDGISettingsInput` | What the constructor takes: a `volume` or `volumes`, and any other settings. |
 | `DDGILightGroups` | The type of `DDGISettings.lightGroups`: how many groups get a layer of their own (a new `prepare` when it changes), and their live weights. |
 | `DDGIVolumeSettings` | One box of probes: `center`, `size`, `spacing`, `priority`, `follow`. |
@@ -491,6 +493,8 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 | `PROBE_STATE`, `PROBE_STATE_LABELS` | Probe states (active, off inside geometry, off with no surface nearby, not updated yet) and their names. |
 | `PROBE_HISTORY_WORD`, `PROBE_HISTORY_WORDS` | The layout of each probe's history record, for tools that read it. |
 | `DistanceFormat` | The distance texture's format: `'rg16float'` with `texture-formats-tier1`, otherwise `'rgba16float'`. |
+| `IrradianceFormat` | The irradiance texture's format (`DDGISettings.irradianceStorage`): `'rgba16float'` (the default), or `'rgb10a2unorm'`, half the memory, which needs `texture-formats-tier1` and otherwise falls back to `'rgba16float'` with a warning. `field.layout.irradianceFormat` says which one a field has. |
+| `encodeIrradiance10Bit(E)`, `decodeIrradiance10Bit(stored)`, `IRRADIANCE_10BIT_RANGE`, `IRRADIANCE_ENCODING_GAMMA` | The `'rgb10a2unorm'` atlas's encoding, (E / 64)^(1 / 5), for tools that read its texels. Light above 64 clips. Decode each texel before filtering: the decode is curved, so filtering encoded values reads low. |
 
 ### Reading DDGI while shading
 
@@ -708,6 +712,11 @@ ddgi.resetProbes({});                               // nothing: each flag is fal
 Through three, `volume.resetProbes(what)` (three.md).
 
 ## Revisions
+
+### Resting probes, 2026-12-06 (pmndrs/gi#16, DV-02)
+
+- **Host-facing: `DDGISettings.probeResting`** (live, default `false`): with it on, DDGI stops updating settled probes on a still scene and re-checks them every 4 s ("Every export of `@pmndrs/gi/ddgi`" above). Less GPU time on a still scene, for light that settles a little short after a big change and unreported changes taken in more slowly. Dennis asked for the switch on #212, to judge the trade by eye; it stays off until he has.
+- **Platform contract: `TechniqueFrame.calibrating`** (optional): true while the platform calibrates or confirms the budget, so a technique can keep its work at full size while it is measured. DDGI lets no probe rest then.
 
 ### The trees-built signal, 2026-12-06 (pmndrs/gi#30)
 

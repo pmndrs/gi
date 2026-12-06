@@ -114,6 +114,16 @@ export interface TechniqueFrame {
      * converted from the host's millisecond budget and shared between techniques.
      */
     readonly units: number;
+    /**
+     * True while the platform measures this technique's cost per unit: a
+     * calibration burst, and the frames that confirm it (Budget v2,
+     * work-budget.ts). A technique that can skip part of its units when
+     * there is nothing to do (DDGI's resting probes, DV-02) uses all of them
+     * then, so the measured cost is that of real work; otherwise a still
+     * scene would calibrate a batch far too large for the first change.
+     * Absent means false.
+     */
+    readonly calibrating?: boolean;
 }
 
 /** What a technique's floor (`GITechnique.minUnitsPerFrame`) depends on. */

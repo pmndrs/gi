@@ -3,13 +3,15 @@
  * volume they describe.
  *
  * Settings are a live object, as the technique contract asks: the host edits
- * fields and the next `encode` reads them. Seven of them need new GPU
+ * fields and the next `encode` reads them. Eight of them need new GPU
  * resources and only take effect at the next `prepare`: `volume`, `volumes`,
- * `irradianceTexels`, `distanceTexels`, `maxProbesPerFrame`,
- * `lightGroups.count` (its weights are live) and `sunLayer`.
+ * `irradianceTexels`, `distanceTexels`, `irradianceStorage`,
+ * `maxProbesPerFrame`, `lightGroups.count` (its weights are live) and
+ * `sunLayer`.
  */
 
 import type { Vec3 } from '@pmndrs/gi-core/platform/contract/math';
+import type { IrradianceFormat } from './layout.ts';
 import type { DDGILightGroups } from './light-groups.ts';
 
 export interface DDGIVolumeSettings {
@@ -63,6 +65,22 @@ export interface DDGISettings {
     irradianceTexels: number;
     /** Interior texels per side of a probe's distance tile. New `prepare` when changed. */
     distanceTexels: number;
+    /**
+     * How the irradiance atlas is stored (DV-05 in docs/divergence.md,
+     * layout.ts `IrradianceFormat`). `rgba16float` (the default): half floats,
+     * 8 bytes a texel. `rgb10a2unorm`: RTXGI's default, 4 bytes a texel,
+     * which halves the irradiance atlas (and the composed one with light
+     * groups): Sponza's goes from 9.5 to 4.7 MB of DDGI's 55 MB. It stores a
+     * gamma-5 encoding of E up to `IRRADIANCE_10BIT_RANGE` (64; brighter
+     * light clips there) with steps of about 0.5-3% of E, rounded
+     * stochastically, so the picture changes a little more from frame to
+     * frame (the emissive Cornell at a 2 ms budget: 0.117% a frame against
+     * 0.094%). A quality-for-memory trade to judge by eye; off by default
+     * (DECISIONS 2026-12-06). Needs the device feature
+     * `texture-formats-tier1`; without it the field uses `rgba16float` and
+     * says so once. New `prepare` when changed.
+     */
+    irradianceStorage: IrradianceFormat;
     /**
      * How much of a probe's old value each update keeps (docs/internal/design/ddgi.md,
      * "Hysteresis that knows the time between updates"). On (the default):
@@ -200,6 +218,22 @@ export interface DDGISettings {
      * GPU, a material edit).
      */
     feedback: boolean;
+    /**
+     * Resting probes (DV-02, issue #16; RESTING_* below). Off by default
+     * (docs/decisions/2026-12-06-ddgi-resting-probes.md): every probe is
+     * updated in turn. On: once the scene has been still for 20 s, probes
+     * whose updates stopped finding anything new are passed over and only
+     * re-checked every 4 s, so a still scene costs a fraction of the budget.
+     * The trade: a probe that rests stops taking in light that is still
+     * building up through bounces, so where a change's bounce light takes
+     * longer than 20 s to settle (a dark room lit by a new glow) the field
+     * rests a little dark; and a change the host doesn't report (an emissive
+     * texture animated on the GPU, a mesh moved without telling GI) reaches
+     * probes away from it only at their re-checks. Live: read every frame.
+     * Needs the feedback rule and the adaptive history; with either off
+     * nothing rests.
+     */
+    probeResting: boolean;
     /**
      * The warm-up (moved from the viewer into the technique, T2.4b): after
      * `prepare` and after `resetHistory`, once the ray-tracing trees are
@@ -524,6 +558,7 @@ export const DEFAULT_DDGI_SETTINGS: Readonly<Omit<DDGISettings, 'volume' | 'volu
     raysPerProbe: 256,
     irradianceTexels: 6,
     distanceTexels: 14,
+    irradianceStorage: 'rgba16float',
     adaptiveHysteresis: true,
     hysteresis: 0.97,
     hysteresisMemorySeconds: ADAPTIVE_MEMORY_SECONDS,
@@ -544,6 +579,7 @@ export const DEFAULT_DDGI_SETTINGS: Readonly<Omit<DDGISettings, 'volume' | 'volu
     keyProbeUpdates: DEFAULT_KEY_PROBE_UPDATES,
     holdFineProbes: false,
     feedback: true,
+    probeResting: false,
     warmUpPasses: DEFAULT_WARM_UP_PASSES,
     warmUpMaxSeconds: DEFAULT_WARM_UP_MAX_SECONDS,
     warmUpMinPasses: DEFAULT_WARM_UP_MIN_PASSES,
@@ -624,6 +660,67 @@ export function minProbesPerFrame(
     const sweep = Math.ceil(probeCount / (FLOOR_SWEEP_SECONDS * rate.framesPerSecond));
     const deviceLimit = FLOOR_MAX_CALIBRATED_SHARE * Math.max(0, Math.floor(rate.calibratedUnits));
     return Math.min(sweep, deviceLimit, maxProbesPerFrame);
+}
+
+/**
+ * Resting probes (DV-02 in docs/divergence.md, issue #16): while nothing in
+ * the scene changes, a probe whose updates have stopped finding anything new
+ * is passed over by the round robin, and only looked at again now and then.
+ * RTXGI stops updating a converged volume altogether; that never notices a
+ * change nobody reported, so here a resting probe is still re-checked every
+ * RESTING_RECHECK_SECONDS, and a re-check that finds a change wakes it and
+ * its neighbours through the feedback rule (wgsl/blend.ts).
+ *
+ * A probe comes to rest after at least RESTING_QUIET_UPDATES updates in a row
+ * that were quiet (no reported change, the feedback rule armed and silent,
+ * the probe's state and offset unchanged), spanning at least
+ * RESTING_QUIET_SECONDS, and no probe rests until RESTING_STILL_SECONDS
+ * have passed since the warm-up ended or the scene last reported a change
+ * that can alter light (a light, the sky, geometry, a material). Such a
+ * change also starts every probe's quiet run again.
+ *
+ * - 4 quiet updates: one would let a single lucky update put a probe to rest;
+ *   on a volume swept every few seconds (Sponza on a weak GPU, a sweep every
+ *   8-10 s) more would keep it awake for a minute.
+ * - 5 s quiet, the history's default memory (ADAPTIVE_MEMORY_SECONDS): by
+ *   then the probe's stored light was rebuilt from updates made since it
+ *   last moved. Longer would let the feedback rule's rare false alarms (a
+ *   heavy-tailed noise passes 6σ on 0.02-0.08% of still updates, and each
+ *   ends the quiet runs of the probe and its 6 neighbours) keep probes on a
+ *   fast-updating volume from ever resting.
+ * - 20 s still, for the whole field: a resting field stops taking in its own
+ *   bounce light, so it must have finished doing that first. Bounce light
+ *   builds up by passes over the field, each read from the last, so after
+ *   the warm-up or a change the field settles more slowly than one probe's
+ *   5 s history, about 1 / (1 - share) times slower where a share of the
+ *   light comes back through the field. Two-room's dark room, lit by bounce
+ *   light alone, was still brightening 25 s after the warm-up (RTX 3060,
+ *   `ddgi-feedback` held for 1,800 frames: +0.5% from 6 s to 30 s); resting
+ *   from 5 s it came to rest 0.5% darker than a field kept updating, and
+ *   stayed there, since a re-check moves a probe by only 1 / n of the
+ *   difference. 20 s leaves about 0.1% there. No update can see that drift
+ *   (an update's estimate lands only about 0.3% above the stored light, far
+ *   under the feedback rule's 2%), and it is the same everywhere in the
+ *   field, so it is waited out for the volume, not measured per probe.
+ * - A re-check every 4 s, the floor's sweep (FLOOR_SWEEP_SECONDS): a change
+ *   nobody reported is still looked for at least as often as the floor
+ *   promises on every device. On a still scene the work falls to about
+ *   probes / (4 s × frame rate) a frame: Sponza 81 instead of a calibrated
+ *   batch of a few hundred, Cornell 8 instead of every probe.
+ */
+export const RESTING_QUIET_UPDATES = 4;
+export const RESTING_QUIET_SECONDS = ADAPTIVE_MEMORY_SECONDS;
+export const RESTING_STILL_SECONDS = 20;
+export const RESTING_RECHECK_SECONDS = FLOOR_SWEEP_SECONDS;
+
+/** The resting rule's spans in frames, at `framesPerSecond` (the kernels and the technique count frames; at least 1 each). */
+export function restingFrames(framesPerSecond: number): { readonly quietFrames: number; readonly stillFrames: number; readonly recheckFrames: number } {
+    const rate = framesPerSecond > 0 && Number.isFinite(framesPerSecond) ? framesPerSecond : FLOOR_ASSUMED_FRAMES_PER_SECOND;
+    return {
+        quietFrames: Math.max(1, Math.ceil(RESTING_QUIET_SECONDS * rate)),
+        stillFrames: Math.max(1, Math.ceil(RESTING_STILL_SECONDS * rate)),
+        recheckFrames: Math.max(1, Math.ceil(RESTING_RECHECK_SECONDS * rate)),
+    };
 }
 
 /** Distances written to the distance atlas are clamped to this multiple of the cell diagonal. */

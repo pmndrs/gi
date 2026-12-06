@@ -93,8 +93,9 @@ export const MAX_BLENDED_VOLUMES = 2;
  *   window's first probe, so everything that works in window probes is as
  *   for a fixed volume;
  * - `window`: xyz the lattice coordinates of the window's first probe
- *   (whole numbers; 0 for a fixed volume), w unused. Slots and key probes
- *   follow from it;
+ *   (whole numbers; 0 for a fixed volume). Slots and key probes follow from
+ *   it. w: how the irradiance atlas stores E (`DdgiVolume.irradianceRange`,
+ *   layout.ts `irradianceRangeOf`), 0 for half floats holding E;
  * - `fade`: xyz how wide the fade band is on each axis, in spacings
  *   (COVERAGE_FADE_SPACINGS for a fixed volume, scroll.ts's
  *   `cameraFadeSpacings` for a camera-following one); w 1 when the sampling
@@ -250,10 +251,11 @@ export function writeVolumeParameters(
 
 /**
  * The rest of a volume-table row after the sampling `vec4f`s, into `target`
- * from `offset` (the row's start): the window's first probe in lattice units,
- * the fade's width per axis, whether the sampling weights have RTXGI's
- * floors, and the valid extent (VOLUME_TABLE_TEXEL). A fixed volume: window
- * 0, fade FIXED_VOLUME_FADE, the extent its first and last probes.
+ * from `offset` (the row's start): the window's first probe in lattice units
+ * and the irradiance atlas's range, the fade's width per axis, whether the
+ * sampling weights have RTXGI's floors, and the valid extent
+ * (VOLUME_TABLE_TEXEL). A fixed volume: window 0, fade FIXED_VOLUME_FADE, the
+ * extent its first and last probes.
  */
 export function writeVolumeWindow(
     target: Float32Array,
@@ -262,8 +264,9 @@ export function writeVolumeWindow(
     fade: readonly [number, number, number],
     extent: ValidExtent,
     samplingWeightFloors: boolean,
+    irradianceRange: number,
 ): void {
-    target.set([...window, 0], offset + VOLUME_TABLE_TEXEL.window * 4);
+    target.set([...window, irradianceRange], offset + VOLUME_TABLE_TEXEL.window * 4);
     target.set([...fade, samplingWeightFloors ? 1 : 0], offset + VOLUME_TABLE_TEXEL.fade * 4);
     target.set([...extent.min, 0], offset + VOLUME_TABLE_TEXEL.validMin * 4);
     target.set([...extent.max, 0], offset + VOLUME_TABLE_TEXEL.validMax * 4);
