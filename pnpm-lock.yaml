@@ -24,8 +24,8 @@ importers:
         specifier: 4.5.1
         version: 4.5.1(@types/node@24.19.2)
       '@pmndrs/bvh':
-        specifier: 0.1.2
-        version: 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
+        specifier: 0.1.3
+        version: 0.1.3(@babylonjs/core@9.33.2)(three@0.187.0)
       '@pmndrs/downsampler':
         specifier: 0.1.1
         version: 0.1.1(three@0.187.0)
@@ -37,7 +37,7 @@ importers:
         version: 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
       '@pmndrs/reflections':
         specifier: 0.1.0
-        version: 0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.2(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)
+        version: 0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.3(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)
       '@pmndrs/upscaler':
         specifier: 0.6.0
         version: 0.6.0(@babylonjs/core@9.33.2)(three@0.187.0)
@@ -128,8 +128,8 @@ importers:
   packages/core:
     dependencies:
       '@pmndrs/bvh':
-        specifier: 0.1.2
-        version: 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
+        specifier: 0.1.3
+        version: 0.1.3(@babylonjs/core@9.33.2)(three@0.187.0)
 
   packages/ddgi:
     dependencies:
@@ -159,8 +159,8 @@ importers:
   packages/gi:
     dependencies:
       '@pmndrs/bvh':
-        specifier: 0.1.2
-        version: 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
+        specifier: 0.1.3
+        version: 0.1.3(@babylonjs/core@9.33.2)(three@0.187.0)
       '@pmndrs/downsampler':
         specifier: 0.1.1
         version: 0.1.1(three@0.187.0)
@@ -812,8 +812,8 @@ packages:
     cpu: [x64]
     os: [linux]
 
-  '@pmndrs/bvh@0.1.2':
-    resolution: {integrity: sha512-Jm/SG81EFIxzHWbu23i8Iyqfxf8pKl2L8xjOwdVpyuAJnlrS2CGRbM2W7cti3w0s9/QOQX6Ie0NZjc6ERS5dxA==}
+  '@pmndrs/bvh@0.1.3':
+    resolution: {integrity: sha512-CpLJl3BDnZjo/uWhYwhqUj6T4ge8rCwoCJP9amw0GbF2Wkdk1RpfsXH38Uh0MnwhyWchnz9p8rtYgdTxjiw6OA==}
     peerDependencies:
       '@babylonjs/core': '>=9.35.0 <10.0.0'
       three: '>=0.187.0 <0.188.0'
@@ -2153,7 +2153,7 @@ snapshots:
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
-  '@pmndrs/bvh@0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)':
+  '@pmndrs/bvh@0.1.3(@babylonjs/core@9.33.2)(three@0.187.0)':
     optionalDependencies:
       '@babylonjs/core': 9.33.2
       three: 0.187.0
@@ -2170,16 +2170,16 @@ snapshots:
 
   '@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)':
     dependencies:
-      '@pmndrs/bvh': 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/bvh': 0.1.3(@babylonjs/core@9.33.2)(three@0.187.0)
       '@pmndrs/downsampler': 0.1.1(three@0.187.0)
     transitivePeerDependencies:
       - '@babylonjs/core'
       - three
 
-  '@pmndrs/reflections@0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.2(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)':
+  '@pmndrs/reflections@0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.3(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)':
     optionalDependencies:
       '@babylonjs/core': 9.33.2
-      '@pmndrs/bvh': 0.1.2(@babylonjs/core@9.33.2)(three@0.187.0)
+      '@pmndrs/bvh': 0.1.3(@babylonjs/core@9.33.2)(three@0.187.0)
       '@pmndrs/raytracer': 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
       three: 0.187.0
 

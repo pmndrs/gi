@@ -88,9 +88,8 @@
         "three": "0.187.0",
         "vite": "^6.1.0"
     },
-    "//": "TODO(#21, #53): pin the @pmndrs/bvh release that ships SceneTrees.trimTriangles (pmndrs/bvh#23) and merged statics through an instance source (pmndrs/bvh#15). Until then this branch only builds against a local bvh build.",
     "dependencies": {
-        "@pmndrs/bvh": "0.1.2",
+        "@pmndrs/bvh": "0.1.3",
         "@pmndrs/downsampler": "0.1.1",
         "@pmndrs/motion-vectors": "0.1.1",
         "denoiser": "2.1.0"

@@ -10,8 +10,7 @@
         ".": "./src/index.ts",
         "./*": "./src/*.ts"
     },
-    "//": "TODO(#21, #53): pin the @pmndrs/bvh release that ships SceneTrees.trimTriangles (pmndrs/bvh#23) and merged statics through an instance source (pmndrs/bvh#15). Until then this branch only builds against a local bvh build.",
     "dependencies": {
-        "@pmndrs/bvh": "0.1.2"
+        "@pmndrs/bvh": "0.1.3"
     }
 }
