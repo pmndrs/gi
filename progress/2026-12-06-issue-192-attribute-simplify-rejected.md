@@ -1,0 +1,12 @@
+## 2026-12-06 · #192 attribute-aware simplify · tried, under the stop line, not shipped · implementer (Opus 5.5)
+
+Did: on branch `fix/issue-192-simplify`, `tools/assets/simplify-with-attributes.ts` uses meshoptimizer 1.1.1's `simplifyWithAttributes`, with weights on the normal, tangent, UVs and colour set from tolerances, seams locked and `LockBorder` on. `tools/assets/surface-deviation.ts` adds an exact check: each removed vertex is compared against the simplified surface, offenders are locked and the pass is repeated. Unit tests are in `simplify-with-attributes.test.ts`, and `meshoptimizer@1.1.1` is a root devDependency. `sponza-web.ts`, the copy, `MAX_SPONZA_BYTES`, LICENSE.md, the README and X3 are **unchanged**: the stop rule fired.
+Numbers (geometry only, after step 3's join with the textures stripped, then `meshopt`; textures unchanged, so copy sizes are 64,262,632 B minus the saving):
+- Now: geometry 38,966,644 B, 5.73 M triangles. Curtains tangents against the source: mean 0.344°, p95 0.667°, p99 0.817°, 0.063% over 1°. Main: 0.323°, 0.087% over 1°.
+- 1 mm / 1° / 1 texel, checked: 37,666,256 B, so **1.30 MB less** (copy ≈ 60.05 MiB), 5.47 M triangles. Curtains: 0.346° / 0.674 / 0.833 / **0.134%** over 1°. Main: 0.330°, 0.184%.
+- 2 mm / 2° / 1 texel, checked: 36,059,248 B, so **2.91 MB less** (≈ 58.51 MiB), 5.19 M triangles. Curtains: 0.371° / 0.743 / 1.314 / **1.86%** over 1°. Main: 1.85%.
+- Unchecked, 1 mm, 2° weights: 27,791,504 B (11.2 MB less), but the curtains are at 1.47° mean and 15.7% over 1°, with normals 7.2° at p95: #188's damage again.
+- Steering harder (attribute weights ×1000) removes less: 0.29 MB at 1°, 0.82 MB at 2°.
+Verified: `pnpm lint`, `pnpm typecheck`, and `vitest run tools/assets` (158 passed, 1 skipped). The tangent check is a scratch script, not committed. It projects every source vertex with a tangent onto the float simplified surface, per material, and takes the final quantized file's attributes, matched by position and attributes. With nothing simplified, it reproduces #199's curtains figures exactly.
+Not verified: no renders and no close-ups, since nothing shipped. No GPU runs: the copy and pages are unchanged. `bench/screenshots/issue-192-simplify/` was not made.
+Next: of #192's leads, only the split/brotli build Dennis left for later and X3's frame time (quiet machine) remain. Instancing repeated meshes (#199's Next) is the only other size lead.
