@@ -1,0 +1,3 @@
+## 2026-12-06
+
+- **A split or brotli build of X3's Sponza copy stays for later** (#192, Dennis, 2026-12-06, approving the recommendation). Dennis accepted the 70.8 MiB copy on 2026-12-05 ([2026-12-05-sponza-copy-keeps-webp-not-ktx2.md](2026-12-05-sponza-copy-keeps-webp-not-ktx2.md)), and `MAX_SPONZA_BYTES` stays at 72 MiB. Splitting `sponza-main.glb` to under 50 MB each, or serving it with brotli, is neither built nor scheduled. The issue stays open for its other leads (fixing `join`'s tangents, attribute-aware simplify, resolution per material). *Revisit when:* the examples site's size or load time becomes the problem.
