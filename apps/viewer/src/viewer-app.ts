@@ -458,6 +458,7 @@ export class ViewerApp {
             // Time of day turns DDGI's sun layer on (DECISIONS 2026-11-08).
             sunLayer: this.url.timeOfDay !== null && (this.lighting?.timeOfDay.available ?? false),
             cameraVolume: this.url.followCamera,
+            irradianceStorage: this.url.irradiance10Bit ? 'rgb10a2unorm' : 'rgba16float',
             groupWeights: this.groupWeights,
             environmentWeight: this.environmentWeight,
         };
@@ -489,6 +490,7 @@ export class ViewerApp {
                 preset: this.url.preset,
                 budgetMs: this.url.budgetMs,
                 followCamera: this.url.followCamera,
+                irradiance10Bit: this.url.irradiance10Bit,
                 probes: this.url.probes,
                 probeColor: this.url.probeColor,
                 debug: this.url.debug,
@@ -573,6 +575,7 @@ export class ViewerApp {
                     // A newly picked preset brings its own budget; otherwise the slider's.
                     budgetMs: settings.preset !== this.url.preset ? presetBudgetMs(settings.preset) : settings.budgetMs,
                     followCamera: settings.followCamera,
+                    irradiance10Bit: settings.irradiance10Bit,
                     probes: settings.probes,
                     probeColor: settings.probeColor,
                     debug: settings.debug,
