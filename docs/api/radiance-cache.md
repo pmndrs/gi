@@ -1,4 +1,11 @@
-# The radiance cache (`@pmndrs/gi/radiance-cache`)
+---
+title: The radiance cache
+description: "The second technique, `@pmndrs/gi/radiance-cache`: screen probes over a world cache, with three.js or without, its settings and its limits."
+nav: 3
+sourcecode: packages/cache/src
+---
+
+# The radiance cache
 
 The radiance cache is the GI platform's second technique, next to DDGI. It lights what the camera sees:
 
@@ -20,7 +27,7 @@ Every difference from Capsaicin, with its reason, is in the design doc's diverge
 
 The code is in [`packages/cache/src/`](../../packages/cache/src/). [Every export](#every-export-of-pmndrsgiradiance-cache) is listed at the end. Which of the two techniques to use, and how they stack, is in [the guide](../guides/ddgi-or-radiance-cache.md). The working example is [`examples/cache/c1-no-volume`](../../examples/cache/c1-no-volume/).
 
-## Getting started with three.js
+## Getting started
 
 The cache runs on a platform you make yourself (`createGI` from `/core`). three.js reaches it through `/three`, the same pieces as for DDGI:
 

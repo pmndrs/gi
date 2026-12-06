@@ -1,4 +1,11 @@
-# Platform API (`@pmndrs/gi/core` and `@pmndrs/gi/ddgi`)
+---
+title: The platform API
+description: "The engine-free platform (`@pmndrs/gi/core`) and DDGI (`@pmndrs/gi/ddgi`) on a bare `GPUDevice`, with every export of both."
+nav: 2
+sourcecode: packages/core/src/platform/contract
+---
+
+# The platform API
 
 Status: the contract was **signed off by Dennis on 2026-11-04**, revised after the spikes (T0.8 three.js, T0.9 Babylon, T0.10 BVH) and in each milestone since. The changes are listed under "Revisions" at the end. Brought up to date for M2 to M5 in T5.4 (2026-11-10).
 
@@ -39,7 +46,7 @@ The host owns the device, the scene and the frame. The platform keeps its own si
 | `stats.ts`, `timing.ts` | Stats, memory, GPU pass timings and debug views. |
 | `errors.ts` | `GINotReadyError` and `GILimitError`. |
 
-## How a host uses it
+## Getting started
 
 1. **Device.** The host asks the adapter for the device using `requiredLimits(adapter)` and `optionalFeatures(adapter)`, then calls `createGI(device)`. The platform never creates, configures or destroys a device. It watches `device.lost`, and after a loss `isReady` turns false and calls throw `GINotReadyError('device-lost')`. The host makes a new platform on the new device, the same rule as the upscaler.
 2. **Scene.** The adapter calls `gi.scene.createMesh(...)`, `createMaterial(...)`, `createInstance(...)`, `createLight(...)` and `setEnvironment(...)`, then sends only what changed (`setTransform`, `updateLight`, ...). The calls are cheap. Changes are queued and uploaded inside the next `encode`. Many moves at once go through `setTransforms(instances, matrices)`, one call with 16 numbers per instance (T2.M1, Chrome on the RTX laptop: 10,000 sliding in 1.4 ms of CPU, 3.5 ms turning).
@@ -536,9 +543,11 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 | `SAVED_FIELD_FORMAT_VERSION` | The `.ddgibake` format version this code writes and reads (1). |
 | `decodeSavedField`, `SavedFieldHeader`, `SavedFieldLayout` | Reads a file's header and sections without a GPU (to show what a bake holds), and the header's types: the layout that must match, the fingerprint, the camera windows. |
 
-## Design choices, and why
+## Design notes
 
-### The scene
+### Design choices, and why
+
+#### The scene
 
 - **Four material ideas.** These are albedo (color and/or texture), emission, alpha cutout, and whether the surface blocks light. M4 adds metalness (it scales the albedo), opacity and an alpha mode. `doubleSided` is there too, because back-face hits are how probes learn they sit inside a wall. Everything else about an engine material is ignored. That keeps adapters small.
 - **Textures** come in as any image source, a same-device `GPUTexture`, or compressed mips (`CompressedPixelData`, M4). The platform always makes its own downsized copy, a layer with mips in its texture store (256² by default, or 128² or 64² with `GIPlatformOptions.textureLayerSize`), so the host can free the source.
@@ -548,7 +557,7 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 - **Nothing recompiles.** Every table (meshes, instances, materials, lights) is fixed capacity and grows by reallocating, never by changing shader code. `gi.stats.recompiles` counts the compute pipelines made while the platform is ready, so a host can see that it stays 0 (T2.M1).
 - **Moves say how far they went.** A moved instance's two dirty regions (where it was, where it is) carry `moved`, the farthest any corner of its mesh's box travelled, and its slot (`instance`), so a technique can size the change and follow the object (DDGI's geometry marks and mover mask, docs/internal/design/ddgi.md).
 
-### What techniques see
+#### What techniques see
 
 - **The scene copy** is read through WGSL accessor functions (`giInstanceTransform`, `giInstanceTriangle`, ...), so the table layouts can change without breaking techniques.
 - **`SceneChanges`** lists the dirty world-space boxes since the last frame, with a reason: geometry, material or light. A moved object gives two boxes, where it was and where it is now. Changes with no useful box (the sun, the environment) are flagged as global. This is what lets a technique update "probes near a change first".
@@ -559,7 +568,7 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 - **Bounce light comes from a bounce source,** which is any technique's shading module. For DDGI it's its own previous field (unlimited bounces). For a stacked technique it's the fallback technique below it.
 - **Or from another technique's surface light lookup** (pmndrs/gi#151). A technique that traces rays and lights their hits directly can ask a world-space cache for the rest: "what indirect light does the surface I hit reflect toward me?". The host names the cache with `gi.setSurfaceLightSource(technique, cache)`; the platform prepares and encodes the cache first, and the technique reads `context.surfaceLight` (null when the cache offers none). Unlike a shading module it is compute-only and binds the provider's storage buffers directly, which the technique counts against its storage-buffer limit. The radiance cache offers its hash grid's indirect light when prepared with `useMultibounce` (the default); with SHaRC, or without the multibounce, it offers none.
 
-### Building kernels, and the binding budget
+#### Building kernels, and the binding budget
 
 WGSL has no imports, so every service hands over a `WgslModule`: some source text plus a list of the resources it binds.
 
@@ -567,7 +576,7 @@ WGSL has no imports, so every service hands over a `WgslModule`: some source tex
 
 Every platform WGSL name starts with `gi`/`Gi`, so modules don't collide.
 
-### The shading module (the engine seam)
+#### The shading module (the engine seam)
 
 This is the part the three.js and Babylon spikes test. Two engine facts shape it:
 
@@ -586,7 +595,7 @@ The functions are:
 
 `screenUV` is there for screen-space techniques (see the surfel walk-through). DDGI ignores it. `giDebugColor` got it in RC2.2 (revision below), so the radiance cache can draw its probe atlas, probe mask and SH views by the pixel's place.
 
-## Walk-through 1: a voxel GI technique
+### Walk-through 1: a voxel GI technique
 
 Something like three's VXGI: voxelize the scene, inject direct light into the voxels, and cone-trace for indirect light.
 
@@ -605,7 +614,7 @@ Gaps:
 1. **Texture count per material.** Anisotropic voxels want 6 3D textures. three materials already use many texture slots (maps, shadow maps), and the default limit is 16 sampled textures per stage. **Rule for now:** a shading module uses at most 6 textures. DDGI needs about 4: irradiance, distance, probe data and the volume table.
 2. **Voxels as a shared query backend.** A first voxel technique can voxelize on its own. If a second technique wants voxels, voxelization moves into a `voxels` query backend. The `QueryKind` type already reserves the name.
 
-## Walk-through 2: a surfel GI technique
+### Walk-through 2: a surfel GI technique
 
 Something like EA's GIBS: spawn surfels on visible surfaces, trace rays from them, and gather per pixel from nearby surfels.
 
@@ -623,7 +632,7 @@ Gaps:
 3. **Getting screen buffers out of three.** The three adapter would need a depth/normal (and maybe instance-ID) pre-pass, and must run `encodeScreen` between that pass and lighting. That's adapter work, not a contract problem. It only matters when we build a screen-space technique, after v1.
    - *Closed by RC1.1 (2026-11-09):* `screenInputs(scenePass, threeGI)` adds the outputs to the host's own MRT scene pass and runs `encodeScreen` after that pass and before the node that reads the result (docs/api/three.md, "Screen inputs"). No pre-pass: the host's pass writes them. three's targets are handed over without a copy through one version-pinned backend read (DECISIONS 2026-11-09, register row D13).
 
-## Other open gaps
+### Other open gaps
 
 4. **Deformed vertices from three.js.** three's skinned and morphed positions aren't exposed as a GPU buffer. Decided in M3 (m3-moving.md §7): the CPU form of `setDeformedPositions` first (T3.1), a storage `ExternalTexture` or an upstream `ExternalBufferAttribute` for the GPU form later.
    - *Answered in M3 (T3.3):* `setDeformedPositions` also takes positions on the GPU, as a buffer or an `rgba32float` texture (`DeformedPositionsTexture`). The three adapter poses skinned meshes with three's own `computeSkinning` into a storage `ExternalTexture` and hands that over. See "Deforming meshes" above.
@@ -639,7 +648,7 @@ Gaps:
 9. **Smooth normals at ray hits.** Hit shading used the triangle normal only, so low-poly curved surfaces lit in facets. `MeshDescriptor.normals` is now optional, and `GiSurface.normal` interpolates it when present. Front/back tests keep the triangle normal.
    - Still to decide in M1: whether to store normals compressed (octahedral, 4 bytes per vertex instead of 12) once the scene copy's memory is measured.
 
-## Questions for the spikes
+### Questions for the spikes
 
 - **T0.8 (three.js):**
   - Can a `wgslFn` take `texture_2d_array<f32>`, `texture_3d<f32>`, `sampler` and several `vec4f` parameters fed from `ExternalTexture` and uniform nodes?
@@ -652,11 +661,11 @@ Gaps:
   - Should a batch mode exist at all, or is inline tracing always better?
   - Answered under "After T0.10" below.
 
-## What happens after the spikes
+### What happens after the spikes
 
 The answers go in PROGRESS. Any change to the contract is made in both the TypeScript and this page, and listed in a "Revisions" section here.
 
-## Saved bakes (DDGI, T5.2)
+## Saved bakes (DDGI)
 
 A DDGI field can be saved and loaded later, so a page starts with finished GI and keeps updating from there (docs/internal/design/m5-coverage.md §2). It is DDGI's, not the platform's: `DDGITechnique.saveField()` and `loadField(bytes, options?)`.
 
@@ -693,7 +702,7 @@ if (loaded.stale) console.log('the scene changed since:', loaded.changedParts);
 
 Each part is order-free, so two loads that create objects in another order agree. Bump `FINGERPRINT_VERSION` when what a part covers changes.
 
-## Resetting offsets and states (DDGI, DV-12)
+## Resetting offsets and states (DDGI)
 
 `resetHistory()` forgets everything: every probe starts again from its grid point, unlit, and the warm-up runs again. DDGI also has a lighter reset for the two things relocation and classification decide, for when the geometry around the probes changed in a way they won't undo by themselves. It is DDGI's, not the platform's: `DDGITechnique.resetProbes(what)`. The probes keep their irradiance, distances and history, and there is no warm-up.
 

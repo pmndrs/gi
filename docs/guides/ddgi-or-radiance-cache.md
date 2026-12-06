@@ -1,3 +1,9 @@
+---
+title: DDGI or the radiance cache
+description: How the two techniques differ, which to use, and how to stack DDGI under the radiance cache.
+nav: 1
+---
+
 # DDGI or the radiance cache
 
 `@pmndrs/gi` has two GI techniques on one platform. They can run alone, or stacked, with DDGI under the cache. This page says how they differ and when to use which. The numbers are the ones the docs already hold, with their sources.
@@ -22,7 +28,7 @@ Both give indirect diffuse light only; three.js draws direct light, emission and
 ## Which to use
 
 - **Start with DDGI.** It has the shortest set-up and runs on the widest range of GPUs. It works per fragment on any material, follows lights, objects and the sun, and has saved bakes and a static `LightProbeGrid` fallback.
-- **Try the radiance cache** when a fixed probe grid is too coarse for what the camera sees, or no volume fits the scene well, and the device has the memory. Expect it to be heavier and less tuned than DDGI today; its variants are still being compared ([radiance-cache.md, "Variants being compared"](../api/radiance-cache.md#variants-being-compared)).
+- **Try the radiance cache** when a fixed probe grid is too coarse for what the camera sees, or no volume fits the scene well, and the device has the memory. Expect it to be heavier and less tuned than DDGI today; its variants are still being compared ([radiance-cache.md, "Variants compared"](../api/radiance-cache.md#variants-compared)).
 - **Use them together** when you use the cache: DDGI under it is how the cache gets its later bounces.
 
 ## Stacking DDGI under the cache

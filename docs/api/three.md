@@ -1,4 +1,11 @@
-# The three.js adapter (`@pmndrs/gi/three`)
+---
+title: The three.js adapter
+description: "Global illumination for a three.js r187 `WebGPURenderer` scene, from `@pmndrs/gi/three`: `DDGIVolume`, the composite, `ThreeGI` and what is mirrored."
+nav: 1
+sourcecode: packages/three/src
+---
+
+# The three.js adapter
 
 The adapter puts the GI platform's global illumination into a three.js r187 `WebGPURenderer` scene. It does three jobs:
 
