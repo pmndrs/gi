@@ -298,6 +298,29 @@ await gi.prepare();
 - A point outside every volume reads the nearest one. Each volume takes one texture layer per probe row in y; past the device's `maxTextureArrayLayers`, `prepare` throws a `GILimitError`.
 - `ddgi.field.volumes` lists the volumes as built, highest priority first.
 
+### A turned volume
+
+A fixed volume can be turned to fit a building that isn't aligned with the world's axes (DV-09). `rotation` is a unit quaternion `[x, y, z, w]` that turns the box about its `center`; `size` and `spacing` are along the box's own turned axes:
+
+```ts
+import { DDGITechnique } from '@pmndrs/gi/ddgi';
+
+// A hall turned 30° about +y: the quaternion of that turn is [0, sin 15°, 0, cos 15°].
+const half = (30 * Math.PI) / 360;
+const hall = gi.addTechnique(
+    new DDGITechnique({
+        volume: { center: [12, 4, -6], size: [40, 8, 18], spacing: 1, rotation: [0, Math.sin(half), 0, Math.cos(half)] },
+    }),
+);
+```
+
+- Every probe, ray, tile and offset lives in the volume's own frame, and the lookup turns the surface into it, so a turned volume gives the same light as the same building built along the axes (the GPU page `ddgi-rotated-volume` checks this to 0.1%).
+- **Fixed volumes only.** A camera-following volume moves along the world's axes, so giving it a `rotation` throws.
+- A rotation that isn't unit length is normalised; `[0, 0, 0, 1]` or none is the axis-aligned volume, exactly as before.
+- Several volumes may each have their own turn; where they overlap, priority and the fade at each volume's edge work along that volume's own axes.
+- The `points` debug view and `irradianceSH` (`exportIrradianceSH`) give world-space places and light. The three.js `LightProbeGrid` export is axis-aligned, so it refuses a turned volume.
+- A saved field of a turned volume is format version 3, and loads only into a volume turned the same way ("Saved bakes").
+
 ## Materials and textures
 
 The material model, and how an engine's materials map onto it, are walked through in [the adapter guide, step 4](../guides/adapter.md#step-4-materials-and-textures). In short, a ray's hit sees `albedo` × the albedo texture × (1 − `metalness` × the metalness texture), the emission, and the alpha (`opacity` × the albedo texture's alpha) acting as the `alphaMode` says. M4 added textures at hits, `metalness`, `opacity`, `alphaMode` and compressed sources:
@@ -485,7 +508,9 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 | `DDGISettings.probeResting` | Resting probes (DV-02, pmndrs/gi#16), live, **off by default** (`docs/decisions/2026-12-06-ddgi-resting-probes.md`). Set `ddgi.settings.probeResting = true` and, once the scene has been still for 20 s, probes whose light has settled are passed over and only re-checked every 4 s, so a still scene costs a fraction of the update budget; it takes effect on the next frame. Any change the host reports that can alter light (`SceneChanges` regions, global changes, lights) wakes every probe. The trade: light still building up through bounces stops where it is when the probes rest (after a big change in a dark room, a few % dark), and a change the host doesn't report (an emissive texture animated on the GPU, a mesh moved without telling GI) reaches probes away from it only at their re-checks. Nothing rests with `feedback` or `adaptiveHysteresis` off either. The counters "probes listed" and "probes resting" show it working. |
 | `DDGISettingsInput` | What the constructor takes: a `volume` or `volumes`, and any other settings. |
 | `DDGILightGroups` | The type of `DDGISettings.lightGroups`: how many groups get a layer of their own (a new `prepare` when it changes), and their live weights. |
-| `DDGIVolumeSettings` | One box of probes: `center`, `size`, `spacing`, `priority`, `follow`. |
+| `DDGIVolumeSettings` | One box of probes: `center`, `size`, `spacing`, `priority`, `follow`, and `rotation` ("A turned volume" below). |
+| `Quaternion`, `IDENTITY_ROTATION` | A volume's `rotation`: a unit quaternion `[x, y, z, w]`, and the no-turn one `[0, 0, 0, 1]`. |
+| `rotateVector(rotation, v)`, `inverseRotateVector(rotation, v)`, `isIdentityRotation(rotation)` | Turn a vector from a volume's own frame into world space and back (the shaders' `ddgiRotate`, in double precision), and whether a rotation is no turn at all. |
 | `DEFAULT_DDGI_SETTINGS` | The defaults (the `high` preset). |
 | `DEFAULT_WARM_UP_PASSES`, `DEFAULT_WARM_UP_MAX_SECONDS`, `DEFAULT_WARM_UP_MIN_PASSES` | The warm-up's defaults: 16 passes over every probe, stopping after 8 s, but not before 2. |
 | `DDGIField` | What `ddgi.field` gives test tools: the textures, the volume table, and each volume's grid. |
@@ -533,7 +558,7 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 | --- | --- |
 | `LoadFieldOptions`, `LoadedField` | `DDGITechnique.loadField`'s options (`ifSceneChanged`: `load stale` or `refuse`) and what it returns (`stale`, `changedParts`, `savedAt`, `library`) ("Saved bakes" below). |
 | `SavedFieldError`, `SavedFieldProblem` | The error a refused file throws, and its `problem`: `not a saved field`, `format version`, `layout` or `scene changed`. |
-| `SAVED_FIELD_FORMAT_VERSION` | The `.ddgibake` format version this code writes and reads (1). |
+| `SAVED_FIELD_FORMAT_VERSION` | The newest `.ddgibake` format version this code writes and reads (3). It reads versions 1 to 3, and writes the oldest that holds the field ("The file" below). |
 | `decodeSavedField`, `SavedFieldHeader`, `SavedFieldLayout` | Reads a file's header and sections without a GPU (to show what a bake holds), and the header's types: the layout that must match, the fingerprint, the camera windows. |
 
 ## Design choices, and why
@@ -670,14 +695,15 @@ if (loaded.stale) console.log('the scene changed since:', loaded.changedParts);
 
 - **Saving** copies the atlases and histories out and reads them back once, in a submit of its own. It is an explicit host call; nothing reads back in the frame loop.
 - **Loading** writes the sections with `queue.writeTexture` and `writeBuffer`, which land before the host's next submit. It compiles nothing and makes no new GPU objects (`stats.recompiles` doesn't move). The technique waits for the ray-tracing trees, as its warm-up does, and then carries on updating with no warm-up passes. The counters `saved fields loaded` and `saved field stale` say what happened.
-- **Refused** with `SavedFieldError` (its `problem`: `not a saved field`, `format version`, `layout`, `scene changed`) and a plain message: a file that isn't one, a format version this code doesn't read, or a layout that doesn't match (the message names the field: tile texels, the irradiance layers of light groups and the sun layer, a volume's counts, spacing, place, priority or `follow`). A field saved on a device with `rg16float` distances loads on one without (and back): the texels are converted.
+- **Refused** with `SavedFieldError` (its `problem`: `not a saved field`, `format version`, `layout`, `scene changed`) and a plain message: a file that isn't one, a format version this code doesn't read, or a layout that doesn't match (the message names the field: tile texels, the irradiance layers of light groups and the sun layer, a volume's counts, spacing, rotation, place, priority or `follow`). A field saved on a device with `rg16float` distances loads on one without (and back): the texels are converted.
 - **A changed scene** (its fingerprint differs) loads as stale unless `ifSceneChanged: 'refuse'`: the first frame that updates probes marks every probe as a whole change, so the field updates from the loaded values at priority instead of from black.
 - **The scene changes the next frame brings aren't marked:** the fingerprint was checked against the scene with them, and on a fresh platform they are its creation (every object and light added), which would cut every loaded history. So load after the scene is described and before the first frame; a change made between `loadField` and the next frame goes unmarked.
 - **A camera-following volume's window is saved** (where it was on the lattice, and its valid extent) and put back at load. It moves on with the camera from there; a camera far from it is a teleport, which starts that volume over as any teleport does.
 
-**The file (`.ddgibake`), little-endian:** `DDGB`, a `u32` format version (1), a `u32` header length, the header as UTF-8 JSON, then the sections, each starting on a 256-byte boundary (`packages/ddgi/src/saved-field.ts`).
+**The file (`.ddgibake`), little-endian:** `DDGB`, a `u32` format version, a `u32` header length, the header as UTF-8 JSON, then the sections, each starting on a 256-byte boundary (`packages/ddgi/src/saved-field.ts`).
 
-- The header: `formatVersion`, `library` (`@pmndrs/gi 0.0.0`), `createdAt`, `layout` (what has to match: tile texels, irradiance layers, the distance format, each volume's counts, spacing, first probe, priority and `follow`), `sections` (name, format, byte offset and length, and a texture's width, height and layers), `fingerprint`, `clockSeconds` (the technique's clock, which the histories' last-update times are on), and `cameraWindows`.
+- The format version is the oldest that holds the field, so older libraries keep loading what they can: 1 for half-float irradiance and no turned volume (byte for byte as before), 2 when the irradiance is `rgb10a2unorm` (the layout's `irradianceFormat` says so), 3 when a volume is turned (its layout carries `rotation`). Files of versions 1 and 2 have no rotation, and load as unturned volumes.
+- The header: `formatVersion`, `library` (`@pmndrs/gi 0.0.0`), `createdAt`, `layout` (what has to match: tile texels, irradiance layers, the distance format, each volume's counts, spacing, rotation, first probe, priority and `follow`), `sections` (name, format, byte offset and length, and a texture's width, height and layers), `fingerprint`, `clockSeconds` (the technique's clock, which the histories' last-update times are on), and `cameraWindows`.
 - The sections: `irradiance` (every irradiance layer side by side, `rgba16float`), `distance`, `probeData` (relocation offsets and states), and `probeHistory/<volume>` for each volume (64 bytes a probe). Texture rows are packed with no padding. The composed atlas isn't saved: the first frame after a load composes it.
 - The probe history is settled before it is written: it keeps each probe's sample count, update count, last-update time, mean and noise, and drops what only meant something in the frames it was saved in (owed updates, marks, wakes, frame stamps, the change clock).
 

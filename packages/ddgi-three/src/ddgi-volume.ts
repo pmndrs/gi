@@ -39,7 +39,7 @@
  * `Light` because `LightProbeGrid` is one; its registered node does nothing.
  */
 
-import { AnalyticLightNode, Box3, Euler, Light, Quaternion, Vector3, type Node, type Scene, type WebGPURenderer } from 'three/webgpu';
+import { AnalyticLightNode, Box3, Light, Quaternion, Vector3, type Euler, type Node, type Scene, type WebGPURenderer } from 'three/webgpu';
 import type { GIPlatform, Vec3 } from '@pmndrs/gi-core';
 import { exportIrradianceSH, probeGrid, type DDGIVolumeSettings, type LoadedField, type LoadFieldOptions, type ProbeResetRequest } from '@pmndrs/gi-ddgi';
 import { GI_LIGHT_PRIORITY, type GILight, type ThreeGI } from '@pmndrs/gi-three';
