@@ -837,7 +837,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     get counters(): Readonly<Record<string, number>> {
         const layout = this.screenResources?.layout;
         // What the CPU knows without a readback: the spawned count stays on the GPU. The world
-        // cache adds its capacity and memory (its per-frame counts stay on the GPU too).
+        // cache adds its capacity and memory, and its cells in use read back a few frames late
+        // (EX.2: 'world cache cells in use', absent until the first count lands).
         const screen: Record<string, number> = layout ? { 'spawn tiles': layout.maxProbeSpawnCount, 'probe rays at most': layout.maxRayCount } : {};
         const tail: Record<string, number> = {};
         for (const [name, value] of Object.entries(this.tail?.stats ?? {})) tail[`neural tail ${name}`] = value;

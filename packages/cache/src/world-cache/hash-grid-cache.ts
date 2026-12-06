@@ -109,6 +109,7 @@ import {
 } from './hash-grid-wgsl.ts';
 import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surface-light';
 import type { WorldCache, WorldCacheChanges, WorldCacheContext, WorldCacheFrame, WorldCacheLookup, WorldCacheProbeRays } from './world-cache.ts';
+import { createLateCountReadback, type LateCount, type LateCountReadback } from './late-count-readback.ts';
 import { TEMPORAL_FEEDBACK_GROUP, TEMPORAL_FEEDBACK_GROUP_ENTRIES, TEMPORAL_FEEDBACK_UNIFORM_BYTES, temporalFeedbackUniformWords, type WorldCacheTemporalFeedback } from './temporal-feedback.ts';
 
 /** `GPUBufferUsage` bits (the global doesn't exist in Node, where the tests import this file). */
@@ -262,6 +263,8 @@ interface Prepared {
     readonly temporalFeedback: TemporalFeedbackResources;
     /** The surface light lookup over this prepare's buffers (pmndrs/gi#151); null without the indirect arrays (register D67). */
     readonly surfaceLight: SurfaceLightLookup | null;
+    /** EX.2: the live tile count (the frame's packed tile count), read back a few frames late. */
+    readonly liveTilesReadback: LateCountReadback<GPUBuffer>;
     readonly memoryBytes: number;
 }
 
@@ -408,7 +411,28 @@ export class HashGridCache implements WorldCache {
             // 1 when prepared with useMultibounce: the indirect values and their scratch exist (register D67).
             'multibounce arrays': prepared.layout.multibounce ? 1 : 0,
             'GPU memory (bytes)': this.memoryBytes,
+            // EX.2: read back a few frames late, so absent until the first count lands.
+            ...this.inUseStats(),
         };
+    }
+
+    /**
+     * EX.2 (pmndrs/gi#107): the cells of the tiles alive at the end of a
+     * recent frame (a tile takes all its cells, every level, when it is
+     * inserted), read back a few frames late; null before the first lands.
+     */
+    get cellsInUse(): LateCount | null {
+        const prepared = this.prepared;
+        const tiles = prepared?.liveTilesReadback.latest;
+        if (!prepared || !tiles) return null;
+        return { value: tiles.value * prepared.capacity.numCellsPerTile, frame: tiles.frame };
+    }
+
+    /** The tiles and cells in use for `stats`, once a count has landed. */
+    private inUseStats(): Record<string, number> {
+        const tiles = this.prepared?.liveTilesReadback.latest;
+        const cells = this.cellsInUse;
+        return tiles && cells ? { 'tiles in use': tiles.value, 'cells in use': cells.value } : {};
     }
 
     /**
@@ -620,7 +644,8 @@ export class HashGridCache implements WorldCache {
         const purgeArgs = [purgeArgs0, purgeArgs1] as const;
         const allArgs = [...purgeArgs, ...populationPassList(populationPasses).map((populationPass) => populationPass.args), claimFirstArgs, claimSecondArgs, scatterArgs, shadeArgs, ...(sharedMade ? [sharedMade[2]] : [])];
         const argsBytes = allArgs.reduce((sum, args) => sum + args.memoryBytes, 0);
-        const memoryBytes = layout.totalBytes + HASH_GRID_CONSTANTS_BYTES + RAY_LISTS_UNIFORM_BYTES + CELL_SHADING_UNIFORM_BYTES + TEMPORAL_FEEDBACK_UNIFORM_BYTES + argsBytes;
+        const liveTilesReadback = createLateCountReadback(device, 'radiance-cache/hash-grid live tiles readback');
+        const memoryBytes = layout.totalBytes + HASH_GRID_CONSTANTS_BYTES + RAY_LISTS_UNIFORM_BYTES + CELL_SHADING_UNIFORM_BYTES + TEMPORAL_FEEDBACK_UNIFORM_BYTES + argsBytes + liveTilesReadback.memoryBytes;
         this.prepared = {
             device,
             capacity,
@@ -642,6 +667,7 @@ export class HashGridCache implements WorldCache {
             timer: context.timer,
             temporalFeedback,
             surfaceLight,
+            liveTilesReadback,
             memoryBytes,
         };
         this.bufferPingPong = 0;
@@ -739,6 +765,8 @@ export class HashGridCache implements WorldCache {
      */
     encodeFrame(encoder: GPUCommandEncoder, frame: WorldCacheFrame, rays: WorldCacheProbeRays): void {
         const prepared = this.require();
+        // EX.2: last frame was submitted by now, so its count's copy can be mapped.
+        prepared.liveTilesReadback.poll();
         // The multibounce runs if the option is on and the cache was prepared with it (register D67).
         const multibounce = this.multibounceThisFrame(prepared);
         // E10's estimator first: it decides the lists' size and the indirect cap in the constants.
@@ -822,6 +850,15 @@ export class HashGridCache implements WorldCache {
         if (traceSecondBounce) this.encodePopulationPass(encoder, prepared, rayData, 'updateMultibounceCells', 'UpdateMultibounceCells');
         this.encodePopulationPass(encoder, prepared, rayData, 'resolveCells', 'ResolveCells');
 
+        // EX.2: this frame's packed tile count is final here (PurgeTiles' survivors plus the tiles
+        // the passes added; nothing frees or adds a tile until the next frame's purge), so it is the
+        // live tile count. Copied for a late readback when a buffer of the pool is free.
+        const liveTiles = prepared.liveTilesReadback.claim(frame.frame);
+        if (liveTiles) {
+            const countWord = this.bufferPingPong === 0 ? HASH_GRID_COUNTER.packedTileCount0 : HASH_GRID_COUNTER.packedTileCount1;
+            encoder.copyBufferToBuffer(prepared.buffers.tileWords, countWord * WORD_BYTES, liveTiles, 0, WORD_BYTES);
+        }
+
         this.lastFramePingPong = this.bufferPingPong;
         // Flip the buffers (gi1.cpp:3097-3099). The constants already on the queue keep this
         // frame's value for every pass recorded after this call in the same submit.
@@ -833,6 +870,7 @@ export class HashGridCache implements WorldCache {
         const prepared = this.prepared;
         if (!prepared) return;
         for (const buffer of Object.values(prepared.buffers)) buffer.destroy();
+        prepared.liveTilesReadback.dispose();
         prepared.rayListsUniform.destroy();
         prepared.temporalFeedback.uniform.destroy();
         prepared.temporalFeedback.placeholderColor.destroy();
