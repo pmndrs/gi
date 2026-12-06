@@ -58,6 +58,13 @@ const IDENTITY: mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 export interface AttributeAwareSimplifyOptions extends SurfaceTolerances {
     /** How many simplify-and-check passes a primitive gets before it is left with vertices over a tolerance. */
     maxPasses: number;
+    /**
+     * How much harder than the tolerances the simplifier weighs the attributes
+     * (1: an attribute at its tolerance costs `maxDistance`). Higher values
+     * make its own choices closer to what the check accepts, so fewer
+     * vertices get locked between passes.
+     */
+    attributeWeightScale: number;
 }
 
 export interface SimplifyResult {
@@ -126,14 +133,15 @@ function simplifyPrimitive(document: Document, primitive: Primitive, indices: Ac
     const locked = seamVertices(surface.positions);
     const flags: Flags[] = ['LockBorder', 'ErrorAbsolute'];
 
-    let simplified = sourceIndices;
+    let simplified: Uint32Array<ArrayBuffer> = sourceIndices;
     let lockedByCheck = 0;
     let overTolerance = 0;
     let passes = 0;
     while (passes < options.maxPasses) {
         passes++;
         // A target of zero triangles: simplify as far as the error cap allows, and no further.
-        [simplified] = MeshoptSimplifier.simplifyWithAttributes(sourceIndices, surface.positions, 3, values, stride, weights, locked, 0, options.maxDistance, flags);
+        // meshoptimizer's typings say ArrayBufferLike; it always returns a fresh Uint32Array on an ArrayBuffer.
+        [simplified] = MeshoptSimplifier.simplifyWithAttributes(sourceIndices, surface.positions, 3, values, stride, weights, locked, 0, options.maxDistance, flags) as [Uint32Array<ArrayBuffer>, number];
         const { vertices, shares } = removedVertexDeviations(surface, sourceIndices, simplified, options);
         overTolerance = 0;
         for (let index = 0; index < vertices.length; index++) {
@@ -187,8 +195,8 @@ function readSurface(primitive: Primitive): SurfaceVertices {
  * to the tolerance should cost `maxDistance`, which is `maxDistance / extent`
  * in that box, so the weight is that divided by the tolerance.
  */
-function packAttributes(surface: SurfaceVertices, tolerances: SurfaceTolerances, extent: number): { values: Float32Array; stride: number; weights: number[] } {
-    const cap = tolerances.maxDistance / extent;
+function packAttributes(surface: SurfaceVertices, tolerances: AttributeAwareSimplifyOptions, extent: number): { values: Float32Array; stride: number; weights: number[] } {
+    const cap = (tolerances.attributeWeightScale * tolerances.maxDistance) / extent;
     // Two unit vectors at angle θ are 2·sin(θ/2) apart.
     const chord = (degrees: number): number => 2 * Math.sin((degrees * Math.PI) / 360);
     const streams: { data: Float32Array; size: number; components: number; weight: number }[] = [];

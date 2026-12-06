@@ -16,6 +16,7 @@ const OPTIONS: AttributeAwareSimplifyOptions = {
     textureSize: 1024,
     colorTolerance: 0.01,
     maxPasses: 8,
+    attributeWeightScale: 1,
 };
 
 /**
@@ -63,7 +64,7 @@ function grid(cells: number, height: (x: number, y: number) => number = () => 0,
     }
     const document = new Document();
     const buffer = document.createBuffer();
-    const accessor = (type: 'VEC2' | 'VEC3' | 'VEC4', array: Float32Array) => document.createAccessor().setType(type).setBuffer(buffer).setArray(array);
+    const accessor = (type: 'VEC2' | 'VEC3' | 'VEC4', array: Float32Array<ArrayBuffer>) => document.createAccessor().setType(type).setBuffer(buffer).setArray(array);
     const primitive = document
         .createPrimitive()
         .setAttribute('POSITION', accessor('VEC3', new Float32Array(positions)))
@@ -81,7 +82,10 @@ const vertexKeys = (primitive: Primitive): Set<string> => {
     const keys = new Set<string>();
     const position = primitive.getAttribute('POSITION')!;
     const texcoord = primitive.getAttribute('TEXCOORD_0')!;
-    for (let vertex = 0; vertex < position.getCount(); vertex++) keys.add([...position.getElement(vertex, []), ...texcoord.getElement(vertex, [])].map((value) => value.toFixed(5)).join(','));
+    for (let vertex = 0; vertex < position.getCount(); vertex++) {
+        const values: number[] = [...position.getElement(vertex, []), ...texcoord.getElement(vertex, [])];
+        keys.add(values.map((value) => value.toFixed(5)).join(','));
+    }
     return keys;
 };
 
