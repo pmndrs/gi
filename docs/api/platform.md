@@ -13,39 +13,6 @@ This page covers the engine-free part of the library: `@pmndrs/gi/core`, the GI 
 
 **Writing an adapter for an engine?** Start with [the adapter guide](../guides/adapter.md), which walks through the plain-WebGPU hello example step by step. For three.js, see [three.md](three.md).
 
-## The picture
-
-```
- host app / engine                      platform (engine-free)                   techniques
- ─────────────────                      ──────────────────────                   ──────────
- GPUDevice ───────────────────────────▶ createGI(device)
- adapter mirrors scene ── handles ────▶ scene: meshes, materials, instances,
-                                        lights, environment  ──▶ GPU scene copy ─┐
-                                        queries: rays (BVH)  ◀────────────────────┤ DDGI
- each frame: encode(encoder, frame) ──▶ uploads, BVH top level, refits ──────────▶│ (later: voxels,
-                                        budget → work units                       │  surfels, ...)
- renderer shades with ◀── shading module (WGSL + textures + vec4 uniforms) ◀──────┘
-```
-
-The host owns the device, the scene and the frame. The platform keeps its own simplified copy of the scene and records its GPU work into the host's command encoder. Techniques see only the platform. They never see the host.
-
-## The files
-
-| File | What it defines |
-| --- | --- |
-| `platform.ts` | `GIPlatform`, the object a host talks to, and its options. `GIPlatformModule` declares `createGI`, `requiredLimits`, `optionalFeatures` and `isSupported`, which `gi-platform.ts` and `device-requirements.ts` implement. |
-| `scene.ts` | `SceneApi`: create, update and destroy meshes, textures, materials, instances and lights, and set the environment. Light units. |
-| `handles.ts`, `math.ts` | Opaque handles; plain vectors, colors, matrices and boxes. |
-| `frame.ts` | The per-frame input: time, the budget, the camera and, optionally, the screen buffers. |
-| `scene-copy.ts` | What techniques can read about the scene, and `SceneChanges` (what moved since the last frame). |
-| `queries.ts` | Scene queries. v1 has one backend, `rays`, which offers closest-hit and any-hit in WGSL. |
-| `shade.ts` | Hit shading: the surface at a hit, direct light with shadows, and sky. Also the "bounce source" idea. |
-| `technique.ts` | `GITechnique`, the contract a GI method implements, and the `TechniqueContext` it receives. |
-| `shading-module.ts` | `ShadingModule`, what a renderer reads while shading pixels. |
-| `wgsl.ts` | How WGSL pieces and their bindings are combined into compute kernels. |
-| `stats.ts`, `timing.ts` | Stats, memory, GPU pass timings and debug views. |
-| `errors.ts` | `GINotReadyError` and `GILimitError`. |
-
 ## Getting started
 
 1. **Device.** The host asks the adapter for the device using `requiredLimits(adapter)` and `optionalFeatures(adapter)`, then calls `createGI(device)`. The platform never creates, configures or destroys a device. It watches `device.lost`, and after a loss `isReady` turns false and calls throw `GINotReadyError('device-lost')`. The host makes a new platform on the new device, the same rule as the upscaler.
@@ -375,6 +342,62 @@ const firstProbe = grid.coefficients.subarray(0, L2_SH_FLOATS_PER_PROBE); // 9 c
 - An explicit call, so its readback is allowed: the no-readback rule is about the frame loop.
 - The pieces it is made of are exported for checks and other formats: `shProjectionDirections` (directions spread evenly over the sphere), `l2ShBasis` (the 9 basis functions at a direction), `l2CosineLobe` (the factor between radiance and irradiance coefficients per band), `projectIrradianceToSH` (the projection on the CPU), and `fillInactiveProbes`.
 
+## Saved bakes (DDGI)
+
+A DDGI field can be saved and loaded later, so a page starts with finished GI and keeps updating from there (docs/internal/design/m5-coverage.md §2). It is DDGI's, not the platform's: `DDGITechnique.saveField()` and `loadField(bytes, options?)`.
+
+```ts
+const bytes = await ddgi.saveField();               // Uint8Array, a .ddgibake file
+// a fresh platform, the same scene and DDGI settings:
+await gi.prepare();
+const loaded = ddgi.loadField(bytes);               // before the first frame: no warm-up passes
+if (loaded.stale) console.log('the scene changed since:', loaded.changedParts);
+```
+
+- **Saving** copies the atlases and histories out and reads them back once, in a submit of its own. It is an explicit host call; nothing reads back in the frame loop.
+- **Loading** writes the sections with `queue.writeTexture` and `writeBuffer`, which land before the host's next submit. It compiles nothing and makes no new GPU objects (`stats.recompiles` doesn't move). The technique waits for the ray-tracing trees, as its warm-up does, and then carries on updating with no warm-up passes. The counters `saved fields loaded` and `saved field stale` say what happened.
+- **Refused** with `SavedFieldError` (its `problem`: `not a saved field`, `format version`, `layout`, `scene changed`) and a plain message: a file that isn't one, a format version this code doesn't read, or a layout that doesn't match (the message names the field: tile texels, the irradiance layers of light groups and the sun layer, a volume's counts, spacing, rotation, place, priority or `follow`). A field saved on a device with `rg16float` distances loads on one without (and back): the texels are converted.
+- **A changed scene** (its fingerprint differs) loads as stale unless `ifSceneChanged: 'refuse'`: the first frame that updates probes marks every probe as a whole change, so the field updates from the loaded values at priority instead of from black.
+- **The scene changes the next frame brings aren't marked:** the fingerprint was checked against the scene with them, and on a fresh platform they are its creation (every object and light added), which would cut every loaded history. So load after the scene is described and before the first frame; a change made between `loadField` and the next frame goes unmarked.
+- **A camera-following volume's window is saved** (where it was on the lattice, and its valid extent) and put back at load. It moves on with the camera from there; a camera far from it is a teleport, which starts that volume over as any teleport does.
+
+**The file (`.ddgibake`), little-endian:** `DDGB`, a `u32` format version, a `u32` header length, the header as UTF-8 JSON, then the sections, each starting on a 256-byte boundary (`packages/ddgi/src/saved-field.ts`).
+
+- The format version is the oldest that holds the field, so older libraries keep loading what they can: 1 for half-float irradiance and no turned volume (byte for byte as before), 2 when the irradiance is `rgb10a2unorm` (the layout's `irradianceFormat` says so), 3 when a volume is turned (its layout carries `rotation`). Files of versions 1 and 2 have no rotation, and load as unturned volumes.
+- The header: `formatVersion`, `library` (`@pmndrs/gi 0.0.0`), `createdAt`, `layout` (what has to match: tile texels, irradiance layers, the distance format, each volume's counts, spacing, rotation, first probe, priority and `follow`), `sections` (name, format, byte offset and length, and a texture's width, height and layers), `fingerprint`, `clockSeconds` (the technique's clock, which the histories' last-update times are on), and `cameraWindows`.
+- The sections: `irradiance` (every irradiance layer side by side, `rgba16float`), `distance`, `probeData` (relocation offsets and states), and `probeHistory/<volume>` for each volume (64 bytes a probe). Texture rows are packed with no padding. The composed atlas isn't saved: the first frame after a load composes it.
+- The probe history is settled before it is written: it keeps each probe's sample count, update count, last-update time, mean and noise, and drops what only meant something in the frames it was saved in (owed updates, marks, wakes, frame stamps, the change clock).
+
+**The scene fingerprint** is `SceneCopy.fingerprint()` (technique-facing, platform/scene/scene-fingerprint.ts): a 64-bit hash per part.
+
+| Part | What is hashed |
+| --- | --- |
+| `geometry` | Each GI instance's mesh content (positions, indices, normals, uv sets, groups, triangle count, deform box), transform and visibility. A deforming mesh counts with its rest pose. |
+| `materials` | Each GI instance's material list: every number of each material, its textures by content hash. Labels are left out. |
+| `textures` | The content of every texture those materials use: the bytes of `PixelData`, `ImageData` and compressed levels (over 1 MB, an even 1 MB sample plus the length). `ImageBitmap`, canvases and `GPUTexture`s count by size, format and colour space only; image elements by URL and size. |
+| `lights` | Every light's numbers and shadow parameters (`castsShadows`), and its group. There are no shadow matrices to leave out. |
+| `sky` | The environment's settings; a texture environment by its texture's size and format, not its texels. |
+
+Each part is order-free, so two loads that create objects in another order agree. Bump `FINGERPRINT_VERSION` when what a part covers changes.
+
+## Resetting offsets and states (DDGI)
+
+`resetHistory()` forgets everything: every probe starts again from its grid point, unlit, and the warm-up runs again. DDGI also has a lighter reset for the two things relocation and classification decide, for when the geometry around the probes changed in a way they won't undo by themselves. It is DDGI's, not the platform's: `DDGITechnique.resetProbes(what)`. The probes keep their irradiance, distances and history, and there is no warm-up.
+
+```ts
+ddgi.resetProbes({ offsets: true });                // every probe back to its grid point
+ddgi.resetProbes({ states: true });                 // every probe that was switched off comes back on
+ddgi.resetProbes({ offsets: true, states: true });  // both
+ddgi.resetProbes({});                               // nothing: each flag is false unless given
+```
+
+- **Offsets:** each probe's relocation offset goes back to 0 and its state stays. Relocation moves it again over its usual updates. A probe that relocation had moved out of geometry is inside it again until its next update, is switched off for that update (as at the start), and comes back on from where relocation moves it. A probe that is off for being inside geometry stays put, since relocation has had its go at it; reset the states too to give it another.
+- **States:** each probe that classification switched off ("inside geometry" or "no surface nearby") becomes "not updated yet", which is how an off probe always comes back on. Its next update traces all its rays and classification decides again; if it stays on, it starts its light from nothing and shading uses it after two blended updates. Active probes and probes not updated yet keep their state, since classification looks at them at every update anyway. Offsets stay. RTXGI's reset makes every probe active instead; ours goes through "not updated yet" so shading never reads an off probe's stale tiles or a tile that was never blended. So in the frame of a states-only reset, nothing renderers see changes.
+- **When:** in the next `encode`, before any update, as one small GPU pass (`ddgi/reset-probes`). The offset and the state share each probe's probe-data texel and the CPU knows neither, so the pass reads a copy of that texture and writes it back with the `points` debug view. The copy (8 bytes a probe) is made at the first reset and kept until the next `prepare`. Calls before a frame add up (`{ offsets }` then `{ states }` is both); a `resetHistory` or `loadField` after the call, before the frame, replaces it. Before `prepare` it does nothing.
+- **A camera-following volume:** its planes count as warm only when few of their probes are "not updated yet", so after a states reset the valid extent waits for those probes' next update before it grows over them.
+
+Through three, `volume.resetProbes(what)` (three.md).
+
 ## Every export of `@pmndrs/gi/core`
 
 Every name `@pmndrs/gi/core` exports, in one place: the platform, with no technique in it. DDGI's names are in [the next section](#every-export-of-pmndrsgiddgi). A unit test (`tools/docs/docs-cover-exports.test.ts`) fails when the package exports a name this page doesn't mention, so these lists stay complete.
@@ -509,7 +532,7 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 
 | Name | What it is |
 | --- | --- |
-| `DDGITechnique` | DDGI. `new DDGITechnique(settings)`; then `settings` (live), `field`, `counters`, `debugViews`, `shading`, `setGroupWeight`, `setEnvironmentWeight`, `resetHistory`, `resetProbes` ("Resetting offsets and states" below). |
+| `DDGITechnique` | DDGI. `new DDGITechnique(settings)`; then `settings` (live), `field`, `counters`, `debugViews`, `shading`, `setGroupWeight`, `setEnvironmentWeight`, `resetHistory`, `resetProbes` ("Resetting offsets and states" above). |
 | `ProbeResetRequest` | What `DDGITechnique.resetProbes` takes: `{ offsets?: boolean; states?: boolean }`, each false unless given. |
 | `DDGISettings` | Every DDGI setting. Most are read every frame; the volumes, tile sizes, `irradianceStorage`, `maxProbesPerFrame`, `lightGroups.count` and `sunLayer` need a new `prepare`. |
 | `DDGISettings.probeResting` | Resting probes (DV-02, pmndrs/gi#16), live, **off by default** (`docs/decisions/2026-12-06-ddgi-resting-probes.md`). Set `ddgi.settings.probeResting = true` and, once the scene has been still for 20 s, probes whose light has settled are passed over and only re-checked every 4 s, so a still scene costs a fraction of the update budget; it takes effect on the next frame. Any change the host reports that can alter light (`SceneChanges` regions, global changes, lights) wakes every probe. The trade: light still building up through bounces stops where it is when the probes rest (after a big change in a dark room, a few % dark), and a change the host doesn't report (an emissive texture animated on the GPU, a mesh moved without telling GI) reaches probes away from it only at their re-checks. Nothing rests with `feedback` or `adaptiveHysteresis` off either. The counters "probes listed" and "probes resting" show it working. |
@@ -563,12 +586,45 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 
 | Name | What it is |
 | --- | --- |
-| `LoadFieldOptions`, `LoadedField` | `DDGITechnique.loadField`'s options (`ifSceneChanged`: `load stale` or `refuse`) and what it returns (`stale`, `changedParts`, `savedAt`, `library`) ("Saved bakes" below). |
+| `LoadFieldOptions`, `LoadedField` | `DDGITechnique.loadField`'s options (`ifSceneChanged`: `load stale` or `refuse`) and what it returns (`stale`, `changedParts`, `savedAt`, `library`) ("Saved bakes" above). |
 | `SavedFieldError`, `SavedFieldProblem` | The error a refused file throws, and its `problem`: `not a saved field`, `format version`, `layout` or `scene changed`. |
-| `SAVED_FIELD_FORMAT_VERSION` | The newest `.ddgibake` format version this code writes and reads (3). It reads versions 1 to 3, and writes the oldest that holds the field ("The file" below). |
+| `SAVED_FIELD_FORMAT_VERSION` | The newest `.ddgibake` format version this code writes and reads (3). It reads versions 1 to 3, and writes the oldest that holds the field ("The file" above). |
 | `decodeSavedField`, `SavedFieldHeader`, `SavedFieldLayout` | Reads a file's header and sections without a GPU (to show what a bake holds), and the header's types: the layout that must match, the fingerprint, the camera windows. |
 
 ## Design notes
+
+### The picture
+
+```
+ host app / engine                      platform (engine-free)                   techniques
+ ─────────────────                      ──────────────────────                   ──────────
+ GPUDevice ───────────────────────────▶ createGI(device)
+ adapter mirrors scene ── handles ────▶ scene: meshes, materials, instances,
+                                        lights, environment  ──▶ GPU scene copy ─┐
+                                        queries: rays (BVH)  ◀────────────────────┤ DDGI
+ each frame: encode(encoder, frame) ──▶ uploads, BVH top level, refits ──────────▶│ (later: voxels,
+                                        budget → work units                       │  surfels, ...)
+ renderer shades with ◀── shading module (WGSL + textures + vec4 uniforms) ◀──────┘
+```
+
+The host owns the device, the scene and the frame. The platform keeps its own simplified copy of the scene and records its GPU work into the host's command encoder. Techniques see only the platform. They never see the host.
+
+### The files
+
+| File | What it defines |
+| --- | --- |
+| `platform.ts` | `GIPlatform`, the object a host talks to, and its options. `GIPlatformModule` declares `createGI`, `requiredLimits`, `optionalFeatures` and `isSupported`, which `gi-platform.ts` and `device-requirements.ts` implement. |
+| `scene.ts` | `SceneApi`: create, update and destroy meshes, textures, materials, instances and lights, and set the environment. Light units. |
+| `handles.ts`, `math.ts` | Opaque handles; plain vectors, colors, matrices and boxes. |
+| `frame.ts` | The per-frame input: time, the budget, the camera and, optionally, the screen buffers. |
+| `scene-copy.ts` | What techniques can read about the scene, and `SceneChanges` (what moved since the last frame). |
+| `queries.ts` | Scene queries. v1 has one backend, `rays`, which offers closest-hit and any-hit in WGSL. |
+| `shade.ts` | Hit shading: the surface at a hit, direct light with shadows, and sky. Also the "bounce source" idea. |
+| `technique.ts` | `GITechnique`, the contract a GI method implements, and the `TechniqueContext` it receives. |
+| `shading-module.ts` | `ShadingModule`, what a renderer reads while shading pixels. |
+| `wgsl.ts` | How WGSL pieces and their bindings are combined into compute kernels. |
+| `stats.ts`, `timing.ts` | Stats, memory, GPU pass timings and debug views. |
+| `errors.ts` | `GINotReadyError` and `GILimitError`. |
 
 ### Design choices, and why
 
@@ -689,62 +745,6 @@ Gaps:
 ### What happens after the spikes
 
 The answers go in PROGRESS. Any change to the contract is made in both the TypeScript and this page, and listed in a "Revisions" section here.
-
-## Saved bakes (DDGI)
-
-A DDGI field can be saved and loaded later, so a page starts with finished GI and keeps updating from there (docs/internal/design/m5-coverage.md §2). It is DDGI's, not the platform's: `DDGITechnique.saveField()` and `loadField(bytes, options?)`.
-
-```ts
-const bytes = await ddgi.saveField();               // Uint8Array, a .ddgibake file
-// a fresh platform, the same scene and DDGI settings:
-await gi.prepare();
-const loaded = ddgi.loadField(bytes);               // before the first frame: no warm-up passes
-if (loaded.stale) console.log('the scene changed since:', loaded.changedParts);
-```
-
-- **Saving** copies the atlases and histories out and reads them back once, in a submit of its own. It is an explicit host call; nothing reads back in the frame loop.
-- **Loading** writes the sections with `queue.writeTexture` and `writeBuffer`, which land before the host's next submit. It compiles nothing and makes no new GPU objects (`stats.recompiles` doesn't move). The technique waits for the ray-tracing trees, as its warm-up does, and then carries on updating with no warm-up passes. The counters `saved fields loaded` and `saved field stale` say what happened.
-- **Refused** with `SavedFieldError` (its `problem`: `not a saved field`, `format version`, `layout`, `scene changed`) and a plain message: a file that isn't one, a format version this code doesn't read, or a layout that doesn't match (the message names the field: tile texels, the irradiance layers of light groups and the sun layer, a volume's counts, spacing, rotation, place, priority or `follow`). A field saved on a device with `rg16float` distances loads on one without (and back): the texels are converted.
-- **A changed scene** (its fingerprint differs) loads as stale unless `ifSceneChanged: 'refuse'`: the first frame that updates probes marks every probe as a whole change, so the field updates from the loaded values at priority instead of from black.
-- **The scene changes the next frame brings aren't marked:** the fingerprint was checked against the scene with them, and on a fresh platform they are its creation (every object and light added), which would cut every loaded history. So load after the scene is described and before the first frame; a change made between `loadField` and the next frame goes unmarked.
-- **A camera-following volume's window is saved** (where it was on the lattice, and its valid extent) and put back at load. It moves on with the camera from there; a camera far from it is a teleport, which starts that volume over as any teleport does.
-
-**The file (`.ddgibake`), little-endian:** `DDGB`, a `u32` format version, a `u32` header length, the header as UTF-8 JSON, then the sections, each starting on a 256-byte boundary (`packages/ddgi/src/saved-field.ts`).
-
-- The format version is the oldest that holds the field, so older libraries keep loading what they can: 1 for half-float irradiance and no turned volume (byte for byte as before), 2 when the irradiance is `rgb10a2unorm` (the layout's `irradianceFormat` says so), 3 when a volume is turned (its layout carries `rotation`). Files of versions 1 and 2 have no rotation, and load as unturned volumes.
-- The header: `formatVersion`, `library` (`@pmndrs/gi 0.0.0`), `createdAt`, `layout` (what has to match: tile texels, irradiance layers, the distance format, each volume's counts, spacing, rotation, first probe, priority and `follow`), `sections` (name, format, byte offset and length, and a texture's width, height and layers), `fingerprint`, `clockSeconds` (the technique's clock, which the histories' last-update times are on), and `cameraWindows`.
-- The sections: `irradiance` (every irradiance layer side by side, `rgba16float`), `distance`, `probeData` (relocation offsets and states), and `probeHistory/<volume>` for each volume (64 bytes a probe). Texture rows are packed with no padding. The composed atlas isn't saved: the first frame after a load composes it.
-- The probe history is settled before it is written: it keeps each probe's sample count, update count, last-update time, mean and noise, and drops what only meant something in the frames it was saved in (owed updates, marks, wakes, frame stamps, the change clock).
-
-**The scene fingerprint** is `SceneCopy.fingerprint()` (technique-facing, platform/scene/scene-fingerprint.ts): a 64-bit hash per part.
-
-| Part | What is hashed |
-| --- | --- |
-| `geometry` | Each GI instance's mesh content (positions, indices, normals, uv sets, groups, triangle count, deform box), transform and visibility. A deforming mesh counts with its rest pose. |
-| `materials` | Each GI instance's material list: every number of each material, its textures by content hash. Labels are left out. |
-| `textures` | The content of every texture those materials use: the bytes of `PixelData`, `ImageData` and compressed levels (over 1 MB, an even 1 MB sample plus the length). `ImageBitmap`, canvases and `GPUTexture`s count by size, format and colour space only; image elements by URL and size. |
-| `lights` | Every light's numbers and shadow parameters (`castsShadows`), and its group. There are no shadow matrices to leave out. |
-| `sky` | The environment's settings; a texture environment by its texture's size and format, not its texels. |
-
-Each part is order-free, so two loads that create objects in another order agree. Bump `FINGERPRINT_VERSION` when what a part covers changes.
-
-## Resetting offsets and states (DDGI)
-
-`resetHistory()` forgets everything: every probe starts again from its grid point, unlit, and the warm-up runs again. DDGI also has a lighter reset for the two things relocation and classification decide, for when the geometry around the probes changed in a way they won't undo by themselves. It is DDGI's, not the platform's: `DDGITechnique.resetProbes(what)`. The probes keep their irradiance, distances and history, and there is no warm-up.
-
-```ts
-ddgi.resetProbes({ offsets: true });                // every probe back to its grid point
-ddgi.resetProbes({ states: true });                 // every probe that was switched off comes back on
-ddgi.resetProbes({ offsets: true, states: true });  // both
-ddgi.resetProbes({});                               // nothing: each flag is false unless given
-```
-
-- **Offsets:** each probe's relocation offset goes back to 0 and its state stays. Relocation moves it again over its usual updates. A probe that relocation had moved out of geometry is inside it again until its next update, is switched off for that update (as at the start), and comes back on from where relocation moves it. A probe that is off for being inside geometry stays put, since relocation has had its go at it; reset the states too to give it another.
-- **States:** each probe that classification switched off ("inside geometry" or "no surface nearby") becomes "not updated yet", which is how an off probe always comes back on. Its next update traces all its rays and classification decides again; if it stays on, it starts its light from nothing and shading uses it after two blended updates. Active probes and probes not updated yet keep their state, since classification looks at them at every update anyway. Offsets stay. RTXGI's reset makes every probe active instead; ours goes through "not updated yet" so shading never reads an off probe's stale tiles or a tile that was never blended. So in the frame of a states-only reset, nothing renderers see changes.
-- **When:** in the next `encode`, before any update, as one small GPU pass (`ddgi/reset-probes`). The offset and the state share each probe's probe-data texel and the CPU knows neither, so the pass reads a copy of that texture and writes it back with the `points` debug view. The copy (8 bytes a probe) is made at the first reset and kept until the next `prepare`. Calls before a frame add up (`{ offsets }` then `{ states }` is both); a `resetHistory` or `loadField` after the call, before the frame, replaces it. Before `prepare` it does nothing.
-- **A camera-following volume:** its planes count as warm only when few of their probes are "not updated yet", so after a states reset the valid extent waits for those probes' next update before it grows over them.
-
-Through three, `volume.resetProbes(what)` (three.md).
 
 ## Revisions
 

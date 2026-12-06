@@ -5,7 +5,6 @@
  * `node tools/docs/docs-pages.ts` to list every problem at once.
  */
 
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
     brokenLink,
@@ -14,15 +13,12 @@ import {
     docsPages,
     exampleLinkTargets,
     frontmatterProblems,
-    headings,
     markdownLinkTargets,
     pageAnchors,
     parseFrontmatter,
-    SECTIONS_WAITING_TO_MOVE,
     sectionsOutOfOrder,
     structureProblems,
 } from './docs-pages.ts';
-import { repositoryPath } from './public-exports.ts';
 
 describe('the docs pages', () => {
     it('are found in docs/api and docs/guides', () => {
@@ -42,19 +38,6 @@ describe('the docs pages', () => {
             expect(report.problems).toEqual([]);
         });
     }
-
-    it('list as waiting to move only sections that are still out of place', () => {
-        for (const { page, heading } of SECTIONS_WAITING_TO_MOVE) {
-            const kind = docsPages().find((candidate) => candidate.path === page)?.kind;
-            expect(kind, page).toBeDefined();
-            const { body } = parseFrontmatter(readFileSync(repositoryPath(page), 'utf8').replaceAll('\r\n', '\n'));
-            const sections = headings(body)
-                .filter((found) => found.level === 2)
-                .map((found) => found.text);
-            const outOfOrder = sectionsOutOfOrder(kind!, sections).map((entry) => entry.heading);
-            expect(outOfOrder, `"${heading}" in ${page} is in its place now: delete it from SECTIONS_WAITING_TO_MOVE`).toContain(heading);
-        }
-    });
 });
 
 describe('the frontmatter', () => {

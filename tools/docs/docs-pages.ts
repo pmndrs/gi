@@ -84,23 +84,6 @@ const API_SECTIONS: readonly { readonly heading: string | RegExp; readonly rank:
 ];
 const GUIDE_SECTIONS: readonly { readonly heading: string | RegExp; readonly rank: number }[] = [{ heading: 'Next steps', rank: 2 }];
 
-/**
- * Sections out of the order above that are waiting to move, so the check
- * can pass in the meantime. Each says why it hasn't moved yet. The test
- * fails when a listed section is no longer out of place, so the list only
- * shrinks: delete the entry when its section moves.
- */
-export const SECTIONS_WAITING_TO_MOVE: readonly { readonly page: string; readonly heading: string; readonly reason: string }[] = [
-    // pmndrs/gi#216 (rotated volumes) edits these two sections' text; moving them in the same
-    // change would put that pull request in conflict. They go above the reference after it merges.
-    { page: 'docs/api/platform.md', heading: 'Saved bakes (DDGI)', reason: 'a topic: moves above the reference once #216 has merged' },
-    { page: 'docs/api/platform.md', heading: 'Resetting offsets and states (DDGI)', reason: 'a topic: moves above the reference once #216 has merged' },
-    // The platform's architecture, which belongs under "Design notes". Moved by the same follow-up,
-    // so platform.md changes only in its frontmatter and headings while #216 is open.
-    { page: 'docs/api/platform.md', heading: 'The picture', reason: 'design notes: moves under "Design notes" once #216 has merged' },
-    { page: 'docs/api/platform.md', heading: 'The files', reason: 'design notes: moves under "Design notes" once #216 has merged' },
-];
-
 export interface DocsPage {
     /** Path from the repository root, with forward slashes. */
     readonly path: string;
@@ -270,10 +253,7 @@ export function structureProblems(page: DocsPage, fields: Frontmatter, body: str
     if (page.kind === 'api' && !sections.some((heading) => REFERENCE_HEADING.test(heading))) {
         problems.push('an API page needs its reference: a "## Every export of `<subpath>`" section');
     }
-    const waiting = new Set(SECTIONS_WAITING_TO_MOVE.filter((entry) => entry.page === page.path).map((entry) => entry.heading));
-    for (const { heading, why } of sectionsOutOfOrder(page.kind, sections)) {
-        if (!waiting.has(heading)) problems.push(`section "${heading}" ${why}`);
-    }
+    for (const { heading, why } of sectionsOutOfOrder(page.kind, sections)) problems.push(`section "${heading}" ${why}`);
     return problems;
 }
 
