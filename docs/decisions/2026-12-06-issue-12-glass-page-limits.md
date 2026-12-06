@@ -1,0 +1,10 @@
+## 2026-12-06
+
+Limits of the `three-composite-glass` page (#12, implementer agent). The page compares the composite's HDR image with GI per fragment on glass-wall's two room views, on the pixels the glass pane covers, with the GI field frozen.
+
+- **`'split-pass'` through the glass: mean ≤ 1%, p95 ≤ 3%.** The glass shows the same composited scene the per-fragment glass shows, so this is the composite's own match bar (DECISIONS 2026-11-05: 0.5% / 2%) with room for three's bicubic refraction sample of a slightly different image. Measured 0.03–0.06% mean, 0.08–0.13% p95 on the RTX 3060 and Intel gen-12lp. *Revisit when:* the measured values move near the bar.
+- **`'same-pass'` through the glass: mean ≤ 8%, p95 ≤ 25%, mean bias within ±5%.** It is an approximation, so a looser bar: GI is added at the glass pixel rather than through three's bicubic, roughness-blurred sample (the p95, at the pane's edges and the objects behind it), and the double-sided pane counts as one surface where three draws its back face too (the bias, +1% and +3%). Measured 4.5% and 3.5% mean, 14% and 5.5% p95 on the RTX 3060; 5.7% and 3.7% mean, 17.6% and 5.6% p95 on Intel gen-12lp. The bias bar catches a mode that drifts light or dark overall. *Revisit when:* same-pass reproduces three's transmission sample, or a scene with thick or rough glass is added.
+- **`'off'` must read at least 5% dark through the glass, and miss the split-pass mean bar,** or the check says nothing. Measured −42% and −70% mean bias.
+- **Everywhere else, every mode: mean ≤ 0.5%, p95 ≤ 2%** (the composite's own bar). Measured ≤ 0.04% mean.
+- **No glass, no change:** with the pane's material made opaque, `'split-pass'` draws the same image as `'off'` bit for bit, with the same number of renders, and the pass still draws its transparent objects itself. Exact, because nothing of the split is built until glass shows up.
+- **Cost is reported, not gated:** each mode and GI per fragment interleaved frame by frame at 1920 × 1080, relative numbers on whatever clock the GPU is at.
