@@ -150,6 +150,8 @@ function uniformData(cursorStride: number, scenario: Scenario): ArrayBuffer {
     floats.set([...grid.origin, 0], UNIFORM_WORD.volumeOrigin);
     floats.set([...grid.spacing, 0], UNIFORM_WORD.volumeSpacing);
     floats.set([...grid.counts, 0], UNIFORM_WORD.volumeCounts);
+    // Axis-aligned (DV-09).
+    floats.set(grid.rotation, UNIFORM_WORD.volumeRotation);
     words[UNIFORM_WORD.updateCount] = UPDATE_COUNT;
     words[UNIFORM_WORD.frame] = FRAME;
     words[UNIFORM_WORD.priorityCount] = priorityCount(UPDATE_COUNT, DEFAULT_PRIORITY_SHARE);

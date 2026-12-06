@@ -23,6 +23,8 @@ export {
     type DDGIVolumeSettings,
     type ProbeGrid,
 } from './settings.ts';
+// Rotated volumes (DV-09): DDGIVolumeSettings.rotation is a unit quaternion; these turn points and boxes between world space and a volume's frame.
+export { IDENTITY_ROTATION, inverseRotateVector, isIdentityRotation, rotateVector, type Quaternion } from './volume-frame.ts';
 // Quality presets (docs/design/m5-coverage.md §1): one word instead of thirty settings.
 export {
     DDGI_PRESET_NAMES,

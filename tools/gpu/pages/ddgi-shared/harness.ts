@@ -54,7 +54,7 @@ export interface SceneOptions {
     readonly ignoreLightRange?: boolean;
 }
 
-function toPlatformLight(light: ManifestLight, options: SceneOptions): LightDescriptor {
+export function toPlatformLight(light: ManifestLight, options: SceneOptions): LightDescriptor {
     const common = { color: light.color, intensity: light.intensity, castsShadows: light.castsShadows ?? true, label: light.label };
     if (light.type === 'directional') return { ...common, type: 'directional', direction: light.direction };
     const range = options.ignoreLightRange ? 0 : light.range;

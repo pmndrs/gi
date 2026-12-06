@@ -291,7 +291,8 @@ fn ddgiEndVisibility(probe: vec3i, origin: vec3f, seen: vec3f) -> f32 {
         return 1.0;
     }
     let scale = ddgiAtlasScale(volume, volume.distanceTexels);
-    let uv = ddgiTileUv(ddgiTileTexel(segment / distance, volume.distanceTexels), probe, scale);
+    // The segment is in world space; the tile is in the volume's frame (DV-09).
+    let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, segment / distance), volume.distanceTexels), probe, scale);
     let moments = textureSampleLevel(ddgiDistanceAtlas, ddgiAtlasSampler, uv, ddgiAtlasLayer(volume, probe), 0.0).xy;
     let tested = min(distance, ddgi.distanceClamp);
     if (tested <= moments.x) {

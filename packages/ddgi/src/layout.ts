@@ -323,9 +323,10 @@ export const UNIFORM_WORD = {
     restQuietFrames: 105,
     restartQuietRuns: 106,
     restWokenHoldFrames: 107,
+    volumeRotation: 108,
 } as const;
-/** 108 words: probeBase and backFaceRayThreshold padded to the next vec4f, the window, then resting's row. */
-export const UNIFORM_WORDS = 108;
+/** 112 words: probeBase and backFaceRayThreshold padded to the next vec4f, the window, resting's row, then the volume's rotation (DV-09). */
+export const UNIFORM_WORDS = 112;
 /** The six frustum planes in UNIFORM_WORD, in the order `frustumPlanes` (camera.ts) returns them. */
 export const FRUSTUM_PLANE_WORDS = [
     UNIFORM_WORD.frustumLeft,

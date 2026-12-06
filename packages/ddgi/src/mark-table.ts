@@ -29,6 +29,7 @@ import type { LightDescriptor } from '@pmndrs/gi-core/platform/contract/scene';
 import type { DirtyRegion, LightChange, SceneChanges } from '@pmndrs/gi-core/platform/contract/scene-copy';
 import { MARK_ENTRY_FLAG, MARK_ENTRY_WORD, MARK_ENTRY_WORDS, MARK_GEOMETRY_WORD, MARK_HEADER_WORDS, MARK_KIND, MARK_LIGHT_KIND, MARK_LIGHT_WORD } from './layout.ts';
 import type { ProbeGrid } from './settings.ts';
+import { worldBoxToLattice, worldCellExtent } from './volume-frame.ts';
 
 /**
  * The near set of a geometry change (m3-moving.md §5.1): probes within this
@@ -305,14 +306,20 @@ function directionalChange(before: LightRecord, after: LightRecord): number {
     return Math.min(largest, MAX_GLOBAL_CHANGE);
 }
 
-/** The probes (grid index box, inclusive) whose grid points lie within `margin` spacings of a world box; null when none. */
+/**
+ * The probes (grid index box, inclusive) whose grid points lie within
+ * RELOCATION_MARGIN_SPACINGS of a world box; null when none. A turned grid
+ * (DV-09) takes the box around the world box's corners in its own frame,
+ * which holds every probe the world box does; the kernel tests each probe
+ * where it really is.
+ */
 function probeBox(grid: ProbeGrid, min: Vec3, max: Vec3): { min: Vec3; size: Vec3 } | null {
     const low: number[] = [];
     const size: number[] = [];
+    const lattice = worldBoxToLattice(grid, min, max);
     for (let axis = 0; axis < 3; axis++) {
-        const spacing = grid.spacing[axis];
-        const first = Math.max(0, Math.ceil((min[axis] - grid.origin[axis]) / spacing - RELOCATION_MARGIN_SPACINGS));
-        const last = Math.min(grid.counts[axis] - 1, Math.floor((max[axis] - grid.origin[axis]) / spacing + RELOCATION_MARGIN_SPACINGS));
+        const first = Math.max(0, Math.ceil(lattice.min[axis] - RELOCATION_MARGIN_SPACINGS));
+        const last = Math.min(grid.counts[axis] - 1, Math.floor(lattice.max[axis] + RELOCATION_MARGIN_SPACINGS));
         if (!(last >= first)) return null;
         low.push(first);
         size.push(last - first + 1);
@@ -618,7 +625,8 @@ function geometryEntry(region: DirtyRegion, grid: ProbeGrid, movers: MoverBits):
     if (region.reason !== 'geometry') return null;
     if (region.moved !== undefined && !(region.moved > 0)) return null;
     const { min, max } = region.bounds;
-    const reach = grid.spacing.map((spacing) => FAR_SET_SPACINGS * spacing);
+    // In spacings along each world axis: a turned grid's cell spans more of each (worldCellExtent, as the kernel's margins).
+    const reach = worldCellExtent(grid).map((extent) => FAR_SET_SPACINGS * extent);
     const box = probeBox(grid, [min[0] - reach[0], min[1] - reach[1], min[2] - reach[2]], [max[0] + reach[0], max[1] + reach[1], max[2] + reach[2]]);
     if (!box) return null;
     return {
@@ -646,7 +654,7 @@ function geometryEntry(region: DirtyRegion, grid: ProbeGrid, movers: MoverBits):
  */
 function receiverEntry(box: Aabb, grid: ProbeGrid): Entry | null {
     const { min, max } = box;
-    const reach = grid.spacing.map((spacing) => WAKE_SPACINGS * spacing);
+    const reach = worldCellExtent(grid).map((extent) => WAKE_SPACINGS * extent);
     const probes = probeBox(grid, [min[0] - reach[0], min[1] - reach[1], min[2] - reach[2]], [max[0] + reach[0], max[1] + reach[1], max[2] + reach[2]]);
     if (!probes) return null;
     return {

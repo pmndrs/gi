@@ -34,6 +34,7 @@
 
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import { minProbesPerFrame, probeGrid, type DDGIVolumeSettings, type ProbeGrid } from './settings.ts';
+import { worldToFrame, type Quaternion } from './volume-frame.ts';
 
 /** At most this many volumes in one technique (m3-moving.md §4.1). */
 export const MAX_VOLUMES = 8;
@@ -100,16 +101,20 @@ export const MAX_BLENDED_VOLUMES = 2;
  *   (COVERAGE_FADE_SPACINGS for a fixed volume, scroll.ts's
  *   `cameraFadeSpacings` for a camera-following one); w 1 when the sampling
  *   weights have RTXGI's floors (`samplingWeightFloors`, DV-06), else 0;
+ * - `rotation`: the volume's turn from its own frame into world space, a
+ *   unit quaternion (x, y, z, w) about its first probe (DV-09,
+ *   volume-frame.ts); (0, 0, 0, 1) for an axis-aligned volume, which every
+ *   camera-following one is;
  * - `validMin`, `validMax`: xyz the valid extent's low and high sides in
  *   lattice units, where coverage fades (scroll.ts), w unused. For a fixed
  *   volume its first and last probes. **Written by the GPU** for a
  *   camera-following volume (`ddgi/scroll` copies them in every frame), so
  *   the CPU writes them only when the table is new.
  */
-export const VOLUME_TABLE_TEXEL = { sampling: 0, window: 4, fade: 5, validMin: 6, validMax: 7 } as const;
+export const VOLUME_TABLE_TEXEL = { sampling: 0, window: 4, fade: 5, rotation: 6, validMin: 7, validMax: 8 } as const;
 /** Texels in one row of the volume table. */
-export const VOLUME_TABLE_TEXELS = 8;
-/** The texels at the start of a row that the CPU keeps up to date every frame: the sampling `vec4f`s, the window and the fade. The rest are the valid extent's. */
+export const VOLUME_TABLE_TEXELS = 9;
+/** The texels at the start of a row that the CPU keeps up to date every frame: the sampling `vec4f`s, the window, the fade and the rotation. The rest are the valid extent's. */
 export const VOLUME_TABLE_CPU_TEXELS = VOLUME_TABLE_TEXEL.validMin;
 export const VOLUME_TABLE_FORMAT: GPUTextureFormat = 'rgba32float';
 export const VOLUME_TABLE_TEXEL_BYTES = 16;
@@ -201,7 +206,8 @@ export const FIXED_VOLUME_FADE: readonly [number, number, number] = [COVERAGE_FA
  * volume), the lowest over the axes. Between 0 and 1 is the volume's fade
  * band, where the next volume in priority order fills in. The valid extent
  * is in lattice units from `grid.origin` (lattice 0); without one, it is the
- * grid's own probes, as for a fixed volume.
+ * grid's own probes, as for a fixed volume. A turned grid (DV-09) is
+ * measured along its own axes.
  */
 export function volumeEdgeCoverage(
     grid: ProbeGrid,
@@ -210,10 +216,12 @@ export function volumeEdgeCoverage(
     fade: readonly [number, number, number] = FIXED_VOLUME_FADE,
 ): number {
     let coverage = 1;
+    // Measured in the grid's frame, where its axes are the world's (as ddgiVolumeOutside measures).
+    const inFrame = worldToFrame(grid, position);
     for (let axis = 0; axis < 3; axis++) {
         const first = grid.origin[axis] + extent.min[axis] * grid.spacing[axis];
         const last = grid.origin[axis] + extent.max[axis] * grid.spacing[axis];
-        const outside = Math.max(first - position[axis], position[axis] - last, 0) / grid.spacing[axis];
+        const outside = Math.max(first - inFrame[axis], inFrame[axis] - last, 0) / grid.spacing[axis];
         coverage = Math.min(coverage, Math.min(1, Math.max(0, 1 - (outside - COVERAGE_FULL_MARGIN_SPACINGS) / fade[axis])));
     }
     return coverage;
@@ -254,8 +262,8 @@ export function writeVolumeParameters(
  * from `offset` (the row's start): the window's first probe in lattice units
  * and the irradiance atlas's range, the fade's width per axis, whether the
  * sampling weights have RTXGI's floors, and the valid extent
- * (VOLUME_TABLE_TEXEL). A fixed volume: window 0, fade FIXED_VOLUME_FADE, the
- * extent its first and last probes.
+ * (VOLUME_TABLE_TEXEL), and the volume's rotation. A fixed volume: window 0,
+ * fade FIXED_VOLUME_FADE, the extent its first and last probes.
  */
 export function writeVolumeWindow(
     target: Float32Array,
@@ -265,9 +273,11 @@ export function writeVolumeWindow(
     extent: ValidExtent,
     samplingWeightFloors: boolean,
     irradianceRange: number,
+    rotation: Quaternion,
 ): void {
     target.set([...window, irradianceRange], offset + VOLUME_TABLE_TEXEL.window * 4);
     target.set([...fade, samplingWeightFloors ? 1 : 0], offset + VOLUME_TABLE_TEXEL.fade * 4);
+    target.set(rotation, offset + VOLUME_TABLE_TEXEL.rotation * 4);
     target.set([...extent.min, 0], offset + VOLUME_TABLE_TEXEL.validMin * 4);
     target.set([...extent.max, 0], offset + VOLUME_TABLE_TEXEL.validMax * 4);
 }
