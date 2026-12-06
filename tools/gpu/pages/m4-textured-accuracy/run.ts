@@ -5,7 +5,8 @@
  *
  *   node tools/gpu/pages/m4-textured-accuracy/run.ts [--scenes a,b,...] [--gpu nvidia|intel]
  *        [--references <dir>] [--out <dir>] [--compare-only] [--occlusion] [--material-variant cutout|opaque]
- *        [--gi-term everything|composite] [--diagnose] [--curtain-volume] [--probe-spacing <m>] [--timeout-minutes 30]
+ *        [--gi-term everything|composite] [--diagnose] [--irradiance-storage rgba16float|rgb10a2unorm]
+ *        [--curtain-volume] [--probe-spacing <m>] [--timeout-minutes 30]
  *
  * For each scene, every camera folder under `<references>/<scene>/` with a
  * `cycles-textured-gi.exr` is a view: its json's stored shot gives the
@@ -23,6 +24,9 @@
  * `--occlusion` adds GTAO on the GI term, as M1's default path had it (files
  * and summary unsuffixed): the way to tell the occlusion's share of a
  * difference from the field's.
+ *
+ * `--irradiance-storage rgb10a2unorm` runs DDGI with its 10-bit irradiance atlas (DV-05, issue #17;
+ * files and summary get `-10bit`).
  *
  * `--material-variant cutout|opaque` (a foliage diagnostic, TU.4: blended materials
  * made alpha-tested or opaque on our side only; files and summary get the variant's suffix).
@@ -287,6 +291,7 @@ async function main(): Promise<void> {
             diagnose: { type: 'boolean', default: false },
             'gi-term': { type: 'string', default: 'everything' },
             'curtain-volume': { type: 'boolean', default: false },
+            'irradiance-storage': { type: 'string', default: 'rgba16float' },
             'probe-spacing': { type: 'string' },
         },
     });
@@ -302,9 +307,11 @@ async function main(): Promise<void> {
     if (!['everything', 'composite'].includes(giTerm)) throw new Error('--gi-term must be everything or composite');
     const curtainVolume = values['curtain-volume'] === true;
     if (curtainVolume && !scenes.every((scene) => scene === 'sponza' || scene === 'sponza-full')) throw new Error('--curtain-volume is for sponza and sponza-full only');
+    const irradianceStorage = values['irradiance-storage'] as 'rgba16float' | 'rgb10a2unorm';
+    if (!['rgba16float', 'rgb10a2unorm'].includes(irradianceStorage)) throw new Error('--irradiance-storage must be rgba16float or rgb10a2unorm');
     const probeSpacing = values['probe-spacing'] === undefined ? null : Number(values['probe-spacing']);
     if (probeSpacing !== null && !(probeSpacing > 0)) throw new Error('--probe-spacing must be a positive number of metres');
-    const variant = `${values.occlusion ? '' : '-no-ao'}${materialVariant === 'default' ? '' : `-${materialVariant}`}${giTerm === 'composite' ? '-composite-term' : ''}${curtainVolume ? '-curtain-volume' : ''}${probeSpacing === null ? '' : `-spacing${probeSpacing}`}`;
+    const variant = `${values.occlusion ? '' : '-no-ao'}${materialVariant === 'default' ? '' : `-${materialVariant}`}${giTerm === 'composite' ? '-composite-term' : ''}${irradianceStorage === 'rgb10a2unorm' ? '-10bit' : ''}${curtainVolume ? '-curtain-volume' : ''}${probeSpacing === null ? '' : `-spacing${probeSpacing}`}`;
     const testImage = `ddgi-textured-gi${variant}.exr`;
     const summaryPath = join(outRoot, `m4-textured-accuracy-${gpu}${variant}.json`);
     const earlier = existsSync(summaryPath) ? (JSON.parse(await readFile(summaryPath, 'utf8')) as { rows: Row[]; scenes: Record<string, unknown> }) : { rows: [], scenes: {} };
@@ -338,7 +345,7 @@ async function main(): Promise<void> {
             });
             const maxTextureSize = TEXTURE_CAPS[scene] ?? null;
             const endState = !scene.startsWith('$') && typeof END_STATES[scene] === 'object' ? (END_STATES[scene] as { scene: string }) : null;
-            const job: Partial<TexturedAccuracyJob> = { scene: endState ? endState.scene : scene, endState: endState ? scene : null, views: accuracyViews, width, height, maxTextureSize, occlusion: values.occlusion === true, materialVariant, giTerm, diagnose: values.diagnose === true, extraVolumes: curtainVolume ? [CURTAIN_VOLUME] : [], probeSpacing };
+            const job: Partial<TexturedAccuracyJob> = { scene: endState ? endState.scene : scene, endState: endState ? scene : null, views: accuracyViews, width, height, maxTextureSize, occlusion: values.occlusion === true, materialVariant, giTerm, diagnose: values.diagnose === true, irradianceStorage, extraVolumes: curtainVolume ? [CURTAIN_VOLUME] : [], probeSpacing };
             console.log(`${scene}: ${views.map((view) => view.camera).join(', ')} on ${gpu}${maxTextureSize ? `, three's textures capped at ${maxTextureSize}` : ''}${probeSpacing === null ? '' : `, probes ${probeSpacing} m apart`}`);
             const { data, images } = await withBenchLock(() => runPage(job, gpu, timeoutMs, join(outRoot, 'logs')), { what: `m4-textured-accuracy ${scene} on ${gpu}` });
             for (const view of views) {
@@ -374,6 +381,7 @@ async function main(): Promise<void> {
             const mb = (bytes: unknown) => ((bytes as number) / 2 ** 20).toFixed(1);
             console.log(`  platform ${mb(data.platformMemoryBytes)} MB, of which trees ${mb(data.accelerationMemoryBytes)} MB`);
             console.log(`  ${record.probeCount} probes (${record.volumeProbeCounts.join(' + ')}), DDGI ${(record.ddgiMemoryBytes / 2 ** 20).toFixed(1)} MB, texture store ${(record.textureStoreBytes / 2 ** 20).toFixed(1)} MB, recompiles ${record.recompiles} after the warm-up, ${record.recompilesAfter} after the views`);
+            console.log(`  irradiance atlas ${String(data.irradianceFormat)}, ${((data.irradianceAtlasBytes as number) / 2 ** 20).toFixed(2)} MB; DDGI ${((data.ddgiMemoryBytes as number) / 2 ** 20).toFixed(2)} MB in all`);
         } else {
             record = (sceneRecords[scene] as typeof record) ?? null;
         }

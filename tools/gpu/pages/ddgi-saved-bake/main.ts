@@ -17,7 +17,11 @@
  *    compiled before the load).
  * 3. **A layout mismatch is refused:** a platform with 8 x 8 irradiance
  *    texels instead of 6 refuses the file with a `SavedFieldError` that
- *    names `irradianceTexels`.
+ *    names `irradianceTexels`. **The other irradiance storage loads**
+ *    (DV-05, issue #17): a platform with 10-bit irradiance takes a
+ *    half-float file and the other way round, converting on load: not
+ *    stale, and its first frame's mean within 1% of the saved page's
+ *    (skipped on a device without `texture-formats-tier1`).
  * 4. **A changed scene loads stale and settles:** the scene changed (Cornell:
  *    a point light added under the ceiling, as its `light: 'point'` mode
  *    has it; two-room: the lamp at half intensity)
@@ -40,6 +44,10 @@
  * frame (how much one update moves a converged field), the loaded page's
  * next 30 frames and its mark and feedback totals (a still scene marks
  * nothing after a load), and each response's series. `pnpm test:gpu --filter ddgi-saved-bake`.
+ *
+ * `VITE_DDGI_IRRADIANCE_STORAGE=rgb10a2unorm` runs every case with the
+ * 10-bit irradiance atlas (ddgi-shared/page-preset.ts), so the saved file is
+ * a 10-bit one (format version 2).
  */
 
 import { assert, runGpuTest } from '../../client.ts';
@@ -52,6 +60,7 @@ import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import type { ProceduralScene } from '../../../../scenes/src/scene-data.ts';
 import { describeScene, imageMean, loadManifest, releaseDeviceOnPageHide, TestView } from '../ddgi-shared/harness.ts';
 import { bookmarkCamera, readHistory, runCameraFrame } from '../ddgi-shared/response.ts';
+import { pageIrradianceStorage } from '../ddgi-shared/page-preset.ts';
 
 const WIDTH = 320;
 const HEIGHT = 180;
@@ -126,7 +135,7 @@ async function buildScene(device: GPUDevice, testCase: Case, settings: Partial<D
     const instances = new Map<string, InstanceHandle>();
     const data = describeScene(platform, manifest, {}, lights, [], instances);
     const volume = { center: manifest.volume.center, size: manifest.volume.size, spacing: manifest.volume.probeSpacing };
-    const ddgi = platform.addTechnique(new DDGITechnique({ volume, ...testCase.settings, ...settings }));
+    const ddgi = platform.addTechnique(new DDGITechnique({ volume, ...pageIrradianceStorage(), ...testCase.settings, ...settings }));
     platform.setOutput(ddgi);
     const scene = { platform, ddgi, manifest, data, lights, instances };
     change?.(scene);
@@ -276,6 +285,25 @@ await runGpuTest(
             log(`  8 x 8 irradiance texels: ${refusal || 'loaded (it should have been refused)'}`);
             if (!refusal.includes('irradianceTexels')) fail(`a layout mismatch was not refused by name (${refusal || 'it loaded'})`);
 
+            // 3b. The other irradiance storage converts on load (DV-05): not stale, the first frame within 1%.
+            const savedFormat = saved.ddgi.field?.layout.irradianceFormat;
+            const otherFormat = savedFormat === 'rgb10a2unorm' ? 'rgba16float' : 'rgb10a2unorm';
+            const converted = await buildScene(device, testCase, { irradianceStorage: otherFormat });
+            let convertedChange: number | null = null;
+            if (converted.ddgi.field?.layout.irradianceFormat === otherFormat) {
+                const convertedView = await TestView.create(device, converted.platform);
+                const convertedLoad = converted.ddgi.loadField(bytes);
+                await waitForTrees(device, converted);
+                await frames(device, converted, 1, testCase.units);
+                convertedChange = (await viewMean(converted, convertedView)) / savedMean - 1;
+                log(`  ${savedFormat} file into a ${otherFormat} field: stale ${convertedLoad.stale}, first frame ${(convertedChange * 100).toFixed(3)}% from the saved page`);
+                if (convertedLoad.stale) fail(`the ${savedFormat} file loaded as stale into a ${otherFormat} field (${convertedLoad.changedParts.join(', ')} differ)`);
+                if (Math.abs(convertedChange) > FIRST_FRAME_TOLERANCE) fail(`the ${otherFormat} field's first frame is ${(convertedChange * 100).toFixed(3)}% from the saved page's (bar 1%)`);
+            } else {
+                log(`  ${otherFormat} irradiance isn't available on this device; the conversion on load is not checked`);
+            }
+            converted.platform.dispose();
+
             const result: Record<string, unknown> = {
                 units: testCase.units,
                 warmUpFrames,
@@ -290,6 +318,8 @@ await runGpuTest(
                 warmUpPassesAfterLoad: afterMore['warm-up passes'],
                 recompilesAfterLoad: recompiles,
                 refusal,
+                irradianceFormat: savedFormat,
+                otherStorageFirstFrameChange: convertedChange,
             };
 
             // 4. A changed scene loads stale and settles within the usual response.

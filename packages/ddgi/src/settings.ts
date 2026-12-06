@@ -3,13 +3,15 @@
  * volume they describe.
  *
  * Settings are a live object, as the technique contract asks: the host edits
- * fields and the next `encode` reads them. Seven of them need new GPU
+ * fields and the next `encode` reads them. Eight of them need new GPU
  * resources and only take effect at the next `prepare`: `volume`, `volumes`,
- * `irradianceTexels`, `distanceTexels`, `maxProbesPerFrame`,
- * `lightGroups.count` (its weights are live) and `sunLayer`.
+ * `irradianceTexels`, `distanceTexels`, `irradianceStorage`,
+ * `maxProbesPerFrame`, `lightGroups.count` (its weights are live) and
+ * `sunLayer`.
  */
 
 import type { Vec3 } from '@pmndrs/gi-core/platform/contract/math';
+import type { IrradianceFormat } from './layout.ts';
 import type { DDGILightGroups } from './light-groups.ts';
 
 export interface DDGIVolumeSettings {
@@ -63,6 +65,22 @@ export interface DDGISettings {
     irradianceTexels: number;
     /** Interior texels per side of a probe's distance tile. New `prepare` when changed. */
     distanceTexels: number;
+    /**
+     * How the irradiance atlas is stored (DV-05 in docs/divergence.md,
+     * layout.ts `IrradianceFormat`). `rgba16float` (the default): half floats,
+     * 8 bytes a texel. `rgb10a2unorm`: RTXGI's default, 4 bytes a texel,
+     * which halves the irradiance atlas (and the composed one with light
+     * groups): Sponza's goes from 9.5 to 4.7 MB of DDGI's 55 MB. It stores a
+     * gamma-5 encoding of E up to `IRRADIANCE_10BIT_RANGE` (64; brighter
+     * light clips there) with steps of about 0.5-3% of E, rounded
+     * stochastically, so the picture changes a little more from frame to
+     * frame (the emissive Cornell at a 2 ms budget: 0.117% a frame against
+     * 0.094%). A quality-for-memory trade to judge by eye; off by default
+     * (DECISIONS 2026-12-06). Needs the device feature
+     * `texture-formats-tier1`; without it the field uses `rgba16float` and
+     * says so once. New `prepare` when changed.
+     */
+    irradianceStorage: IrradianceFormat;
     /**
      * How much of a probe's old value each update keeps (docs/design/ddgi.md,
      * "Hysteresis that knows the time between updates"). On (the default):
@@ -524,6 +542,7 @@ export const DEFAULT_DDGI_SETTINGS: Readonly<Omit<DDGISettings, 'volume' | 'volu
     raysPerProbe: 256,
     irradianceTexels: 6,
     distanceTexels: 14,
+    irradianceStorage: 'rgba16float',
     adaptiveHysteresis: true,
     hysteresis: 0.97,
     hysteresisMemorySeconds: ADAPTIVE_MEMORY_SECONDS,

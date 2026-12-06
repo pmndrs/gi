@@ -52,6 +52,7 @@ import { assert } from '../../client.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import { DDGITechnique } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import type { DDGIVolumeSettings } from '../../../../packages/ddgi/src/settings.ts';
+import { IRRADIANCE_BYTES_PER_TEXEL, type IrradianceFormat } from '../../../../packages/ddgi/src/layout.ts';
 import { ThreeGI } from '../../../../packages/three/src/three-gi.ts';
 import { DDGICompositeNode, DEFAULT_GI_OCCLUSION_RADIUS, type GIOcclusionSettings } from '../../../../packages/three/src/composite.ts';
 import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
@@ -118,6 +119,8 @@ export interface TexturedAccuracyJob {
      * Posted as `<view>~composite-term`, `<view>~gi-difference` and `<view>~colour` (the final colour).
      */
     readonly diagnose: boolean;
+    /** How DDGI stores its irradiance atlas (DV-05, issue #17; `run.ts --irradiance-storage`). */
+    readonly irradianceStorage: IrradianceFormat;
     /**
      * More DDGI volumes beside the manifest's, nested in it at a higher priority (issue #10: X3's finer
      * volume round Sponza's curtains, `run.ts --curtain-volume`). Empty (the default): the manifest's
@@ -150,6 +153,7 @@ const DEFAULT_JOB: TexturedAccuracyJob = {
     giTerm: 'everything',
     diagnose: false,
     extraVolumes: [],
+    irradianceStorage: 'rgba16float',
     probeSpacing: null,
 };
 
@@ -327,7 +331,7 @@ async function measure(context: ThreePageContext): Promise<void> {
     const spacing = job.probeSpacing ?? volume.probeSpacing;
     const sceneVolume: DDGIVolumeSettings = { center: volume.center, size: volume.size, spacing };
     const ddgi = platform.addTechnique(
-        new DDGITechnique(job.extraVolumes.length > 0 ? { volumes: [...job.extraVolumes, sceneVolume], warmUpPasses: 0 } : { volume: sceneVolume, warmUpPasses: 0 }),
+        new DDGITechnique(job.extraVolumes.length > 0 ? { volumes: [...job.extraVolumes, sceneVolume], warmUpPasses: 0, irradianceStorage: job.irradianceStorage } : { volume: sceneVolume, warmUpPasses: 0, irradianceStorage: job.irradianceStorage }),
     );
     platform.setOutput(ddgi);
     await platform.prepare();
@@ -367,6 +371,11 @@ async function measure(context: ThreePageContext): Promise<void> {
     data.platformMemoryBytes = platform.stats.memory.total;
     data.accelerationMemoryBytes = platform.stats.memory.acceleration;
     data.textureStoreBytes = textureBytes;
+    // The irradiance atlas as stored (a device without texture-formats-tier1 falls back to half floats).
+    const irradianceAtlas = field.layout.layeredIrradiance;
+    data.irradianceFormat = field.layout.irradianceFormat;
+    data.irradianceAtlasBytes = irradianceAtlas.width * irradianceAtlas.height * irradianceAtlas.layers * IRRADIANCE_BYTES_PER_TEXEL[field.layout.irradianceFormat];
+    data.ddgiMemoryBytes = ddgi.memoryBytes;
     data.recompiles = platform.stats.recompiles;
 
     renderer.setSize(job.width, job.height, false);

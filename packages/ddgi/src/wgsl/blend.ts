@@ -117,6 +117,7 @@
 import {
     MOVER_TABLE_CAPACITY,
     SCRATCH_PROBE_DATA_WORD,
+    SCRATCH_TILES_WRITTEN,
     CENSUS_BACK_FACE_SKIPS_TOTAL,
     CENSUS_CHANGE_CLOCK,
     CENSUS_FEEDBACK_FIRED,
@@ -283,6 +284,10 @@ const DDGI_SCRATCH_PROBE_DATA: u32 = ${scratch.probeDataOffset}u;
 const DDGI_SCRATCH_OFFSET_XY: u32 = ${SCRATCH_PROBE_DATA_WORD.offsetXy}u;
 const DDGI_SCRATCH_OFFSET_Z_AND_STATE: u32 = ${SCRATCH_PROBE_DATA_WORD.offsetZAndState}u;
 const DDGI_SCRATCH_TILES_WRITTEN: u32 = ${SCRATCH_PROBE_DATA_WORD.tilesWritten}u;
+// Its values (SCRATCH_TILES_WRITTEN in layout.ts).
+const DDGI_TILES_WRITTEN_NONE: u32 = ${SCRATCH_TILES_WRITTEN.none}u;
+const DDGI_TILES_WRITTEN_ALL: u32 = ${SCRATCH_TILES_WRITTEN.all}u;
+const DDGI_TILES_WRITTEN_DISTANCE_ONLY: u32 = ${SCRATCH_TILES_WRITTEN.distanceOnly}u;
 // Irradiance layers (light groups, light-groups.ts): each ray has a result per
 // layer, side by side; each layer's texels follow the one before in a scratch slot.
 const DDGI_IRRADIANCE_LAYERS: u32 = ${scratch.irradianceLayers}u;
@@ -942,7 +947,9 @@ fn ddgiWriteIrradianceTexel(slot: u32, probeIndex: u32, state: u32, layer: u32, 
     let item = layer * DDGI_IRRADIANCE_TEXEL_COUNT + texelIndex;
     if (ddgiUpdateKind == DDGI_UPDATE_HELD || ddgiUpdateKind == DDGI_UPDATE_SKIPPED) {
         // The test mode, or an update skipped for back faces: the old texel
-        // as it is, alpha included (exact half floats pack exactly).
+        // as it is, alpha included. ddgi/write leaves these tiles as they are
+        // in the atlas (SCRATCH_TILES_WRITTEN.distanceOnly), so this copy is
+        // only what the scratch shows.
         let kept = ddgiTexelOld[item];
         ddgiScratch[base] = pack2x16float(kept.rg);
         ddgiScratch[base + 1u] = pack2x16float(kept.ba);
@@ -1280,8 +1287,16 @@ ${layered ? '' : '        ddgiRayRadiance[rayIndex] = record;'}
         let base = slot * DDGI_SCRATCH_STRIDE + DDGI_SCRATCH_PROBE_DATA;
         ddgiScratch[base + DDGI_SCRATCH_OFFSET_XY] = pack2x16float(decision.offset.xy);
         ddgiScratch[base + DDGI_SCRATCH_OFFSET_Z_AND_STATE] = pack2x16float(vec2f(decision.offset.z, f32(newState)));
-        // ddgi/write copies the tiles exactly when this update wrote them.
-        ddgiScratch[base + DDGI_SCRATCH_TILES_WRITTEN] = select(0u, 1u, blendThisUpdate);
+        // ddgi/write copies the tiles exactly when this update wrote them, and
+        // leaves the irradiance tiles alone when the update kept them as they
+        // were (SCRATCH_TILES_WRITTEN in layout.ts: a 10-bit atlas would round
+        // them again).
+        var tilesWritten = DDGI_TILES_WRITTEN_NONE;
+        if (blendThisUpdate) {
+            let keptIrradiance = ddgiUpdateKind == DDGI_UPDATE_HELD || ddgiUpdateKind == DDGI_UPDATE_SKIPPED;
+            tilesWritten = select(DDGI_TILES_WRITTEN_ALL, DDGI_TILES_WRITTEN_DISTANCE_ONLY, keptIrradiance);
+        }
+        ddgiScratch[base + DDGI_SCRATCH_TILES_WRITTEN] = tilesWritten;
     }
 
     if (workgroupUniformLoad(&ddgiBlendThisUpdate) == 0u) {
@@ -1301,7 +1316,10 @@ ${layered ? '' : '        ddgiRayRadiance[rayIndex] = record;'}
             let texelIndex = item % DDGI_IRRADIANCE_TEXEL_COUNT;
             let texel = vec2u(texelIndex % DDGI_IRRADIANCE_TEXELS, texelIndex / DDGI_IRRADIANCE_TEXELS);
             ddgiTexelEstimate[item] = vec4f(ddgiEstimateIrradianceTexel(slot, layer, texelIndex, blendedRays), 0.0);
-            ddgiTexelOld[item] = textureLoad(ddgiIrradianceAtlas, ddgiIrradianceAtlasTexel(probe, texel, layer), ddgiProbeLayer(probe), 0);
+            // The blend mixes linear E whatever the atlas stores (DV-05; DV-04's
+            // blend in the encoding read low on noisy probes, issue #17).
+            let stored = textureLoad(ddgiIrradianceAtlas, ddgiIrradianceAtlasTexel(probe, texel, layer), ddgiProbeLayer(probe), 0);
+            ddgiTexelOld[item] = vec4f(ddgiDecodeIrradiance(stored.rgb, ddgiIrradianceRange()), stored.a);
         } else {
             ddgiBlendDistanceTexel(slot, probeIndex, probe, item - layerTexels, blendedRays, hysteresis);
         }

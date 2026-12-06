@@ -60,6 +60,7 @@ import {
     type DebugView,
     type EnvironmentDescriptor,
     type FrameBudget,
+    type IrradianceFormat,
     type GIPlatform,
     type ScreenChannel,
     type ScreenInputsNode,
@@ -147,6 +148,12 @@ export interface DdgiViewerSettings {
      * apart (Bistro exterior: 4 m). Changing it starts DDGI over.
      */
     cameraVolume: boolean;
+    /**
+     * How DDGI stores its irradiance atlas (DV-05, issue #17): half floats, or
+     * 10 bits a channel for half the memory where the GPU can store them
+     * (otherwise DDGI keeps half floats and warns). Changing it starts DDGI over.
+     */
+    irradianceStorage: IrradianceFormat;
     /** Each group's weight (index = group), live; missing ones are white at 1. */
     groupWeights: GroupWeight[];
     /** The environment layer's weight (the sky and glowing surfaces), live. */
@@ -184,6 +191,7 @@ export const DEFAULT_DDGI_VIEWER_SETTINGS: DdgiViewerSettings = {
     lightGroups: 0,
     sunLayer: false,
     cameraVolume: false,
+    irradianceStorage: 'rgba16float',
     groupWeights: [],
     environmentWeight: WHITE_WEIGHT,
     showProbes: false,
@@ -197,8 +205,11 @@ export const DEFAULT_DDGI_VIEWER_SETTINGS: DdgiViewerSettings = {
 };
 
 /** The settings that shape DDGI's layers, volumes and tiles, which only a new start can change (`ViewerCore.configureDdgi`). */
-export function layerKey(settings: Pick<DdgiViewerSettings, 'preset' | 'lightGroups' | 'sunLayer' | 'cameraVolume'>): string {
-    return `preset ${settings.preset}, groups ${settings.lightGroups}, sun layer ${settings.sunLayer ? 'on' : 'off'}, camera volume ${settings.cameraVolume ? 'on' : 'off'}`;
+export function layerKey(settings: Pick<DdgiViewerSettings, 'preset' | 'lightGroups' | 'sunLayer' | 'cameraVolume' | 'irradianceStorage'>): string {
+    return (
+        `preset ${settings.preset}, groups ${settings.lightGroups}, sun layer ${settings.sunLayer ? 'on' : 'off'}, ` +
+        `camera volume ${settings.cameraVolume ? 'on' : 'off'}, irradiance ${settings.irradianceStorage}`
+    );
 }
 
 /**
@@ -356,6 +367,7 @@ export class DdgiTechnique extends ScenePassTechnique {
                 // The weights are set once the technique exists (`applyGroupWeights`); they are live.
                 lightGroups: this.settings.lightGroups > 0 ? { count: this.settings.lightGroups, weights: [], environmentWeight: [1, 1, 1] } : null,
                 sunLayer: this.settings.sunLayer,
+                irradianceStorage: this.settings.irradianceStorage,
                 // Several volumes only with the camera's; one volume stays exactly M2's path (the DDGIVolume's own).
                 ...(this.settings.cameraVolume ? { volumes: ddgiVolumes(loaded.manifest, true, loaded.manifest.cameras[0].position) } : {}),
             },
@@ -633,6 +645,11 @@ export class DdgiTechnique extends ScenePassTechnique {
     /** Saved bakes loaded into this DDGI (its technique's counter), for automated runs. */
     get bakesLoaded(): number {
         return this.ddgi?.counters['saved fields loaded'] ?? 0;
+    }
+
+    /** How the running field stores irradiance (DV-05: a 10-bit request falls back on a device without it), for automated runs. */
+    get irradianceFormat(): IrradianceFormat | null {
+        return this.ddgi?.field?.layout.irradianceFormat ?? null;
     }
 
     /** "Start the probes over": forget the field and the calibration, and warm up again (`DDGIVolume.restart`). */

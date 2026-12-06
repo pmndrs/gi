@@ -445,7 +445,8 @@ fn ddgiPropagateEntry(entry: u32, thread: u32) {
     // irradiance kept at 0 or more (where a large darkening meets noise this
     // biases a little bright; the probe's own update corrects it). Alpha (the
     // opt-in big-change rule's verdict) is kept as it was. ddgiNewTexel sums
-    // the layers, for the probe's mean.
+    // the layers, for the probe's mean. All in linear E: a 10-bit atlas is
+    // decoded here and encoded again by its write (DV-05, wgsl/write.ts).
     for (var texelIndex = thread; texelIndex < DDGI_IRRADIANCE_TEXEL_COUNT; texelIndex += DDGI_PROPAGATE_WORKGROUP_SIZE) {
         var layersSum = vec3f(0.0);
         for (var layer = 0u; layer < DDGI_IRRADIANCE_LAYERS; layer++) {
@@ -457,7 +458,7 @@ fn ddgiPropagateEntry(entry: u32, thread: u32) {
                 }
             }
             let old = textureLoad(ddgiIrradianceAtlas, ddgiIrradianceAtlasTexel(fine, layer, texelIndex), ddgiProbeLayer(fine), 0);
-            let value = max(old.rgb + change, vec3f(0.0));${addToMean}
+            let value = max(ddgiDecodeIrradiance(old.rgb, ddgiIrradianceRange()) + change, vec3f(0.0));${addToMean}
             // Layer 0 keeps the seeds it had before there were layers.
             let seed = (fineIndex * DDGI_IRRADIANCE_TEXEL_COUNT + texelIndex) ^ 0x2c1b3c6du ^ (layer * 0x9e3779b9u);
             let word = entry * DDGI_PROPAGATION_STRIDE + layer * DDGI_IRRADIANCE_LAYER_WORDS + 2u * texelIndex;
