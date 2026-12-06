@@ -11,6 +11,8 @@
  *   for a slot uploaded again (`updateMesh`), gives it the new geometry
  *   (`replaceMesh`): rays keep its old tree until the new one is placed.
  *   Removals go first, since a slot may be removed and reused in one frame.
+ *   A mesh the scene copy staged for the GPU is read by the GPU builder from
+ *   its staging buffer, not uploaded again (staged-tree-geometry.ts, #23).
  * - **Instances are the scene copy's own table** (`instanceSource`). The GPU
  *   top level's gather reads each instance straight from the scene module's
  *   records ({@link INSTANCE_SOURCE_WGSL}), so a moved instance is written
@@ -74,6 +76,7 @@ import { MATERIAL_FLAG, MATERIAL_WORD, NONE } from '../scene/layout.ts';
 import type { PlatformScene, SceneUpload } from '../scene/platform-scene.ts';
 import type { GpuTimer } from '../timing/gpu-timer.ts';
 import { createMaterialTestModule, MATERIAL_TEST_UNIFORM_BYTES } from './material-test-wgsl.ts';
+import { StagedTreeGeometry, type TreeBuildGeometryBytes } from './staged-tree-geometry.ts';
 import { RAY_BYTES } from './trace-gpu.ts';
 import { TriangleFlagsKernels, type MeshTriangleRange } from './triangle-flags.ts';
 import { BATCH_WORKGROUP_SIZE, batchEntryWgsl, HIT_RECORD_BYTES, TRACE_MODULE_ENTRIES, traceModuleWgsl, type TraceLevers } from './wgsl.ts';
@@ -256,6 +259,8 @@ export class PlatformRayQueries implements RayQueries {
     private lastVertexBuffer: GPUBuffer | null = null;
     /** Frames since a mesh was handed to the trees or removed: the node buffer is trimmed once they settle (#21). */
     private readonly treeSettle = new SettleCounter();
+    /** This update's staged meshes, which the GPU builder reads from the scene copy's staging buffers (#23). */
+    private readonly stagedGeometry = new StagedTreeGeometry();
 
     /** The instance source's bind group layout (the scene module's entries) and its group, made again when the scene's buffers change. */
     private readonly sceneSourceLayout: GPUBindGroupLayout;
@@ -379,7 +384,14 @@ export class PlatformRayQueries implements RayQueries {
             'GPU trees built': counts.gpuTreesBuilt,
             'GPU trees refused': counts.gpuTreesRefused,
             'last GPU build ms (submit to stats)': counts.lastGpuBuildMs,
+            'GPU build geometry bytes read from staging': this.treeBuildGeometryBytes.fromStaging,
+            'GPU build geometry bytes uploaded from arrays': this.treeBuildGeometryBytes.uploadedFromArrays,
         };
+    }
+
+    /** Geometry bytes the GPU tree builder read from the scene copy's staging buffers, and uploaded from CPU arrays, since the tracer was made (#23). */
+    get treeBuildGeometryBytes(): TreeBuildGeometryBytes {
+        return this.stagedGeometry.bytes;
     }
 
     /** Deforming meshes' refits and drift rebuilds, or null without subgroups. */
@@ -548,19 +560,20 @@ export class PlatformRayQueries implements RayQueries {
     }
 
     /**
-     * The GPU builder the trees get: the tests' stand-in, or none (the trees
-     * make H-PLOC's where the device has subgroups). With the tools'
-     * `gpuMaxDepth`, GPU trees deeper than it are refused, so their meshes fall
-     * back to tinybvh: `SceneTrees`' own `gpuMaxDepth` refuses tinybvh's trees
-     * too, so it keeps the trace stack's bound and the lower one is applied
-     * to the GPU's trees here.
+     * The GPU builder the trees get: H-PLOC's where the device has subgroups
+     * (as the trees would make it themselves), or the tests' stand-in, or
+     * none. It reads staged meshes from the scene copy's staging buffers
+     * (staged-tree-geometry.ts). With the tools' `gpuMaxDepth`, GPU trees
+     * deeper than it are refused, so their meshes fall back to tinybvh:
+     * `SceneTrees`' own `gpuMaxDepth` refuses tinybvh's trees too, so it keeps
+     * the trace stack's bound and the lower one is applied to the GPU's trees here.
      */
     private firstTreeBuilder(): FirstTreeBuilder | undefined {
         const meshTrees = this.options.meshTrees ?? {};
         if (meshTrees.gpuFirst === false) return undefined;
-        if (meshTrees.gpuMaxDepth === undefined) return meshTrees.firstTreeBuilder;
-        const builder = meshTrees.firstTreeBuilder ?? (GpuFirstTrees.isSupported(this.device) ? new GpuFirstTrees(this.device, { label: this.label }) : undefined);
-        return builder ? gpuTreesNoDeeperThan(builder, meshTrees.gpuMaxDepth) : undefined;
+        const builder = meshTrees.firstTreeBuilder ?? (GpuFirstTrees.isSupported(this.device) ? new GpuFirstTrees(this.device, { label: this.label, triangleLeaves: 'records' }) : undefined);
+        if (!builder) return undefined;
+        return this.stagedGeometry.wrap(meshTrees.gpuMaxDepth === undefined ? builder : gpuTreesNoDeeperThan(builder, meshTrees.gpuMaxDepth));
     }
 
     /** Whether `encodeBatch` can run: its kernels were compiled by a `prepare` that asked for them. */
@@ -611,6 +624,8 @@ export class PlatformRayQueries implements RayQueries {
             this.queuedUploads.push(upload);
             return;
         }
+        // This upload's staged meshes only: a queued upload's staging buffers may be gone (destroyed at the scene's next encode).
+        for (const mesh of upload.meshesUploaded) if (mesh.staged) this.stagedGeometry.offer(mesh.geometry, mesh.staged, mesh.layout);
         let instancesChanged = upload.instancesChanged;
         let instanceSetChanged = upload.instanceSetChanged;
         let meshesChanged = upload.meshesUploaded.length > 0 || upload.meshesRemoved.length > 0;
@@ -651,6 +666,8 @@ export class PlatformRayQueries implements RayQueries {
             if (topLevelWrites && !recorded.topLevelPass) timer?.dropPass(topLevelWrites);
             if (meshRefitWrites && !recorded.meshRefitPass) timer?.dropPass(meshRefitWrites);
             this.lastVertexBuffer = this.scene.vertexStorage;
+            // The builds that read them started (and were submitted) in this update.
+            this.stagedGeometry.clear();
         }
         // Flags asked for by material changes alone (no tree placed this update): after every write, before anything traces.
         this.encodeTriangleFlags(encoder, trees.buffers.triangles);
@@ -760,7 +777,8 @@ export class PlatformRayQueries implements RayQueries {
             this.poses.delete(slot);
         }
         for (const mesh of upload.meshesUploaded) {
-            const geometry = { positions: mesh.geometry.positions, indices: mesh.geometry.indices };
+            // The upload's own object: the GPU builder finds a staged mesh's buffers by it (StagedTreeGeometry.offer).
+            const geometry = mesh.geometry;
             // Without the GPU refit the scene copy keeps the rest pose (posesTraced), so the mesh is traced as a plain one.
             const deforming = mesh.layout.deforming && this.refitsPoses;
             const meshOptions = { deforming: deforming ? { bounds: mesh.layout.bounds } : false };

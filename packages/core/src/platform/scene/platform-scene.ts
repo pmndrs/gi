@@ -80,7 +80,7 @@ import {
     UV_PACK_SHIFT,
     UV_WRAP,
 } from './layout.ts';
-import { GpuMeshPacker, type MeshToPack, type StagedMesh } from './gpu-mesh-packing.ts';
+import { GpuMeshPacker, type MeshToPack, type StagedGeometry, type StagedMesh } from './gpu-mesh-packing.ts';
 import { packMeshWords, planMesh, type MeshLayout } from './mesh-packing.ts';
 import { RangeAllocator } from './range-allocator.ts';
 import { SettleCounter, trimmedCapacity } from './buffer-trim.ts';
@@ -176,6 +176,15 @@ export interface UploadedMesh {
     readonly vertexOffset: number;
     /** Handed over once: the receiver owns these arrays and may transfer them (to a worker). */
     readonly geometry: MeshGeometryCopy;
+    /**
+     * The same indices and positions on the GPU, in the staging buffer the
+     * mesh was packed from (`COPY_SRC`; see gpu-mesh-packing.ts), or null for
+     * a mesh packed on the CPU. Valid in any submit made before the next
+     * `encode`, which may destroy the buffer: this frame's encoder (which the
+     * host submits before then) and submits of the reader's own, such as the
+     * GPU tree builder's. Not to be kept past that.
+     */
+    readonly staged: StagedGeometry | null;
 }
 
 /**
@@ -1568,7 +1577,7 @@ export class PlatformScene implements SceneApi, SceneCopy {
                 bytesWritten += data.words.byteLength;
             }
             this.writeMeshRecord(mesh);
-            uploaded.push({ slot: mesh.slot, handle: mesh.handle, layout: mesh.layout, vertexOffset: mesh.vertexOffset, geometry: data.geometry });
+            uploaded.push({ slot: mesh.slot, handle: mesh.handle, layout: mesh.layout, vertexOffset: mesh.vertexOffset, geometry: data.geometry, staged: data.staged?.geometry ?? null });
             // The GPU has the words, or will once the kernel below runs; keep only the layout.
             mesh.pending = null;
         }
