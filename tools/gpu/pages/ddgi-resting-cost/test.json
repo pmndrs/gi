@@ -1,0 +1,5 @@
+{
+    "description": "What resting probes (DV-02, #16, probeResting) save in GI GPU time on a still scene: per variant (off, on) a fresh platform, the warm-up, 30 s of still frames at a fixed batch (paced, so the GPU stays cool), then 600 GPU-bound still frames timed (every timed pass, summed per frame) with the census's probes listed and resting. VITE_DDGI_SCENES (default sponza), VITE_DDGI_RESTING_ORDER (default off,on), VITE_DDGI_UNITS (default 512). For hand use under the bench lock.",
+    "timeoutMs": 900000,
+    "manual": true
+}
