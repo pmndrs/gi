@@ -11,7 +11,7 @@ import {
     foldedFarChange,
     lightRecord,
     MAX_GLOBAL_CHANGE,
-    MAX_UNRANGED_LIGHT_ENTRIES,
+    MAX_LOCAL_LIGHT_ENTRIES,
     WAKE_SPACINGS,
 } from './mark-table.ts';
 import { probeGrid } from './settings.ts';
@@ -22,7 +22,7 @@ const grid = probeGrid({ center: [4.1, 1.4, 2.0], size: [8.4, 3.0, 4.2], spacing
 
 const NONE: SceneChanges = { regions: [], global: [], receivers: [], lights: [], lightsOverflowed: false };
 
-function lamp(position: [number, number, number], intensity = 12): LightDescriptor {
+function lamp(position: [number, number, number], intensity = 12): PointLightDescriptor {
     return { type: 'point', color: [1, 0.96, 0.88], intensity, position, range: 14 };
 }
 
@@ -87,42 +87,51 @@ describe("ddgi/mark's table", () => {
         // Between two groups that share a layer it is no change of layer: one entry, as with groups off.
         const sameLayer = change({ ...before, group: 1 }, { ...before, group: 3 }, 1);
         expect(buildMarkTable({ ...NONE, lights: [sameLayer] }, grid, undefined, [0, 1, 1, 1])!.entryCount).toBe(1);
-        // Moved as well: each side over its own box.
+        // Moved as well: each side where it is (both over every probe, #218).
         const movedAndRegrouped = change(before, { ...lamp([6, 2.45, 2]), group: 1 }, 1);
         const both = buildMarkTable({ ...NONE, lights: [movedAndRegrouped] }, grid, undefined, [0, 1, 1, 1])!;
-        expect(entry(both, 0).boxMin[0]).toBeLessThan(entry(both, 1).boxMin[0]);
+        expect(entry(both, 0).before.position[0]).toBeCloseTo(2, 6);
+        expect(entry(both, 1).after.position[0]).toBeCloseTo(6, 6);
     });
 
-    it('gives a moved lamp one entry over its influence box, clipped to the volume, with both states', () => {
-        // A 1 m radius around (2, 2.45, 2) and (4, 2.45, 2).
+    it('gives a moved lamp one entry over every probe, with both states', () => {
+        // A 1 m influence radius around (2, 2.45, 2) and (4, 2.45, 2), and a 14 m range: the lamp's bounce reaches past both (#218).
         const moved = change(lamp([2, 2.45, 2]), lamp([4, 2.45, 2]), 1);
         const table = buildMarkTable({ ...NONE, lights: [moved] }, grid)!;
         expect(table.entryCount).toBe(1);
         const first = entry(table, 0);
         expect(first.kind).toBe(MARK_KIND.localLight);
-        // x from 1 m to 5 m on a grid from 0.1 m, with half a spacing for relocated probes: probes 1.3 .. 10.3 -> 2 .. 10.
-        expect(first.boxMin[0]).toBe(2);
-        expect(first.boxSize[0]).toBe(9);
-        // y from 1.45 m to 3.45 m on a grid from -0.1 m: probes 2.6 .. 7.6 -> 3 .. 6 (the last row).
-        expect(first.boxMin[1]).toBe(3);
-        expect(first.boxSize[1]).toBe(4);
-        expect(table.threadCount).toBe(first.boxSize[0] * first.boxSize[1] * first.boxSize[2]);
+        expect(first.boxMin).toEqual([0, 0, 0]);
+        expect(first.boxSize).toEqual([...grid.counts]);
+        expect(table.threadCount).toBe(grid.probeCount);
         expect(first.before.position[0]).toBeCloseTo(2, 6);
         expect(first.after.position[0]).toBeCloseTo(4, 6);
         expect(first.after.intensity[1]).toBeCloseTo(12 * 0.96, 5);
         expect(first.after.kind).toBe(MARK_LIGHT_KIND.point);
     });
 
-    it('gives a light switched on a dark side where it is, and skips a light whose box misses the volume', () => {
+    it('gives a light switched on a dark side where it is, and skips a light that lights nothing on either side', () => {
         const switchedOn = change(null, lamp([2, 2.45, 2]), 14);
-        const far = change(lamp([100, 0, 0]), lamp([101, 0, 0]), 1);
-        const table = buildMarkTable({ ...NONE, lights: [switchedOn, far] }, grid)!;
+        // At intensity 0 before and after (a colour change of a lamp that is off): no influence radius on either side.
+        const dark = change(lamp([2, 2.45, 2], 0), { ...lamp([2, 2.45, 2], 0), color: [1, 0, 0] }, 0);
+        const table = buildMarkTable({ ...NONE, lights: [switchedOn, dark] }, grid)!;
         expect(table.entryCount).toBe(1);
         const only = entry(table, 0);
         expect(only.before.intensity).toEqual([0, 0, 0]);
         expect(only.before.position[0]).toBeCloseTo(2, 6);
-        // The whole volume is within 14 m.
         expect(only.boxSize).toEqual([...grid.counts]);
+    });
+
+    it('gives a lamp with a range every probe too, its range included: its bounce reaches past it (#218)', () => {
+        // A 1 m range on a 14 m long volume, the lamp far outside it, and the range itself changed: every probe each.
+        const short = { ...lamp([2, 2.45, 2]), range: 1 };
+        const outside = { ...lamp([100, 0, 0]), range: 1 };
+        for (const ranged of [change(short, { ...short, intensity: 6 }, 1), change(outside, { ...outside, intensity: 6 }, 1), change(short, { ...short, range: 3 }, 1)]) {
+            const table = buildMarkTable({ ...NONE, lights: [ranged] }, grid)!;
+            expect(table.entryCount).toBe(1);
+            expect(entry(table, 0).boxMin).toEqual([0, 0, 0]);
+            expect(entry(table, 0).boxSize).toEqual([...grid.counts]);
+        }
     });
 
     it("gives a lamp with no range every probe: its change is judged against each probe's own light (T2.4b)", () => {
@@ -140,11 +149,11 @@ describe("ddgi/mark's table", () => {
         const positions = Array.from({ length: 1024 }, (_, index): [number, number, number] => [0.3 + ((index * 0.618) % 1) * 7.8, 0.2 + ((index * 0.382) % 1) * 2.6, 0.2 + ((index * 0.137) % 1) * 3.8]);
         const radius = FOLDED_NEAR_SPACINGS * 0.5;
 
-        it(`marks up to ${MAX_UNRANGED_LIGHT_ENTRIES} of them over every probe, as T2.4b does`, () => {
-            const few = positions.slice(0, MAX_UNRANGED_LIGHT_ENTRIES).map((position) => change(candle(position), candle(position, 0.5), 30));
+        it(`marks up to ${MAX_LOCAL_LIGHT_ENTRIES} of them over every probe, as T2.4b does`, () => {
+            const few = positions.slice(0, MAX_LOCAL_LIGHT_ENTRIES).map((position) => change(candle(position), candle(position, 0.5), 30));
             const table = buildMarkTable({ ...NONE, lights: few }, grid)!;
-            expect(table.entryCount).toBe(MAX_UNRANGED_LIGHT_ENTRIES);
-            expect(table.threadCount).toBe(MAX_UNRANGED_LIGHT_ENTRIES * grid.probeCount);
+            expect(table.entryCount).toBe(MAX_LOCAL_LIGHT_ENTRIES);
+            expect(table.threadCount).toBe(MAX_LOCAL_LIGHT_ENTRIES * grid.probeCount);
         });
 
         it('folds more of them into a small box each and one entry over every probe with their bound', () => {
@@ -167,14 +176,24 @@ describe("ddgi/mark's table", () => {
             expect(table.threadCount).toBeLessThan((positions.length * grid.probeCount) / 4);
         });
 
-        it('bounds a switch or a reshape as a whole change, and still lists ranged lights one by one', () => {
+        it('bounds a switch or a reshape as a whole change, and folds lights with a range as it does those without (#218)', () => {
             const switchedOn = positions.map((position) => change(null, candle(position), 30));
             const on = buildMarkTable({ ...NONE, lights: switchedOn }, grid)!;
             expect(entry(on, on.entryCount - 1).globalChange).toBe(MAX_GLOBAL_CHANGE);
+            // Ranged lamps halved: a small box each, and the far entry's bound is the dimming's, 12 / 6 - 1.
             const ranged = positions.map((position) => change(lamp(position), lamp(position, 6), 1));
-            const listed = buildMarkTable({ ...NONE, lights: ranged }, grid)!;
-            expect(listed.entryCount).toBe(positions.length);
-            expect([...Array(listed.entryCount).keys()].every((index) => entry(listed, index).kind === MARK_KIND.localLight)).toBe(true);
+            const folded = buildMarkTable({ ...NONE, lights: ranged }, grid)!;
+            expect(folded.entryCount).toBe(positions.length + 1);
+            expect(entry(folded, positions.length).kind).toBe(MARK_KIND.everywhere);
+            expect(entry(folded, positions.length).globalChange).toBeCloseTo(1, 5);
+            for (let index = 0; index < positions.length; index++) for (const size of entry(folded, index).boxSize) expect(size).toBeLessThanOrEqual(6);
+            // Ranged and unranged lights count together toward the fold: 8 of each is 16 changes, folded.
+            const mixed = [...positions.slice(0, MAX_LOCAL_LIGHT_ENTRIES).map((position) => change(candle(position), candle(position, 0.5), 30)), ...ranged.slice(0, MAX_LOCAL_LIGHT_ENTRIES)];
+            expect(buildMarkTable({ ...NONE, lights: mixed }, grid)!.entryCount).toBe(2 * MAX_LOCAL_LIGHT_ENTRIES + 1);
+            // A range shrunk from 3 m to 1 m: the far light drops to a third, a dimming of 3 / 1 - 1 against what is left.
+            const lamp3 = lightRecord({ ...candle([1, 1, 1]), range: 3 });
+            expect(foldedFarChange(lamp3, { ...lamp3, range: 1 }, radius)).toBeCloseTo(2, 6);
+            expect(foldedFarChange({ ...lamp3, range: 1 }, lamp3, radius)).toBeCloseTo(2, 6);
             // A range window set on a lamp that had none changes the far light from all to nothing.
             const windowed = foldedFarChange(lightRecord(candle([1, 1, 1])), lightRecord({ ...candle([1, 1, 1]), range: 3 }), radius);
             expect(windowed).toBe(MAX_GLOBAL_CHANGE);
@@ -186,28 +205,40 @@ describe("ddgi/mark's table", () => {
             expect(foldedFarChange(lightRecord(spot), lightRecord({ ...spot, intensity: 0.8 }), radius)).toBeCloseTo(0.25, 6);
         });
 
-        it("bounds a moved candle's change at every point beyond the radius (checked at random points)", () => {
+        it("bounds a moved, dimmed or re-ranged light's change at every point beyond the radius (checked at random points)", () => {
             let seed = 7;
             const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-            for (const [moved, scale] of [
-                [0.01, 1],
-                [0.1, 1.2],
-                [0.3, 0.7],
-                [0.9, 1],
+            // A move, an intensity scale, and the GI range before and after (0: none).
+            for (const [moved, scale, rangeBefore, rangeAfter] of [
+                [0.01, 1, 0, 0],
+                [0.1, 1.2, 0, 0],
+                [0.3, 0.7, 0, 0],
+                [0.9, 1, 0, 0],
+                // Lights with a range (#218): the same range, a range shrunk while moving, one grown, one shrunk alone.
+                [0.1, 0.9, 3, 3],
+                [0.1, 1.2, 3, 2],
+                [0.3, 0.7, 2, 4],
+                [0, 1, 3, 1],
             ] as const) {
                 const from: [number, number, number] = [2, 1.5, 2];
                 const direction = [random() - 0.5, random() - 0.5, random() - 0.5];
                 const length = Math.hypot(...direction);
                 const to: [number, number, number] = [from[0] + (moved * direction[0]) / length, from[1] + (moved * direction[1]) / length, from[2] + (moved * direction[2]) / length];
-                const before = candle(from, 1, [1, 0.5, 0.25]);
-                const after = candle(to, scale, [1, 0.5, 0.25]);
+                const before = { ...candle(from, 1, [1, 0.5, 0.25]), range: rangeBefore };
+                const after = { ...candle(to, scale, [1, 0.5, 0.25]), range: rangeAfter };
                 const bound = foldedFarChange(lightRecord(before), lightRecord(after), radius);
                 expect(bound).toBeLessThan(MAX_GLOBAL_CHANGE);
-                // The relative change of the unshadowed irradiance vector at a point, largest channel, a dimming against what is left.
-                const vectors = (position: readonly number[], intensity: number, point: number[]) => {
+                // The kernel's irradiance vector at a point (wgsl/mark.ts, ddgiMarkIrradianceVectors): the unwindowed
+                // falloff, times three's range window plus the side's reach share of what the window cuts.
+                const widestReach = Math.max(rangeBefore > 0 ? rangeBefore : Infinity, rangeAfter > 0 ? rangeAfter : Infinity);
+                const vectors = (position: readonly number[], intensity: number, range: number, point: number[]) => {
                     const offset = position.map((value, axis) => value - point[axis]);
                     const d = Math.hypot(...offset);
-                    return [1, 0.5, 0.25].map((channel) => offset.map((value) => (channel * intensity * value) / (d * d * d)));
+                    const window = range > 0 ? Math.max(0, Math.min(1, 1 - (d / range) ** 4)) ** 2 : 1;
+                    const reach = range > 0 ? range : Infinity;
+                    const share = reach >= widestReach ? 1 : reach / widestReach;
+                    const weight = window + share * (1 - window);
+                    return [1, 0.5, 0.25].map((channel) => offset.map((value) => (weight * channel * intensity * value) / (d * d * d)));
                 };
                 let largest = 0;
                 for (let sample = 0; sample < 4000; sample++) {
@@ -217,15 +248,16 @@ describe("ddgi/mark's table", () => {
                     const distance = radius + moved + random() * 10;
                     const point = angle.map((value, axis) => from[axis] + (distance * value) / norm);
                     if (Math.hypot(point[0] - to[0], point[1] - to[1], point[2] - to[2]) < radius) continue;
-                    const old = vectors(from, 1, point);
-                    const next = vectors(to, scale, point);
+                    const old = vectors(from, 1, rangeBefore, point);
+                    const next = vectors(to, scale, rangeAfter, point);
                     for (let channel = 0; channel < 3; channel++) {
                         const difference = Math.hypot(...next[channel].map((value, axis) => value - old[channel][axis]));
                         const against = Math.min(Math.hypot(...old[channel]), Math.hypot(...next[channel]));
                         largest = Math.max(largest, difference / against);
                     }
                 }
-                expect(largest).toBeLessThanOrEqual(bound);
+                // (A range shrunk alone meets the bound exactly, to rounding.)
+                expect(largest).toBeLessThanOrEqual(bound * (1 + 1e-12));
                 // And not wildly above it: the bound is the worst case, met near the radius.
                 expect(bound).toBeLessThan(largest * 2.5 + 1e-6);
             }

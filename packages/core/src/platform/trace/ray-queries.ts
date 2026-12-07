@@ -702,7 +702,7 @@ export class PlatformRayQueries implements RayQueries {
         }
         this.takeMeshes(trees, upload, refused);
         this.treeSettle.frame(meshesChanged);
-        this.askForNodeTrim(trees);
+        this.askForNodeTrim(trees, upload.reallocated);
 
         // Writes for the two passes, reserved in the order the update records them (stats.passes lists
         // passes in reservation order, and examples/shared/pass-timing.ts shows them in that order);
@@ -747,11 +747,21 @@ export class PlatformRayQueries implements RayQueries {
      * changes, so kernels make their bind groups again). The triangle records
      * keep their flags through the move, so `gi/triangle-flags` has nothing
      * to rewrite (#21).
+     *
+     * One new buffer a frame (buffer-trim.ts, "One trim a frame"): a frame
+     * whose scene upload made a new buffer (`sceneReallocated`, the vertex
+     * buffer's own trim lands on the same settled frame) asks for nothing,
+     * and the triangle buffer waits while the node buffer still has room to
+     * give back. So the three trims land on three frames in a row, and no
+     * frame pays for more than one buffer's allocation.
      */
-    private askForNodeTrim(trees: SceneTrees): void {
-        if (!this.treeSettle.settled || trees.building) return;
+    private askForNodeTrim(trees: SceneTrees, sceneReallocated: boolean): void {
+        if (!this.treeSettle.settled || trees.building || sceneReallocated) return;
         const { nodes, nodesInUse, triangles, trianglesInUse } = trees.memory;
-        if (trimmedCapacity(nodes, nodesInUse, 0) !== null) trees.trim();
+        if (trimmedCapacity(nodes, nodesInUse, 0) !== null) {
+            trees.trim();
+            return;
+        }
         if (trimmedCapacity(triangles, trianglesInUse, 0) !== null) trees.trimTriangles();
     }
 

@@ -334,6 +334,18 @@ describe('mesh trees from the GPU, tinybvh only as the fallback (T2.12, #26)', (
         expect(setup.rays.nodeTrims).toBe(0);
         expect(setup.rays.triangleTrims).toBe(0);
         const versionBefore = setup.rays.module.version;
+        // One new buffer a frame (buffer-trim.ts). The settled frame's scene upload made a new buffer (as the
+        // scene's own vertex trim does on that frame in a real scene; this one has no vertex room to give), so
+        // the trees ask for nothing yet.
+        const settledFrame = setup.gpu.createEncoder();
+        setup.rays.update(settledFrame, { ...setup.scene.encode(settledFrame), reallocated: true });
+        setup.gpu.submit(settledFrame);
+        expect(setup.rays.nodeTrims).toBe(0);
+        expect(setup.rays.triangleTrims).toBe(0);
+        // Then the node buffer on the next frame, and the triangle buffer on the frame after.
+        setup.frame();
+        expect(setup.rays.nodeTrims).toBe(1);
+        expect(setup.rays.triangleTrims).toBe(0);
         setup.frame();
         expect(setup.rays.nodeTrims).toBe(1);
         expect(setup.rays.triangleTrims).toBe(1);
