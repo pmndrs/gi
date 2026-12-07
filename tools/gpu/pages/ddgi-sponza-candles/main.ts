@@ -25,7 +25,20 @@
  *   batches of COST_BATCHES probes (the same on `sponza` with
  *   VITE_DDGI_SCENES=sponza).
  *
- *   VITE_DDGI_SECTIONS=counts,mark,cost   (default counts and mark)
+ * - **ranged** (manual, on request only; issue #218's PR #231 owed it): the
+ *   mark's GPU time with 1, 4 and 8 ranged lights changing in the same
+ *   frame. The page adds RANGED_LIGHTS point lights with a
+ *   RANGED_LIGHT_RANGE_M range along the atrium before the adapter's first
+ *   sync (the candles have no range, so they can't show this), fills the
+ *   field, checks that still frames mark nothing, then flickers the first
+ *   n of them every frame at a fixed batch, GPU-bound, for each n in
+ *   VITE_DDGI_RANGED_COUNTS, up the list and back down so a clock drift
+ *   hits both ends alike. Reported per n: `ddgi/mark`'s GPU ms over the
+ *   frames of both sweeps. Run it on the commits to compare, interleaved in
+ *   one bench-lock hold (VITE_DDGI_SCENES=sponza VITE_DDGI_SECTIONS=ranged).
+ *
+ *   VITE_DDGI_SECTIONS=counts,mark,cost,ranged   (default counts and mark)
+ *   VITE_DDGI_RANGED_COUNTS=1,4,8                 (the ranged section's lights changing a frame)
  *
  * Manual (needs the Sponza and candle downloads):
  *   node tools/reference/bench-lock.ts run --what "T2.1 sponza-candles" -- pnpm test:gpu --gpu nvidia --filter ddgi-sponza-candles
@@ -37,6 +50,7 @@ import { loadAllManifests } from '../../../../apps/viewer/src/scene/manifests.ts
 import { MAX_UNRANGED_LIGHT_ENTRIES } from '../../../../packages/ddgi/src/mark-table.ts';
 import { startViewerScene, yieldToCallbacks, type ViewerScene } from '../ddgi-shared/viewer-scene.ts';
 import { runThreePage } from '../three-shared/harness.ts';
+import { PointLight as RangedPointLight, type Scene } from 'three/webgpu';
 
 const env = import.meta.env as Record<string, unknown>;
 const SCENE_ID = typeof env.VITE_DDGI_SCENES === 'string' && env.VITE_DDGI_SCENES !== '' ? env.VITE_DDGI_SCENES.split(',')[0].trim() : 'sponza-candles';
@@ -75,6 +89,44 @@ class GpuBoundPacing {
     async drain(): Promise<void> {
         await Promise.all(this.pending.splice(0));
     }
+}
+
+/**
+ * The ranged section (file comment): how many lights, their range, and
+ * where they stand. Eight is the most changes a frame the mark serves light
+ * by light before it folds (mark-table.ts). 3 m is a lamp's range, much less
+ * than Sponza's 1 m volume, so before #231 each change marked a small box.
+ */
+const RANGED_LIGHTS = 8;
+const RANGED_LIGHT_RANGE_M = 3;
+/** Along the atrium's long axis, 1.5 m up, alternating sides of its middle. */
+const RANGED_LIGHT_SPACING_M = 2;
+const RANGED_LIGHT_HEIGHT_M = 1.5;
+const RANGED_LIGHT_SIDE_M = 1.5;
+const RANGED_LIGHT_INTENSITY = 5;
+const RANGED_COUNTS = (typeof env.VITE_DDGI_RANGED_COUNTS === 'string' && env.VITE_DDGI_RANGED_COUNTS !== '' ? env.VITE_DDGI_RANGED_COUNTS.split(',').map(Number) : [1, 4, 8]).filter(
+    (count) => Number.isInteger(count) && count >= 1 && count <= RANGED_LIGHTS,
+);
+/** A fixed batch, so the frames differ only in the mark's work; and frames per count per sweep. */
+const RANGED_UNITS = 256;
+const RANGED_FRAMES = 90;
+const RANGED_STILL_FRAMES = 30;
+/** The fill before timing: passes over every probe at this batch. */
+const RANGED_WARM_BATCH = 4096;
+const RANGED_WARM_PASSES = 2;
+
+/** The ranged section's lights, added to the scene before the adapter's first sync. */
+function addRangedLights(scene: Scene): RangedPointLight[] {
+    const lights: RangedPointLight[] = [];
+    for (let index = 0; index < RANGED_LIGHTS; index++) {
+        const light = new RangedPointLight(0xfff0dd, RANGED_LIGHT_INTENSITY, RANGED_LIGHT_RANGE_M);
+        light.name = `ranged lamp ${index}`;
+        const x = (index - (RANGED_LIGHTS - 1) / 2) * RANGED_LIGHT_SPACING_M;
+        light.position.set(x, RANGED_LIGHT_HEIGHT_M, index % 2 === 0 ? RANGED_LIGHT_SIDE_M : -RANGED_LIGHT_SIDE_M);
+        scene.add(light);
+        lights.push(light);
+    }
+    return lights;
 }
 
 /** Every pass timing seen, by platform frame (the platform keeps only the newest timed frame's). */
@@ -119,7 +171,12 @@ await runThreePage(async ({ device, data, log: logLine }) => {
     const manifest = loadAllManifests().find((entry) => entry.id === SCENE_ID);
     assert(manifest, `no manifest ${SCENE_ID}`);
     results.scene = SCENE_ID;
-    const scene = await startViewerScene(device, manifest, { gpuTiming: true, label: SCENE_ID });
+    let rangedLights: RangedPointLight[] = [];
+    const scene = await startViewerScene(device, manifest, {
+        gpuTiming: true,
+        label: SCENE_ID,
+        prepareScene: SECTIONS.has('ranged') ? (loaded) => (rangedLights = addRangedLights(loaded.scene)) : undefined,
+    });
     const candles: PointLight[] = scene.loaded.lightSets.flatMap((set) => set.lights);
     const isCandleScene = scene.loaded.lightSets.length > 0;
 
@@ -306,6 +363,73 @@ await runThreePage(async ({ device, data, log: logLine }) => {
             );
             for (const [name, entry] of Object.entries(folded)) if (!(entry.frames > 0)) failures.push(`no ddgi/mark timings for ${name}`);
         }
+    }
+
+    if (SECTIONS.has('ranged')) {
+        const timings = new FrameTimings();
+        const pacing = new GpuBoundPacing(device);
+        const run = async (frames: number, units: number, before?: (index: number) => void): Promise<{ first: number; last: number }> => {
+            const first = scene.platform.stats.frame + 1;
+            for (let index = 0; index < frames; index++) {
+                before?.(index);
+                scene.frame({ units }, 1 / 60);
+                timings.note(scene);
+                await pacing.after();
+            }
+            await pacing.drain();
+            // Timings arrive a few frames late: frames with no work let the last ones land.
+            for (let extra = 0; extra < 6; extra++) {
+                scene.frame({ paused: true }, 0);
+                timings.note(scene);
+                await device.queue.onSubmittedWorkDone();
+                await yieldToCallbacks();
+            }
+            return { first, last: first + frames - 1 };
+        };
+        assert(rangedLights.length === RANGED_LIGHTS, `the ranged section added ${rangedLights.length} lights, not ${RANGED_LIGHTS}`);
+        await run(Math.ceil((RANGED_WARM_PASSES * scene.probeCount) / RANGED_WARM_BATCH), RANGED_WARM_BATCH);
+        const markedBefore = scene.ddgi.counters['frames with changes marked'];
+        await run(RANGED_STILL_FRAMES, RANGED_UNITS);
+        const stillMarked = scene.ddgi.counters['frames with changes marked'] - markedBefore;
+        if (stillMarked !== 0) failures.push(`still frames with the ranged lights marked changes in ${stillMarked} frames`);
+
+        const markTimes = new Map<number, number[]>(RANGED_COUNTS.map((count) => [count, []]));
+        const markedFrames = new Map<number, number>(RANGED_COUNTS.map((count) => [count, 0]));
+        // Up the list and back down (file comment).
+        for (const count of [...RANGED_COUNTS, ...[...RANGED_COUNTS].reverse()]) {
+            const framesMarkedBefore = scene.ddgi.counters['frames with changes marked'];
+            const range = await run(RANGED_FRAMES, RANGED_UNITS, (frame) => {
+                for (let index = 0; index < count; index++) {
+                    const light = rangedLights[index];
+                    light.intensity = RANGED_LIGHT_INTENSITY * (1 + (frame % 2 === 0 ? FLICKER : -FLICKER));
+                    light.updateMatrixWorld();
+                    scene.threeGI.markChanged(light);
+                }
+            });
+            markTimes.get(count)?.push(...timings.pass(MARK_PASS, range.first, range.last));
+            markedFrames.set(count, (markedFrames.get(count) ?? 0) + scene.ddgi.counters['frames with changes marked'] - framesMarkedBefore);
+            // Back to rest, and a few frames for it, before the next count.
+            for (const light of rangedLights) {
+                light.intensity = RANGED_LIGHT_INTENSITY;
+                scene.threeGI.markChanged(light);
+            }
+            await run(10, RANGED_UNITS);
+        }
+        const byCount: Record<string, unknown> = {};
+        for (const count of RANGED_COUNTS) {
+            const entry = { ...summary(markTimes.get(count) ?? []), framesMarked: markedFrames.get(count) ?? 0 };
+            byCount[String(count)] = entry;
+            if (!(entry.frames > 0)) failures.push(`no ddgi/mark timings with ${count} ranged lights changing`);
+        }
+        results.ranged = { probes: scene.probeCount, lights: RANGED_LIGHTS, rangeM: RANGED_LIGHT_RANGE_M, units: RANGED_UNITS, framesPerSweep: RANGED_FRAMES, stillFramesMarked: stillMarked, byCount };
+        log(
+            `ddgi/mark with ranged lights (${RANGED_LIGHT_RANGE_M} m) changing a frame, ${scene.probeCount} probes: ` +
+                RANGED_COUNTS.map((count) => {
+                    const entry = byCount[String(count)] as ReturnType<typeof summary>;
+                    return `${count}: median ${entry.median} ms (p90 ${entry.p90}, ${entry.frames} frames)`;
+                }).join('; ') +
+                `; still frames marked ${stillMarked}`,
+        );
     }
 
     scene.dispose();
