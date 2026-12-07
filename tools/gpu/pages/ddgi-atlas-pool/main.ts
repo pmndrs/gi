@@ -262,7 +262,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 function probeReadsWgsl(shading: ShadingModule): string {
     return /* wgsl */ `
 ${shading.globalsCode(1)}
-// Per query: x the volume (table row), y the probe index (x + nx (z + nz y)), z the direction.
+// Per query: x the volume (table row), y the probe index (x + nx (z + nz y)), z the direction,
+// w the probe's technique-wide point index (the CPU plan's probeBase + y). It comes from the plan
+// rather than the table because a layer-per-row build doesn't read probeBase from the table.
 @group(2) @binding(0) var<storage, read> testQueries: array<vec4u>;
 @group(2) @binding(1) var<storage, read_write> testReads: array<vec4f>;
 
@@ -290,7 +292,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let base = id.x * ${READ_VEC4S}u;
     testReads[base] = vec4f(irradiance, f32(state));
     testReads[base + 1u] = vec4f(moments, 0.0, 0.0);
-    testReads[base + 2u] = vec4f(giProbeIrradianceAt(u32(volume.probeBase) + query.y, direction), 0.0);
+    testReads[base + 2u] = vec4f(giProbeIrradianceAt(query.w, direction), 0.0);
 }
 `;
 }
@@ -437,7 +439,7 @@ class Reader {
         let query = 0;
         plan.volumes.forEach((volume, row) => {
             for (let probe = 0; probe < volume.grid.probeCount; probe++) {
-                for (let direction = 0; direction < READ_DIRECTIONS; direction++) queries.set([row, probe, direction, 0], 4 * query++);
+                for (let direction = 0; direction < READ_DIRECTIONS; direction++) queries.set([row, probe, direction, volume.probeBase + probe], 4 * query++);
             }
         });
         const queryBuffer = device.createBuffer({ size: queries.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
