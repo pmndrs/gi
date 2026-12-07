@@ -22,11 +22,22 @@
  * A trim replaces the buffer as a growth does: kernels make their bind
  * groups again and compile nothing.
  *
- * The node buffer is trimmed by @pmndrs/bvh's `SceneTrees.trim`, which packs
- * the trees into a buffer of their exact size: it keeps no headroom, so the
- * next tree added after a trim grows it (by doubling, and a trim follows
- * once the scene settles again). The tracer's triangle buffer isn't trimmed:
- * the package has no trim for it yet.
+ * The node and triangle buffers are trimmed by @pmndrs/bvh's
+ * `SceneTrees.trim` and `SceneTrees.trimTriangles`, which pack the trees
+ * into buffers of their exact size: they keep no headroom, so the next tree
+ * added after a trim grows them (by doubling, and a trim follows once the
+ * scene settles again).
+ *
+ * **One trim a frame.** What a trim costs its frame is mostly the new
+ * buffer, not the copy into it: on the RTX 3060 Laptop (D3D12, Chrome 158)
+ * creating a buffer costs about 35 ms per GB before the frame's commands can
+ * run, while the copy runs at about 165 GB/s (Sponza with one ball: 276 MB
+ * of triangle records, about 10 ms to create and 1.7 ms to copy; #21, PR
+ * #225's trace-trim-split page). All three buffers settle on the same frame,
+ * so the tracer trims its two only on frames where the scene made no new
+ * buffer, and the triangle buffer only once the node buffer has nothing to
+ * give back: the vertex, node and triangle trims land on three frames in a
+ * row (ray-queries.ts, `askForNodeTrim`).
  */
 
 export interface BufferTrimPolicy {
