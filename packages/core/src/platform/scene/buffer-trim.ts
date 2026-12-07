@@ -30,7 +30,7 @@
  *
  * **One trim a frame.** What a trim costs its frame is mostly the new
  * buffer, not the copy into it: on the RTX 3060 Laptop (D3D12, Chrome 158)
- * creating a buffer costs about 35 ms per GB before the frame's commands can
+ * creating a buffer costs about 35-45 ms per GB before the frame's commands can
  * run, while the copy runs at about 165 GB/s (Sponza with one ball: 276 MB
  * of triangle records, about 10 ms to create and 1.7 ms to copy; #21, PR
  * #225's trace-trim-split page). All three buffers settle on the same frame,
