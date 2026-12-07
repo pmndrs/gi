@@ -1,5 +1,5 @@
 {
-    "description": "Step E's trace levers (pmndrs/gi#99): quantized nodes and ray masks through the platform, the walk's finish and merged statics bench-only, each an interleaved A/B against the default on Sponza and Bistro interior, air and surface rays, closest and any hit, with the walk's steps per ray and node bytes. Timing: run under the bench lock, on its own.",
+    "description": "Step E's trace levers (pmndrs/gi#99): quantized nodes, ray masks and merged statics (#53) through the platform, the walk's finish bench-only, each an interleaved A/B against the default on Sponza and Bistro interior, air and surface rays, closest and any hit, with the walk's steps per ray and node bytes. Timing: run under the bench lock, on its own.",
     "timeoutMs": 900000,
     "manual": true
 }

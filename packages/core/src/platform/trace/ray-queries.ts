@@ -27,8 +27,8 @@
  *   GPU can't (no subgroups, the builder off or not compiled, a tree refused),
  *   64-byte f32 nodes and 48-byte triangle records (the walk in wgsl.ts is
  *   compiled for those; step E's `quantizedNodes` lever switches both to 32-byte
- *   quantized nodes), one GPU batch per update, no merged static instances
- *   (bvh 0.1.2 can't merge with an instance source, DECISIONS 2026-12-01).
+ *   quantized nodes), one GPU batch per update. Merged static instances
+ *   only with the `mergedStatics` lever (see below).
  * - **Deforming meshes.** Each pose the scene copy takes is handed on as the
  *   scene copy's vertex buffer at the mesh's offsets (`setPose`); the trees
  *   refit the mesh's tree from it in the same frame and rebuild it when the
@@ -40,6 +40,17 @@
  *   update's encoder), and on the meshes of instances whose materials changed.
  *   So the `rays` module depends on the scene module, whose material tables
  *   the walk reads.
+ * - **Merged static instances** (#53; the `mergedStatics` trace lever, off
+ *   by default). The trees merge the instances the scene copy marks static
+ *   (`InstanceDescriptor.static`, kept until the instance moves, is hidden
+ *   or shown, or goes) into world-space groups, one tree each, when the
+ *   instance's mesh has no other instance. The snapshot carries the marks,
+ *   and every upload's `staticChanged` reaches `trees.update`, so a merged
+ *   instance that moves leaves its group. A hit on a merged triangle names
+ *   its source instance (the record's word 11) and the triangle's index in
+ *   that instance's mesh, so techniques see the same `GiHit` as unmerged.
+ *   `gi/triangle-flags` rewrites a group's records by their source
+ *   instances' meshes (triangle-flags.ts).
  *
  * Nothing here recompiles: the WGSL is fixed, and buffers that grow bump
  * `module.version` so kernels rebuild their bind group only.
@@ -78,7 +89,7 @@ import type { GpuTimer } from '../timing/gpu-timer.ts';
 import { createMaterialTestModule, MATERIAL_TEST_UNIFORM_BYTES } from './material-test-wgsl.ts';
 import { StagedTreeGeometry, type TreeBuildGeometryBytes } from './staged-tree-geometry.ts';
 import { RAY_BYTES } from './trace-gpu.ts';
-import { TriangleFlagsKernels, type MeshTriangleRange } from './triangle-flags.ts';
+import { MERGED_GROUP_RANGE, TriangleFlagsKernels, type MeshTriangleRange } from './triangle-flags.ts';
 import { BATCH_WORKGROUP_SIZE, batchEntryWgsl, HIT_RECORD_BYTES, TRACE_MODULE_ENTRIES, traceModuleWgsl, type TraceLevers } from './wgsl.ts';
 
 export interface PlatformRayQueriesOptions {
@@ -150,6 +161,20 @@ export interface MeshTreeCounts {
     readonly gpuTreesRefused: number;
     /** Milliseconds from the latest GPU batch's submit to its stats on the CPU; 0 before any. */
     readonly lastGpuBuildMs: number;
+}
+
+/** Merged static instances (#53), for tools and tests: see `PlatformRayQueries.mergedStaticCounts`. */
+export interface MergedStaticCounts {
+    /** Merged groups, each one world-space tree. */
+    readonly groups: number;
+    /** Instances merged into a group (or waiting for its first tree), leaving ones included. */
+    readonly instances: number;
+    /** Meshes with no tree of their own: their only instance is merged. */
+    readonly meshesMergedAway: number;
+    /** Instances that left a group (moved, hidden, shown or destroyed), counted when the group's tree without them was placed. */
+    readonly unmerged: number;
+    /** Group trees placed after a group's first: versions without the instances that left. */
+    readonly regroups: number;
 }
 
 /** GPU bytes the tracer holds, by buffer. */
@@ -271,6 +296,8 @@ export class PlatformRayQueries implements RayQueries {
     private readonly triangleFlags: TriangleFlagsKernels;
     /** Mesh slots whose triangle flags are rewritten at the next chance (an update's `onTrianglesWritten`, or after it). */
     private readonly flagRequests = new Set<number>();
+    /** Merged static groups whose triangle flags are rewritten at the next chance (#53; `onTrianglesWritten` names them with `mesh: null`). */
+    private readonly groupFlagRequests = new Set<number>();
     private flagRewrites = 0;
     /**
      * Per instance handle, what the flags last saw of it: its mesh slot and the
@@ -296,7 +323,11 @@ export class PlatformRayQueries implements RayQueries {
         this.label = options.label ?? 'gi';
         this.warn = options.warn ?? ((message) => console.warn(message));
         this.topLevelPath = GpuTopLevel.isSupported(device) ? 'gpu-refit' : 'cpu';
-        this.traceLevers = { quantizedNodes: options.traceLevers?.quantizedNodes === true, rayMasks: options.traceLevers?.rayMasks === true };
+        this.traceLevers = {
+            quantizedNodes: options.traceLevers?.quantizedNodes === true,
+            rayMasks: options.traceLevers?.rayMasks === true,
+            mergedStatics: options.traceLevers?.mergedStatics === true,
+        };
         const traceLevers = this.traceLevers;
         this.refitsPoses = GpuMeshRefit.isSupported(device);
         // One worker, kept for the platform's life, as gi's tinybvh builder was (levers are step E).
@@ -412,6 +443,22 @@ export class PlatformRayQueries implements RayQueries {
         };
     }
 
+    /**
+     * Merged static instances (#53, the `mergedStatics` lever): the groups the
+     * trees hold, the instances merged into them (leaving ones included), the
+     * meshes whose only tree is a group's, and how many instances have left
+     * a group and how many group trees were rebuilt without them. All 0 with
+     * the lever off.
+     */
+    get mergedStaticCounts(): MergedStaticCounts {
+        const trees = this.trees;
+        if (!trees || !this.traceLevers.mergedStatics) return { groups: 0, instances: 0, meshesMergedAway: 0, unmerged: 0, regroups: 0 };
+        const counts = trees.counts;
+        let meshesMergedAway = 0;
+        for (const slot of this.meshSlots) if (trees.meshStatus(slot).mergedInto !== null) meshesMergedAway++;
+        return { groups: counts.mergedGroups, instances: counts.mergedInstances, meshesMergedAway, unmerged: counts.unmerged, regroups: counts.regroups };
+    }
+
     /** Instances in the current top level (with the GPU top level, hidden ones in its shape too); for stats and tests. */
     get topLevelInstanceCount(): number {
         return this.trees?.topLevelInstanceCount ?? 0;
@@ -525,9 +572,10 @@ export class PlatformRayQueries implements RayQueries {
     /**
      * gi's choices (DECISIONS 2026-11-30): what gi did before step D, option
      * by option. Step E's levers (DECISIONS 2026-12-01): the node format
-     * follows `traceLevers.quantizedNodes`; merged statics stay off (the
-     * package refuses them with an instance source); the build-peak cap and
-     * a bigger pool were not measured.
+     * follows `traceLevers.quantizedNodes`, and merging static instances
+     * `traceLevers.mergedStatics` (#53, possible since `@pmndrs/bvh` 0.1.3
+     * merges through an instance source); the build-peak cap and a bigger
+     * pool were not measured.
      */
     private treeOptions(): SceneTreesOptions {
         const meshTrees = this.options.meshTrees ?? {};
@@ -542,8 +590,13 @@ export class PlatformRayQueries implements RayQueries {
             triangleLeaves: 'records',
             // The GPU's tree is final; tinybvh builds only what the GPU can't (DECISIONS 2026-11-28).
             refine: false,
-            // Every instance can move, hide or change: nothing is merged (and the instance source can't merge).
-            mergeStaticInstances: false,
+            // Off by default: every instance is its own record. With the lever, the instances the
+            // snapshot marks static merge (single-use meshes only, the package's rule).
+            mergeStaticInstances: this.traceLevers.mergedStatics,
+            // A merged-away mesh keeps the scene copy's arrays by reference until its instance
+            // leaves: they are the upload's own copies, handed over once and never reused
+            // (transferGeometry below), so the package's copy of them would only cost memory.
+            copyMergedGeometry: false,
             // One GPU batch per update, as gi built it; the cap is a step E lever.
             gpuMaxBatchBytes: Infinity,
             gpuTreeOutputs: 'copy',
@@ -634,6 +687,9 @@ export class PlatformRayQueries implements RayQueries {
         let instancesChanged = upload.instancesChanged;
         let instanceSetChanged = upload.instanceSetChanged;
         let meshesChanged = upload.meshesUploaded.length > 0 || upload.meshesRemoved.length > 0;
+        // Slots that lost their static mark in any upload handed over now: merged ones leave their
+        // groups. A slot named in two uploads is named once.
+        const staticChanged = new Set<number>(upload.staticChanged);
         // Every upload is handed over in full, queued ones first: a mesh the trees refuse is reported after
         // the update (below), and never stops the meshes behind it.
         const refused: unknown[] = [];
@@ -641,6 +697,7 @@ export class PlatformRayQueries implements RayQueries {
             this.takeMeshes(trees, queued, refused);
             instancesChanged ||= queued.instancesChanged;
             instanceSetChanged ||= queued.instanceSetChanged;
+            for (const slot of queued.staticChanged) staticChanged.add(slot);
             meshesChanged ||= queued.meshesUploaded.length > 0 || queued.meshesRemoved.length > 0;
         }
         this.takeMeshes(trees, upload, refused);
@@ -657,6 +714,8 @@ export class PlatformRayQueries implements RayQueries {
             recorded = trees.update(encoder, {
                 instancesChanged,
                 instanceSetChanged,
+                // Only a scene that merges has groups to leave; without the lever the marks mean nothing.
+                ...(this.traceLevers.mergedStatics && staticChanged.size > 0 ? { staticChanged: [...staticChanged] } : {}),
                 ...(topLevelWrites ? { topLevelTimestampWrites: topLevelWrites } : {}),
                 ...(meshRefitWrites ? { meshRefitTimestampWrites: meshRefitWrites } : {}),
             });
@@ -862,8 +921,10 @@ export class PlatformRayQueries implements RayQueries {
         const packed = this.scene.packGiInstances();
         const flags = new Uint32Array(packed.slots.length);
         for (let index = 0; index < flags.length; index++) flags[index] = (SNAPSHOT_CONTRIBUTES | (packed.visible[index] ? RECORD_FLAG.visible : 0)) >>> 0;
-        // A hit's instance is the scene copy's slot.
-        return { slots: packed.slots, meshSlots: packed.meshSlots, objectToWorld: packed.objectToWorld, flags, instanceIndices: packed.slots };
+        // A hit's instance is the scene copy's slot (a merged triangle's word 11 holds it too).
+        const snapshot = { slots: packed.slots, meshSlots: packed.meshSlots, objectToWorld: packed.objectToWorld, flags, instanceIndices: packed.slots };
+        // The static marks matter only to a scene that merges (#53).
+        return this.traceLevers.mergedStatics ? { ...snapshot, static: packed.static } : snapshot;
     }
 
     // -----------------------------------------------------------------------
@@ -909,31 +970,55 @@ export class PlatformRayQueries implements RayQueries {
     }
 
     /**
-     * `onTrianglesWritten`: an update wrote these meshes' triangle records
-     * (placed trees), with the flags the builders leave (bit 0 clear). Their
-     * flags come from the scene copy's materials, written in the update's own
-     * encoder after every write of the update and before anything traces,
-     * together with the meshes material changes asked for.
+     * `onTrianglesWritten`: an update wrote these meshes' (and merged static
+     * groups', `mesh: null`) triangle records (placed trees), with the flags
+     * the builders leave (bit 0 clear). Their flags come from the scene
+     * copy's materials, written in the update's own encoder after every write
+     * of the update and before anything traces, together with the meshes
+     * material changes asked for.
      */
     private trianglesWritten(event: SceneTrianglesWrittenEvent): void {
-        for (const range of event.written) if (range.mesh !== null) this.flagRequests.add(range.mesh);
+        for (const range of event.written) {
+            if (range.mesh !== null) this.flagRequests.add(range.mesh);
+            else if (range.group !== null) this.groupFlagRequests.add(range.group);
+        }
         this.encodeTriangleFlags(event.encoder, event.triangles);
     }
 
-    /** Records `gi/triangle-flags` over the asked-for meshes that have a placed tree. */
+    /**
+     * Records `gi/triangle-flags` over the asked-for meshes that have a placed
+     * tree, and the asked-for merged groups. A mesh merged away into a group
+     * has its triangles in the group's tree, so asking for the mesh (a
+     * material change of its instance) rewrites its group.
+     */
     private encodeTriangleFlags(encoder: GPUCommandEncoder, triangles: GPUBuffer): void {
         const trees = this.trees;
         // Before prepare the kernels don't exist and the requests wait (the platform never encodes before prepare).
-        if (!trees || this.flagRequests.size === 0 || !this.triangleFlags.ready) return;
+        if (!trees || (this.flagRequests.size === 0 && this.groupFlagRequests.size === 0) || !this.triangleFlags.ready) return;
         const ranges: MeshTriangleRange[] = [];
         for (const slot of this.flagRequests) {
+            if (!this.meshSlots.has(slot)) continue;
+            const status = trees.meshStatus(slot);
             // A mesh with no tree yet is skipped: its placement asks again.
-            const placement = this.meshSlots.has(slot) ? trees.meshStatus(slot).placement : null;
-            if (placement) ranges.push({ meshSlot: slot, triangleOffset: placement.triangleOffset, triangleCount: placement.triangleCount });
+            if (status.placement) ranges.push({ meshSlot: slot, triangleOffset: status.placement.triangleOffset, triangleCount: status.placement.triangleCount });
+            if (status.mergedInto !== null) this.groupFlagRequests.add(status.mergedInto);
         }
         this.flagRequests.clear();
+        let meshSlotBound = 0;
+        if (this.groupFlagRequests.size > 0) {
+            // Group numbers are never reused; a group combined into another, or gone, is skipped.
+            const groups = new Set(trees.mergedGroups);
+            for (const group of this.groupFlagRequests) {
+                const placement = groups.has(group) ? trees.groupStatus(group).placement : null;
+                // A group with no tree yet is skipped: its placement asks again.
+                if (placement) ranges.push({ meshSlot: MERGED_GROUP_RANGE, triangleOffset: placement.triangleOffset, triangleCount: placement.triangleCount });
+            }
+            this.groupFlagRequests.clear();
+            // Masks for every mesh a group's source instances can name.
+            for (const slot of this.meshSlots) meshSlotBound = Math.max(meshSlotBound, slot + 1);
+        }
         if (ranges.length === 0) return;
-        this.triangleFlags.encode(encoder, triangles, ranges, this.scene.counts.instances);
+        this.triangleFlags.encode(encoder, triangles, ranges, this.scene.counts.instances, meshSlotBound);
         this.flagRewrites += ranges.length;
     }
 

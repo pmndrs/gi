@@ -6,7 +6,8 @@
  * `ray-masks`, `finish-skipped`, `merged-statics`) narrow a run, and so does
  * `VITE_TRACE_LEVERS_MODES` (default `closest,any`: which ray sets).
  * `tools/reference/trace-levers-split.ts` uses all three for runs short enough
- * to time on a laptop GPU.
+ * to time on a laptop GPU. `VITE_TRACE_LEVERS_ROUNDS` (default 8) sets the
+ * A/B's rounds; 2 keeps both orders in a run of a few seconds' load.
  */
 import { LEVER_COMPARISONS, runLeversPage, type LeverComparison } from '../trace-bench/levers-bench.ts';
 
