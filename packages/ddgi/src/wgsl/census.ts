@@ -10,14 +10,17 @@
  * the probe-data atlas (sampled).
  */
 
-import { DDGI_COMMON_WGSL } from './common.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiCommonWgsl } from './common.ts';
 
 export const CENSUS_WORKGROUP_SIZE = 64;
 /** States are 0..3 (layout.ts, PROBE_STATE). */
 const STATE_COUNT = 4;
 
-export const DDGI_CENSUS_WGSL = /* wgsl */ `
-${DDGI_COMMON_WGSL}
+/** The kernel, built for the technique's atlas packing (`ddgiAtlasTileWgsl` says why). */
+export function censusKernelWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
+${ddgiCommonWgsl(atlasPacking)}
 
 // ---- DDGI census kernel (techniques/ddgi) ----------------------------------------------
 
@@ -49,3 +52,4 @@ fn ddgiCountStates(
     }
 }
 `;
+}

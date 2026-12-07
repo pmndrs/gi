@@ -20,9 +20,11 @@
  * Then:
  *
  * 1. **The lookup** (deterministic). The pool run's own atlases, read through
- *    the volume table, against the same texels copied tile by tile to where
- *    a layer per row keeps them (the CPU's `probeTile`) and read through a
- *    layer-per-row table. Two reads: the view shaded by `ddgiSampleVolumes`
+ *    the volume table by the pool's code (the shading module's), against the
+ *    same texels copied tile by tile to where a layer per row keeps them (the
+ *    CPU's `probeTile`) and read through a layer-per-row table by that
+ *    packing's code (DDGI's shaders are built for one packing,
+ *    `ddgiAtlasTileWgsl`). Two reads: the view shaded by `ddgiSampleVolumes`
  *    (irradiance, whose weights include the visibility test on the distance
  *    moments, and coverage), and every probe's own irradiance, distance
  *    moments and state in 7 directions (`ddgiProbeTile`, as sample, trace
@@ -57,7 +59,7 @@ import type { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-p
 import type { DDGIField } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import { fieldBytes } from '../../../../packages/ddgi/src/layout.ts';
 import type { DDGIVolumeSettings } from '../../../../packages/ddgi/src/settings.ts';
-import { DDGI_SHADING_PARAMETER_NAMES } from '../../../../packages/ddgi/src/shading.ts';
+import { DDGI_SHADING_PARAMETER_NAMES, DDGIShadingModule } from '../../../../packages/ddgi/src/shading.ts';
 import {
     planVolumes,
     probeDataTexelIndex,
@@ -336,7 +338,11 @@ interface View {
     readonly shaded: GPUBuffer;
 }
 
-/** The page's kernels on one platform: the view's surfaces, its shading, and the probe reads. */
+/**
+ * The page's kernels on one platform: the view's surfaces, its shading, and
+ * the probe reads, through `shading`'s code (the platform's module unless
+ * given: its code is built for the field's packing).
+ */
 class Reader {
     private constructor(
         private readonly device: GPUDevice,
@@ -346,8 +352,7 @@ class Reader {
         private readonly readsKernel: ComputeKernel,
     ) {}
 
-    static async create(device: GPUDevice, platform: GIPlatformImpl): Promise<Reader> {
-        const shading = platform.shading;
+    static async create(device: GPUDevice, platform: GIPlatformImpl, shading: ShadingModule = platform.shading): Promise<Reader> {
         assert(shading, 'the platform has no shading module');
         const storage = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({ binding, visibility: COMPUTE, buffer: { type } });
         const gbufferKernel = await platform.kernels.computeKernel({
@@ -634,7 +639,10 @@ async function runCase(device: GPUDevice, testCase: Case, packing: AtlasPacking,
         if (packing === 'tile-pool') {
             const rows = planVolumes(volumeSettingsList(ddgi.settings), device.limits.maxTextureArrayLayers, 'layer-per-row');
             const asRows = await repackedAsRows(device, field, plan, rows);
-            repacked = { image: await reader.image(view, asRows), reads: await reader.probeReads(rows, asRows) };
+            // The platform's module is built for the pool: read the repacked texels with a layer-per-row module's code.
+            const rowsShading = new DDGIShadingModule({ fieldTextures: () => asRows, atlasPacking: () => 'layer-per-row' });
+            const rowsReader = await Reader.create(device, platform, rowsShading);
+            repacked = { image: await rowsReader.image(view, asRows), reads: await rowsReader.probeReads(rows, asRows) };
             for (const texture of Object.values(asRows)) texture.destroy();
         }
         return { packing, memoryBytes: ddgi.memoryBytes, atlasLayers: field.layout.probeData.layers, image, reads, statesAfterMove, repacked };

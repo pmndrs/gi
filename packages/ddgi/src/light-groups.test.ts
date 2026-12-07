@@ -81,8 +81,8 @@ describe('the sun layer (T2.6b, m2-lights.md §6.1)', () => {
         expect(full.sunLayer).toBe(5);
         expect(layerPlan(defaultLightGroups(9), true).layers).toHaveLength(MAX_IRRADIANCE_LAYERS);
         const scratch = scratchLayout(6, 14, full.layers.length);
-        expect(() => blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, reduction: 'subgroups', sunLayer: full.sunLayer })).not.toThrow();
-        expect(() => blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, reduction: 'subgroups', sunLayer: 6 })).toThrow(RangeError);
+        expect(() => blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, reduction: 'subgroups', sunLayer: full.sunLayer })).not.toThrow();
+        expect(() => blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, reduction: 'subgroups', sunLayer: 6 })).toThrow(RangeError);
     });
 
     it("weighs the sun layer by the sun's colour x intensity, times its group's weight with groups on", () => {
@@ -105,16 +105,16 @@ describe('the sun layer (T2.6b, m2-lights.md §6.1)', () => {
     });
 
     it("weighs the sun layer by the sun's light in the probe's mean, and leaves the blend as it was without one", () => {
-        const withSun = blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch: scratchLayout(6, 14, 2), reduction: 'workgroup', sunLayer: 1 });
+        const withSun = blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch: scratchLayout(6, 14, 2), reduction: 'workgroup', sunLayer: 1 });
         expect(withSun).toContain('const DDGI_SUN_LAYER: u32 = 1u;');
         expect(withSun).toContain('ddgi.sunLight.rgb');
-        const without = blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch: scratchLayout(6, 14, 2), reduction: 'workgroup' });
+        const without = blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch: scratchLayout(6, 14, 2), reduction: 'workgroup' });
         expect(without).not.toContain('ddgi.sunLight');
         // Propagation writes a fine probe's mean the same way.
-        const propagateWithSun = propagateKernelWgsl({ irradianceTexels: 6, irradianceLayers: 2, reduction: 'workgroup', listCapacity: 10, sunLayer: 1 });
+        const propagateWithSun = propagateKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', irradianceLayers: 2, reduction: 'workgroup', listCapacity: 10, sunLayer: 1 });
         expect(propagateWithSun).toContain('const DDGI_SUN_LAYER: u32 = 1u;');
         expect(propagateWithSun).toContain('select(vec3f(1.0), ddgi.sunLight.rgb, layer == DDGI_SUN_LAYER) * value');
-        expect(propagateKernelWgsl({ irradianceTexels: 6, irradianceLayers: 2, reduction: 'workgroup', listCapacity: 10 })).not.toContain('ddgi.sunLight');
+        expect(propagateKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', irradianceLayers: 2, reduction: 'workgroup', listCapacity: 10 })).not.toContain('ddgi.sunLight');
     });
 });
 
@@ -151,21 +151,21 @@ describe('light groups: the layout', () => {
 
     it('builds every kernel with one layer as before, and loops the layers with several', () => {
         const scratch = scratchLayout(6, 14, 3);
-        const blend = blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, reduction: 'workgroup' });
+        const blend = blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, reduction: 'workgroup' });
         expect(blend).toContain('const DDGI_IRRADIANCE_LAYERS: u32 = 3u;');
         expect(blend).toContain('let packed = ddgiRays[ddgiRayResult(slot, ray, layer)];');
         expect(blend).not.toContain('var<workgroup> ddgiRayRadiance');
-        const write = writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rg16float' });
+        const write = writeKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, distanceFormat: 'rg16float' });
         expect(write).toContain('const DDGI_IRRADIANCE_LAYERS: u32 = 3u;');
-        const propagate = propagateKernelWgsl({ irradianceTexels: 6, irradianceLayers: 3, reduction: 'workgroup', listCapacity: 10 });
+        const propagate = propagateKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', irradianceLayers: 3, reduction: 'workgroup', listCapacity: 10 });
         expect(propagate).toContain('const DDGI_IRRADIANCE_LAYERS: u32 = 3u;');
-        expect(blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch: scratchLayout(6, 14), reduction: 'workgroup' })).toContain('const DDGI_IRRADIANCE_LAYERS: u32 = 1u;');
-        expect(() => composeKernelWgsl({ irradianceTexels: 6, irradianceLayers: 1 })).toThrow(RangeError);
+        expect(blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch: scratchLayout(6, 14), reduction: 'workgroup' })).toContain('const DDGI_IRRADIANCE_LAYERS: u32 = 1u;');
+        expect(() => composeKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', irradianceLayers: 1 })).toThrow(RangeError);
         // The blend's workgroup memory holds at most MAX_IRRADIANCE_LAYERS layers; past it, a clear error when it is set up.
-        expect(() => blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch: scratchLayout(6, 14, MAX_IRRADIANCE_LAYERS + 1), reduction: 'workgroup' })).toThrow(/at most 6 irradiance layers/);
-        expect(() => blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch: scratchLayout(6, 14, MAX_IRRADIANCE_LAYERS), reduction: 'workgroup' })).not.toThrow();
+        expect(() => blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch: scratchLayout(6, 14, MAX_IRRADIANCE_LAYERS + 1), reduction: 'workgroup' })).toThrow(/at most 6 irradiance layers/);
+        expect(() => blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch: scratchLayout(6, 14, MAX_IRRADIANCE_LAYERS), reduction: 'workgroup' })).not.toThrow();
         // Compose binds 2 storage buffers: the list and its state.
-        expect(composeKernelWgsl({ irradianceTexels: 6, irradianceLayers: 3 }).match(/var<storage/g)).toHaveLength(2);
+        expect(composeKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', irradianceLayers: 3 }).match(/var<storage/g)).toHaveLength(2);
     });
 });
 

@@ -137,7 +137,8 @@ import {
     WAKE_SPACINGS,
 } from '../mark-table.ts';
 import { NEAR_CAMERA_WEIGHT } from '../settings.ts';
-import { DDGI_COMMON_WGSL } from './common.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiCommonWgsl } from './common.ts';
 import type { PhaseBReduction } from './blend.ts';
 
 export const MARK_WORKGROUP_SIZE = 64;
@@ -194,10 +195,11 @@ fn ddgiCountMarks(change: f32) {
 `;
 }
 
-export function markKernelWgsl(reduction: MarkReduction): string {
+/** The kernel for one reduction, built for the technique's atlas packing (`ddgiAtlasTileWgsl` says why). */
+export function markKernelWgsl(reduction: MarkReduction, atlasPacking: AtlasPacking): string {
     const enable = reduction === 'subgroups' ? 'enable subgroups;\n' : '';
     return /* wgsl */ `${enable}
-${DDGI_COMMON_WGSL}
+${ddgiCommonWgsl(atlasPacking)}
 
 // ---- DDGI mark kernel (techniques/ddgi) ------------------------------------------------
 
