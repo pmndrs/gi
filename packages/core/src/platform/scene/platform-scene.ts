@@ -215,6 +215,8 @@ export interface PackedGiInstances {
     readonly slots: Uint32Array;
     readonly meshSlots: Uint32Array;
     readonly visible: Uint8Array;
+    /** 1 for an instance that still has its `static` hint (InstanceDescriptor), else 0. */
+    readonly static: Uint8Array;
     /** Object-to-world, 16 numbers per instance (column-major). */
     readonly objectToWorld: Float64Array;
 }
@@ -241,6 +243,13 @@ export interface SceneUpload {
      * looking at every instance.
      */
     readonly instanceSetChanged: boolean;
+    /**
+     * Instance slots that lost their `static` hint since the last encode:
+     * moved, hidden, shown or destroyed (a destroyed slot may already hold
+     * another instance). Each once, in no order. A tracer that merged them
+     * takes them out of their groups (`SceneTrees.update`'s `staticChanged`).
+     */
+    readonly staticChanged: readonly number[];
     /** A scene buffer was reallocated; `module.version` has changed too. */
     readonly reallocated: boolean;
     /** Bytes written with `queue.writeBuffer` since the last encode (a mesh staged for the GPU counts when it was staged). */
@@ -323,6 +332,8 @@ interface InstanceEntry {
     materials: MaterialEntry[];
     contributesToGi: boolean;
     visible: boolean;
+    /** The `static` hint, until the instance first moves, is hidden or shown (then never again). */
+    isStatic: boolean;
     /** Word offset of the material list inside the list section. */
     listOffset: number;
     // Its transform, world box and frame are in the scene's InstanceTransforms, at its slot.
@@ -388,6 +399,8 @@ export class PlatformScene implements SceneApi, SceneCopy {
     private readonly textures = new Map<number, TextureEntry>();
     private readonly materials = new Map<number, MaterialEntry>();
     private readonly instances = new Map<number, InstanceEntry>();
+    /** Slots of instances that lost their `static` hint since the last encode (SceneUpload.staticChanged). */
+    private readonly staticChangedSlots = new Set<number>();
     /** Every instance's matrix, world box and frame, by slot (instance-transforms.ts says why flat). */
     private readonly transforms = new InstanceTransforms();
     private readonly lightsByHandle = new Map<number, LightEntry>();
@@ -674,6 +687,7 @@ export class PlatformScene implements SceneApi, SceneCopy {
             slots: new Uint32Array(count),
             meshSlots: new Uint32Array(count),
             visible: new Uint8Array(count),
+            static: new Uint8Array(count),
             objectToWorld: new Float64Array(count * 16),
         };
         let index = 0;
@@ -682,6 +696,7 @@ export class PlatformScene implements SceneApi, SceneCopy {
             packed.slots[index] = instance.slot;
             packed.meshSlots[index] = instance.mesh.slot;
             packed.visible[index] = instance.visible ? 1 : 0;
+            packed.static[index] = instance.isStatic ? 1 : 0;
             packed.objectToWorld.set(this.transforms.matrix(instance.slot), index * 16);
             index++;
         }
@@ -976,6 +991,7 @@ export class PlatformScene implements SceneApi, SceneCopy {
             materials,
             contributesToGi: descriptor.contributesToGI !== false,
             visible: descriptor.visible !== false,
+            isStatic: descriptor.static === true,
             listOffset: this.mirror.allocateList(materials.length),
         };
         this.transforms.ensure(slot);
@@ -1074,6 +1090,7 @@ export class PlatformScene implements SceneApi, SceneCopy {
      * not marked for upload; the caller marks it, alone or in a span.
      */
     private moveInstance(entry: InstanceEntry, matrices: ArrayLike<number>, offset: number): void {
+        if (entry.isStatic) this.loseStatic(entry);
         const transforms = this.transforms;
         const slot = entry.slot;
         const linearChanged = transforms.setMatrix(slot, matrices, offset);
@@ -1114,6 +1131,7 @@ export class PlatformScene implements SceneApi, SceneCopy {
         const stored = transforms.matrices;
         const m = slot * MATRIX_NUMBERS;
         for (let index = 0; index < 12; index++) if (matrices[offset + index] !== stored[m + index]) return false;
+        if (entry.isStatic) this.loseStatic(entry);
         const bounds = transforms.bounds;
         const at = slot * BOX_NUMBERS;
         const boundsBefore = this.boundsBefore;
@@ -1140,11 +1158,21 @@ export class PlatformScene implements SceneApi, SceneCopy {
         return true;
     }
 
+    /**
+     * Takes an instance's `static` hint away for good (it moved, was hidden or
+     * shown, or goes), and names its slot in the next upload's `staticChanged`.
+     */
+    private loseStatic(entry: InstanceEntry): void {
+        entry.isStatic = false;
+        this.staticChangedSlots.add(entry.slot);
+    }
+
     setVisible(instance: InstanceHandle, visible: boolean): void {
         this.checkLive();
         const entry = this.instance(instance);
         if (entry.visible === visible) return;
         entry.visible = visible;
+        if (entry.isStatic) this.loseStatic(entry);
         this.writeInstanceRecord(entry);
         if (entry.contributesToGi) {
             this.changeLog.addRegion(this.transforms.box(entry.slot), 'geometry', instance, undefined, entry.slot, 0, this.emits(entry));
@@ -1180,6 +1208,8 @@ export class PlatformScene implements SceneApi, SceneCopy {
             this.topLevelDirty = true;
         }
         if (entry.contributesToGi) this.instanceSetDirty = true;
+        // Named even though it goes: its slot may hold a new instance by the next encode.
+        if (entry.isStatic) this.loseStatic(entry);
         entry.mesh.instances.delete(entry);
         for (const material of entry.materials) material.users.delete(entry);
         this.mirror.releaseList(entry.listOffset, entry.materials.length);
@@ -1323,10 +1353,12 @@ export class PlatformScene implements SceneApi, SceneCopy {
             meshesRemoved: this.removedMeshSlots,
             instancesChanged: this.topLevelDirty,
             instanceSetChanged: this.instanceSetDirty,
+            staticChanged: [...this.staticChangedSlots],
             reallocated: this.bufferVersion !== versionBefore,
             bytesWritten,
         };
         this.removedMeshSlots = [];
+        this.staticChangedSlots.clear();
         this.topLevelDirty = false;
         this.instanceSetDirty = false;
         return upload;

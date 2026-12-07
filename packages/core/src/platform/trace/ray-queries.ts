@@ -257,7 +257,7 @@ export class PlatformRayQueries implements RayQueries {
     private readonly poses = new Map<number, GivenPose>();
     /** The scene copy's vertex buffer at the end of the last update (valid until the scene's next encode). */
     private lastVertexBuffer: GPUBuffer | null = null;
-    /** Frames since a mesh was handed to the trees or removed: the node buffer is trimmed once they settle (#21). */
+    /** Frames since a mesh was handed to the trees or removed: the node and triangle buffers are trimmed once they settle (#21). */
     private readonly treeSettle = new SettleCounter();
     /** This update's staged meshes, which the GPU builder reads from the scene copy's staging buffers (#23). */
     private readonly stagedGeometry = new StagedTreeGeometry();
@@ -456,6 +456,11 @@ export class PlatformRayQueries implements RayQueries {
     /** Times the node buffer gave back the room a doubling left, once the scene settled (askForNodeTrim, #21). */
     get nodeTrims(): number {
         return this.trees?.trimCount ?? 0;
+    }
+
+    /** Times the triangle buffer gave back the room a doubling left, once the scene settled (askForNodeTrim, #21). */
+    get triangleTrims(): number {
+        return this.trees?.triangleTrimCount ?? 0;
     }
 
     /** Whether builds run in a worker. */
@@ -676,17 +681,19 @@ export class PlatformRayQueries implements RayQueries {
 
     /**
      * Once the scene has settled with nothing building, asks the trees to
-     * give back the node buffer's spare room when its trees fill less than
-     * the share buffer-trim.ts sets. `SceneTrees.trim` packs the trees into a
-     * buffer of their exact size in this frame's update (trees move; the
-     * trees' version changes, so kernels make their bind groups again).
-     *
-     * The triangle buffer keeps its room: the package has no trim for it yet.
+     * give back the node and triangle buffers' spare room, each when its
+     * trees fill less than the share buffer-trim.ts sets. `SceneTrees.trim`
+     * and `SceneTrees.trimTriangles` pack the trees into buffers of their
+     * exact size in this frame's update (trees move; the trees' version
+     * changes, so kernels make their bind groups again). The triangle records
+     * keep their flags through the move, so `gi/triangle-flags` has nothing
+     * to rewrite (#21).
      */
     private askForNodeTrim(trees: SceneTrees): void {
         if (!this.treeSettle.settled || trees.building) return;
-        const { nodes, nodesInUse } = trees.memory;
+        const { nodes, nodesInUse, triangles, trianglesInUse } = trees.memory;
         if (trimmedCapacity(nodes, nodesInUse, 0) !== null) trees.trim();
+        if (trimmedCapacity(triangles, trianglesInUse, 0) !== null) trees.trimTriangles();
     }
 
     /**

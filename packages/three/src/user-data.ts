@@ -41,6 +41,13 @@
  *   it in its bind pose. `true` on a plain mesh says its position attribute
  *   is animated on the CPU, so each edit is sent as a pose instead of a new
  *   shape.
+ * - `userData.giStatic` (boolean, on a mesh): a hint that the object never
+ *   moves, so the tracer may merge it with other static objects into one
+ *   tree (pmndrs/gi#53; only while the merged-statics trace lever is on).
+ *   Only `true` is read, when the object enters GI. An object that moves,
+ *   or is hidden or shown, loses the hint for good: setting it again later
+ *   does nothing until the object is added again. Leave it off for anything
+ *   that animates: a merged object that moves costs a rebuild of its group.
  * - `userData.giDeformBounds` (a three `Box3`, or `{ min: [x, y, z], max:
  *   [x, y, z] }`, on a deforming mesh): a box in the mesh's own space that
  *   every pose stays inside. Without it the adapter estimates one
@@ -61,6 +68,7 @@ export const GI_USER_DATA = {
     blocksLight: 'giBlocksLight',
     deforming: 'giDeforming',
     deformBounds: 'giDeformBounds',
+    static: 'giStatic',
 } as const;
 
 /** Light groups the platform has (scene contract: 0..3). */
@@ -74,6 +82,11 @@ export function contributesToGI(object: Object3D): boolean {
 export function contributesFlag(object: Object3D, skinned: boolean): boolean {
     const value = object.userData[GI_USER_DATA.contributes];
     return typeof value === 'boolean' ? value : !skinned;
+}
+
+/** Whether the object carries the static hint (`userData.giStatic === true`). */
+export function staticForGI(object: Object3D): boolean {
+    return object.userData[GI_USER_DATA.static] === true;
 }
 
 /** Whether a material opted out of double-sided GI (`userData.giSingleSided === true`). */
