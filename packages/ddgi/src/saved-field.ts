@@ -51,6 +51,7 @@ import {
     type IrradianceFormat,
 } from './layout.ts';
 import { IDENTITY_ROTATION, isIdentityRotation, sameRotation, type Quaternion } from './volume-frame.ts';
+import type { AtlasPacking } from './volumes.ts';
 
 /** The first four bytes of every saved field. */
 export const SAVED_FIELD_MAGIC = 'DDGB';
@@ -126,6 +127,16 @@ export interface SavedFieldLayout {
      */
     readonly irradianceFormat?: IrradianceFormat;
     readonly volumes: readonly SavedVolumeLayout[];
+    /**
+     * How the atlases' tiles were packed (`DDGISettings.atlasPacking`,
+     * volumes.ts): `tile-pool` only when that put tiles elsewhere than a
+     * layer per row would, that is with volumes of different footprints.
+     * Absent otherwise, as in every file from before the pool, because then
+     * the two packings are the same bytes. Part of the match. No new format
+     * version: a library from before the pool ignores it, and its section
+     * size check refuses such a file (its atlases have fewer layers).
+     */
+    readonly atlasPacking?: AtlasPacking;
 }
 
 /** Where one section is and how to read it. */
@@ -343,6 +354,9 @@ export function layoutMismatch(saved: SavedFieldLayout, current: SavedFieldLayou
         if (was.priority !== now.priority) return `${which} has another priority: ${was.priority} in the saved field, ${now.priority} here`;
         if (was.follow !== now.follow) return `${which} ${was.follow === 'camera' ? 'follows the camera in the saved field and is fixed here' : 'is fixed in the saved field and follows the camera here'} (follow)`;
     }
+    const savedPacking = saved.atlasPacking ?? 'layer-per-row';
+    const currentPacking = current.atlasPacking ?? 'layer-per-row';
+    if (savedPacking !== currentPacking) return `the atlases are packed differently: '${savedPacking}' in the saved field, '${currentPacking}' here (atlasPacking)`;
     return null;
 }
 

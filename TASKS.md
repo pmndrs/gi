@@ -781,6 +781,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 **Bugs**
 - [#6](https://github.com/pmndrs/gi/issues/6) sponza-full's blended cypress foliage draws nearly black (TU.4's verdict).
 - [#7](https://github.com/pmndrs/gi/issues/7) Intel UHD: `DXGI_ERROR_DEVICE_HUNG` in multi-page GPU batches (T3.19). Cause found, review (2026-12-07): Dawn's blob cache carried DDGI's compiled kernels from one page to the next, and the next page's first DDGI frame hung; Intel runs now start Chrome with the cache off (`docs/notes/2026-12-07-webgpu-intel-hang-blob-cache.md`). Still open: where the fault is (Intel driver or Dawn), and whether users' Chrome on such an Intel hits it.
+- [#218](https://github.com/pmndrs/gi/issues/218) DDGI: a change to a light with a range didn't reach the probes that see only its bounce. Fixed on branch `fix/issue-218` (2026-12-07), review: ranged lights mark every probe as unranged ones do, and fold with them past 8 (`three-gi-range`'s recovery part).
 
 **Accuracy and tuning**
 - [#10](https://github.com/pmndrs/gi/issues/10) Sponza is 22–25% brighter than Cycles (the curtains; nested finer volumes; DV-01 ruled out).
@@ -801,7 +802,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 - [#20](https://github.com/pmndrs/gi/issues/20) The XS items: DV-06, DV-07, DV-08, DV-12, and the §6 doc errors.
 
 **Features after v1**
-- [#25](https://github.com/pmndrs/gi/issues/25) `userData.giRange` in the three adapter (T3.18). Fixed on branch `fix/issue-25` (2026-12-06), in review: GI's range per light, `Infinity` for none, `distance` when unset. Slow recovery beyond a changed light's range: cause found (2026-12-07, review; `ddgi/mark` doesn't reach probes beyond a light's range, for any change), documented; the fix is a design call, [#218](https://github.com/pmndrs/gi/issues/218).
+- [#25](https://github.com/pmndrs/gi/issues/25) `userData.giRange` in the three adapter (T3.18). Fixed on branch `fix/issue-25` (2026-12-06), in review: GI's range per light, `Infinity` for none, `distance` when unset. Slow recovery beyond a changed light's range: cause found (2026-12-07, review; `ddgi/mark` doesn't reach probes beyond a light's range, for any change), documented; fixed in [#218](https://github.com/pmndrs/gi/issues/218) (review, branch `fix/issue-218`).
 - [#29](https://github.com/pmndrs/gi/issues/29) Area lights on the platform.
 - [#30](https://github.com/pmndrs/gi/issues/30) A public "acceleration structures built" signal.
 - [#31](https://github.com/pmndrs/gi/issues/31) `giRadiance`, the rough-only reflection fallback.

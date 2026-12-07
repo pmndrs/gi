@@ -26,7 +26,9 @@
  * On Sponza, DDGI can take a second, finer volume round the curtains
  * (curtain-volume.ts, issue #10), off by default: the panel's toggle (or
  * `?curtains=fine`) starts DDGI again with it or without it, so the two can
- * be compared by eye at the same view.
+ * be compared by eye at the same view. With it on, a second toggle (or
+ * `?atlas=pool`) packs the shared probe atlas as a tile pool, an experiment
+ * (`DDGISettings.atlasPacking`), to compare its memory and light.
  * The physics is the page's own (physics.ts); the readouts are too
  * (readouts.ts).
  */
@@ -64,6 +66,14 @@ const settings = {
     technique: (asked in TECHNIQUES ? asked : 'ddgi') as TechniqueId,
     /** DDGI on Sponza: the finer volume round the curtains as well as the 1 m one (curtain-volume.ts). Off by default. */
     curtainVolume: params.get('curtains') === 'fine',
+    /**
+     * With the curtains' volume: pack the shared probe atlas as a tile pool
+     * (`DDGISettings.atlasPacking: 'tile-pool'`, an experiment) instead of a
+     * layer per probe row, which pads Sponza's layers out to the curtains'
+     * footprint. Off by default (`?atlas=pool`). Same light; the memory
+     * readout shows the difference.
+     */
+    tilePool: params.get('atlas') === 'pool',
     view: 0,
     glow: true,
     freeze: false,
@@ -120,7 +130,9 @@ async function makeRig(id: TechniqueId): Promise<Rig> {
         scene.add(volume);
         // The finer volume round the curtains, nested in the 1 m one at a higher priority, when the toggle is on.
         const curtains = settings.curtainVolume && place.name === 'sponza';
-        await volume.start(renderer, scene, { camera, ...(curtains ? { ddgi: { volumes: withCurtainVolume(place.probes) } } : {}) });
+        // The tile pool only changes anything with two volumes of different footprints, so only with the curtains' volume.
+        const atlasPacking = curtains && settings.tilePool ? 'tile-pool' : 'layer-per-row';
+        await volume.start(renderer, scene, { camera, ...(curtains ? { ddgi: { volumes: withCurtainVolume(place.probes), atlasPacking } } : {}) });
         const technique = volume.platform!.outputTechnique as DDGITechnique;
         const probes = (technique.field?.volumes ?? []).map((placed) => `${placed.grid.probeCount.toLocaleString('en')} at ${spacingText(placed.grid.spacing)}`);
         return {
@@ -302,9 +314,22 @@ const curtainToggle = gui
         else url.searchParams.delete('curtains');
         history.replaceState(null, '', url);
         switching = switching.then(() => switchTo(settings.technique)); // DDGI starts again with the volumes it now has
+        showCurtainToggle();
+    });
+// With the curtains' volume: the atlas as a tile pool, to compare its memory and light with the default by eye.
+const tilePoolToggle = gui
+    .add(settings, 'tilePool')
+    .name('pack the probe atlas tighter (experiment)')
+    .onChange((on: boolean) => {
+        const url = new URL(location.href);
+        if (on) url.searchParams.set('atlas', 'pool');
+        else url.searchParams.delete('atlas');
+        history.replaceState(null, '', url);
+        switching = switching.then(() => switchTo(settings.technique)); // DDGI starts again with the packing
     });
 function showCurtainToggle(): void {
     curtainToggle.show(place.name === 'sponza' && settings.technique === 'ddgi');
+    tilePoolToggle.show(place.name === 'sponza' && settings.technique === 'ddgi' && settings.curtainVolume);
 }
 showCurtainToggle();
 if (place.views.length > 1) {

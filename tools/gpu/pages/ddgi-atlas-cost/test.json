@@ -1,0 +1,5 @@
+{
+    "description": "Issue #10's owed timing: what the probe atlas's tile lookup costs, on Sponza (one 1 m volume) and on X3's Sponza with the curtains' volume. Per setup: every ddgi/* pass's GPU ms at fixed batches (GPU-bound), and the renderer's per-pixel giIrradianceAt + giCoverageAt at 2560x1440 on both bookmarks, against the same kernel returning a constant. VITE_DDGI_ATLAS_PACKING=tile-pool runs it with the pool (left unset on commits before the setting). Needs the Sponza download; for hand use under the bench lock.",
+    "timeoutMs": 900000,
+    "manual": true
+}
