@@ -68,7 +68,7 @@
  * **7. The response to scene changes** (`hitGrid.changeKeptSamples`): the
  * glowing panel's floor with a small lamp, in two cases (`CHANGE_CASES`):
  * above the panel, its box in front of every floor cell and behind some of
- * the panel's (most cells touched: the cut must happen), and 3 m under the
+ * the panel's (most cells touched: the cut must happen), and 6 m under the
  * floor, its box behind the floor's middle cells and inside the gather cone
  * of those further out (a minority touched, cells on both sides of the
  * cone's edge). After 100 frames (the cells at the cap of 64) the lamp gets
@@ -195,11 +195,12 @@ const LIMITS = {
      * The response to changes (7), each side judged on its own: of the compared cells the CPU's rule says a
      * box touches, the share the GPU may leave uncut; and of those it says it does not touch, the share the
      * GPU may cut. The GPU tests in f32 and the CPU in f64, so a cell right on the cone's edge may go either
-     * way; a test too wide or too narrow by a few cells in the hundreds near the edge fails one of them.
-     * Measured 0 and 0 on the lamp above the panel (667 touched, 12 not) before this split.
+     * way. Measured 0 and 0 in both cases: above the panel 669 touched and 12 not, under the floor 275
+     * touched and 405 not. At 0.5% the case under the floor allows 1 touched cell left uncut and 2
+     * untouched cells cut, so a test too narrow by 2 cells, or too wide by 3, fails.
      */
-    changeTouchedNotCut: 0.01,
-    changeUntouchedCut: 0.01,
+    changeTouchedNotCut: 0.005,
+    changeUntouchedCut: 0.005,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -901,11 +902,11 @@ const CHANGE_CASES: readonly ChangeCase[] = [
         leastUntouched: 1,
     },
     {
-        // Under the floor, small and 3 m down: straight behind the floor's cells near the middle, and within the
-        // gather cone of those further out (the cone's edge about 1.2 m out). It judges the cone's geometry on
+        // Under the floor, small and 6 m down: straight behind the floor's cells near the middle, and within the
+        // gather cone of those further out (the cone's edge about 3 m out). It judges the cone's geometry on
         // both sides of its edge and behind the surface.
         name: 'lamp under the floor',
-        lamp: { type: 'point', position: [0, -3, 0], color: [1, 1, 1], intensity: 1, range: 0.3, label: 'change lamp' },
+        lamp: { type: 'point', position: [0, -6, 0], color: [1, 1, 1], intensity: 1, range: 0.3, label: 'change lamp' },
         leastTouched: 100,
         leastUntouched: 100,
     },
