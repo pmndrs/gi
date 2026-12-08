@@ -679,10 +679,11 @@ try {
         // The flicker mode (VITE_SPLIT_RC_MOTION_FLICKER=1): one run, every frame read, no samples.
         let flicker: Record<string, unknown> | null = null;
         if (FLICKER_MODE) {
-            const pixels = irradianceTexture().width * irradianceTexture().height;
             splitRc.resetHistory();
             player.pose(motion, 0);
             await drawFrames(core, SETTLE_FRAMES);
+            // Sized after the settle: the irradiance texture follows the screen once frames have run.
+            const pixels = irradianceTexture().width * irradianceTexture().height;
             // Still, at the start pose: the floor the motion's figure compares with.
             const still = new WindowedFlicker(pixels);
             for (let frame = 0; frame < FLICKER_STILL_FRAMES; frame++) {
