@@ -73,6 +73,18 @@
  * few frames late and may repeat, which the median does not mind), the rays
  * a frame at most, and the irradiance's size.
  *
+ * **Flicker while it moves** (`VITE_SPLIT_RC_MOTION_FLICKER=1`, the hit
+ * grid's response to changes, SRC.6c): instead of the samples, one run per
+ * case reads every frame: FLICKER_STILL_FRAMES held still at the start pose
+ * after the settle (the floor), every frame of the motion, and
+ * FLICKER_STILL_FRAMES held at the last pose once it stops. Each stretch
+ * gets the frame-to-frame flicker of `WindowedFlicker` (the budget page's
+ * detrended measure over 16-frame windows, which takes out the picture's own
+ * smooth change), per pixel and bright-weighted, and the moving figure over
+ * the still one (`flicker` in each case's result). A moving light makes
+ * change events every 8 frames while it goes on, so this is where a
+ * response that cuts history shows its noise.
+ *
  * Recorded, not judged: what is good enough in motion is a decision for
  * DECISIONS.md once these numbers exist, not a threshold this page can hold.
  * The page fails only when the run itself is broken: a device error, an
@@ -121,6 +133,18 @@ const REGION_SHARE = 0.1;
 const LIT_ALPHA = 0.5;
 /** Bytes per texel of the irradiance texture (rgba16float). */
 const IRRADIANCE_TEXEL_BYTES = 8;
+/** `VITE_SPLIT_RC_MOTION_FLICKER=1`: measure the flicker while the motion plays instead of the samples (see `WindowedFlicker`). */
+const FLICKER_MODE = textFromEnv('VITE_SPLIT_RC_MOTION_FLICKER') === '1';
+/**
+ * Frames of one flicker window. Short, so that within it the light a moving
+ * thing changes moves nearly along a straight line, which the measure takes
+ * out: a lamp at 1 m/s moves 27 cm in it.
+ */
+const FLICKER_WINDOW_FRAMES = 16;
+/** Frames the flicker mode reads still, before the motion (the floor) and after it stops: ten windows. */
+const FLICKER_STILL_FRAMES = 160;
+/** As the budget page: pixels darker than this share of the window's average are left out, their relative noise is noise over almost nothing. */
+const FLICKER_FLOOR = 0.01;
 /** How long the technique gets to start. */
 const START_TIMEOUT_MS = 600000;
 /** How long the technique gets, once started, to find the platform's mesh trees built and trace its first frame. */
@@ -171,6 +195,114 @@ function parseCases(text: string): MotionCase[] {
         }
         return { text: entry.trim(), scene: parts[0], motion: parts[1], seconds };
     });
+}
+
+/** A flicker figure: per pixel (each pixel's spread over its mean, averaged) and bright-weighted (the spreads' sum over the means' sum), as the budget page has them. */
+interface FlickerFigure {
+    perPixel: number;
+    brightWeighted: number;
+    windows: number;
+    /** The share of the pixels counted, averaged over the windows. */
+    pixelShare: number;
+}
+
+/**
+ * Frame-to-frame flicker while the picture itself may be changing: the
+ * budget page's detrended measure (`viewer-split-rc-budget`, `flicker`),
+ * taken over short windows of FLICKER_WINDOW_FRAMES consecutive frames.
+ * In each window every pixel lit in all its frames, and brighter than
+ * FLICKER_FLOOR of the window's average, gets the standard deviation of its
+ * luminance around its own least-squares straight line over the window; a
+ * window's figure averages those over the pixels, and the figures average
+ * over the windows. A light that moves changes a pixel smoothly, nearly
+ * along a straight line over a quarter of a second, so the line takes the
+ * change out and what is left is the noise from one frame to the next. What
+ * it cannot take out is light that bends within a window (a shadow edge
+ * sweeping across a pixel): that counts as flicker for every arm alike.
+ */
+class WindowedFlicker {
+    private readonly sum: Float64Array;
+    private readonly sumOfSquares: Float64Array;
+    private readonly sumOfFrameTimesLuminance: Float64Array;
+    private readonly litFrames: Uint16Array;
+    private frames = 0;
+    private readonly figures: { perPixel: number; brightWeighted: number; pixelShare: number }[] = [];
+
+    constructor(readonly pixels: number) {
+        this.sum = new Float64Array(pixels);
+        this.sumOfSquares = new Float64Array(pixels);
+        this.sumOfFrameTimesLuminance = new Float64Array(pixels);
+        this.litFrames = new Uint16Array(pixels);
+    }
+
+    add(values: Float32Array): void {
+        if (values.length !== this.pixels * 4) throw new Error('the irradiance changed size between frames');
+        const frame = this.frames;
+        for (let pixel = 0; pixel < this.pixels; pixel++) {
+            const base = pixel * 4;
+            if (!(values[base + 3] > LIT_ALPHA)) continue;
+            // Rec. 709 luminance, as the budget page's.
+            const luminance = 0.2126 * values[base] + 0.7152 * values[base + 1] + 0.0722 * values[base + 2];
+            this.sum[pixel] += luminance;
+            this.sumOfSquares[pixel] += luminance * luminance;
+            this.sumOfFrameTimesLuminance[pixel] += frame * luminance;
+            this.litFrames[pixel]++;
+        }
+        this.frames++;
+        if (this.frames === FLICKER_WINDOW_FRAMES) this.closeWindow();
+    }
+
+    /** The window's figure, then every sum back to zero for the next window. */
+    private closeWindow(): void {
+        const n = this.frames;
+        // Σt and Σt² over frames 0 .. n − 1.
+        const sumOfFrames = (n * (n - 1)) / 2;
+        const sumOfFrameSquares = ((n - 1) * n * (2 * n - 1)) / 6;
+        const frameSpread = sumOfFrameSquares - (sumOfFrames * sumOfFrames) / n;
+        let imageSum = 0;
+        let imagePixels = 0;
+        for (let pixel = 0; pixel < this.pixels; pixel++) {
+            if (this.litFrames[pixel] !== n) continue;
+            imageSum += this.sum[pixel] / n;
+            imagePixels++;
+        }
+        const floor = imagePixels > 0 ? FLICKER_FLOOR * (imageSum / imagePixels) : 0;
+        let relativeSum = 0;
+        let stdSum = 0;
+        let meanSum = 0;
+        let counted = 0;
+        for (let pixel = 0; pixel < this.pixels; pixel++) {
+            if (this.litFrames[pixel] !== n) continue;
+            const mean = this.sum[pixel] / n;
+            if (!(mean > floor)) continue;
+            // The residuals of the least-squares line L ≈ a + b·t (TemporalLuminance on the budget page says how).
+            const luminanceSpread = this.sumOfSquares[pixel] - (this.sum[pixel] * this.sum[pixel]) / n;
+            const together = this.sumOfFrameTimesLuminance[pixel] - (sumOfFrames * this.sum[pixel]) / n;
+            const std = Math.sqrt(Math.max(0, (luminanceSpread - (together * together) / frameSpread) / n));
+            relativeSum += std / mean;
+            stdSum += std;
+            meanSum += mean;
+            counted++;
+        }
+        if (counted > 0) this.figures.push({ perPixel: relativeSum / counted, brightWeighted: stdSum / meanSum, pixelShare: counted / this.pixels });
+        this.sum.fill(0);
+        this.sumOfSquares.fill(0);
+        this.sumOfFrameTimesLuminance.fill(0);
+        this.litFrames.fill(0);
+        this.frames = 0;
+    }
+
+    /** The windows' figures averaged; frames past the last whole window are left out. */
+    figure(): FlickerFigure {
+        const average = (pick: (figure: { perPixel: number; brightWeighted: number; pixelShare: number }) => number) =>
+            this.figures.length > 0 ? this.figures.reduce((sum, figure) => sum + pick(figure), 0) / this.figures.length : Number.NaN;
+        return {
+            perPixel: Number(average((figure) => figure.perPixel).toPrecision(4)),
+            brightWeighted: Number(average((figure) => figure.brightWeighted).toPrecision(4)),
+            windows: this.figures.length,
+            pixelShare: Number(average((figure) => figure.pixelShare).toFixed(4)),
+        };
+    }
 }
 
 function parseSamples(text: string | null): number {
@@ -544,7 +676,43 @@ try {
         const sampleWords: string[] = [];
         let floorWords = '';
 
-        for (const sampleFrame of frames) {
+        // The flicker mode (VITE_SPLIT_RC_MOTION_FLICKER=1): one run, every frame read, no samples.
+        let flicker: Record<string, unknown> | null = null;
+        if (FLICKER_MODE) {
+            const pixels = irradianceTexture().width * irradianceTexture().height;
+            splitRc.resetHistory();
+            player.pose(motion, 0);
+            await drawFrames(core, SETTLE_FRAMES);
+            // Still, at the start pose: the floor the motion's figure compares with.
+            const still = new WindowedFlicker(pixels);
+            for (let frame = 0; frame < FLICKER_STILL_FRAMES; frame++) {
+                await drawFrames(core, 1);
+                still.add(await readNow());
+            }
+            // Moving, every frame of the motion.
+            const moving = new WindowedFlicker(pixels);
+            for (let frame = 1; frame <= totalFrames; frame++) {
+                player.pose(motion, frame * FRAME_SECONDS);
+                await core.renderThroughLoop();
+                passTimes.add(technique.statsSnapshot());
+                await device.queue.onSubmittedWorkDone();
+                moving.add(await readNow());
+            }
+            // Held at the last pose: the frames right after the motion stops.
+            const after = new WindowedFlicker(pixels);
+            for (let frame = 0; frame < FLICKER_STILL_FRAMES; frame++) {
+                await drawFrames(core, 1);
+                after.add(await readNow());
+            }
+            const stillFigure = still.figure();
+            const movingFigure = moving.figure();
+            const afterFigure = after.figure();
+            flicker = { windowFrames: FLICKER_WINDOW_FRAMES, still: stillFigure, moving: movingFigure, afterStop: afterFigure, movingOverStill: round(movingFigure.perPixel / stillFigure.perPixel, 3) };
+            sampleWords.push(`flicker still ${percent(stillFigure.perPixel)} moving ${percent(movingFigure.perPixel)} after ${percent(afterFigure.perPixel)} (per pixel, ${FLICKER_WINDOW_FRAMES}-frame windows)`);
+            log(`${motionCase.text}: ${sampleWords[sampleWords.length - 1]}`);
+        }
+
+        for (const sampleFrame of FLICKER_MODE ? [] : frames) {
             const sampleSeconds = sampleFrame * FRAME_SECONDS;
             // 1. The start: history forgotten, the start pose held until settled. Then one frame for the noise
             //    floor and the start pose's settled picture, for the changed region.
@@ -622,7 +790,9 @@ try {
             raysAFrame,
             decay: splitRc.solver?.history.decay ?? null,
             changeKeptRays: splitRc.solver?.history.changeKeptRays ?? null,
+            hitGrid: splitRc.solver?.hitGrid?.settings ?? null,
             samples: sampleResults,
+            flicker,
             gpuMs,
             deviceErrors: newErrors.length,
             badValues: bad,
