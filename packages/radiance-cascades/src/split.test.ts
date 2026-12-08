@@ -1229,6 +1229,11 @@ describe('Split RC second bounce (section 6, Multibounce)', () => {
         expect(() => resolveSplitRcSettings({ secondaryLevelsCoarser: 5 })).toThrow(RangeError);
     });
 
+    it('keeps the storage the same whatever the bounce probes\' level and the directions\' frame: the pools are shared and fixed', () => {
+        const changed = resolveSplitRcSettings({ secondaryLevelsCoarser: 1, directionFrame: 'diagonal' });
+        expect(splitRcLayout(changed)).toEqual(splitRcLayout(settings));
+    });
+
     it('sends a hit\'s ray into the hit\'s side, a different way each lane and frame', () => {
         const normal: Vec3 = [0, 0, -1];
         const seen = new Set<string>();
