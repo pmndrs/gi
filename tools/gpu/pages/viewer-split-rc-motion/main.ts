@@ -78,10 +78,14 @@
  * case reads every frame: FLICKER_STILL_FRAMES held still at the start pose
  * after the settle (the floor), every frame of the motion, and
  * FLICKER_STILL_FRAMES held at the last pose once it stops. Each stretch
- * gets the frame-to-frame flicker of `WindowedFlicker` (the budget page's
- * detrended measure over 16-frame windows, which takes out the picture's own
- * smooth change), per pixel and bright-weighted, and the moving figure over
- * the still one (`flicker` in each case's result). A moving light makes
+ * gets the frame-to-frame flicker two ways, per pixel and bright-weighted:
+ * `WindowedFlicker` (the budget page's detrended measure over 16-frame
+ * windows, which takes out the picture's own change where it is nearly a
+ * line, and counts as flicker where it bends, as a sweeping shadow does) and
+ * `SecondDifferenceNoise` (each frame against the mean of its two
+ * neighbours, which takes out any change smooth over three frames, so what
+ * is left is noise); and the moving figures over the still ones (`flicker`
+ * in each case's result). A moving light makes
  * change events every 8 frames while it goes on, so this is where a
  * response that cuts history shows its noise.
  *
@@ -303,6 +307,88 @@ class WindowedFlicker {
             brightWeighted: Number(average((figure) => figure.brightWeighted).toPrecision(4)),
             windows: this.figures.length,
             pixelShare: Number(average((figure) => figure.pixelShare).toFixed(4)),
+        };
+    }
+}
+
+/**
+ * Frame-to-frame noise with any smooth change taken out, over a whole
+ * stretch: for each pixel and each three consecutive frames it is lit in,
+ * the second difference L(t) − (L(t − 1) + L(t + 1)) / 2. A change that is
+ * smooth over three frames (1/20 s) cancels in it almost wholly, also one
+ * that bends within a 16-frame window (a shadow edge sweeping by), which
+ * `WindowedFlicker` counts. For noise of standard deviation σ, independent
+ * from frame to frame, its mean square is 1.5 σ², so σ is read back as the
+ * root of the mean square over 1.5. Noise that is correlated from frame to
+ * frame (a history's slow drift) reads low: it measures the quick part. A
+ * pixel's σ over its mean is averaged over the pixels lit in most of the
+ * stretch's frames and brighter than FLICKER_FLOOR of the average.
+ */
+class SecondDifferenceNoise {
+    private readonly before: Float32Array;
+    private readonly last: Float32Array;
+    private readonly sumOfSquares: Float64Array;
+    private readonly sum: Float64Array;
+    private readonly counts: Uint32Array;
+    private frames = 0;
+
+    constructor(readonly pixels: number) {
+        this.before = new Float32Array(pixels).fill(Number.NaN);
+        this.last = new Float32Array(pixels).fill(Number.NaN);
+        this.sumOfSquares = new Float64Array(pixels);
+        this.sum = new Float64Array(pixels);
+        this.counts = new Uint32Array(pixels);
+    }
+
+    /** One frame's picture as `readPicture` gives it: a value a pixel, NaN where it has no light. */
+    add(picture: Float32Array): void {
+        if (picture.length !== this.pixels) throw new Error('the irradiance changed size between frames');
+        for (let pixel = 0; pixel < this.pixels; pixel++) {
+            const now = picture[pixel];
+            const middle = this.last[pixel];
+            const first = this.before[pixel];
+            // NaN in any of the three leaves the triple out.
+            if (!Number.isNaN(now) && !Number.isNaN(middle) && !Number.isNaN(first)) {
+                const second = middle - (first + now) / 2;
+                this.sumOfSquares[pixel] += second * second;
+                this.sum[pixel] += middle;
+                this.counts[pixel]++;
+            }
+            this.before[pixel] = middle;
+            this.last[pixel] = now;
+        }
+        this.frames++;
+    }
+
+    /** σ over the mean, per pixel averaged and bright-weighted, over pixels with a triple in at least nine tenths of the frames. */
+    figure(): { perPixel: number; brightWeighted: number; pixelShare: number } {
+        const enough = Math.max(1, Math.floor(0.9 * (this.frames - 2)));
+        let imageSum = 0;
+        let imagePixels = 0;
+        for (let pixel = 0; pixel < this.pixels; pixel++) {
+            if (this.counts[pixel] < enough) continue;
+            imageSum += this.sum[pixel] / this.counts[pixel];
+            imagePixels++;
+        }
+        const floor = imagePixels > 0 ? FLICKER_FLOOR * (imageSum / imagePixels) : 0;
+        let relativeSum = 0;
+        let sigmaSum = 0;
+        let meanSum = 0;
+        let counted = 0;
+        for (let pixel = 0; pixel < this.pixels; pixel++) {
+            if (this.counts[pixel] < enough) continue;
+            const mean = this.sum[pixel] / this.counts[pixel];
+            if (!(mean > floor)) continue;
+            const sigma = Math.sqrt(this.sumOfSquares[pixel] / this.counts[pixel] / 1.5);
+            relativeSum += sigma / mean;
+            sigmaSum += sigma;
+            meanSum += mean;
+            counted++;
+        }
+        return {
+            perPixel: counted > 0 ? Number((relativeSum / counted).toPrecision(4)) : Number.NaN,
+            brightWeighted: meanSum > 0 ? Number((sigmaSum / meanSum).toPrecision(4)) : Number.NaN,
+            pixelShare: Number((counted / this.pixels).toFixed(4)),
         };
     }
 }
@@ -686,32 +772,46 @@ try {
             await drawFrames(core, SETTLE_FRAMES);
             // Sized after the settle: the irradiance texture follows the screen once frames have run.
             const pixels = irradianceTexture().width * irradianceTexture().height;
-            // Still, at the start pose: the floor the motion's figure compares with.
-            const still = new WindowedFlicker(pixels);
+            // Each stretch measured both ways: over 16-frame windows, and by the second difference.
+            const stretch = () => ({ windows: new WindowedFlicker(pixels), quick: new SecondDifferenceNoise(pixels) });
+            const addTo = (measures: ReturnType<typeof stretch>, picture: Float32Array): void => {
+                measures.windows.add(picture);
+                measures.quick.add(picture);
+            };
+            // Still, at the start pose: the floor the motion's figures compare with.
+            const still = stretch();
             for (let frame = 0; frame < FLICKER_STILL_FRAMES; frame++) {
                 await drawFrames(core, 1);
-                still.add(await readNow());
+                addTo(still, await readNow());
             }
             // Moving, every frame of the motion.
-            const moving = new WindowedFlicker(pixels);
+            const moving = stretch();
             for (let frame = 1; frame <= totalFrames; frame++) {
                 player.pose(motion, frame * FRAME_SECONDS);
                 await core.renderThroughLoop();
                 passTimes.add(technique.statsSnapshot());
                 await device.queue.onSubmittedWorkDone();
-                moving.add(await readNow());
+                addTo(moving, await readNow());
             }
             // Held at the last pose: the frames right after the motion stops.
-            const after = new WindowedFlicker(pixels);
+            const after = stretch();
             for (let frame = 0; frame < FLICKER_STILL_FRAMES; frame++) {
                 await drawFrames(core, 1);
-                after.add(await readNow());
+                addTo(after, await readNow());
             }
-            const stillFigure = still.figure();
-            const movingFigure = moving.figure();
-            const afterFigure = after.figure();
-            flicker = { windowFrames: FLICKER_WINDOW_FRAMES, still: stillFigure, moving: movingFigure, afterStop: afterFigure, movingOverStill: round(movingFigure.perPixel / stillFigure.perPixel, 3) };
-            sampleWords.push(`flicker still ${percent(stillFigure.perPixel)} moving ${percent(movingFigure.perPixel)} after ${percent(afterFigure.perPixel)} (per pixel, ${FLICKER_WINDOW_FRAMES}-frame windows)`);
+            const figures = (measures: ReturnType<typeof stretch>) => ({ windows: measures.windows.figure(), secondDifference: measures.quick.figure() });
+            const [stillFigures, movingFigures, afterFigures] = [figures(still), figures(moving), figures(after)];
+            flicker = {
+                windowFrames: FLICKER_WINDOW_FRAMES,
+                still: stillFigures,
+                moving: movingFigures,
+                afterStop: afterFigures,
+                movingOverStill: round(movingFigures.windows.perPixel / stillFigures.windows.perPixel, 3),
+                movingOverStillSecondDifference: round(movingFigures.secondDifference.perPixel / stillFigures.secondDifference.perPixel, 3),
+            };
+            sampleWords.push(
+                `flicker (windows / second difference, per pixel) still ${percent(stillFigures.windows.perPixel)} / ${percent(stillFigures.secondDifference.perPixel)}, moving ${percent(movingFigures.windows.perPixel)} / ${percent(movingFigures.secondDifference.perPixel)}, after ${percent(afterFigures.windows.perPixel)} / ${percent(afterFigures.secondDifference.perPixel)}`,
+            );
             log(`${motionCase.text}: ${sampleWords[sampleWords.length - 1]}`);
         }
 
