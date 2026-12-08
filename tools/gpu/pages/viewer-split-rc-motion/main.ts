@@ -210,6 +210,9 @@ interface FlickerFigure {
  * Frame-to-frame flicker while the picture itself may be changing: the
  * budget page's detrended measure (`viewer-split-rc-budget`, `flicker`),
  * taken over short windows of FLICKER_WINDOW_FRAMES consecutive frames.
+ * The value is this page's, (R + G + B) / 3 (the budget page's is Rec. 709
+ * luminance), so the figures compare between this page's arms, not with the
+ * budget page's to the last digit.
  * In each window every pixel lit in all its frames, and brighter than
  * FLICKER_FLOOR of the window's average, gets the standard deviation of its
  * luminance around its own least-squares straight line over the window; a
@@ -235,14 +238,13 @@ class WindowedFlicker {
         this.litFrames = new Uint16Array(pixels);
     }
 
-    add(values: Float32Array): void {
-        if (values.length !== this.pixels * 4) throw new Error('the irradiance changed size between frames');
+    /** One frame's picture as `readPicture` gives it: a value a pixel, NaN where it has no light. */
+    add(picture: Float32Array): void {
+        if (picture.length !== this.pixels) throw new Error('the irradiance changed size between frames');
         const frame = this.frames;
         for (let pixel = 0; pixel < this.pixels; pixel++) {
-            const base = pixel * 4;
-            if (!(values[base + 3] > LIT_ALPHA)) continue;
-            // Rec. 709 luminance, as the budget page's.
-            const luminance = 0.2126 * values[base] + 0.7152 * values[base + 1] + 0.0722 * values[base + 2];
+            const luminance = picture[pixel];
+            if (Number.isNaN(luminance)) continue;
             this.sum[pixel] += luminance;
             this.sumOfSquares[pixel] += luminance * luminance;
             this.sumOfFrameTimesLuminance[pixel] += frame * luminance;
