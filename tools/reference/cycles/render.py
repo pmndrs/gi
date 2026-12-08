@@ -15,6 +15,7 @@ Writes to bench/references/<scene>/<camera name>/ :
     cycles-full.exr            everything the camera sees
     cycles-indirect.exr        only light that bounced at least once before the visible surface
     cycles-direct.exr          Diffuse Direct x Diffuse Colour
+    cycles-albedo.exr          Diffuse Colour itself (the albedo; renders since 2026-12-02)
     cycles-lights-direct.exr   the same from a second render with only the manifest's
                                lights on (no sky, no emitter of any kind, no bounces)
     cycles.json                every setting, the sample count and the render time
@@ -677,6 +678,12 @@ def render_with_gi_parts(scene, directory, prefix, suffix, denoise=False):
     output = next(node for node in tree.nodes if node.type == 'OUTPUT_FILE')
     output.file_slots.new(direct_name)
     tree.links.new(multiply_passes(tree, layers, 'DiffDir', 'DiffCol').outputs['Image'], output.inputs[2])
+    # Diffuse Colour itself: the albedo Cycles multiplied the diffuse passes by. Dividing it back
+    # out (or multiplying a technique's E / pi by it) compares irradiance E with E, so a page that
+    # reads E at surface points (viewer-split-rc-accuracy) is not judged on the albedo as well.
+    albedo_name = f'{prefix}-albedo{suffix}'
+    output.file_slots.new(albedo_name)
+    tree.links.new(layers.outputs['DiffCol'], output.inputs[3])
     denoised_name = f'{prefix}-full-denoised{suffix}'
     if denoise:
         add_denoised_output(tree, layers, output, denoised_name)
@@ -684,6 +691,7 @@ def render_with_gi_parts(scene, directory, prefix, suffix, denoise=False):
     bpy.ops.render.render(write_still=False)
     files = bs.collect_outputs(directory, full_name, indirect_name)
     files.append(take_output(directory, direct_name))
+    files.append(take_output(directory, albedo_name))
     if denoise:
         files.append(take_output(directory, denoised_name))
 

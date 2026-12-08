@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { againstReference, badValues, blockPixels, distanceRings, materialRows, matchShares, normalAxisGroups, NORMAL_AXIS_NAMES, SAMPLE_STATUS, type SampleGrid } from './numbers.ts';
+import { againstReference, badValues, blockPixels, distanceRings, materialRows, matchShares, normalAxisGroups, NORMAL_AXIS_NAMES, SAMPLE_STATUS, sampleAtGrid, samplePixel, weightByAlbedo, type SampleGrid } from './numbers.ts';
 
 /** A 16 × 8 sample grid: two 8 × 8 blocks side by side. */
 const GRID: SampleGrid = { columns: 16, rows: 8, stride: 4 };
@@ -92,5 +92,40 @@ describe('viewer-split-rc-accuracy numbers', () => {
         const positions = new Float32Array([1, 0, 0, 0, 2.5, 0, 0, 0, 0.99, 3, 4, 0]);
         expect(Array.from(distanceRings(positions, [0, 0, 0], 1))).toEqual([1, 2, 0, 5]);
         expect(Array.from(distanceRings(positions, [0, 0, 0], 2))).toEqual([0, 1, 0, 2]);
+    });
+});
+
+describe('reading a Cycles reference at the samples', () => {
+    it('takes the pixel under each sample’s centre, at the screen’s size and at a larger one of the same shape', () => {
+        // A 16 × 8 screen sampled every 4 pixels: 4 × 2 samples, centres at pixels (2, 2), (6, 2), ...
+        const grid: SampleGrid = { columns: 4, rows: 2, stride: 4 };
+        const screen = { width: 16, height: 8 };
+        const image = (width: number, height: number) => {
+            const rgb = new Float32Array(width * height * 3);
+            // Each pixel holds its own centre as a share of the image: x in red, y in green.
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) rgb.set([(x + 0.5) / width, (y + 0.5) / height, 1], (y * width + x) * 3);
+            }
+            return { width, height, rgb };
+        };
+        for (const size of [screen, { width: 32, height: 16 }]) {
+            const values = sampleAtGrid(image(size.width, size.height), grid, screen);
+            for (let sample = 0; sample < 8; sample++) {
+                const pixel = samplePixel(grid, sample);
+                // The sample's centre and the image pixel it lands on are under one image pixel apart.
+                expect(Math.abs(values[sample * 3] - (pixel.x + 0.5) / screen.width)).toBeLessThan(1 / size.width);
+                expect(Math.abs(values[sample * 3 + 1] - (pixel.y + 0.5) / screen.height)).toBeLessThan(1 / size.height);
+            }
+        }
+        expect(samplePixel(grid, 5)).toEqual({ x: 6, y: 6 });
+    });
+
+    it('weights irradiance by albedo over π, so E equal to the reference’s gives its radiance', () => {
+        const albedo = new Float32Array([0.5, 0.25, 0, 0.8, 0.8, 0.8]);
+        const irradiance = new Float32Array([2, 4, 3, Math.PI, Math.PI, Math.PI]);
+        const radiance = weightByAlbedo(albedo, irradiance);
+        const expected = [1 / Math.PI, 1 / Math.PI, 0, 0.8, 0.8, 0.8];
+        expected.forEach((value, index) => expect(radiance[index]).toBeCloseTo(value, 6));
+        expect(() => weightByAlbedo(albedo, new Float32Array(3))).toThrow();
     });
 });

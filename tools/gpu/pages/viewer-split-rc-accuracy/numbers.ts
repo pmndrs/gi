@@ -233,3 +233,44 @@ export function distanceRings(positions: Float32Array, centre: readonly [number,
     }
     return rings;
 }
+
+/** The screen pixel a sample stands for: the middle pixel of its stride × stride cell (as `reference.ts` and the probe pick it). */
+export function samplePixel(grid: SampleGrid, sample: number): { readonly x: number; readonly y: number } {
+    const column = sample % grid.columns;
+    const row = Math.floor(sample / grid.columns);
+    return { x: column * grid.stride + Math.floor(grid.stride / 2), y: row * grid.stride + Math.floor(grid.stride / 2) };
+}
+
+/**
+ * An image's values at every sample, interleaved RGB: the image's pixel under
+ * the sample's pixel centre. The image may be another size than the screen
+ * (a 1920 × 1080 Cycles reference under a 1280 × 720 page), as long as it
+ * frames the same view: the sample's centre is taken as a share of the
+ * screen and found in the image at the same share.
+ */
+export function sampleAtGrid(image: RgbImage, grid: SampleGrid, screen: { readonly width: number; readonly height: number }): Float32Array {
+    const values = new Float32Array(grid.columns * grid.rows * 3);
+    for (let sample = 0; sample < grid.columns * grid.rows; sample++) {
+        const pixel = samplePixel(grid, sample);
+        const x = Math.min(image.width - 1, Math.floor(((pixel.x + 0.5) / screen.width) * image.width));
+        const y = Math.min(image.height - 1, Math.floor(((pixel.y + 0.5) / screen.height) * image.height));
+        const source = (y * image.width + x) * 3;
+        values.set(image.rgb.subarray(source, source + 3), sample * 3);
+    }
+    return values;
+}
+
+/**
+ * Irradiance E turned into the light a Lambertian surface of `albedo` sends to
+ * the camera, `albedo × E / π`, per sample and channel: the GI term the
+ * composite adds, and the quantity a Cycles reference's GI composite holds
+ * (its diffuse passes × Diffuse Colour). Weighting a technique's E with the
+ * reference's own albedo compares E with E there, with bright materials
+ * weighing more, as they do on screen.
+ */
+export function weightByAlbedo(albedo: Float32Array, irradiance: Float32Array): Float32Array {
+    if (albedo.length !== irradiance.length) throw new Error(`${albedo.length} albedo values for ${irradiance.length} irradiance values`);
+    const radiance = new Float32Array(irradiance.length);
+    for (let index = 0; index < radiance.length; index++) radiance[index] = (albedo[index] * irradiance[index]) / Math.PI;
+    return radiance;
+}
