@@ -113,7 +113,6 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     secondBounce: true,
     // The technique's own default: the hash grid is an experiment (docs/radiance-cascades/PLAN.md, "Another source for the bounce").
     bounceSource: 'cascades',
-    // Off until Dennis picks (DECISIONS 2026-11-30: a change to the history stays behind a setting that is off).
     // On, as the technique's default is (DECISIONS 2026-11-30).
     reactToChanges: true,
     // The design's start (docs/radiance-cascades/PLAN.md, "Reacting to scene changes").
