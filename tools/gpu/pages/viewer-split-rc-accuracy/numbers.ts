@@ -22,6 +22,12 @@ export const SAMPLE_STATUS = {
     giNearer: 2,
     /** GI has no surface where three drew one, or only a farther one (a mesh GI leaves out, the sky dome): not compared. */
     giFarther: 3,
+    /**
+     * Another surface lies in front of the sample, along its normal, nearer than Split RC lifts a ray's start
+     * off it (`GapClearance` in `reference.ts`): a gap the technique's rays start beyond, and the reference's
+     * inside. Not compared: the two answer different questions there.
+     */
+    inGap: 4,
 } as const;
 
 /** Where the samples are on screen. */
@@ -62,10 +68,11 @@ export interface MatchShares {
     readonly matched: number;
     readonly giNearer: number;
     readonly giFarther: number;
+    readonly inGap: number;
 }
 
 export function matchShares(status: Uint32Array): MatchShares {
-    const counts = [0, 0, 0, 0];
+    const counts = [0, 0, 0, 0, 0];
     for (const value of status) counts[value] = (counts[value] ?? 0) + 1;
     const surfaces = status.length - counts[SAMPLE_STATUS.sky];
     const ofSurfaces = (count: number): number => (surfaces > 0 ? count / surfaces : 0);
@@ -75,6 +82,7 @@ export function matchShares(status: Uint32Array): MatchShares {
         matched: ofSurfaces(counts[SAMPLE_STATUS.matched]),
         giNearer: ofSurfaces(counts[SAMPLE_STATUS.giNearer]),
         giFarther: ofSurfaces(counts[SAMPLE_STATUS.giFarther]),
+        inGap: ofSurfaces(counts[SAMPLE_STATUS.inGap]),
     };
 }
 

@@ -81,7 +81,10 @@
  *
  * Other settings: `VITE_SPLIT_RC_ACCURACY_WARM_FRAMES` (512),
  * `_MEASURE_FRAMES` (64), `_PATHS` (256), `_BOUNCES` (12), `_STRIDE` (4),
- * `_DDGI=0` to leave DDGI out. For hand use under the bench lock.
+ * `_DDGI=0` to leave DDGI out, `_GAPS=keep` to compare the samples in a gap
+ * narrower than Split RC's ray lift as well (`SAMPLE_STATUS.inGap`: left
+ * out by default, since the reference sees into the gap and Split RC's rays
+ * start beyond it). For hand use under the bench lock.
  */
 
 import { reportGpuTest, summarizeAdapterInfo } from '../../client.ts';
@@ -110,7 +113,8 @@ import {
     type MaterialRow,
     type SampleGrid,
 } from './numbers.ts';
-import { SurfaceReference, type MatchedSamples, type MatchTolerance, type ReferenceIrradiance } from './reference.ts';
+import { SurfaceReference, type GapClearance, type MatchedSamples, type MatchTolerance, type ReferenceIrradiance } from './reference.ts';
+import { RAY_ORIGIN_OFFSET } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
 import { ShadingModuleProbe, type ProbeAverages, type ProbePoint } from './shading-probe.ts';
 import { parseCappedBounces, parseViewChoice, pickViews, viewChoiceProblems } from './views.ts';
 
@@ -178,6 +182,16 @@ const LOGGED_MATERIALS = 12;
  * buffer's error at these distances, well below the gap between a leaf and the wall behind it.
  */
 const MATCH_TOLERANCE: MatchTolerance = { relative: 0.005, absolute: 0.01 };
+/**
+ * Samples in a gap narrower than Split RC's ray lift are left out (`SAMPLE_STATUS.inGap`, `reference.ts`);
+ * `VITE_SPLIT_RC_ACCURACY_GAPS=keep` compares them as well, as the page did before.
+ */
+const KEEP_GAPS = textFromEnv('VITE_SPLIT_RC_ACCURACY_GAPS') === 'keep';
+const GAP_CLEARANCE: GapClearance = {
+    firstLevelLift: KEEP_GAPS ? 0 : SPLIT_RC_SETTINGS.spacing * RAY_ORIGIN_OFFSET,
+    levelDistance: SPLIT_RC_SETTINGS.levelDistance,
+    levels: SPLIT_RC_SETTINGS.levels,
+};
 /** How long the techniques on screen get to start. */
 const START_TIMEOUT_MS = 600000;
 /** How long Split RC gets, once started, to find the platform's mesh trees built. */
@@ -472,7 +486,7 @@ const data: Record<string, unknown> = {
     splitRcSettings: SPLIT_RC_SETTINGS,
     warmFrames: WARM_FRAMES,
     measureFrames: MEASURE_FRAMES,
-    reference: { paths: PATHS, bounces: BOUNCES, cappedBounces: CAPPED_BOUNCES, backFaces: 'shaded', textureMip: 0, matchTolerance: MATCH_TOLERANCE },
+    reference: { paths: PATHS, bounces: BOUNCES, cappedBounces: CAPPED_BOUNCES, backFaces: 'shaded', textureMip: 0, matchTolerance: MATCH_TOLERANCE, gapClearance: GAP_CLEARANCE },
     stride: STRIDE,
     withDdgi: WITH_DDGI,
 };
@@ -533,7 +547,7 @@ try {
                 const grid: SampleGrid = { columns: Math.floor(positions.width / STRIDE), rows: Math.floor(positions.height / STRIDE), stride: STRIDE };
                 const sampleCount = grid.columns * grid.rows;
                 reference ??= await SurfaceReference.create(splitRun.platform);
-                const matched = await reference.match(grid, camera, positions, normals, MATCH_TOLERANCE);
+                const matched = await reference.match(grid, camera, positions, normals, MATCH_TOLERANCE, GAP_CLEARANCE);
                 const mask = new Uint8Array(sampleCount);
                 let normalAway = 0;
                 for (let sample = 0; sample < sampleCount; sample++) {

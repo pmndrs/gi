@@ -68,12 +68,14 @@ describe('viewer-split-rc-accuracy numbers', () => {
     });
 
     it('counts the match outcomes as shares of all samples and of surface samples', () => {
-        const status = new Uint32Array([SAMPLE_STATUS.sky, SAMPLE_STATUS.matched, SAMPLE_STATUS.matched, SAMPLE_STATUS.giNearer, SAMPLE_STATUS.giFarther]);
+        const status = new Uint32Array([SAMPLE_STATUS.sky, SAMPLE_STATUS.matched, SAMPLE_STATUS.matched, SAMPLE_STATUS.giNearer, SAMPLE_STATUS.giFarther, SAMPLE_STATUS.inGap]);
         const shares = matchShares(status);
-        expect(shares.sky).toBeCloseTo(0.2, 6);
-        expect(shares.matched).toBeCloseTo(0.5, 6);
-        expect(shares.giNearer).toBeCloseTo(0.25, 6);
-        expect(shares.giFarther).toBeCloseTo(0.25, 6);
+        expect(shares.sky).toBeCloseTo(1 / 6, 6);
+        expect(shares.matched).toBeCloseTo(0.4, 6);
+        expect(shares.giNearer).toBeCloseTo(0.2, 6);
+        expect(shares.giFarther).toBeCloseTo(0.2, 6);
+        // A sample in a gap narrower than Split RC's ray lift is a surface sample, not compared.
+        expect(shares.inGap).toBeCloseTo(0.2, 6);
     });
 
     it('finds values irradiance cannot have', () => {
