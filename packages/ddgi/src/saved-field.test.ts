@@ -7,9 +7,11 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { PROBE_HISTORY_FLAG, PROBE_HISTORY_UPDATES, PROBE_HISTORY_WORD, PROBE_HISTORY_WORDS } from './layout.ts';
+import { floatToHalf, halfToFloat } from '@pmndrs/gi-core/platform/contract/helpers';
+import { encodeIrradiance10Bit, IRRADIANCE_10BIT_STEPS, IRRADIANCE_ENCODING_GAMMA, PROBE_HISTORY_FLAG, PROBE_HISTORY_UPDATES, PROBE_HISTORY_WORD, PROBE_HISTORY_WORDS } from './layout.ts';
 import {
     convertDistanceTexels,
+    convertIrradianceTexels,
     decodeSavedField,
     encodeSavedField,
     fileBytes,
@@ -18,6 +20,9 @@ import {
     SAVED_FIELD_MAGIC,
     SAVED_FIELD_PREAMBLE_BYTES,
     SAVED_FIELD_WRITER,
+    savedFieldVersionFor,
+    savedIrradianceFormat,
+    savedVolumeRotation,
     SavedFieldError,
     SECTION_ALIGNMENT,
     settleProbeHistory,
@@ -57,10 +62,11 @@ describe('the .ddgibake file', () => {
         const file = sampleFile();
         const view = new DataView(file.buffer);
         expect(new TextDecoder().decode(file.subarray(0, 4))).toBe(SAVED_FIELD_MAGIC);
-        expect(view.getUint32(4, true)).toBe(SAVED_FIELD_FORMAT_VERSION);
         const headerLength = view.getUint32(8, true);
         const header = JSON.parse(new TextDecoder().decode(file.subarray(SAVED_FIELD_PREAMBLE_BYTES, SAVED_FIELD_PREAMBLE_BYTES + headerLength))) as SavedFieldHeader;
-        expect(header.formatVersion).toBe(SAVED_FIELD_FORMAT_VERSION);
+        // Half-float irradiance: still format 1, as before 10-bit storage existed.
+        expect(view.getUint32(4, true)).toBe(1);
+        expect(header.formatVersion).toBe(1);
         expect(header.layout).toEqual(LAYOUT);
         expect(header.fingerprint).toEqual(HEADER.fingerprint);
         expect(header.clockSeconds).toBe(12.5);
@@ -88,10 +94,47 @@ describe('the .ddgibake file', () => {
         const newer = sampleFile();
         new DataView(newer.buffer).setUint32(4, SAVED_FIELD_FORMAT_VERSION + 1, true);
         expect(() => decodeSavedField(newer)).toThrow(SavedFieldError);
-        expect(() => decodeSavedField(newer)).toThrow(/format 2, from a newer version of the library; this one reads format 1/);
+        expect(() => decodeSavedField(newer)).toThrow(/format 4, from a newer version of the library; this one reads formats 1 to 3/);
         const older = sampleFile();
         new DataView(older.buffer).setUint32(4, 0, true);
         expect(() => decodeSavedField(older)).toThrow(/from an older version/);
+    });
+
+    it('writes a field with 10-bit irradiance (DV-05) as format 2, and reads formats 1 and 2', () => {
+        const tenBitLayout: SavedFieldLayout = { ...LAYOUT, irradianceFormat: 'rgb10a2unorm' };
+        expect(savedFieldVersionFor(LAYOUT)).toBe(1);
+        expect(savedFieldVersionFor({ ...LAYOUT, irradianceFormat: 'rgba16float' })).toBe(1);
+        expect(savedFieldVersionFor(tenBitLayout)).toBe(2);
+        const file = encodeSavedField({ ...HEADER, layout: tenBitLayout }, [{ name: 'irradiance', format: 'rgb10a2unorm', width: 2, height: 1, layers: 1, bytes: new Uint8Array(8) }]);
+        expect(new DataView(file.buffer).getUint32(4, true)).toBe(2);
+        const { header } = decodeSavedField(file);
+        expect(header.formatVersion).toBe(2);
+        expect(savedIrradianceFormat(header.layout)).toBe('rgb10a2unorm');
+        // A format-1 file says nothing of its irradiance format: half floats.
+        expect(savedIrradianceFormat(decodeSavedField(sampleFile()).header.layout)).toBe('rgba16float');
+    });
+
+    it('writes a field with a turned volume (DV-09) as format 3 with its rotation, and reads older files as unturned', () => {
+        // 30° about +y.
+        const rotation = [0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12)] as const;
+        const turnedLayout: SavedFieldLayout = { ...LAYOUT, volumes: [{ ...LAYOUT.volumes[0], rotation }] };
+        expect(savedFieldVersionFor(turnedLayout)).toBe(3);
+        // 10-bit irradiance with a turned volume needs format 3 too (3 holds what 2 does).
+        expect(savedFieldVersionFor({ ...turnedLayout, irradianceFormat: 'rgb10a2unorm' })).toBe(3);
+        // An explicit identity is no turn: still the oldest format that holds the field.
+        expect(savedFieldVersionFor({ ...LAYOUT, volumes: [{ ...LAYOUT.volumes[0], rotation: [0, 0, 0, 1] }] })).toBe(1);
+        const file = encodeSavedField({ ...HEADER, layout: turnedLayout }, [{ name: 'irradiance', format: 'rgba16float', width: 2, height: 1, layers: 1, bytes: new Uint8Array(16) }]);
+        expect(new DataView(file.buffer).getUint32(4, true)).toBe(3);
+        const { header } = decodeSavedField(file);
+        expect(header.formatVersion).toBe(3);
+        expect(savedVolumeRotation(header.layout.volumes[0])).toEqual(rotation);
+        expect(layoutMismatch(header.layout, turnedLayout)).toBeNull();
+        // A format-1 file (written before rotations) loads, as an unturned volume: it matches an axis-aligned volume and no turned one.
+        const old = decodeSavedField(sampleFile()).header;
+        expect(old.formatVersion).toBe(1);
+        expect(savedVolumeRotation(old.layout.volumes[0])).toEqual([0, 0, 0, 1]);
+        expect(layoutMismatch(old.layout, LAYOUT)).toBeNull();
+        expect(layoutMismatch(old.layout, turnedLayout)).toMatch(/the volume is turned differently: its rotation is \(0, 0, 0, 1\) in the saved field, \(0, 0.2588, 0, 0.9659\) here \(rotation\)/);
     });
 
     it('refuses a file that is not a saved field, or is cut short', () => {
@@ -124,11 +167,16 @@ describe('the layout check', () => {
     const volume = LAYOUT.volumes[0];
     const withVolume = (change: Partial<SavedFieldLayout['volumes'][number]>): SavedFieldLayout => ({ ...LAYOUT, volumes: [{ ...volume, ...change }] });
 
-    it('lets the same layout through, and another distance format too (a load converts it)', () => {
+    it('lets the same layout through, and another distance or irradiance format too (a load converts them)', () => {
         expect(layoutMismatch(LAYOUT, LAYOUT)).toBeNull();
         expect(layoutMismatch(LAYOUT, { ...LAYOUT, distanceFormat: 'rgba16float' })).toBeNull();
+        expect(layoutMismatch(LAYOUT, { ...LAYOUT, irradianceFormat: 'rgb10a2unorm' })).toBeNull();
         // JSON and f32 noise in a position is not a mismatch.
         expect(layoutMismatch(LAYOUT, withVolume({ origin: [-1.375000001, 0.125, -1.375] }))).toBeNull();
+        // Nor is the other sign of the same turn's quaternion, or f32 noise in it.
+        const turn = [0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12)] as const;
+        expect(layoutMismatch(withVolume({ rotation: turn }), withVolume({ rotation: [0, -turn[1], 0, -turn[3]] }))).toBeNull();
+        expect(layoutMismatch(withVolume({ rotation: turn }), withVolume({ rotation: [0, Math.fround(turn[1]), 0, Math.fround(turn[3])] }))).toBeNull();
     });
 
     it('names the field that differs', () => {
@@ -139,8 +187,14 @@ describe('the layout check', () => {
         expect(layoutMismatch(LAYOUT, withVolume({ spacing: [0.3, 0.25, 0.25] }))).toMatch(/another spacing/);
         expect(layoutMismatch(LAYOUT, withVolume({ origin: [0, 0.125, -1.375] }))).toMatch(/sits elsewhere: its first probe is at \(-1.375, 0.125, -1.375\) in the saved field/);
         expect(layoutMismatch(LAYOUT, withVolume({ priority: 2 }))).toMatch(/another priority/);
+        // A turn moves the first probe too; the message names the turn.
+        expect(layoutMismatch(LAYOUT, withVolume({ origin: [0, 0.125, -1.375], rotation: [0, 0.5, 0, Math.sqrt(0.75)] }))).toMatch(/turned differently/);
         expect(layoutMismatch(LAYOUT, withVolume({ follow: 'camera' }))).toMatch(/is fixed in the saved field and follows the camera here/);
         expect(layoutMismatch(LAYOUT, { ...LAYOUT, volumes: [volume, volume] })).toMatch(/the saved field has 1 volume\(s\), this one 2/);
+        // The tile pool, recorded only where it moves tiles (atlasPacking); absent is a layer per row, as in every older file.
+        expect(layoutMismatch(LAYOUT, { ...LAYOUT, atlasPacking: 'tile-pool' })).toMatch(/the atlases are packed differently: 'layer-per-row' in the saved field, 'tile-pool' here \(atlasPacking\)/);
+        expect(layoutMismatch({ ...LAYOUT, atlasPacking: 'tile-pool' }, { ...LAYOUT, atlasPacking: 'tile-pool' })).toBeNull();
+        expect(layoutMismatch({ ...LAYOUT, atlasPacking: 'layer-per-row' }, LAYOUT)).toBeNull();
     });
 });
 
@@ -182,6 +236,33 @@ describe('texel helpers', () => {
         expect([...rgba]).toEqual([1, 2, 3, 4, 0, 0, 0, 0, 5, 6, 7, 8, 0, 0, 0, 0]);
         expect([...convertDistanceTexels(rgba, 'rgba16float', 'rg16float')]).toEqual([...rg]);
         expect(convertDistanceTexels(rg, 'rg16float', 'rg16float')).toBe(rg);
+    });
+
+    it('converts irradiance texels between rgba16float and rgb10a2unorm (DV-05) through the 10-bit encoding', () => {
+        // Two texels of E and the big-change verdict: (1, 0.01, 64) with verdict 1, and black with verdict 0.
+        const halves = new Uint16Array([floatToHalf(1), floatToHalf(0.01), floatToHalf(64), floatToHalf(1), 0, 0, 0, 0]);
+        const half = new Uint8Array(halves.buffer);
+        const tenBit = convertIrradianceTexels(half, 'rgba16float', 'rgb10a2unorm');
+        expect(tenBit.byteLength).toBe(8);
+        const words = new Uint32Array(tenBit.slice().buffer);
+        const step = (value: number): number => Math.round(encodeIrradiance10Bit(value) * IRRADIANCE_10BIT_STEPS);
+        expect(words[0] & 0x3ff).toBe(step(1));
+        expect((words[0] >>> 10) & 0x3ff).toBe(step(0.01));
+        // The top of the range is the top step.
+        expect((words[0] >>> 20) & 0x3ff).toBe(IRRADIANCE_10BIT_STEPS);
+        expect(words[0] >>> 30).toBe(3);
+        expect(words[1]).toBe(0);
+        // And back: within half a 10-bit step of E (and a half float's rounding), the verdict and black exact.
+        const back = new Uint16Array(convertIrradianceTexels(tenBit, 'rgb10a2unorm', 'rgba16float').slice().buffer);
+        const value = (index: number): number => halfToFloat(back[index]);
+        const halfFloatRounding = 2 ** -11;
+        for (const [index, original] of [[0, 1], [1, 0.01], [2, 64]] as const) {
+            const relativeHalfStep = (0.5 * IRRADIANCE_ENCODING_GAMMA) / IRRADIANCE_10BIT_STEPS / encodeIrradiance10Bit(original);
+            expect(Math.abs(value(index) / original - 1)).toBeLessThanOrEqual(relativeHalfStep * 1.01 + halfFloatRounding);
+        }
+        expect(value(3)).toBe(1);
+        expect([4, 5, 6, 7].map(value)).toEqual([0, 0, 0, 0]);
+        expect(convertIrradianceTexels(half, 'rgba16float', 'rgba16float')).toBe(half);
     });
 
     it('packs padded readback rows', () => {

@@ -6,7 +6,8 @@
  * includes it once; none of it binds anything.
  */
 
-import { FIXED_RAYS, MAX_RAYS_PER_PROBE, OUT_OF_VIEW_WEIGHT } from '../settings.ts';
+import { IRRADIANCE_10BIT_STEPS, IRRADIANCE_ENCODING_GAMMA, PROBE_HISTORY_FLAG, UPDATE_LIST_NO_PROBE } from '../layout.ts';
+import { FIXED_RAYS, MAX_RAYS_PER_PROBE, OUT_OF_VIEW_WEIGHT, RESTING_QUIET_UPDATES } from '../settings.ts';
 import { DDGI_SAMPLE_WGSL } from './sample.ts';
 
 /** `DdgiUniforms`; its byte layout is `UNIFORM_WORD` in layout.ts (checked by a unit test). */
@@ -41,20 +42,20 @@ struct DdgiUniforms {
     updateCount: u32,         // probes in the update list
     frame: u32,
     // Hysteresis that knows the time between a probe's updates (phase C;
-    // docs/design/ddgi.md). The clock is the technique's own, in seconds.
+    // docs/internal/design/ddgi.md). The clock is the technique's own, in seconds.
     adaptiveHysteresis: u32,  // 0: every update keeps 'hysteresis'
     clockSeconds: f32,
     inverseMemorySeconds: f32, // 1 / tau; 0 never forgets
     maxHistorySamples: f32,   // n_max
     updatesPerSample: f32,    // a: n is at most (blended updates) / a during the ramp; 1 = a plain mean
     rampUpdates: f32,         // K: the ramp lasts a probe's first K blended updates
-    // Change-driven history (docs/design/m2-lights.md §4.1, §4.2): ddgi/mark
+    // Change-driven history (docs/internal/design/m2-lights.md §4.1, §4.2): ddgi/mark
     // and the cut in ddgi/blend.
     changeDrivenHistory: u32, // 0: no cut, the M1 rule alone
     changeTolerance: f32,     // epsilon: what a changed probe's history is cut for
     changeUpdates: f32,       // K: updates a changed probe is expected to get soon
     lightChangeScale: f32,    // the share of a light's change at a probe the probe is taken to see
-    // The GPU scheduler (docs/design/m2-lights.md §4.3, §4.6, §6.4).
+    // The GPU scheduler (docs/internal/design/m2-lights.md §4.3, §4.6, §6.4).
     feedback: u32,            // 0: the feedback rule is off
     priorityCount: u32,       // P: at most this many probes of the list go to probes owed updates
     scrambleStride: u32,      // the round robin's order: order[i] = (i * stride) mod probe count
@@ -71,7 +72,7 @@ struct DdgiUniforms {
     frustumFar: vec4f,
     // The share of a probe's light taken to come back through the field (rho), for the cut (ddgi/blend).
     changeBounceShare: f32,
-    // Key probes and propagation (T2.4c, docs/design/m2-lights.md §4.5).
+    // Key probes and propagation (T2.4c, docs/internal/design/m2-lights.md §4.5).
     keyProbes: u32,           // 1: changes marked this frame take the key-probe path (the setting, on a volume too big for every probe's K updates)
     keyProbeBoost: f32,       // a marked key's urgency is its change times this
     keyResidualShare: f32,    // a fine probe waiting for its keys: urgency share, and the least of its change its own update is cut for
@@ -85,17 +86,32 @@ struct DdgiUniforms {
     sunLight: vec4f,
     // Several volumes (m3-moving.md §4.1, volumes.ts): each is updated with
     // uniforms of its own, and its probes' points are listed from here on in
-    // the points debug view (the volumes' probes one after another).
+    // the points debug view (the volumes' probes one after another). With the
+    // tile pool it is also the volume's first tile slot (ddgiAtlasTile).
     probeBase: u32,
     // RTXGI's back-face rule (settings.backFaceRayThreshold, ddgi/blend): back-face
     // rays are left out of the irradiance average, and an update whose blended
     // rays hit back faces at least this share of the time isn't blended.
     // Negative: the rule is off and back-face rays are black samples.
     backFaceRayThreshold: f32,
+    // 1: the shared atlases are a tile pool (settings.atlasPacking 'tile-pool',
+    // volumes.ts), as the volume table's packing texel says; 0: a layer per row.
+    atlasTilePool: u32,
     // The camera-following volume (m3-moving.md §4.2, scroll.ts): xyz the
     // lattice coordinates of its window's first probe, whose world position
-    // is volumeOrigin (whole numbers; 0 for a fixed volume); w unused.
+    // is volumeOrigin (whole numbers; 0 for a fixed volume); w the irradiance
+    // atlas's range (DdgiVolume.irradianceRange: 0 for half floats holding E),
+    // as the volume table's window texel has them.
     volumeWindow: vec4f,
+    // Resting probes (DV-02, issue #16; RESTING_* in settings.ts), in frames.
+    restRecheckFrames: u32,   // a resting probe is listed again once this many frames have passed since it was last listed; 0: no probe rests this frame
+    restQuietFrames: u32,     // a quiet run must span this many frames before its probe rests
+    restartQuietRuns: u32,    // 1: the scene reported a change this frame, so ddgi/schedule-count starts every probe's quiet run again
+    restWokenHoldFrames: u32, // a probe the feedback rule woke starts no quiet run for this many frames
+    // The volume's turn from its own frame into world space, a unit
+    // quaternion (x, y, z, w) about volumeOrigin (DV-09, volume-frame.ts);
+    // (0, 0, 0, 1) for an axis-aligned volume. As the table's rotation texel.
+    volumeRotation: vec4f,
 }
 
 const DDGI_MAX_RAYS: u32 = ${MAX_RAYS_PER_PROBE}u;
@@ -106,13 +122,88 @@ const DDGI_FIXED_RAYS: u32 = ${FIXED_RAYS}u;
 // 1 / golden ratio, for spherical Fibonacci points.
 const DDGI_GOLDEN_FRACTION: f32 = 0.618033988749895;
 const DDGI_TWO_PI: f32 = 6.28318530717959;
+// The 10-bit irradiance encoding (IRRADIANCE_ENCODING_GAMMA, IRRADIANCE_10BIT_STEPS in layout.ts).
+const DDGI_IRRADIANCE_ENCODING_GAMMA: f32 = ${IRRADIANCE_ENCODING_GAMMA}.0;
+const DDGI_IRRADIANCE_10BIT_STEPS: f32 = ${IRRADIANCE_10BIT_STEPS}.0;
+// An update-list entry that holds no probe (UPDATE_LIST_NO_PROBE in layout.ts):
+// the entries after the list's last when the round robin passed resting
+// probes over. Every kernel that reads the list returns on it.
+const DDGI_NO_PROBE: u32 = ${UPDATE_LIST_NO_PROBE}u;
+// Resting probes (ddgiProbeRests): the quiet updates a probe needs in a row,
+// and the flags that keep it awake whatever its quiet run (marked, awaiting a
+// change, taking one in, waiting for its keys; PROBE_HISTORY_FLAG in layout.ts).
+const DDGI_RESTING_QUIET_UPDATES: u32 = ${RESTING_QUIET_UPDATES}u;
+const DDGI_REST_BLOCKING_FLAGS: u32 = ${PROBE_HISTORY_FLAG.marked | PROBE_HISTORY_FLAG.awaitingChange | PROBE_HISTORY_FLAG.takingChange | PROBE_HISTORY_FLAG.waitingForKeys}u;
+
+// Whether a probe rests this frame (DV-02, issue #16; RESTING_* in
+// settings.ts), from its history record: nothing owed, no change marked or
+// being taken in, not woken, and a quiet run of at least
+// DDGI_RESTING_QUIET_UPDATES updates spanning at least restQuietFrames
+// (a run whose start lies ahead, as the feedback rule sets it, spans none).
+// The round robin passes a resting probe over until restRecheckFrames have
+// passed since it was last listed (ddgi/schedule-fill), and its re-check
+// keeps the history length it rested with (ddgi/blend). The scheduler and the
+// blend both ask this of the same record in the same frame (nothing writes
+// the record between them), so they agree on which updates are re-checks.
+fn ddgiProbeRests(owed: u32, flags: u32, pendingChange: f32, wakeUntil: u32, quietUpdates: u32, quietSinceFrame: u32) -> bool {
+    if (ddgi.restRecheckFrames == 0u) {
+        return false;
+    }
+    if (owed != 0u || (flags & DDGI_REST_BLOCKING_FLAGS) != 0u || pendingChange > 0.0 || wakeUntil != 0u) {
+        return false;
+    }
+    // Frames compare modulo 2^32, as the frame counter wraps: signed, so a start ahead spans less than 0.
+    return quietUpdates >= DDGI_RESTING_QUIET_UPDATES && bitcast<i32>(ddgi.frame - quietSinceFrame) >= i32(ddgi.restQuietFrames);
+}
 
 // This volume. The kernels never read its valid extent (only sampling's
 // coverage does, through the volume table), so the whole window stands in.
 fn ddgiUniformVolume() -> DdgiVolume {
     let volume = ddgiVolume(ddgi.volumeOrigin, ddgi.volumeSpacing, ddgi.volumeCounts, ddgi.volumeTexels);
     let window = vec3i(round(ddgi.volumeWindow.xyz));
-    return ddgiVolumeInWindow(volume, window, vec3f(window), vec3f(window + volume.counts - 1), volume.fade);
+    var placed = ddgiVolumeInWindow(volume, window, vec3f(window), vec3f(window + volume.counts - 1), volume.fade);
+    placed.irradianceRange = ddgiIrradianceRange();
+    placed.rotation = ddgi.volumeRotation;
+    placed.tilePool = ddgi.atlasTilePool != 0u;
+    placed.probeBase = i32(ddgi.probeBase);
+    return placed;
+}
+
+// ---- Writing the irradiance atlas (DV-05; wgsl/sample.ts decodes) ----
+
+// How this technique's irradiance atlas stores E (DdgiVolume.irradianceRange):
+// 0 for half floats holding E, else the 10-bit encoding's range.
+fn ddgiIrradianceRange() -> f32 {
+    return ddgi.volumeWindow.w;
+}
+
+// The 10-bit encoding of irradiance E, in [0, 1] before rounding:
+// (E / range)^(1 / gamma), clipped at the range. pow is undefined for a
+// base of 0, hence the select.
+fn ddgiEncodeIrradiance(irradiance: vec3f, irradianceRange: f32) -> vec3f {
+    let relative = clamp(irradiance / irradianceRange, vec3f(0.0), vec3f(1.0));
+    return select(pow(relative, vec3f(1.0 / DDGI_IRRADIANCE_ENCODING_GAMMA)), vec3f(0.0), relative <= vec3f(0.0));
+}
+
+// An encoded value rounded to one of the 1023 steps a unorm channel holds,
+// up or down with the probability of being nearer that way ('random' in
+// [0, 1) per channel): stochastic rounding. Why: the blend reads the stored
+// value back next update, and one update moves a converged texel by less
+// than a step (1 - hysteresis is 0.005 when every probe updates every
+// frame), so rounding to the nearest step would never move it at all: the
+// furnace would stall wherever it started (measured on the RTX 3060: 1.5%
+// low after 1800 frames, -0.2% with this). Stochastic rounding moves it a
+// step with the right probability, so the stored value is right on average.
+// The result is an exact multiple of 1 / 1023, which the store keeps as it is.
+fn ddgiStochasticTenBit(encoded: vec3f, random: vec3f) -> vec3f {
+    return min(floor(encoded * DDGI_IRRADIANCE_10BIT_STEPS + random), vec3f(DDGI_IRRADIANCE_10BIT_STEPS)) / DDGI_IRRADIANCE_10BIT_STEPS;
+}
+
+// The same, rounded to the nearest step: for values computed afresh each
+// time from values already stored (the composed atlas), which nothing reads
+// back into a blend, so they can't stall.
+fn ddgiNearestTenBit(encoded: vec3f) -> vec3f {
+    return round(encoded * DDGI_IRRADIANCE_10BIT_STEPS) / DDGI_IRRADIANCE_10BIT_STEPS;
 }
 
 fn ddgiProbeCount() -> vec3u {
@@ -141,10 +232,10 @@ fn ddgiNeighbourSlot(slot: vec3i, offset: vec3i) -> vec3i {
     return select(select(neighbour, neighbour - counts, neighbour >= counts), neighbour + counts, neighbour < vec3i(0));
 }
 
-// The atlas layer of one of this volume's slots: every volume shares the
-// atlases, this one from its layer base on (volumes.ts).
-fn ddgiProbeLayer(slot: vec3i) -> i32 {
-    return ddgiAtlasLayer(ddgiUniformVolume(), slot);
+// The tiles of one of this volume's slots in the atlases every volume shares
+// (volumes.ts). Kernels that work on one probe per workgroup find it once.
+fn ddgiSlotTile(slot: vec3i) -> DdgiTile {
+    return ddgiProbeTile(ddgiUniformVolume(), slot);
 }
 
 // Tiles across one atlas layer, the same for every volume. Irradiance layer L
@@ -162,10 +253,11 @@ fn ddgiProbeCoordinates(index: u32, counts: vec3u) -> vec3i {
 }
 
 // The world position of the probe in 'slot': its grid point in the window
-// plus its relocation offset (stored in spacings).
+// plus its relocation offset (stored in spacings along the volume's own
+// axes), turned into world space with the volume (DV-09).
 fn ddgiProbePosition(slot: vec3i, offset: vec3f) -> vec3f {
     let volume = ddgiUniformVolume();
-    return volume.origin + (vec3f(ddgiWindowProbe(volume, slot)) + offset) * volume.spacing;
+    return ddgiVolumeOffsetToWorld(volume, (vec3f(ddgiWindowProbe(volume, slot)) + offset) * volume.spacing);
 }
 
 // Off probes trace only their fixed rays, so they can come back on when the scene changes.
@@ -186,7 +278,7 @@ fn ddgiSetAsideRays() -> u32 {
     return select(0u, DDGI_FIXED_RAYS, ddgi.relocation != 0u || ddgi.classification != 0u);
 }
 
-// ---- The camera weight (docs/design/m2-lights.md §4.3) ----
+// ---- The camera weight (docs/internal/design/m2-lights.md §4.3) ----
 // SPEC's response target is judged on the image, and nearby, visible probes
 // are what the image shows, so the scheduler serves them first (Lumen's
 // priority does the same). Used by ddgi/schedule-* and by ddgi/mark (which
@@ -215,7 +307,7 @@ fn ddgiCameraWeight(slot: vec3i) -> f32 {
     return select(weight * DDGI_OUT_OF_VIEW_WEIGHT, weight, ddgiInView(position));
 }
 
-// ---- Key probes (T2.4c, docs/design/m2-lights.md §4.5) ----
+// ---- Key probes (T2.4c, docs/internal/design/m2-lights.md §4.5) ----
 // A key probe's lattice index is even, or it is the window's first or last
 // on every axis: about one probe in 8, the coarse level of a virtual
 // two-level grid at twice the spacing. For a fixed volume the lattice index
@@ -279,15 +371,23 @@ fn ddgiSphericalFibonacci(index: u32, count: u32) -> vec3f {
     return vec3f(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
 }
 
-// Ray 'index' of a probe: the fixed rays (ddgiSetAsideRays) never rotate; the
-// blended ones turn with this frame's rotation, so successive updates sample
-// new directions.
+// Ray 'index' of a probe, in the volume's own frame (DV-09), where its tiles
+// and offset are: the fixed rays (ddgiSetAsideRays) never rotate; the blended
+// ones turn with this frame's rotation, so successive updates sample new
+// directions. The blend, classification and relocation work with these;
+// tracing needs ddgiRayWorldDirection.
 fn ddgiRayDirection(index: u32) -> vec3f {
     let setAside = ddgiSetAsideRays();
     if (index < setAside) {
         return ddgiSphericalFibonacci(index, DDGI_FIXED_RAYS);
     }
     return ddgi.rayRotation * ddgiSphericalFibonacci(index - setAside, ddgi.raysPerProbe - setAside);
+}
+
+// Ray 'index' of a probe in world space, as it is traced: ddgiRayDirection
+// turned with the volume. The same direction for an axis-aligned volume.
+fn ddgiRayWorldDirection(index: u32) -> vec3f {
+    return ddgiDirectionToWorld(ddgiUniformVolume(), ddgiRayDirection(index));
 }
 
 // PCG hash (Jarzynski and Olano 2020), for decorrelated random numbers.

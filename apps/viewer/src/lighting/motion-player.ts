@@ -1,5 +1,5 @@
 /**
- * Plays a manifest's scripted motions (`motions`; docs/design/m2-lights.md
+ * Plays a manifest's scripted motions (`motions`; docs/internal/design/m2-lights.md
  * §7 for lights, m3-moving.md §8 for objects and the camera): the built-in
  * `light-sweep` (a lamp gliding at 1 m/s and back) and `light-step` (the
  * same lamp jumping every 3 s), a door swinging shut, a cabinet sliding, a

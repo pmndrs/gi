@@ -1,6 +1,6 @@
 # webgpu-ddgi v1 spec
 
-30 October 2026. Written after the [audit](docs/AUDIT-2026-10-30.md). This is the spec for a **fresh start in a new private repository**: new core, new code, nothing ported automatically. The old project stays as it is, at its `review-baseline-2026-10-30` tag. This repo links the native RTXGI fork as a submodule at `native/rtxgi-ddgi`. The research notes and a few proven pieces of math and tests are reused deliberately, as listed below.
+30 October 2026. Written after the [audit](docs/internal/AUDIT-2026-10-30.md). This is the spec for a **fresh start in a new private repository**: new core, new code, nothing ported automatically. The old project stays as it is, at its `review-baseline-2026-10-30` tag. This repo links the native RTXGI fork as a submodule at `native/rtxgi-ddgi`. The research notes and a few proven pieces of math and tests are reused deliberately, as listed below.
 
 ## What we're building
 
@@ -363,7 +363,7 @@ The viewer measures every number itself, with GPU timestamp queries, on named sc
 | Whole frame | p50 / p95 frame time, GI on vs off | reported; the bar is the sum of the two rows above (≤ 3 ms p50 at the default budget), and no p95 spikes (revised 2026-11-05, DECISIONS) |
 | Light change response | frames until visible; time until within 5% of settled | next frame; ≤ 0.5 s |
 | Object move response | same, for a cabinet move and a door closing | ≤ 1 s, no leak through the closed door |
-| Stability | frame-to-frame flicker on a still scene | mean ≤ 0.1%, p95 ≤ 0.5% per-pixel change per frame (set by eye in M1 and locked, DECISIONS 2026-11-06) |
+| Stability | frame-to-frame flicker on a still scene | mean ≤ 0.1%, p95 ≤ 0.5% per-pixel change per frame (set by eye in M1 and locked, DECISIONS 2026-11-06). The radiance cache's bar is mean ≤ 0.21% on Sponza with a still camera ([docs/decisions/2026-12-06-issue-109-radiance-cache-flicker-bar.md](docs/decisions/2026-12-06-issue-109-radiance-cache-flicker-bar.md)) |
 | Leaks | dark-room light as a share of lit-room light, thin-wall fixtures and furnished rooms | ≤ 1%, and none visible in review |
 | Accuracy | indirect light vs a converged path-traced reference (mean error, FLIP) | mean within ±10%; FLIP ≤ 0.15 (8×8 blocks, against the 1920×1080 references; DECISIONS 2026-11-06) |
 | Memory | measured GPU bytes owned by the core | reported for every scene; defaults sized for mid- to high-end GPUs (a 6 GB RTX 3060 must hold Sponza with room for the host). The furnished room's 64 MB stays as a guide, not a gate (measured 40.7 MB) |
@@ -513,7 +513,7 @@ These are carried over by rewriting, not by copying files. Source paths refer to
 | Energy/convolution GPU tests | `experiments/gpu-ddgi/tests` | Become core unit tests |
 | WebGPU call and timestamp counter idea | `scripts/browser/profile-probe.js` | Basis for stats |
 | Native fork and capture tools | `native/references/rtxgi-ddgi` | Comparison and timing |
-| Findings | [audit](docs/AUDIT-2026-10-30.md) | View bias, ray rotation, recursion-cap matching, camera-basis rays |
+| Findings | [audit](docs/internal/AUDIT-2026-10-30.md) | View bias, ray rotation, recursion-cap matching, camera-basis rays |
 
 ## What three.js already has (r187)
 

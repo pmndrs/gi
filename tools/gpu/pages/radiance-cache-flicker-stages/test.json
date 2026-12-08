@@ -1,5 +1,5 @@
 {
-    "description": "Issue #109, a measurement: where the radiance cache's denoised flicker comes from. Per-pixel time series of the raw and denoised irradiance on Sponza, two-room and Cornell (change, deviation, autocorrelation, per probe tile), one stage steadied or removed at a time on Sponza, and what Cornell's moving-camera outliers are. Needs the downloads.",
+    "description": "Issue #109, a measurement: where the radiance cache's denoised flicker comes from. Per-pixel time series of the raw and denoised irradiance on Sponza, two-room and Cornell (change, deviation, autocorrelation, per probe tile), one stage steadied or removed at a time on Sponza, and what the moving-camera outliers are (Cornell and Sponza; issue #194: flags per outlier, the change on the same surface, a picture). Needs the downloads.",
     "timeoutMs": 3600000,
     "manual": true
 }

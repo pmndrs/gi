@@ -1,5 +1,5 @@
 // The radiance cache's world cache (phase 3): the slot the screen cache hands its probe rays
-// to, and Capsaicin's hash grid behind it (docs/design/radiance-cache.md, "World cache as a slot").
+// to, and Capsaicin's hash grid behind it (docs/internal/design/radiance-cache.md, "World cache as a slot").
 export {
     checkHashGridCacheLimits,
     COMPACT_HASH_GRID_CACHE_SIZE,
@@ -14,6 +14,8 @@ export {
 } from './capacity.ts';
 export { HashGridCache, type HashGridCacheBuffers } from './hash-grid-cache.ts';
 export { HASH_GRID_CACHE_GROUP_ENTRIES } from './hash-grid-wgsl.ts';
+// EX.2: a world cache's cells in use, read back late (`WorldCache.cellsInUse`).
+export { type LateCount } from './late-count-readback.ts';
 // Phase 6 experiment P6.1: the SHaRC-style hash cache from pmndrs/pathtracer, the slot's second backend.
 export { SharcCache, type SharcCacheBuffers, type SharcCacheOptions } from './sharc/sharc-cache.ts';
 export { DEFAULT_SHARC_SETTINGS, resolveSharcSettings, type SharcSettings } from './sharc/sharc-settings.ts';

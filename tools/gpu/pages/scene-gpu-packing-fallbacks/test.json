@@ -1,0 +1,4 @@
+{
+    "description": "The scene copy's packing fallbacks (#23): meshes created before prepareGpuPacking, a mesh too large to stage (a default-limit device against a larger one), and meshes replaced or destroyed before upload, each compared with the main path's gi/pack-mesh output (exact; CPU-packed normals within one octahedral step).",
+    "timeoutMs": 120000
+}

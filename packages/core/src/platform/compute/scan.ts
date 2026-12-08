@@ -24,7 +24,7 @@
  *
  * **Where it came from.** The frozen BVH copy's `gpu-scan.ts`, with the
  * radiance cache's `ScanIo` changes (RC1.3), moved here when gi moved onto the
- * published `@pmndrs/bvh` (pmndrs/gi#63, docs/plans/sibling-migration.md §3,
+ * published `@pmndrs/bvh` (pmndrs/gi#63, docs/internal/plans/sibling-migration.md §3,
  * item 3). The BVH package keeps its own scan, internal and subgroups-only, for
  * its builders. This one is gi's.
  */

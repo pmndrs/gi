@@ -11,7 +11,7 @@
  *   irradiance the cache gives the composite (`cache.probes`), as the
  *   shared stats lines measure them;
  * - **the stats line**: the technique, GPU ms (the pass list's total),
- *   memory, the balls and the frame time.
+ *   memory (with each technique's share), the balls and the frame time.
  */
 
 import { halfToFloat, type GIPlatform } from '@pmndrs/gi/core';
@@ -169,6 +169,16 @@ export class PictureMean {
     }
 }
 
+/**
+ * The platform's GPU memory, with each technique's own share beside it (the rest is the scene's copy, its
+ * ray-tracing trees and the texture store): what the curtains' volume costs shows in DDGI's share.
+ */
+function memoryText(platform: GIPlatform): string {
+    const { total, techniques } = platform.stats.memory;
+    const shares = Object.entries(techniques).map(([id, bytes]) => `${id} ${(bytes / 2 ** 20).toFixed(0)}`);
+    return `${(total / 2 ** 20).toFixed(0)} MB${shares.length > 0 ? ` (${shares.join(', ')})` : ''}`;
+}
+
 /** The stats line at the bottom: what runs, its cost, the balls, and this page's frame time. */
 export function showStatsLine(read: () => { running: Running | null; gpuMs: number | null; balls: number; moving: number; frameMs: number; place: string; pixels: string }): void {
     const line = document.createElement('div');
@@ -189,7 +199,7 @@ export function showStatsLine(read: () => { running: Running | null; gpuMs: numb
         const parts = [
             running ? `GI: ${running.label}` : 'GI starting…',
             gpuMs === null ? 'GPU time not measured' : `${gpuMs.toFixed(2)} ms GPU`,
-            running ? `${(running.platform.stats.memory.total / 2 ** 20).toFixed(0)} MB` : '',
+            running ? memoryText(running.platform) : '',
             `${balls} balls (${moving} moving)`,
             `${place}`,
             `${pixels} px`,

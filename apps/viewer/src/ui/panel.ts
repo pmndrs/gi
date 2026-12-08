@@ -50,6 +50,8 @@ export interface DdgiPanelSettings {
     budgetMs: number;
     /** The camera-following volume (starts DDGI over when changed). */
     followCamera: boolean;
+    /** The 10-bit irradiance atlas (DV-05; starts DDGI over when changed). */
+    irradiance10Bit: boolean;
     probes: boolean;
     probeColor: ProbeColorName;
     debug: DdgiScreenViewName | null;
@@ -58,6 +60,10 @@ export interface DdgiPanelSettings {
     atlasEv: number;
     change: ChangeFullScalePercent | null;
     giTextures: boolean;
+    /** DDGI's resting probes (DV-02; live). */
+    probeResting: boolean;
+    /** DDGI is handed no scene changes (a review aid for resting; live). */
+    hideSceneChanges: boolean;
 }
 
 export interface PanelHandlers {
@@ -155,6 +161,7 @@ const RADIANCE_CACHE_VIEW_LABELS: Record<RadianceCacheScreenViewName | 'none', s
     'probe-atlas': 'Probe atlas (each probe, 8 × 8 directions)',
     'probe-mask': 'Probe mask (where the probes are)',
     'probe-sh': 'Probe SH (each probe as nine numbers)',
+    'world-cache-cells': 'World-cache cells (coloured by samples)',
 };
 
 /** The quality presets, cheapest first, as the picker names them. */
@@ -269,6 +276,7 @@ export class Panel {
     private readonly budgetValue = h('span', { className: 'value' });
     private readonly showProbes = h('input', { type: 'checkbox' });
     private readonly followCamera = h('input', { type: 'checkbox' });
+    private readonly irradiance10Bit = h('input', { type: 'checkbox' });
     private readonly probeColor = h('select');
     private readonly probeColorRow = h('div', { className: 'indented' });
     private readonly probeLegend = h('div', { className: 'legend' });
@@ -277,6 +285,8 @@ export class Panel {
     private readonly atlasOptions = h('div', { className: 'indented' });
     private readonly atlasFill = h('input', { type: 'checkbox' });
     private readonly giTextures = h('input', { type: 'checkbox' });
+    private readonly probeResting = h('input', { type: 'checkbox' });
+    private readonly hideSceneChanges = h('input', { type: 'checkbox' });
     private readonly atlasEv = h('input', { type: 'range', min: -MAX_ATLAS_EV, max: MAX_ATLAS_EV, step: ATLAS_EV_STEP });
     private readonly atlasEvValue = h('span', { className: 'value' });
     private readonly atlasEvRow = h('div');
@@ -492,12 +502,15 @@ export class Panel {
             withHelp(h('div', { className: 'label' }, 'Update budget per frame ', this.budgetValue), 'ddgiBudget'),
             this.budget,
             withHelp(h('label', { className: 'inline' }, this.followCamera, ' Add probes that follow the camera (big scenes)'), 'ddgiFollowCamera'),
+            withHelp(h('label', { className: 'inline' }, this.irradiance10Bit, ' Irradiance in 10 bits (half the memory)'), 'ddgiIrradiance10Bit'),
             withHelp(h('label', { className: 'inline' }, this.showProbes, ' Show the probes'), 'ddgiProbes'),
             this.probeColorRow,
             this.probeLegend,
             withHelp(h('div', { className: 'label', text: 'Debug view' }), 'ddgiScreenView'),
             this.screenView,
             withHelp(h('label', { className: 'inline' }, this.giTextures, ' GI reads textures'), 'ddgiGiTextures'),
+            withHelp(h('label', { className: 'inline' }, this.probeResting, ' Settled probes rest when the scene is still'), 'ddgiProbeResting'),
+            withHelp(h('label', { className: 'inline' }, this.hideSceneChanges, " Don't tell DDGI what changed"), 'ddgiHideSceneChanges'),
             withHelp(h('div', { className: 'label', text: 'Probe atlas over the picture' }), 'ddgiAtlas'),
             this.atlas,
             this.atlasOptions,
@@ -635,12 +648,15 @@ export class Panel {
             preset: this.preset.value as DDGIPresetName,
             budgetMs: Number(this.budget.value),
             followCamera: this.followCamera.checked,
+            irradiance10Bit: this.irradiance10Bit.checked,
             probes: this.showProbes.checked,
             probeColor: this.probeColor.value as ProbeColorName,
             debug: view === 'none' ? null : (view as DdgiScreenViewName),
             atlas: atlas === 'none' ? null : (atlas as AtlasName),
             atlasFill: this.atlasFill.checked,
             giTextures: this.giTextures.checked,
+            probeResting: this.probeResting.checked,
+            hideSceneChanges: this.hideSceneChanges.checked,
             atlasEv: Number(this.atlasEv.value),
             change: change === 'none' ? null : (Number(change) as ChangeFullScalePercent),
         };
@@ -668,8 +684,9 @@ export class Panel {
         this.preset.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         this.showProbes.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         this.followCamera.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
+        this.irradiance10Bit.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         this.screenView.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
-        for (const control of [this.probeColor, this.atlas, this.atlasFill, this.change, this.giTextures]) {
+        for (const control of [this.probeColor, this.atlas, this.atlasFill, this.change, this.giTextures, this.probeResting, this.hideSceneChanges]) {
             control.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         }
         this.atlasEv.addEventListener('input', () => {
@@ -737,6 +754,21 @@ export class Panel {
 
     get hidden(): boolean {
         return this.element.classList.contains('hidden');
+    }
+
+    /**
+     * Greys out the scenes this page can't load (the published viewer without
+     * `?assets=`: the scenes made from downloads), each marked in its name,
+     * with a line under the list saying how to load them.
+     */
+    markScenesUnavailable(sceneIds: ReadonlySet<string>, howToLoad: string): void {
+        if (sceneIds.size === 0) return;
+        for (const option of this.sceneSelect.options) {
+            if (!sceneIds.has(option.value)) continue;
+            option.disabled = true;
+            option.textContent = `${option.textContent} (not on this site)`;
+        }
+        this.sceneSelect.after(h('p', { className: 'muted small note', text: howToLoad }));
     }
 
     setScene(manifest: SceneManifest): void {
@@ -810,11 +842,14 @@ export class Panel {
         this.showBudget(state.ddgi.budgetMs);
         this.showProbes.checked = state.ddgi.probes;
         this.followCamera.checked = state.ddgi.followCamera;
+        this.irradiance10Bit.checked = state.ddgi.irradiance10Bit;
         this.screenView.value = state.ddgi.debug ?? 'none';
         this.probeColor.value = state.ddgi.probeColor;
         this.atlas.value = state.ddgi.atlas ?? 'none';
         this.atlasFill.checked = state.ddgi.atlasFill;
         this.giTextures.checked = state.ddgi.giTextures;
+        this.probeResting.checked = state.ddgi.probeResting;
+        this.hideSceneChanges.checked = state.ddgi.hideSceneChanges;
         this.atlasEv.value = String(state.ddgi.atlasEv);
         this.showAtlasEv(state.ddgi.atlasEv);
         this.change.value = state.ddgi.change === null ? 'none' : String(state.ddgi.change);

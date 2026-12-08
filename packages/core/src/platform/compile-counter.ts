@@ -1,6 +1,6 @@
 /**
  * Counts the compute pipelines the platform and its techniques create, for
- * `GIStats.recompiles` (docs/design/m3-moving.md §1: compute pipelines
+ * `GIStats.recompiles` (docs/internal/design/m3-moving.md §1: compute pipelines
  * created after `isReady`).
  *
  * **Why at the device.** Pipelines are made in four places: the kernel

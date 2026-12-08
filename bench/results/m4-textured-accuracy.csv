@@ -234,3 +234,35 @@ date,commit,device,browser,adapter,scene,camera,setting,metric,value,unit
 2026-11-20,a1a094b,RTX 3060 Laptop,Chrome 157.0.8103.79 headless,nvidia/ampere,sponza-full,colonnade-from-the-floor,foliage pixels only; everything GI adds at full resolution without the upscaler (--diagnose),foliage_gi_over_reference,1.035,ratio
 2026-11-20,a1a094b,RTX 3060 Laptop,Chrome 157.0.8103.79 headless,nvidia/ampere,sponza-full,colonnade-from-the-floor,full view; everything GI adds at full resolution without the upscaler (--diagnose),mean_error,30.37,percent
 2026-11-20,a1a094b,RTX 3060 Laptop,Chrome 157.0.8103.79 headless,nvidia/ampere,sponza-full,colonnade-from-the-floor,full view; the composite's term at full resolution without the upscaler (--diagnose),mean_error,-16.36,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,no GTAO (default); issue #11 re-run on main,mean_error,12.06,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,no GTAO (default); issue #11 re-run on main,flip_8x8,0.298,flip
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,no GTAO (default); issue #11 re-run on main,mean_error,6.62,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,no GTAO (default); issue #11 re-run on main,flip_8x8,0.316,flip
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,issue #11: full resolution without the upscaler (--diagnose),mean_error,12.10,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,issue #11: full resolution without the upscaler (--diagnose),mean_error,6.61,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,issue #11: probes 2 m apart instead of 4 (--probe-spacing 2; 220968 probes),mean_error,10.04,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,issue #11: probes 2 m apart instead of 4 (--probe-spacing 2; 220968 probes),flip_8x8,0.280,flip
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,issue #11: probes 2 m apart instead of 4 (--probe-spacing 2; 220968 probes),mean_error,7.63,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,issue #11: probes 2 m apart instead of 4 (--probe-spacing 2; 220968 probes),flip_8x8,0.284,flip
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,issue #11: pixels in the sun's shadow (79% of the reference's GI),mean_error,16.57,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,issue #11: pixels in sunlight (21% of the reference's GI),mean_error,-5.15,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,issue #11: pixels in the sun's shadow (43% of the reference's GI),mean_error,25.76,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,issue #11: pixels in sunlight (57% of the reference's GI),mean_error,-7.62,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,issue #11: the reference's own noise on the image mean (4 seed parts),ref_mean_std_error,0.010,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,issue #11: the reference's own noise on the image mean (4 seed parts),ref_mean_std_error,0.012,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,no GTAO (default); issue #11 against a new 2048-sample reference (2 seeds),mean_error,10.97,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,no GTAO (default); issue #11 against a new 2048-sample reference (2 seeds),flip_8x8,0.200,flip
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,issue #11: the new reference's own noise (2 seeds of 1024),ref_noise_pixel,5.05,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,issue #11: the new reference's own noise (2 seeds of 1024),ref_noise_block8,0.61,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,issue #11: each seed's image mean against their average,ref_mean_seed_difference,0.005,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,issue #11: full resolution without the upscaler (--diagnose),mean_error,11.24,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,issue #11: probes 0.25 m apart instead of 0.5 (--probe-spacing 0.25; 7514 probes),mean_error,10.51,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,issue #11: probes 0.125 m apart instead of 0.5 (--probe-spacing 0.125; 57800 probes),mean_error,17.00,percent
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,issue #11: share of the mean error from the four grid cells (of 6 x 4) holding the checker wall,mean_error_share,15.23,points
+2026-12-06,0fb7bed,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,alpha-checker,dark-room-floor,issue #11: share of the mean error from the rest of the view,mean_error_share,-4.26,points
+2026-12-06,bdfd65d,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,bisect: the merge before #127 (multi-scatter specular from GI),mean_error,10.31,percent
+2026-12-06,bdfd65d,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,bisect: the merge before #127 (multi-scatter specular from GI),mean_error,4.43,percent
+2026-12-06,649fcb4,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,bisect: #127's merge (multi-scatter specular from GI),mean_error,12.06,percent
+2026-12-06,649fcb4,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,bisect: #127's merge (multi-scatter specular from GI),mean_error,6.62,percent
+2026-12-06,718275a,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,across-the-street,main with #127's two multi-scatter additions switched off locally (not shipped),mean_error,10.31,percent
+2026-12-06,718275a,RTX 3060 Laptop,Chrome 158 headless,nvidia/ampere,bistro-exterior,street,main with #127's two multi-scatter additions switched off locally (not shipped),mean_error,4.43,percent

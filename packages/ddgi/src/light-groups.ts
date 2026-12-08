@@ -1,5 +1,5 @@
 /**
- * Light groups (T2.5, docs/design/m2-lights.md §5): one irradiance layer per
+ * Light groups (T2.5, docs/internal/design/m2-lights.md §5): one irradiance layer per
  * light group, added up with the host's weights into the atlas renderers
  * sample.
  *

@@ -18,6 +18,7 @@ import { NONE } from './layout.ts';
 import { buildBasicScene, checkReadback, churnScene, composeTransform, cubeMesh, editBasicScene, makeQueries, materialIndices, SceneModel } from './testing/fixture.ts';
 import { SceneReader } from './testing/scene-reader.ts';
 import { createRandom } from '../trace/oracle-fixtures.ts';
+import { BUFFER_TRIM } from './buffer-trim.ts';
 
 /** Tables and vertex space small enough that the basic scene and churn reallocate everything. */
 const TINY = { instances: 2, meshes: 2, materials: 2, lights: 1, materialListWords: 4, vertexWords: 64 };
@@ -135,6 +136,77 @@ describe('adding and removing never recompiles', () => {
         expect(still.bytesWritten).toBe(0);
         expect(still.changes.regions).toEqual([]);
         expect(still.changes.global).toEqual([]);
+    });
+});
+
+describe('the vertex buffer gives back the room a doubling left once the scene settles (#21)', () => {
+    /** The basic scene in one frame (an exact-size vertex buffer), then one cube more, which doubles it. */
+    function loadedThenOneMore() {
+        const context = setup(TINY);
+        const { gpu, scene, model } = context;
+        buildBasicScene(model);
+        encodeAndSubmit(gpu, scene);
+        const loaded = scene.memory;
+        // A whole scene in one frame lands in a buffer of its size: nothing to trim.
+        expect(loaded.vertexBuffer).toBe(loaded.vertexBytesUsed);
+        model.createMesh(cubeMesh(createRandom(5)));
+        expect(encodeAndSubmit(gpu, scene).reallocated).toBe(true);
+        expect(scene.memory.vertexBuffer).toBe(loaded.vertexBuffer * 2);
+        return context;
+    }
+
+    it('trims to the data plus 1/8 after settledFrames quiet frames, keeping every mesh in place', () => {
+        const { gpu, scene, model } = loadedThenOneMore();
+        const used = scene.memory.vertexBytesUsed;
+        for (let frame = 1; frame < BUFFER_TRIM.settledFrames; frame++) expect(encodeAndSubmit(gpu, scene).reallocated).toBe(false);
+        expect(scene.vertexTrims).toBe(0);
+
+        // The settling frame replaces the buffer as a growth does: kernels make their bind groups again.
+        const versionBefore = scene.module.version;
+        expect(encodeAndSubmit(gpu, scene).reallocated).toBe(true);
+        expect(scene.module.version).not.toBe(versionBefore);
+        expect(scene.vertexTrims).toBe(1);
+        expect(scene.memory.vertexBuffer).toBe(Math.ceil((used / 4) * (1 + BUFFER_TRIM.headroom)) * 4);
+        // Every mesh reads back as given (positions, normals, indices, at their old offsets).
+        expect(readBack(scene, model)).toEqual([]);
+        // The old buffer goes at the next encode, as after a growth.
+        encodeAndSubmit(gpu, scene);
+        expect(gpu.buffers.filter((buffer) => buffer.label.includes('scene vertices') && !buffer.destroyed)).toHaveLength(1);
+    });
+
+    it('does not trim again, and a small mesh added after the trim fits without a growth', () => {
+        const { gpu, scene, model } = loadedThenOneMore();
+        for (let frame = 0; frame < BUFFER_TRIM.settledFrames; frame++) encodeAndSubmit(gpu, scene);
+        expect(scene.vertexTrims).toBe(1);
+        const trimmedBytes = scene.memory.vertexBuffer;
+        for (let frame = 0; frame < BUFFER_TRIM.settledFrames * 2; frame++) expect(encodeAndSubmit(gpu, scene).reallocated).toBe(false);
+        expect(scene.vertexTrims).toBe(1);
+
+        // A single triangle is well within the 1/8 kept.
+        model.createMesh({ positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]) });
+        expect(encodeAndSubmit(gpu, scene).reallocated).toBe(false);
+        expect(scene.memory.vertexBuffer).toBe(trimmedBytes);
+        expect(readBack(scene, model)).toEqual([]);
+    });
+
+    it('waits while meshes keep coming: each one starts the settling again', () => {
+        const { gpu, scene, model } = loadedThenOneMore();
+        const random = createRandom(6);
+        const added = [];
+        for (let count = 0; count < 3; count++) {
+            for (let frame = 1; frame < BUFFER_TRIM.settledFrames; frame++) encodeAndSubmit(gpu, scene);
+            added.push(model.createMesh(cubeMesh(random)));
+            encodeAndSubmit(gpu, scene);
+        }
+        expect(scene.vertexTrims).toBe(0);
+        // A removal counts as a change too.
+        for (let frame = 1; frame < BUFFER_TRIM.settledFrames; frame++) encodeAndSubmit(gpu, scene);
+        model.destroyMesh(added[2]);
+        encodeAndSubmit(gpu, scene);
+        expect(scene.vertexTrims).toBe(0);
+        for (let frame = 0; frame < BUFFER_TRIM.settledFrames; frame++) encodeAndSubmit(gpu, scene);
+        expect(scene.vertexTrims).toBe(1);
+        expect(readBack(scene, model)).toEqual([]);
     });
 });
 

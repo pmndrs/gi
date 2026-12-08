@@ -88,6 +88,7 @@ describe("ddgi/reset-probes' WGSL", () => {
             u32: { size: 4, align: 4 },
             i32: { size: 4, align: 4 },
             vec4f: { size: 16, align: 16 },
+            vec2i: { size: 8, align: 8 },
             vec4i: { size: 16, align: 16 },
         };
         const body = /struct DdgiProbeReset \{([\s\S]*?)\n\}/.exec(DDGI_PROBE_RESET_WGSL)?.[1];

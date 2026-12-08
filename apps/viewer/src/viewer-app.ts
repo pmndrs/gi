@@ -8,7 +8,7 @@
  */
 
 import { BoxGeometry, Color, Mesh, MeshStandardMaterial, Vector2 } from 'three';
-import { defaultExposureEv, motionTarget, type CameraBookmark, type SceneManifest } from '../../../scenes/src/manifest';
+import { defaultExposureEv, isProceduralOnly, motionTarget, type CameraBookmark, type SceneManifest } from '../../../scenes/src/manifest';
 import { CameraRig } from './controls/camera-rig';
 import { TONE_MAPPERS, ViewerCore, type ToneMappingName, type ViewLayout } from './core/viewer-core';
 import { LightEditor, type LightSettings } from './lighting/light-editor';
@@ -21,6 +21,7 @@ import { AddedCabinets } from './scene/added-cabinets';
 import { findScenario, sceneAddsCabinets, type Scenario } from './scene/scenarios';
 import { newestFrame, resolveGpuWindow } from './render/gpu-time';
 import { findBookmark, loadAllManifests } from './scene/manifests';
+import { ASSETS_URL_PARAMETER, modelFilesAvailable } from './scene/model-url';
 import { LAYER_VIEW_GEOMETRY } from './scene/layers';
 import { nextFrame, type LoadedScene, type LoadProgress } from './scene/load-scene';
 import { PROBE_STATE_LABELS } from './ddgi/library';
@@ -181,7 +182,8 @@ export class ViewerApp {
     private loadingScene = false;
     private pumping = false;
     private settledFrames = 0;
-    private resolvingTimestamps = false;
+    /** The GPU timestamp readback in flight (`updateTimestamps`), or null; one at a time. */
+    private timestampReadback: Promise<void> | null = null;
     /** When the set-up now running began; null when nothing has been set up since the last report. */
     private prepareStartedAt: number | null = null;
     private urlTimer: number | undefined;
@@ -245,6 +247,14 @@ export class ViewerApp {
                 },
             });
             this.panel = new Panel(document.body, this.manifests, this.panelHandlers(), [this.rcCompare.section, ...this.lightingControls.sections], [this.scenarioControls.section]);
+            // The published viewer hosts no large downloads (issue #181): without `?assets=`, the scenes made from them say so.
+            if (!modelFilesAvailable()) {
+                const needDownloads = new Set(this.manifests.filter((manifest) => !isProceduralOnly(manifest)).map((manifest) => manifest.id));
+                this.panel.markScenesUnavailable(
+                    needDownloads,
+                    `The scenes marked "not on this site" are made from large downloads (Sponza, Bistro, ...) this site doesn't host. To load them, add ?${ASSETS_URL_PARAMETER}=<address of a folder laid out like the repo's assets/downloads> to the link.`,
+                );
+            }
             this.regionPicker = new RegionPicker(this.canvas);
             this.buildWipeLabels();
             this.installPageEvents();
@@ -454,10 +464,13 @@ export class ViewerApp {
             atlasExposureEv: this.url.atlasEv,
             changeFullScalePercent: this.url.change,
             giTextures: this.url.giTextures,
+            probeResting: this.url.probeResting,
+            hideSceneChanges: this.url.hideSceneChanges,
             lightGroups: this.url.lightGroups,
             // Time of day turns DDGI's sun layer on (DECISIONS 2026-11-08).
             sunLayer: this.url.timeOfDay !== null && (this.lighting?.timeOfDay.available ?? false),
             cameraVolume: this.url.followCamera,
+            irradianceStorage: this.url.irradiance10Bit ? 'rgb10a2unorm' : 'rgba16float',
             groupWeights: this.groupWeights,
             environmentWeight: this.environmentWeight,
         };
@@ -489,6 +502,7 @@ export class ViewerApp {
                 preset: this.url.preset,
                 budgetMs: this.url.budgetMs,
                 followCamera: this.url.followCamera,
+                irradiance10Bit: this.url.irradiance10Bit,
                 probes: this.url.probes,
                 probeColor: this.url.probeColor,
                 debug: this.url.debug,
@@ -497,6 +511,8 @@ export class ViewerApp {
                 atlasEv: this.url.atlasEv,
                 change: this.url.change,
                 giTextures: this.url.giTextures,
+                probeResting: this.url.probeResting,
+                hideSceneChanges: this.url.hideSceneChanges,
             },
             radianceCacheDebug: this.url.rcDebug,
             splitRc: this.url.splitRc,
@@ -573,6 +589,7 @@ export class ViewerApp {
                     // A newly picked preset brings its own budget; otherwise the slider's.
                     budgetMs: settings.preset !== this.url.preset ? presetBudgetMs(settings.preset) : settings.budgetMs,
                     followCamera: settings.followCamera,
+                    irradiance10Bit: settings.irradiance10Bit,
                     probes: settings.probes,
                     probeColor: settings.probeColor,
                     debug: settings.debug,
@@ -581,6 +598,8 @@ export class ViewerApp {
                     atlasEv: settings.atlasEv,
                     change: settings.change,
                     giTextures: settings.giTextures,
+                    probeResting: settings.probeResting,
+                    hideSceneChanges: settings.hideSceneChanges,
                 }),
             onDdgiRestart: () => this.core.restartDdgi(),
             onDdgiSaveBake: () => void this.saveBake(),
@@ -782,8 +801,15 @@ export class ViewerApp {
     }
 
     private installPageEvents(): void {
-        // Give the GPU memory back as soon as the page is left (see ViewerCore.dispose).
-        window.addEventListener('pagehide', () => this.core.dispose());
+        // Give the GPU memory back as soon as the page is left (see ViewerCore.dispose). A timestamp readback
+        // still in flight would be cut off by three's dispose, which destroys the buffer being mapped and logs
+        // an error, so stop drawing now and dispose once the readback lands. If the page is torn down before
+        // that, the browser frees the device along with it.
+        window.addEventListener('pagehide', () => {
+            this.core.renderer.setAnimationLoop(null);
+            if (this.timestampReadback) void this.timestampReadback.finally(() => this.core.dispose());
+            else this.core.dispose();
+        });
         new ResizeObserver(() => {
             this.fitCanvas();
             this.updateWipeLabels();
@@ -912,9 +938,8 @@ export class ViewerApp {
      * frame id of the frame before them and would be counted as drawing.
      */
     private updateTimestamps(preparing: boolean): void {
-        if (!this.core.hasTimestamps || this.resolvingTimestamps || !this.statsVisible) return;
-        this.resolvingTimestamps = true;
-        void resolveGpuWindow(this.core.renderer)
+        if (!this.core.hasTimestamps || this.timestampReadback || !this.statsVisible) return;
+        this.timestampReadback = resolveGpuWindow(this.core.renderer)
             .then((window) => {
                 const frame = preparing ? null : newestFrame(window);
                 const timings = new Map<string, number>();
@@ -926,7 +951,7 @@ export class ViewerApp {
             })
             .catch(() => this.stats.setPassTimings(new Map()))
             .finally(() => {
-                this.resolvingTimestamps = false;
+                this.timestampReadback = null;
             });
     }
 

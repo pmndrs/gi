@@ -13,6 +13,10 @@ It fails when:
 - a page reports failure, throws, hangs past its timeout, or crashes;
 - the browser logs any error, an uncaught exception, or a WebGPU/WGSL validation warning (collected from `Log.entryAdded`, `console.*` and `Runtime.exceptionThrown`), even if the page itself said "pass".
 
+**One bad page does not poison the rest of a run** (`batch.ts`, pmndrs/gi#7). A page that loses the GPU device (`DXGI_ERROR_DEVICE_HUNG` and the like, but not a `device.destroy()` of its own), hangs past its timeout, crashes the tab, stops Chrome answering, or gets no adapter is recorded as a failure with its reasons, and the next page runs in a freshly launched Chrome (new process, new profile, the Intel LUID looked up again, the adapter checked again). The output says `<page>: <reason>; closing this browser and opening a fresh one for the next page`, and `--json` lists each one in `browserReplacements`. A page that fails in an ordinary way (a wrong number, a validation error) keeps the browser. If a fresh browser cannot be opened, the run stops and names the pages it did not run.
+
+**On the Intel UHD, pages don't share compiled pipelines** (pmndrs/gi#7). `--gpu intel` starts Chrome with `--enable-dawn-features=disable_blob_cache`, so each page compiles its own shaders, as it does when run alone. With Dawn's cache on, a DDGI page that ran after another page that had compiled DDGI's kernels hung the Intel's GPU (`DXGI_ERROR_DEVICE_HUNG`) on its first frame: that was the batch hang ([the note](../../docs/notes/2026-12-07-webgpu-intel-hang-blob-cache.md)). Later pages in an Intel batch now take their compile time again (a few seconds each on DDGI pages). The NVIDIA runs keep the cache.
+
 A run with no `--filter` also runs the runner's own self-tests. The `wgsl-error` page (a deliberately broken shader) must fail with the message its `test.json` names, and a Chrome started with the GPU disabled must fail with "WebGPU is not available". If either is not caught, or the wrong failure happens (a timeout, say), the run fails. `--filter wgsl-error` runs that page as an ordinary test, so it fails and shows the shader error text.
 
 How the GPU is chosen is explained at the top of `chrome.ts`. In short, headless Chrome gives NVIDIA by default, and Intel is reached by pinning Chrome to the adapter's LUID, which the runner looks up from Windows device properties each run (about 2 s). Nothing in Windows settings or the registry is touched. `--gpu intel` needs Windows; it says so, and says which devices it found, if the lookup fails.
@@ -82,7 +86,7 @@ try {
 
 ## `--json <file>`: results for other tools
 
-Writes the whole run as JSON (`RunSummary` in `contract.ts`): `{ schema, startedAt, gpuRequested, adapter, ok, totalMs, error, pages: [{ name, outcome, acceptable, durationMs, reasons, data, adapter, screenshot }], selfTests }`. Benchmark tasks take `pages[].data` from it and turn it into CSV rows, with no copying from the console. The file is written even when the run fails.
+Writes the whole run as JSON (`RunSummary` in `contract.ts`): `{ schema, startedAt, gpuRequested, adapter, ok, totalMs, error, pages: [{ name, outcome, acceptable, durationMs, reasons, data, adapter, screenshot }], selfTests, browserReplacements: [{ afterPage, reason }] }`. Benchmark tasks take `pages[].data` from it and turn it into CSV rows, with no copying from the console. The file is written even when the run fails.
 
 ## Notes
 

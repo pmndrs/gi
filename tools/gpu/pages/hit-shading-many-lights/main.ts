@@ -1,6 +1,6 @@
 /**
  * T2.3 check 1: many-light sampling through the light grid is unbiased
- * (docs/design/m2-lights.md §3, "T2.3 Many-light sampling").
+ * (docs/internal/design/m2-lights.md §3, "T2.3 Many-light sampling").
  *
  * The test scene: a 24 m square floor with 16 pillars (1 x 3 x 1 m) and 8
  * low blocks, lit by 1,024 point lights between 0.2 and 3.5 m up, a third of

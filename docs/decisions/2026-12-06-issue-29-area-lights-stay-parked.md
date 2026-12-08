@@ -1,0 +1,3 @@
+## 2026-12-06
+
+- **Area lights stay parked until Dennis sets their scope** (#29, Dennis, 2026-12-06, approving the recommendation). His line "lets not abandon them" still holds, but nothing is built: emitters light the scene only through rays that hit them (DECISIONS 2026-11-05, "sample emissive surfaces directly ... area lights already carried to M2", and its 2026-11-18 note; SPEC's "Area lights without shadows"). The shape recommended for later, when he sets the scope: a platform rect light with shadow rays, so the emitter's direct light is analytic and DDGI holds only its bounced light. *Revisit when:* Dennis sets the scope.

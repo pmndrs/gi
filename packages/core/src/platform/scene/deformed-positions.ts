@@ -98,7 +98,7 @@ export function copyCheckedPositions(source: Float32Array, target: Float32Array,
  * box (min then max) into `boundsOut`, and returns the largest distance any
  * vertex travelled, in mesh space. That distance is what `DirtyRegion.moved`
  * reports for a deforming mesh, so a technique can size the change the way
- * it sizes a rigid move (docs/design/m3-moving.md §5.1).
+ * it sizes a rigid move (docs/internal/design/m3-moving.md §5.1).
  */
 export function scanPose(next: Float32Array, previous: Float32Array, boundsOut: Float32Array): number {
     let minX = Infinity;

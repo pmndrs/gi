@@ -3,7 +3,7 @@
  * small network from pmndrs/pathtracer's `@pathtracer/mlp` that learns the
  * hash grid's indirect values and answers the second bounce's tail, so
  * GI-1.2's two bounces become every bounce in expectation while the grid
- * stays the fast-reacting near cache (docs/design/radiance-cache.md,
+ * stays the fast-reacting near cache (docs/internal/design/radiance-cache.md,
  * "Neural tail").
  *
  * The network's defaults are the pathtracer's (`bench/nrc/cache.ts`,

@@ -1,5 +1,5 @@
 /**
- * The docs-cover-exports check (docs/design/m5-coverage.md §4): every public
+ * The docs-cover-exports check (docs/internal/design/m5-coverage.md §4): every public
  * export of `@pmndrs/gi/core` and of `@pmndrs/gi/ddgi` must be named in
  * docs/api/platform.md, every export of `@pmndrs/gi/three` in
  * docs/api/three.md, and every export of `@pmndrs/gi/radiance-cache` in

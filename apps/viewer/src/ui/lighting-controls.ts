@@ -1,6 +1,6 @@
 /**
  * The panel's controls for changing light while DDGI runs (T2.8,
- * docs/design/m2-lights.md §7): the scene's lights (with a gizmo in the
+ * docs/internal/design/m2-lights.md §7): the scene's lights (with a gizmo in the
  * picture), its scripted motions (lights, and since T3.8 objects and the
  * camera), time of day, light groups and the response meter. Like `panel.ts`, it only builds controls and reports what
  * the user did; `ViewerApp` decides what that means. Every control has

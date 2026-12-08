@@ -1,5 +1,5 @@
 /**
- * T2.M1 item 5 (docs/design/m3-moving.md §5.2): no probe is used in shading
+ * T2.M1 item 5 (docs/internal/design/m3-moving.md §5.2): no probe is used in shading
  * before it has had 2 blended updates. One noisy estimate is the pop SPEC
  * forbids, so a probe in state 3 (new, reset, or back on) stays out of
  * shading after its first blended update and becomes active after its

@@ -36,6 +36,7 @@ struct ProbeValueParameters {
 @group(1) @binding(2) var probeDistance: texture_2d_array<f32>;
 @group(1) @binding(3) var probeDataAtlas: texture_2d_array<f32>;
 @group(1) @binding(4) var probeSampler: sampler;
+@group(1) @binding(5) var probeVolumeTable: texture_2d<f32>;
 // Per query: xyz the direction, w the probe index (exact in f32 below 2^24).
 @group(2) @binding(0) var<storage, read> probeQueries: array<vec4f>;
 @group(2) @binding(1) var<storage, read_write> probeResults: array<vec4f>;
@@ -51,8 +52,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let counts = volume.counts;
     let probe = vec3i(index % counts.x, index / (counts.x * counts.z), (index / counts.x) % counts.z);
     let scale = ddgiAtlasScale(volume, volume.irradianceTexels);
-    let uv = ddgiTileUv(ddgiTileTexel(normalize(query.xyz), volume.irradianceTexels), probe, scale);
-    let irradiance = textureSampleLevel(probeIrradiance, probeSampler, uv, ddgiAtlasLayer(volume, probe), 0.0).rgb;
+    let tile = ddgiProbeTile(volume, probe);
+    let uv = ddgiTileUv(ddgiTileTexel(normalize(query.xyz), volume.irradianceTexels), tile, scale);
+    // The four parameters don't say how the atlas stores E; the table does (a 10-bit atlas, DV-05).
+    let irradianceRange = ddgiTableVolume(probeVolumeTable, 0u).irradianceRange;
+    let irradiance = ddgiReadIrradiance(probeIrradiance, probeSampler, uv, tile.layer, irradianceRange);
     let data = ddgiReadProbeData(probeDataAtlas, volume, probe);
     // w: the probe's state, for checking the selection.
     probeResults[id.x] = vec4f(irradiance, f32(data.state));

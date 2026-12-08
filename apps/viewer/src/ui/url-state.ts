@@ -23,7 +23,8 @@
  * - `probes`     `1` draws DDGI's probes as spheres coloured by state
  * - `debug`      one of DDGI's screen debug views: `gi-only`, `coverage`, `probe-states`, `gi-albedo`, or a screen input
  *                (RC1.1): `screen-depth`, `screen-normal`, `screen-velocity`, `screen-albedo`, `screen-instance`
- * - `rcdebug`    one of the radiance cache's debug views (RC2.2): `probe-atlas`, `probe-mask`, `probe-sh`
+ * - `rcdebug`    one of the radiance cache's debug views (RC2.2): `probe-atlas`, `probe-mask`, `probe-sh`,
+ *                or the world cache's cells (EX.1): `world-cache-cells`
  * - `rcblend`, `rcfill`, `rccap`, ... the radiance cache's compare toggles (RC4.5), each under its
  *                registry entry's `urlName` (packages/cache/src/compare-toggles.ts),
  *                written only when it differs from ours: `rcblend=capsaicin-hysteresis&rcfill=capsaicin`
@@ -42,6 +43,10 @@
  * - `atlasev`    extra exposure for the irradiance atlas, in stops
  * - `change`     DDGI's change-per-frame view, full colour at this many percent (`0.25`, `1` or `4`)
  * - `gitextures` `0`: GI's rays read every texture as its average colour (default on, M4's T4.4)
+ * - `resting`    `on`: DDGI's settled probes rest on a still scene and are only re-checked every 4 s
+ *                (DV-02, issue #16; the setting `probeResting`, off by default); live, for comparing by eye
+ * - `changes`    `hidden`: DDGI is handed no scene changes, as on a host that reports nothing (a review aid
+ *                for `resting`); live
  * - `groups`     DDGI light groups with a layer each: `2` or `4` (absent: off)
  * - `tod`        time of day on, at `hour,day` (sun time 0 to 24, day of the year 1 to 365); it also
  *                turns DDGI's sun layer on
@@ -49,6 +54,8 @@
  * - `scenario`   one of the viewer's moving-geometry scenarios (`scenarios.ts`); a link with only
  *                `scenario` opens its scene, camera view and motion
  * - `follow`     `camera`: DDGI adds a finer volume of probes that follows the camera (T3.6)
+ * - `irradiance` `10bit`: DDGI keeps its irradiance atlas in 10 bits a channel, half the memory (DV-05,
+ *                issue #17), where the GPU can store it (`texture-formats-tier1`); starts DDGI over
  * - `wind`       the wind strength for a swaying tree, in percent of the strongest (default 60)
  * - `textures`   how model textures are kept on the GPU: `uncompressed`, or `compressed`; absent is
  *                `all-compressed` (BC7/BC5 for every texture; GI reads the compressed mips since M4's
@@ -56,6 +63,9 @@
  * - `reach`      metres of reach for many shadowless lights with no range (`sponza-candles`' candles),
  *                so three can cull them; `0` keeps them unranged (exact and very slow). Read when the
  *                scene loads (render/scene-lighting.ts)
+ * - `assets`     the address of a folder laid out like assets/downloads (`<assets>/<asset id>/<path>`), where
+ *                the big scenes' models are read from. The published viewer opens Sponza or Bistro this way,
+ *                since the site hosts no large downloads (scene/model-url.ts, issue #181). Kept as written
  * - anything else is kept as a scene setting by name, like `candles=4096` for `sponza-candles`
  *                (the manifest's `settings`; read when the scene loads, ignored by scenes without it)
  *
@@ -87,8 +97,8 @@ export type DdgiScreenViewName = 'gi-only' | 'coverage' | 'probe-states' | 'gi-a
 export const DDGI_SCREEN_VIEW_NAMES: readonly DdgiScreenViewName[] = ['gi-only', 'coverage', 'probe-states', 'gi-albedo', 'screen-depth', 'screen-normal', 'screen-velocity', 'screen-albedo', 'screen-instance'];
 
 /** The radiance cache's debug views by their link names (ids in `techniques/radiance-cache-technique.ts`). */
-export type RadianceCacheScreenViewName = 'probe-atlas' | 'probe-mask' | 'probe-sh';
-export const RADIANCE_CACHE_SCREEN_VIEW_NAMES: readonly RadianceCacheScreenViewName[] = ['probe-atlas', 'probe-mask', 'probe-sh'];
+export type RadianceCacheScreenViewName = 'probe-atlas' | 'probe-mask' | 'probe-sh' | 'world-cache-cells';
+export const RADIANCE_CACHE_SCREEN_VIEW_NAMES: readonly RadianceCacheScreenViewName[] = ['probe-atlas', 'probe-mask', 'probe-sh', 'world-cache-cells'];
 
 export type ProbeColorName = 'state' | 'history' | 'irradiance';
 export type AtlasName = 'irradiance' | 'distance';
@@ -146,6 +156,10 @@ export interface ViewerUrlState {
     change: ChangeFullScalePercent | null;
     /** GI's rays read material textures (`gitextures=0` in a link turns them off; `textures` is T3.12's compression choice). */
     giTextures: boolean;
+    /** DDGI's resting probes (`resting=on` in a link turns them on; the setting `probeResting`). */
+    probeResting: boolean;
+    /** DDGI is handed no scene changes (`changes=hidden`), as on a host that reports nothing. */
+    hideSceneChanges: boolean;
     /** DDGI's light groups: 0 (off), 2 or 4. */
     lightGroups: 0 | 2 | 4;
     /** Time of day, when on: the hour (sun time) and the day of the year. */
@@ -156,12 +170,16 @@ export interface ViewerUrlState {
     scenario: string | null;
     /** DDGI's camera-following volume (`follow=camera`). */
     followCamera: boolean;
+    /** DDGI's 10-bit irradiance atlas (`irradiance=10bit`, the setting `irradianceStorage`). */
+    irradiance10Bit: boolean;
     /** The wind strength, 0 to 1 (the link writes percent). */
     windStrength: number;
     /** Reach in metres for many unranged shadowless lights (render/scene-lighting.ts); null is the viewer's default. */
     lightReach: number | null;
     /** How model textures are kept on the GPU (scene/compress-textures.ts). */
     textures: TextureCompression;
+    /** Where the big scenes' downloads are read from (`assets=`, read by scene/model-url.ts), as written; null without one. */
+    assets: string | null;
     /** Scene settings by name (`candles=4096`), as written; the scene's manifest says which it reads. */
     sceneSettings: Record<string, string>;
 }
@@ -192,14 +210,18 @@ export const DEFAULT_URL_STATE: ViewerUrlState = {
     atlasEv: 0,
     change: null,
     giTextures: true,
+    probeResting: false,
+    hideSceneChanges: false,
     lightGroups: 0,
     timeOfDay: null,
     motion: null,
     scenario: null,
     followCamera: false,
+    irradiance10Bit: false,
     windStrength: DEFAULT_WIND_STRENGTH,
     lightReach: null,
     textures: 'all-compressed',
+    assets: null,
     sceneSettings: {},
 };
 
@@ -233,9 +255,11 @@ const URL_KEYS = new Set([
     'motion',
     'scenario',
     'follow',
+    'irradiance',
     'wind',
     'reach',
     'textures',
+    'assets',
     ...COMPARE_URL_NAMES,
     ...SPLIT_RC_URL_NAMES,
 ]);
@@ -316,6 +340,8 @@ export function parseUrlState(search: string): ViewerUrlState {
     const change = finiteNumber(params.get('change'));
     state.change = CHANGE_FULL_SCALE_PERCENTS.find((percent) => percent === change) ?? null;
     state.giTextures = params.get('gitextures') !== '0';
+    state.probeResting = params.get('resting') === 'on';
+    state.hideSceneChanges = params.get('changes') === 'hidden';
     const groups = finiteNumber(params.get('groups'));
     if (groups === 2 || groups === 4) state.lightGroups = groups;
     const timeOfDay = params.get('tod')?.split(',').map(Number);
@@ -327,11 +353,13 @@ export function parseUrlState(search: string): ViewerUrlState {
     const scenario = params.get('scenario');
     if (scenario && /^[a-z0-9-]+$/.test(scenario)) state.scenario = scenario;
     state.followCamera = params.get('follow') === 'camera';
+    state.irradiance10Bit = params.get('irradiance') === '10bit';
     const wind = finiteNumber(params.get('wind'));
     if (wind !== null) state.windStrength = Math.min(1, Math.max(0, wind / 100));
     const reach = finiteNumber(params.get('reach'));
     if (reach !== null && reach >= 0) state.lightReach = reach;
     state.textures = TEXTURE_COMPRESSIONS.find((mode) => mode === params.get('textures')) ?? state.textures;
+    state.assets = params.get('assets') || null;
     return state;
 }
 
@@ -365,14 +393,19 @@ export function serializeUrlState(state: ViewerUrlState): string {
     if (state.atlasEv !== DEFAULT_URL_STATE.atlasEv) params.set('atlasev', String(state.atlasEv));
     if (state.change !== null) params.set('change', String(state.change));
     if (!state.giTextures) params.set('gitextures', '0');
+    if (state.probeResting) params.set('resting', 'on');
+    if (state.hideSceneChanges) params.set('changes', 'hidden');
     if (state.lightGroups !== 0) params.set('groups', String(state.lightGroups));
     if (state.timeOfDay) params.set('tod', `${state.timeOfDay.hour.toFixed(2)},${state.timeOfDay.dayOfYear}`);
     if (state.motion) params.set('motion', state.motion);
     if (state.scenario) params.set('scenario', state.scenario);
     if (state.followCamera) params.set('follow', 'camera');
+    if (state.irradiance10Bit) params.set('irradiance', '10bit');
     if (state.windStrength !== DEFAULT_URL_STATE.windStrength) params.set('wind', String(Math.round(state.windStrength * 100)));
     if (state.lightReach !== null) params.set('reach', String(state.lightReach));
     if (state.textures !== DEFAULT_URL_STATE.textures) params.set('textures', state.textures);
+    // Kept in the address bar, so a copied link, a reload and the next scene picked still find the downloads.
+    if (state.assets) params.set('assets', state.assets);
     for (const [name, value] of Object.entries(state.sceneSettings)) if (!URL_KEYS.has(name)) params.set(name, value);
     return params.toString();
 }

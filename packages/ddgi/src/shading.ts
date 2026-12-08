@@ -29,6 +29,11 @@
  *   the biases are all in the table, and both distance formats sample the
  *   same way. A new `prepare` swaps the textures, which hosts pick up by
  *   re-reading `texture()`.
+ * - **`version` 3** since the tile pool (`DDGISettings.atlasPacking`,
+ *   volumes.ts): every read finds a probe's tiles through `ddgiProbeTile`,
+ *   `ddgiAtlasLayer` is gone, `ddgiTileUv` takes the probe's `DdgiTile`, and
+ *   a table row gained a packing texel (10 texels). The packing is data in
+ *   the table, so the code is still one string for either packing.
  */
 
 import type { ShadingEntryPoints, ShadingModule, ShadingParameter } from '@pmndrs/gi-core/platform/contract/shading-module';
@@ -128,8 +133,8 @@ export class DDGIShadingModule implements ShadingModule {
     readonly parameters: readonly ShadingParameter[];
     /** Its field answers at any point in its volumes: another technique can read it as a bounce source (P6.3). */
     readonly provides = { radiance: false, worldSpaceIrradiance: true } as const;
-    /** See the file comment: 2 since the volume table replaced the volume's uniforms. */
-    readonly version = 2;
+    /** See the file comment: 2 since the volume table replaced the volume's uniforms, 3 since the tile lookup (`ddgiProbeTile`). */
+    readonly version = 3;
 
     constructor(source: DDGIShadingSource) {
         const names = DDGI_SHADING_PARAMETER_NAMES;

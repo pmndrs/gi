@@ -1,0 +1,4 @@
+{
+    "description": "EX.2 (pmndrs/gi#107): the world cache's cells in use, read back a few frames late (cache.counters 'world cache cells in use'), for the GI-1.2 hash grid and SHaRC on two-room at 640x360. At the end of each of three views (30 frames in the lit room, 30 in the dark room, then 72 more there so the lit room's own cells are freed) the late count of a frame must equal a full count of the cache's table on the CPU for that frame (occupied hash slots x cells per tile; non-zero SHaRC keys), the second view's count must be at least 1.2x the first's and the third's below the second's, and between checkpoints (frames in bursts of 4, waiting for the GPU after each) a newer late count must land in at least half the bursts, at most 8 frames behind. Correctness only.",
+    "timeoutMs": 180000
+}

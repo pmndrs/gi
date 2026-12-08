@@ -2,7 +2,7 @@
  * P6.5: the radiance cache's world-cache variants side by side, so Dennis can
  * pick the default (DECISIONS 2026-11-23). A measurement, not a gate: it
  * fails only on device errors, non-finite values or no scene measured. The
- * table and the write-up are docs/design/radiance-cache-variants.md;
+ * table and the write-up are docs/internal/design/radiance-cache-variants.md;
  * `node tools/reference/rc-variants-table.ts` turns this page's `--json`
  * report (and the timing page's) into that table.
  *

@@ -4,7 +4,7 @@
  * that `textureLoad` reads as float, and whether its values are still
  * sRGB-encoded (the kernel then decodes them before it averages).
  *
- * Each kind of source gets there one way (docs/design/m4-materials.md §2):
+ * Each kind of source gets there one way (docs/internal/design/m4-materials.md §2):
  *
  * - images (`ImageBitmap`, image elements, canvases): `copyExternalImageToTexture`
  *   into an `rgba8unorm` staging texture at full size;

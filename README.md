@@ -2,13 +2,40 @@
 
 [![npm](https://img.shields.io/npm/v/@pmndrs/gi?color=cb3837&label=npm)](https://www.npmjs.com/package/@pmndrs/gi) [![examples](https://img.shields.io/badge/examples-live-7dd3fc)](https://pmndrs.github.io/gi/) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**Real-time global illumination for WebGPU.** Light bounces around your scene and keeps up as lights, objects and the sun move. An engine-free GI platform carries the techniques; the first is Dynamic Diffuse Global Illumination (DDGI): a grid of probes that trace rays every frame. Plain WebGPU and WGSL underneath, with a three.js adapter on top.
+**Light that bounces, in real time, on the web.**
 
-**▶ [Examples](https://pmndrs.github.io/gi/)**: small pages, each showing one feature, running in your browser. They need a browser with WebGPU (see [Browser support](#browser-support)).
+`@pmndrs/gi` adds diffuse global illumination to WebGPU scenes. Light from your lamps, the sun and the sky bounces off walls and floors, so a red wall tints the floor beside it and a room lit through a door is lit, not black. It keeps up as lights, objects and the sun move, within a few frames.
+
+For three.js, it takes the place of three's `LightProbeGrid` in as many lines:
+
+```ts
+await volume.start(renderer, scene); // like probes.bake(renderer, scene), but it keeps updating
+```
+
+**▶ [See it live](https://pmndrs.github.io/gi/)**: small pages, each showing one feature, running in your browser.
 
 ![Cornell box lit by DDGI: the red and green walls bleed colour onto the floor, ceiling and boxes](docs/images/cornell-gi.jpg)
 
-**Status:** a working prototype, not published yet. Light bounces in real time through a grid of probes, and follows moving lights, objects and the sun, textured materials, several probe volumes and one that follows the camera. Quality presets for slower GPUs, saved bakes and an export to three's `LightProbeGrid` are in. What's in the first release, and what isn't checked yet, is in [CHANGELOG.md](CHANGELOG.md).
+### What's in it
+
+- **DDGI** (Dynamic Diffuse Global Illumination): a grid of probes that trace rays every frame. Each probe also keeps how far it can see, so light leaks far less through walls.
+- **A radiance cache**, from AMD's GI-1.0: probes on the screen over a cache in world space. No volume to place; detail follows the camera. [Which to use](docs/guides/ddgi-or-radiance-cache.md).
+- **Your scene as it is:** meshes (instanced, morphed, skinned), three's materials and textures, point, spot and directional lights, the sky. Changes are picked up on their own.
+- **Quality presets** for slower GPUs, saved bakes, and an export to three's `LightProbeGrid`.
+
+### Where it runs
+
+Underneath it's plain WebGPU and WGSL with no engine in the shaders, plus a thin adapter per engine. One package, an import path per layer:
+
+| Import | For |
+| --- | --- |
+| `@pmndrs/gi` (or `/three`) | three.js `WebGPURenderer` (r187): `DDGIVolume`, the `ddgi()` composite, the radiance cache's three.js inputs |
+| `@pmndrs/gi/core` | The GI platform on your own `GPUDevice`: plain WebGPU, or an adapter for another engine |
+| `@pmndrs/gi/ddgi` | DDGI, engine-free, on the platform from `/core` |
+| `@pmndrs/gi/radiance-cache` | The radiance cache, engine-free, on the platform from `/core` |
+| `@pmndrs/gi/radiance-cascades` | Split radiance cascades, an experiment ([live](https://pmndrs.github.io/gi/cascades/11-radiance-cascades/)) |
+
+It needs a browser with WebGPU: Chrome and Edge 113 and later, Safari 26 and later. There is no WebGL fallback.
 
 ## Install
 
@@ -16,32 +43,18 @@
 npm install @pmndrs/gi three
 ```
 
-One package, an import path per layer:
+`three` is an optional peer dependency (`~0.187.0`), so a project that only imports `/core` and an engine-free technique doesn't install it. With TypeScript, add `@webgpu/types`.
 
-| Import | For | Needs |
-| --- | --- | --- |
-| `@pmndrs/gi/three` (or `@pmndrs/gi`) | three.js `WebGPURenderer`, with DDGI's `DDGIVolume` and `ddgi()` composite | `three` r187 (`~0.187.0`) |
-| `@pmndrs/gi/core` | The GI platform on your own `GPUDevice`: the scene, rays, light and sky that techniques build on, for plain WebGPU or an adapter for another engine | nothing: three isn't needed |
-| `@pmndrs/gi/ddgi` | The DDGI technique, engine-free, run on the platform from `/core` | nothing: three isn't needed |
-| `@pmndrs/gi/radiance-cache` | The radiance cache (based on AMD GI-1.0/1.2: screen probes over a world cache), engine-free, run on the platform from `/core`; with three.js its screen inputs, GI light and composite come from `/three` | nothing: three isn't needed (its denoiser, `denoiser`, installs with the package) |
-| `@pmndrs/gi/radiance-cascades` | Split radiance cascades on your own `GPUDevice` (the experiment below) | nothing: three isn't needed |
-
-`three` is an optional peer dependency, so a project that only imports `/core` and `/ddgi` doesn't install it. With TypeScript, add `@webgpu/types` for the WebGPU types.
-
-### Bundlers
-
-The ray-tracing trees come from [`@pmndrs/bvh`](https://www.npmjs.com/package/@pmndrs/bvh), which installs with the package and builds meshes' trees in web workers it starts from its own files. Vite and webpack 5 ship those files in a production build with no setup. Vite's dev server needs `@pmndrs/bvh` kept out of its dependency pre-bundling, or the workers aren't found and the trees are built on the main thread instead (it works, but slower):
+The ray tracing comes from [`@pmndrs/bvh`](https://www.npmjs.com/package/@pmndrs/bvh), which installs with the package and builds its trees in web workers. Vite and webpack 5 production builds need no setup. Vite's dev server needs it left out of pre-bundling, or the trees are built more slowly on the main thread:
 
 ```js
 // vite.config.js
 export default { optimizeDeps: { exclude: ['@pmndrs/bvh'] } };
 ```
 
-esbuild ships no worker files at all; see `@pmndrs/bvh`'s docs ("Workers", "Bundlers and dev servers").
-
 ## Getting started with three.js
 
-GI takes the place of three's `LightProbeGrid`, in as many lines. You give it a box and a number of probes; `start` copies your scene, warms the probes up, and from then on GI updates itself inside `renderer.render`:
+A room with a red and a green wall and one lamp, lit by GI. This is the whole page:
 
 ```ts
 import * as THREE from 'three/webgpu';
@@ -51,67 +64,72 @@ const { renderer } = await createGIRenderer(); // a WebGPURenderer on a device w
 renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
 
-const scene = new THREE.Scene(); // your meshes, materials and lights, as usual
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 2.5, 8);
 
-const volume = new DDGIVolume(6, 5, 6, 6, 6, 6); // like new LightProbeGrid(6, 5, 6, 6, 6, 6): a 6 × 5 × 6 m box, 6 probes a side
+// A 6 × 5 × 6 m room, open at the front, and a lamp under the ceiling.
+const scene = new THREE.Scene();
+const addWall = (color: number, position: [number, number, number], rotation: [number, number, number]) => {
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshStandardMaterial({ color }));
+    wall.position.set(...position);
+    wall.rotation.set(...rotation);
+    scene.add(wall);
+};
+addWall(0xcccccc, [0, 0, 0], [-Math.PI / 2, 0, 0]); // floor
+addWall(0xcccccc, [0, 5, 0], [Math.PI / 2, 0, 0]); // ceiling
+addWall(0xcccccc, [0, 2.5, -3], [0, 0, 0]); // back
+addWall(0xff0000, [-3, 2.5, 0], [0, Math.PI / 2, 0]); // left, red
+addWall(0x00ff00, [3, 2.5, 0], [0, -Math.PI / 2, 0]); // right, green
+const lamp = new THREE.PointLight(0xffffff, 20);
+lamp.position.set(0, 4.5, 0);
+scene.add(lamp);
+
+// The GI: a 6 × 5 × 6 m box of probes, 6 a side, like new LightProbeGrid(6, 5, 6, 6, 6, 6).
+const volume = new DDGIVolume(6, 5, 6, 6, 6, 6);
 volume.position.set(0, 2.5, 0);
 scene.add(volume);
-await volume.start(renderer, scene); // like probes.bake(renderer, scene)
+await volume.start(renderer, scene); // copies the scene and warms the probes up
 
-renderer.setAnimationLoop(() => renderer.render(scene, camera)); // no per-frame GI call
+renderer.setAnimationLoop(() => renderer.render(scene, camera)); // GI updates itself inside render
 ```
 
-What's different from `LightProbeGrid`:
+From here, move the lamp or change a wall's colour and the GI follows within a few frames; there is no per-frame GI call. For slower GPUs, one word sets the quality: `volume.start(renderer, scene, { preset: 'low' })`. If you make the renderer yourself, give it a device with `requiredLimits(adapter)` from `@pmndrs/gi/core`: three's default device caps storage buffers at 128 MiB, which large scenes outgrow.
 
-- **It keeps updating.** Move a light, open a door or turn the sun, and GI follows within a few frames. `bake` is a one-off.
-- **It knows about walls.** Each probe keeps how far it can see in every direction, so light leaks far less through walls between probes, and probes inside walls switch themselves off.
-- **`createGIRenderer`** makes three's renderer on a GPU device with the adapter's full limits. three's own device caps a storage buffer at WebGPU's default, 128 MiB, which large scenes (Sponza, Bistro) outgrow. If you make the renderer yourself, pass it `requiredLimits(adapter)` from `@pmndrs/gi/core`.
-- **One word sets the quality** for slower GPUs: `await volume.start(renderer, scene, { preset: 'low' })`.
-
-Where to go next:
-
-- [The examples](https://pmndrs.github.io/gi/) ([source](examples/)): the code above on three's own probe-grid scene (`01-hello`), GI added once per pixel on three's post-processing pipeline (`02-composite`), and one small page for each feature.
-- [docs/api/three.md](docs/api/three.md): the three.js adapter, every option, and what it does with your scene.
-- [docs/guides/adapter.md](docs/guides/adapter.md): GI from plain WebGPU, or an adapter for another engine, step by step through [examples/webgpu/hello/](examples/webgpu/hello/).
-- [docs/api/platform.md](docs/api/platform.md): the engine-free API, `@pmndrs/gi/core` and `@pmndrs/gi/ddgi`.
-- [docs/api/radiance-cache.md](docs/api/radiance-cache.md): the second technique, the radiance cache (screen probes over a world cache, from AMD GI-1.0/1.2), with three.js or without; its example is `cache/c1-no-volume`. [DDGI or the radiance cache](docs/guides/ddgi-or-radiance-cache.md) says which to use, and how to stack DDGI under the cache.
-
-The examples run from this repository: `pnpm install`, then `pnpm examples`. The viewer (`pnpm dev`) shows every test scene with GI, its debug views and its settings.
-
-## Split Radiance Cascades experiment
-
-**▶ [Try it live](https://pmndrs.github.io/gi/cascades/11-radiance-cascades/)**: a lamp-lit gallery you can walk through. You can also watch [a shutter close over a lamp](https://pmndrs.github.io/gi/cascades/11-radiance-cascades/?scene=door&camera=receiver&view=indirect).
-
-Import `SplitRcTechnique` from `@pmndrs/gi/radiance-cascades` and add it to the GI platform as you would DDGI or the radiance cache; it is engine-free WebGPU and WGSL. It follows the paper's structure: sparse probes in four cascades, with levels of detail around the camera. Its WGSL passes own the probes and write each pixel's diffuse irradiance. The example compares it with the Three.js port on the same rail and offers temporal upscaling; locally it is at `/cascades/11-radiance-cascades/` under `pnpm examples`. It has no reflections yet. [Project spec](docs/radiance-cascades/SPEC.md) · [Implementation plan](docs/radiance-cascades/PLAN.md) · [Research](research/radiance-cascades/README.md)
-
-## Browser support
-
-GI runs on WebGPU only; there is no WebGL fallback.
-
-- **Browsers with WebGPU:** Chrome and Edge 113 and later; Safari 26 and later (macOS, iOS and iPadOS).
-- **Checked on:** the target devices, an RTX 3060 Laptop GPU (Windows, Chrome) and an Apple M5 Pro (macOS, Chrome), and the correctness device, an Intel UHD integrated GPU (Windows, Chrome). Safari, an iPad and an older iOS device haven't been run yet.
-- **Slower GPUs:** pick a lower preset (`{ preset: 'low' }`), or let `recommendPreset` (from `@pmndrs/gi/ddgi`) pick one from the adapter.
-- **Large scenes** need more GPU memory per buffer than WebGPU's defaults. `createGIRenderer` asks for the adapter's full limits; if you make the device yourself, pass it `requiredLimits(adapter)` from `@pmndrs/gi/core`.
+| Integration | When |
+| --- | --- |
+| `new DDGIVolume(…)` and `start` | Any lit material takes GI per fragment, as with `LightProbeGrid`. ([example](examples/ddgi/01-hello/)) |
+| `ddgi(scenePass, volume)` | On three's `RenderPipeline`: GI once per pixel, for dense scenes, with or without `@pmndrs/upscaler`. ([example](examples/ddgi/02-composite/)) |
+| `RadianceCacheTechnique` with `ThreeGI` and `screenInputs` | The radiance cache, with no volume to place. ([example](examples/cache/c1-no-volume/)) |
+| `createGI` from `@pmndrs/gi/core` | Your own `GPUDevice`, or another engine. ([example](examples/webgpu/hello/)) |
 
 ## Documentation
 
-- [Getting started with three.js](#getting-started-with-threejs), above.
-- [The three.js adapter](docs/api/three.md): every option, and what it does with your scene.
+- [The three.js adapter](docs/api/three.md): `DDGIVolume`, the composite, every option, and what it does with your scene.
 - [The platform API](docs/api/platform.md): `@pmndrs/gi/core` and `@pmndrs/gi/ddgi` on a bare `GPUDevice`.
+- [The radiance cache](docs/api/radiance-cache.md): `@pmndrs/gi/radiance-cache` with three.js or without, every setting and its limits.
+- [DDGI or the radiance cache](docs/guides/ddgi-or-radiance-cache.md): how the two differ, which to use, and how to stack them.
 - [Writing an adapter](docs/guides/adapter.md): GI from plain WebGPU, or for another engine, step by step.
-- [The radiance cache](docs/api/radiance-cache.md): `@pmndrs/gi/radiance-cache` from three.js or on a bare `GPUDevice`, every setting, what it needs and its limits.
-- [DDGI or the radiance cache](docs/guides/ddgi-or-radiance-cache.md): how the two differ, which to use, and stacking DDGI under the cache.
-- [The radiance cache's design](docs/design/radiance-cache.md): what it takes from AMD GI-1.0/1.2 and every way it differs.
-- [Examples](https://pmndrs.github.io/gi/).
+- [The examples](https://pmndrs.github.io/gi/) and [their source](examples/).
 - [CHANGELOG.md](CHANGELOG.md): what each release contains.
-- [THIRD_PARTY.md](THIRD_PARTY.md): code from others and the test scenes, with their licences.
+
+## Status
+
+A working prototype, not published to npm yet. Every feature in the [changelog](CHANGELOG.md) works end to end and passes a check on a real GPU; tuning is still to come.
+
+- **Checked on:** an RTX 3060 Laptop GPU (Windows, Chrome), an Apple M5 Pro (macOS, Chrome) and an Intel UHD integrated GPU (Windows, Chrome). Safari and iOS haven't been run yet.
+- **Slower GPUs:** pick a lower preset, or let `recommendPreset` (from `@pmndrs/gi/ddgi`) pick one from the adapter.
+- **Not planned:** a WebGL fallback. GI gives indirect diffuse light only; three.js draws direct light, emission and reflections.
+
+## Contributing
+
+Bug reports, examples and pull requests are welcome. [Working on this repository](#working-on-this-repository) covers the dev loop, the GPU checks and how a release is cut.
 
 ## Credits
 
 Built by [Dennis Smolek](https://github.com/DennisSmolek), to be maintained under the [Poimandres](https://github.com/pmndrs) collective.
 
 - **DDGI** is implemented from the published papers: Majercik, Guertin, Nowrouzezahrai and McGuire, ["Dynamic Diffuse Global Illumination with Ray-Traced Irradiance Fields"](https://jcgt.org/published/0008/02/01/) (JCGT, 2019), and Majercik, Marrs, Spjut and McGuire, ["Scaling Probe-Based Real-Time Dynamic Global Illumination for Production"](https://jcgt.org/published/0010/02/01/) (JCGT, 2021). NVIDIA's RTXGI-DDGI was the comparison it was checked against; none of its code is used.
+- **The radiance cache** follows AMD's GI-1.0 and GI-1.2 (as in [Capsaicin](https://github.com/GPUOpen-LibrariesAndSDKs/Capsaicin)); [THIRD_PARTY.md](THIRD_PARTY.md) says what it takes.
 - **Ray tracing** builds its trees with [tinybvh](https://github.com/jbikker/tinybvh) by Jacco Bikker (compiled to WebAssembly, and its H-PLOC builder ported to the GPU) and a GPU LBVH ported from AMD's [HIPRT](https://github.com/GPUOpen-LibrariesAndSDKs/HIPRT). Both MIT; their licence texts ship in the package.
 - **[three.js](https://threejs.org)**: the adapter is shaped like its `LightProbeGrid`, and GI renders through its `WebGPURenderer` and TSL.
 - **[@pmndrs/upscaler](https://github.com/pmndrs/upscaler)**: the sibling package this one's tooling and examples follow.
@@ -124,7 +142,7 @@ MIT, see [LICENSE](LICENSE). The bundled tinybvh, Emscripten runtime and HIPRT c
 
 ## Working on this repository
 
-Optional, once: `node tools/linked-siblings.ts --fetch` clones the sibling pmndrs/pathtracer next to this repository for the radiance cache's neural tail (`@pathtracer/mlp`, not on npm). Without it everything else works and the tail stays off ([docs/HANDOFF-radiance-cache.md](docs/HANDOFF-radiance-cache.md), "The GI denoiser and linked siblings").
+Optional, once: `node tools/linked-siblings.ts --fetch` clones the sibling pmndrs/pathtracer next to this repository for the radiance cache's neural tail (`@pathtracer/mlp`, not on npm). Without it everything else works and the tail stays off ([docs/internal/HANDOFF-radiance-cache.md](docs/internal/HANDOFF-radiance-cache.md), "The GI denoiser and linked siblings").
 
 ```bash
 pnpm install
@@ -137,15 +155,17 @@ pnpm test:release    # runs the publish workflow's steps against throwaway repos
 pnpm test:gpu        # the GPU checks, in headless Chrome on a real GPU
 ```
 
-The published package, `@pmndrs/gi`, is `packages/gi`; each of its subpaths re-exports private workspace packages, all bundled in: `core` (the engine-free platform, `/core`), `ddgi` (DDGI, `/ddgi`), `cache` (the radiance cache, `/radiance-cache`), `radiance-cascades` (Split RC, `/radiance-cascades`), `three` (the three.js layer every technique shares) and `ddgi-three` (DDGI's volume and LightProbeGrid export; with `three`, `.` and `/three`), plus `bvh`. Each folder under `packages/` is one package, named `@pmndrs/gi-<folder>` ([docs/DECISIONS.md](docs/DECISIONS.md), 2026-11-27 and 2026-11-28). [docs/releasing.md](docs/releasing.md) says how a release is cut, and what CI checks and doesn't.
+The published package, `@pmndrs/gi`, is `packages/gi`; each of its subpaths re-exports private workspace packages, all bundled in: `core` (the engine-free platform, `/core`), `ddgi` (DDGI, `/ddgi`), `cache` (the radiance cache, `/radiance-cache`), `radiance-cascades` (Split RC, `/radiance-cascades`), `three` (the three.js layer every technique shares) and `ddgi-three` (DDGI's volume and LightProbeGrid export; with `three`, `.` and `/three`), plus `bvh`. Each folder under `packages/` is one package, named `@pmndrs/gi-<folder>` ([docs/DECISIONS.md](docs/DECISIONS.md), 2026-11-27 and 2026-11-28). [docs/internal/releasing.md](docs/internal/releasing.md) says how a release is cut, and what CI checks and doesn't.
+
+The Split Radiance Cascades experiment has its own [spec](docs/radiance-cascades/SPEC.md), [plan](docs/radiance-cascades/PLAN.md) and [research notes](research/radiance-cascades/README.md); its example is `/cascades/11-radiance-cascades/` under `pnpm examples`.
 
 How the work is run:
 
 - [SPEC.md](SPEC.md): what v1 is, how it's built, how we judge it, and the milestones.
 - [PLAN.md](PLAN.md): build order, how agents work, and what "done" means for a task.
-- [TASKS.md](TASKS.md) and [PROGRESS.md](PROGRESS.md): the live task board and the running log.
-- [docs/milestones/](docs/milestones/): one note per milestone, with what works, its checks and its known misses.
-- [CLAUDE.md](CLAUDE.md): orientation for agents; [docs/NOTES.md](docs/NOTES.md) and [docs/DECISIONS.md](docs/DECISIONS.md): learned facts and settled choices.
-- [docs/AUDIT-2026-10-30.md](docs/AUDIT-2026-10-30.md): why this is a fresh start. It reviews the earlier experiment in [DennisSmolek/ddgi](https://github.com/DennisSmolek/ddgi).
+- [TASKS.md](TASKS.md) and [progress/](progress/README.md): the live task board and the running log, one file per entry ([PROGRESS.md](PROGRESS.md) holds the entries up to 2026-12-05).
+- [docs/internal/](docs/internal/README.md): the maintainers' documents: one note per milestone, the design write-ups, plans, hand-offs and the release guide.
+- [CLAUDE.md](CLAUDE.md): orientation for agents; [docs/notes/](docs/notes/README.md) and [docs/decisions/](docs/decisions/README.md): learned facts and settled choices, one file each (up to 2026-12-05: [docs/NOTES.md](docs/NOTES.md) and [docs/DECISIONS.md](docs/DECISIONS.md)).
+- [docs/internal/AUDIT-2026-10-30.md](docs/internal/AUDIT-2026-10-30.md): why this is a fresh start. It reviews the earlier experiment in [DennisSmolek/ddgi](https://github.com/DennisSmolek/ddgi).
 - [research/](research/): background notes carried over from that experiment.
 - `native/rtxgi-ddgi`: NVIDIA's RTXGI-DDGI test harness (a fork), used only as an external comparison and timing tool. Its code is not part of this library.

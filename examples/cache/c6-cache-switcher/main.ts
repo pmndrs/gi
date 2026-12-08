@@ -33,7 +33,7 @@ import { createRendererAndDevice } from '../../shared/renderer.ts';
 import { loadScene } from '../../shared/scene.ts';
 import { showCacheStats } from '../../shared/cache-stats.ts';
 import { showPassTiming } from '../../shared/pass-timing.ts';
-import { CacheDebugOverlay } from './debug-overlay.ts';
+import { CacheDebugOverlay } from '../../shared/cache-debug-overlay.ts';
 import { keepCamera, showSwitcher } from './panel.ts';
 
 const SCENES = [
@@ -45,6 +45,7 @@ const OVERLAYS = [
     { id: 'probe-atlas', label: 'Probe atlas', view: RADIANCE_CACHE_DEBUG_VIEW.probeAtlas },
     { id: 'probe-mask', label: 'Probe mask', view: RADIANCE_CACHE_DEBUG_VIEW.probeMask },
     { id: 'probe-sh', label: "Probes' SH", view: RADIANCE_CACHE_DEBUG_VIEW.sphericalHarmonics },
+    { id: 'cells', label: "World cache's cells", view: RADIANCE_CACHE_DEBUG_VIEW.worldCacheCells },
 ] as const;
 
 const params = new URLSearchParams(location.search);
@@ -117,14 +118,17 @@ panel.readouts(() => {
     const counters = cache.counters;
     const lines = [`GPU memory: radiance cache ${mib(memory.techniques['radiance-cache'])}${under ? `, DDGI ${mib(memory.techniques.ddgi)}` : ''}`];
     const capacity = counters['world cache cells'] ?? counters['world cache slots'];
-    if (capacity) lines.push(`World cache: room for ${capacity.toLocaleString('en')} ${settings.worldCache === 'sharc' ? 'slots' : 'cells'}; how many are in use stays on the GPU`);
+    // EX.2: the cells in use, read back from the GPU a few frames late (absent until the first count lands).
+    const inUse = counters['world cache cells in use'];
+    const used = inUse === undefined ? '' : `, ${inUse.toLocaleString('en')} in use`;
+    if (capacity) lines.push(`World cache: room for ${capacity.toLocaleString('en')} ${settings.worldCache === 'sharc' ? 'slots' : 'cells'}${used}`);
     const steps = counters['neural tail training steps'];
     if (steps !== undefined) lines.push(`Neural tail: ${steps.toLocaleString('en')} training steps`);
     return lines;
 });
 showPassTiming(gi, {
     container: panel.timing,
-    // A pass the shared list doesn't describe yet: CountScreenProbes, a scan and ScatterScreenProbes (docs/design/radiance-cache.md).
+    // A pass the shared list doesn't describe yet: CountScreenProbes, a scan and ScatterScreenProbes (docs/internal/design/radiance-cache.md).
     descriptions: { 'radiance-cache/LookupScreenProbes': 'Counts the probes reprojection kept and gathers them into one list, for the passes after it.' },
 });
 showCacheStats(device, gi, cache, () => (under ? `${preset.id}, DDGI under it` : preset.id));
