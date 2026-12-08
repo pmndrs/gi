@@ -1,5 +1,5 @@
 /**
- * T2.4b check 7, the feedback rule (docs/design/m2-lights.md §4.6): a probe
+ * T2.4b check 7, the feedback rule (docs/internal/design/m2-lights.md §4.6): a probe
  * whose own update lands further from its stored value than its noise
  * allows asks for one more update, and so do its neighbours. It only
  * schedules; it never changes how an update blends.

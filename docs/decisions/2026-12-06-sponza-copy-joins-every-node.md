@@ -1,0 +1,7 @@
+## 2026-12-06
+
+- **X3's Sponza copy joins every mesh it can (77 draws) and grows by 6.5 MB; `MAX_SPONZA_BYTES` goes from 72 to 78 MiB** (#192, first lead, PR #199; Dennis). Dennis, 2026-12-06, choosing between the options in PR #199: "77 draws, +6.5 MB". `tools/assets/sponza-web.ts` bakes each node's transform into its vertices with correct tangents, then joins (docs/notes/2026-12-06-assets-gltf-transform-join-and-dedup.md). Only the 3 nodes whose vertex streams are shared stay out.
+  - *Measured:* #188's copy was 74,233,320 B (70.79 MiB) with 448 draws. This copy is 80,760,100 B (77.02 MiB) with 70 + 7 = 77 draws. Joining only what costs no size would have given 74,314,312 B with 311 draws. The size goes up because the final `meshopt` step's `dedup` stored repeated curtains' and ornaments' data once, and joined they are stored again. Tangents match the source as well as before: on the curtains, all 17 nodes joined, the mean is 0.344° with 0.06% over 1°, against 0.07% before.
+  - This replaces the 72 MiB cap of DECISIONS 2026-12-05 (#188), which stays right about WebP rather than KTX2.
+  - *Revisit when:* X3's frame time at 77 against 448 draws is measured on a quiet machine, or instancing the repeated meshes (`EXT_mesh_gpu_instancing`) brings the size back down with the same draw count.
+  - The 78 MiB cap is replaced by docs/decisions/2026-12-06-sponza-copy-halves-unseen-textures.md (62 MiB); the join itself stands.

@@ -117,7 +117,7 @@ if (problems.length > 0) {
             'linked-siblings: this branch uses a sibling library from a local clone (development only):',
             ...problems.map((problem) => `  - ${problem}`),
             'Fix it once with:  node tools/linked-siblings.ts --fetch',
-            '(clones the pinned commit next to this repository and builds it; needs git and corepack). See docs/HANDOFF-radiance-cache.md.',
+            '(clones the pinned commit next to this repository and builds it; needs git and corepack). See docs/internal/HANDOFF-radiance-cache.md.',
         ].join('\n'),
     );
     process.exit(1);

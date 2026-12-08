@@ -1,6 +1,6 @@
 /**
  * T1.14, part 1: the GI composite on three's pipeline against GI per
- * fragment, on the Cornell scenes (`docs/design/three-composite.md`).
+ * fragment, on the Cornell scenes (`docs/internal/design/three-composite.md`).
  *
  * 1. **Match.** On `cornell-box-point` and the emissive `cornell-box`, at the
  *    stored camera (bookmark 1, 1920 × 1080; composite-check.ts), the

@@ -2,11 +2,11 @@
 
 import { API_PAGES, docsLink, showExplainer } from '../../shared/explainer.ts';
 
-const FAST_PATH = docsLink('design/three-composite.md#the-fast-path-a-composite-node-on-threes-pipeline', 'three-composite.md, "The fast path"');
+const FAST_PATH = docsLink('internal/design/three-composite.md#the-fast-path-a-composite-node-on-threes-pipeline', 'three-composite.md, "The fast path"');
 const RENDER_TIME = docsLink('api/three.md#the-render-time-update', 'three.md, "The render-time update"');
 const COUNTED_TWICE = docsLink('api/three.md#environment-light-counted-twice', 'three.md, "Environment light counted twice"');
 const NO_RADIANCE = docsLink('api/platform.md#the-shading-module-the-engine-seam', 'platform.md, "The shading module"');
-const D8 = docsLink('design/radiance-cache.md#divergence-register', 'radiance-cache.md, D8');
+const D8 = docsLink('internal/design/radiance-cache.md#divergence-register', 'radiance-cache.md, D8');
 const REFLECTIONS = { label: '@pmndrs/reflections: which source to use', href: 'https://github.com/pmndrs/reflections#which-source-to-use' };
 
 // One point on the floor: its light splits into a diffuse share, which GI fills, and a specular share, which the reflections fill.

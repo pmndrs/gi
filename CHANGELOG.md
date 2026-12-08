@@ -1,6 +1,6 @@
 # Changelog
 
-What each release of `@pmndrs/gi` contains, newest first. Each version has a `## X.Y.Z` section, written by hand: the publish workflow uses it as the GitHub Release's notes and refuses to publish a version without one ([docs/releasing.md](docs/releasing.md)). Before tagging, replace "(unreleased)" with the date.
+What each release of `@pmndrs/gi` contains, newest first. Each version has a `## X.Y.Z` section, written by hand: the publish workflow uses it as the GitHub Release's notes and refuses to publish a version without one ([docs/internal/releasing.md](docs/internal/releasing.md)). Before tagging, replace "(unreleased)" with the date.
 
 ## 0.1.0 (unreleased)
 
@@ -34,10 +34,10 @@ The first release: real-time diffuse global illumination for WebGPU, with a thre
 
 ### The radiance cache (`@pmndrs/gi/radiance-cache`)
 
-- **A second technique on the platform,** based on AMD GI-1.0/1.2 (Capsaicin v1.3): screen probes over a world cache, engine-free like `/ddgi`. With three.js, `screenInputs`, `GILight` and the `ddgi()` composite from `/three` wire it into three's pipeline. Its image-space denoiser comes from the `denoiser` package, installed with this one. Its API page is still to come; [docs/design/radiance-cache.md](docs/design/radiance-cache.md) is its design.
+- **A second technique on the platform,** based on AMD GI-1.0/1.2 (Capsaicin v1.3): screen probes over a world cache, engine-free like `/ddgi`. With three.js, `screenInputs`, `GILight` and the `ddgi()` composite from `/three` wire it into three's pipeline. Its image-space denoiser comes from the `denoiser` package, installed with this one. Its API page is still to come; [docs/internal/design/radiance-cache.md](docs/internal/design/radiance-cache.md) is its design.
 
 ### Checked, and not yet checked
 
-- Checked on an RTX 3060 Laptop GPU (Windows, Chrome) and an Apple M5 Pro (macOS, Chrome), and for correctness on an Intel UHD integrated GPU (Windows, Chrome). The milestone notes in [docs/milestones/](docs/milestones/) list every check and its result.
+- Checked on an RTX 3060 Laptop GPU (Windows, Chrome) and an Apple M5 Pro (macOS, Chrome), and for correctness on an Intel UHD integrated GPU (Windows, Chrome). The milestone notes in [docs/internal/milestones/](docs/internal/milestones/) list every check and its result.
 - Not yet run: Safari, an iPad or an older iOS device, and the `low` preset on the slow devices it is meant for.
 - Known limits, accepted for this release: the composite path draws no GI behind glass (the per-fragment path does); on Sponza, GI misses the image-difference (FLIP) bar against the path-traced reference and the curtains read brighter than it; large scenes like Sponza take longer than the 2 s start-up target; emissive surfaces light the scene only through the rays that hit them, so a small, bright emitter is noisy; DDGI answers no `giRadiance` (glossy) queries yet. The full list is in the milestone notes.

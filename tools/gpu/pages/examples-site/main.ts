@@ -25,23 +25,32 @@
  *    saves a bake; the second must start from it.
  * 5. **Other settings:** the other two material scenes of 06, and 10's
  *    screen debug views, the same way as 2.
+ * 6. **The viewer** (`viewer/`, issue #181): no file of the site holds a
+ *    local path (the viewer's dev server reads this machine's folders, and a
+ *    build must not carry them). The viewer opens on its default scene and
+ *    on the landing page's links (Split RC's hash-grid bounce among them),
+ *    each drawing a lit picture with no errors, and without `?assets=` it
+ *    marks the scenes made from downloads as not on the site. When this
+ *    checkout has the Sponza download, Sponza opens from it through
+ *    `?assets=` on another origin (CORS), as from a host a link names.
  *
  * The runner's screenshot shows a contact sheet of every example's canvas.
  */
 
 import { reportGpuTest, summarizeAdapter } from '../../client.ts';
-import { EXAMPLES_SITE_BASE, EXAMPLES_SITE_FILES, type AdapterSummary } from '../../contract.ts';
+import { EXAMPLES_SITE_BASE, EXAMPLES_SITE_DOWNLOADS, EXAMPLES_SITE_DOWNLOADS_LIST, EXAMPLES_SITE_FILES, type AdapterSummary } from '../../contract.ts';
 import { imageMean, waitForRailControl } from '../rc-rail/frame.ts';
 
-/** The built site may be at most this big (docs/design/m5-release.md). */
+/** The built site may be at most this big (docs/internal/design/m5-release.md). */
 const MAX_SITE_BYTES = 50 * 2 ** 20;
 /**
- * X3's compressed copy of Intel's Sponza (DECISIONS 2026-11-29) is counted
- * on its own, against its own cap a little above its size, so it can't use
- * up the rest of the site's 50 MB.
+ * X3's compressed copy of Intel's Sponza (DECISIONS 2026-11-29, 2026-12-05
+ * and 2026-12-06) is counted on its own, against its own cap a little above
+ * its size (61.3 MiB since issue #192 halved the textures X3 never shows at
+ * full resolution), so it can't use up the rest of the site's 50 MB.
  */
 const SPONZA_FOLDER = 'assets/sponza/';
-const MAX_SPONZA_BYTES = 36 * 2 ** 20;
+const MAX_SPONZA_BYTES = 62 * 2 ** 20;
 /** GI frames an example must have run before it's judged. */
 const MIN_GI_FRAMES = 60;
 /**
@@ -68,6 +77,22 @@ const FRAME_HEIGHT = 540;
 const EXTRA_PAGES = ['ddgi/06-materials/?scene=glass-wall', 'ddgi/06-materials/?scene=uv-board', 'ddgi/10-debug/?view=gi-only', 'ddgi/10-debug/?view=coverage', 'ddgi/10-debug/?view=probe-states'];
 const THUMBNAIL_WIDTH = 300;
 const THUMBNAIL_HEIGHT = 169;
+/** The viewer's page on the site (issue #181): checked on its own terms, not as an example. */
+const VIEWER_PAGE = 'viewer/';
+/** How long the viewer may take to load a scene and set up its techniques. Sponza from `?assets=` is the slow one. */
+const VIEWER_TIMEOUT_MS = 180_000;
+/** Scenes made from downloads, which the viewer must mark as not on the site when the link has no `?assets=` (scenes/manifests). */
+const DOWNLOAD_SCENES = ['sponza', 'bistro-exterior', 'furnished-room'];
+/** The downloads `scenes/manifests/sponza.json` is made of. */
+const SPONZA_DOWNLOADS = ['sponza-intel', 'sponza-intel-curtains'];
+/**
+ * An absolute path on a developer's machine: a Windows drive path into the users' or programs' folders
+ * (in a JS string its backslashes are doubled), or a macOS or Linux home folder. The viewer's dev server
+ * injects this machine's folders; the built site must hold none.
+ */
+const LOCAL_PATH = /[A-Za-z]:[\\/]+(?:Users|home|Program Files)[\\/]|\/(?:Users|home)\/[\w.-]+\//;
+/** The text files of the site, scanned for local paths. */
+const TEXT_FILE = /\.(?:html|js|css|json)$/;
 
 interface SiteFile {
     path: string;
@@ -105,12 +130,17 @@ async function fetchOk(url: string): Promise<Response> {
     return response;
 }
 
+/** What the landing page links, as URLs: the example pages, and the viewer with each link to it (its card first). */
+interface LandingLinks {
+    examples: string[];
+    viewer: string[];
+}
+
 /**
- * Checks the built files: the size, and that every page's references
- * resolve inside the base and load. Returns the example pages the landing
- * page links, as URLs.
+ * Checks the built files: the size, no local paths, and that every page's
+ * references resolve inside the base and load. Returns what the landing page links.
  */
-async function checkSite(log: (line: string) => void, data: Record<string, unknown>): Promise<string[]> {
+async function checkSite(log: (line: string) => void, data: Record<string, unknown>): Promise<LandingLinks> {
     const files = (await (await fetchOk(EXAMPLES_SITE_FILES)).json()) as SiteFile[];
     if (!files.some((file) => file.path === 'index.html')) {
         throw new Error(`examples/dist has no index.html: build the site first with PAGES_BASE=${EXAMPLES_SITE_BASE} pnpm examples:build`);
@@ -125,12 +155,23 @@ async function checkSite(log: (line: string) => void, data: Record<string, unkno
     if (totalBytes > MAX_SITE_BYTES) throw new Error(`the built site is ${(totalBytes / 2 ** 20).toFixed(1)} MB without ${SPONZA_FOLDER}, over ${MAX_SITE_BYTES / 2 ** 20} MB`);
     if (sponzaBytes > MAX_SPONZA_BYTES) throw new Error(`${SPONZA_FOLDER} is ${(sponzaBytes / 2 ** 20).toFixed(1)} MB, over its own ${MAX_SPONZA_BYTES / 2 ** 20} MB`);
 
+    const textFiles = files.filter((file) => !isSponza(file) && TEXT_FILE.test(file.path));
+    for (const file of textFiles) {
+        const text = await (await fetchOk(new URL(file.path, siteRoot).href)).text();
+        const match = LOCAL_PATH.exec(text);
+        if (match) throw new Error(`${file.path} holds a local path: "${text.slice(match.index, match.index + 80)}"`);
+    }
+    data.textFilesWithoutLocalPaths = textFiles.length;
+    log(`site: none of its ${textFiles.length} text files holds a local path`);
+
     const pages = files.filter((file) => file.path.endsWith('.html'));
     const checked = new Set<string>();
     // Redirects from the old flat paths (examples/public/01-hello/ → ddgi/01-hello/), kept so links
     // to the published site from before the regroup still work. Their link is checked like any other.
     const redirects = new Set<string>();
     let landingLinks: string[] = [];
+    let viewerLinks: string[] = [];
+    const viewerRoot = new URL(VIEWER_PAGE, siteRoot).href;
     for (const page of pages) {
         const pageUrl = new URL(page.path, siteRoot).href;
         const html = await (await fetchOk(pageUrl)).text();
@@ -152,6 +193,8 @@ async function checkSite(log: (line: string) => void, data: Record<string, unkno
         }
         if (page.path === 'index.html') {
             landingLinks = [...parsed.querySelectorAll('a.card')].map((element) => new URL(element.getAttribute('href')!, pageUrl).href);
+            const allLinks = [...parsed.querySelectorAll('a[href]')].map((element) => new URL(element.getAttribute('href')!, pageUrl).href);
+            viewerLinks = [...new Set(allLinks.filter((url) => url.startsWith(viewerRoot)))].sort((a, b) => a.length - b.length);
         }
     }
     data.referencesChecked = checked.size;
@@ -164,7 +207,8 @@ async function checkSite(log: (line: string) => void, data: Record<string, unkno
         .map((page) => new URL(page.path.replace(/index\.html$/, ''), siteRoot).href);
     const unlinked = examplePages.filter((url) => !landingLinks.includes(url));
     if (unlinked.length > 0) throw new Error(`the landing page doesn't link ${unlinked.join(', ')}`);
-    return landingLinks;
+    if (!viewerLinks.includes(viewerRoot)) throw new Error(`the site has no viewer linked from its landing page (${VIEWER_PAGE})`);
+    return { examples: landingLinks.filter((url) => url !== viewerRoot), viewer: viewerLinks };
 }
 
 /** Opens `url` in a fresh iframe and waits for its document to load. */
@@ -328,6 +372,103 @@ async function runExample(url: string, thumbnails: Array<{ name: string; thumbna
     }
 }
 
+/** What the viewer publishes for automated runs (apps/viewer/src/viewer-app.ts, `ViewerAutomationState`; the part read here). */
+interface ViewerState {
+    ready: boolean;
+    errors: string[];
+    scene: string | null;
+    frames: number;
+    loadMs: number;
+}
+
+interface ViewerRunOptions {
+    /** The scene the link opens, which the viewer must have loaded. */
+    readonly scene?: string;
+    /** True when the link has `?assets=`: the scenes made from downloads must then be offered, not marked. */
+    readonly withAssets?: boolean;
+}
+
+/**
+ * Opens one viewer link: waits for the viewer to say it is ready (the scene
+ * loaded, the techniques on screen set up), then checks it keeps drawing, its
+ * picture isn't black, and which scenes its list offers.
+ */
+async function runViewer(url: string, thumbnails: Array<{ name: string; thumbnail: string }>, options: ViewerRunOptions = {}): Promise<ExampleResult> {
+    const name = url.slice(siteRoot.length);
+    const started = performance.now();
+    const frame = await openFrame(url);
+    try {
+        const frameWindow = frame.contentWindow as Window & { __viewer?: ViewerState };
+        const deadline = performance.now() + VIEWER_TIMEOUT_MS;
+        for (;;) {
+            const state = frameWindow.__viewer;
+            if (state && state.errors.length > 0) throw new Error(`${name}: ${state.errors.join('; ')}`);
+            if (state?.ready) break;
+            if (performance.now() > deadline) throw new Error(`${name}: not ready after ${VIEWER_TIMEOUT_MS / 1000} s (last state ${JSON.stringify(state ?? null)})`);
+            await sleep(POLL_MS);
+        }
+        const state = frameWindow.__viewer!;
+        if (options.scene && state.scene !== options.scene) throw new Error(`${name}: opened ${state.scene}, not ${options.scene}`);
+
+        // Without `?assets=` the scenes made from downloads are greyed out; with it they are offered.
+        // The scene list is the panel's select that offers the Cornell box (it has no id of its own).
+        const sceneSelect = [...(frame.contentDocument?.querySelectorAll('select') ?? [])].find((select) => [...select.options].some((option) => option.value === 'cornell-box'));
+        if (!sceneSelect) throw new Error(`${name}: no scene list in the panel`);
+        const sceneOptions = new Map([...sceneSelect.options].map((option) => [option.value, option]));
+        for (const scene of DOWNLOAD_SCENES) {
+            const option = sceneOptions.get(scene);
+            if (!option) throw new Error(`${name}: the scene list has no ${scene}`);
+            if (option.disabled === Boolean(options.withAssets)) {
+                throw new Error(`${name}: ${scene} is ${option.disabled ? 'marked unavailable' : 'offered'} ${options.withAssets ? 'with' : 'without'} ?assets=`);
+            }
+        }
+
+        const canvas = frame.contentDocument?.querySelector<HTMLCanvasElement>('canvas#view');
+        if (!canvas) throw new Error(`${name}: no canvas`);
+        const capture = await captureCanvas(frameWindow, canvas);
+        thumbnails.push({ name, thumbnail: capture.thumbnail });
+        if (!(capture.luminance > MIN_CANVAS_LUMINANCE)) throw new Error(`${name}: the picture is black (mean luminance ${capture.luminance.toFixed(4)})`);
+        const framesBefore = state.frames;
+        await sleep(1000);
+        const framesAfter = frameWindow.__viewer?.frames ?? 0;
+        if (framesAfter - framesBefore < MIN_GI_FRAMES_PER_SECOND) throw new Error(`${name}: drew only ${framesAfter - framesBefore} frames in a second`);
+        const errors = frameWindow.__viewer?.errors ?? [];
+        if (errors.length > 0) throw new Error(`${name}: ${errors.join('; ')}`);
+        return {
+            seconds: Number(((performance.now() - started) / 1000).toFixed(1)),
+            frames: framesAfter,
+            giMean: null,
+            canvasLuminance: Number(capture.luminance.toFixed(4)),
+            note: `${state.scene} loaded in ${(state.loadMs / 1000).toFixed(1)} s`,
+        };
+    } finally {
+        await closeFrame(frame);
+    }
+}
+
+/**
+ * The viewer: every link to it from the landing page, then Sponza through
+ * `?assets=` when this checkout has the download. The downloads are named on
+ * the other loopback name than the page's (localhost against 127.0.0.1), so
+ * the fetches cross origins and need the host's CORS answer, as from a real host.
+ */
+async function checkViewer(links: readonly string[], thumbnails: Array<{ name: string; thumbnail: string }>, log: (line: string) => void): Promise<Record<string, ExampleResult>> {
+    const results: Record<string, ExampleResult> = {};
+    for (const url of links) results[url.slice(siteRoot.length)] = await runViewer(url, thumbnails, { scene: new URL(url).searchParams.get('scene') ?? undefined });
+
+    const downloads = (await (await fetchOk(EXAMPLES_SITE_DOWNLOADS_LIST)).json()) as string[];
+    const missing = SPONZA_DOWNLOADS.filter((asset) => !downloads.includes(asset));
+    if (missing.length > 0) {
+        log(`viewer: Sponza through ?assets= not checked: this checkout has no ${missing.join(', ')} in assets/downloads`);
+        return results;
+    }
+    const otherHost = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+    const assets = `${location.protocol}//${otherHost}:${location.port}${EXAMPLES_SITE_DOWNLOADS}`;
+    const sponzaUrl = new URL(`${VIEWER_PAGE}?scene=sponza&assets=${encodeURIComponent(assets)}`, siteRoot).href;
+    results[`${VIEWER_PAGE}?scene=sponza&assets=(${otherHost})`] = await runViewer(sponzaUrl, thumbnails, { scene: 'sponza', withAssets: true });
+    return results;
+}
+
 /** The contact sheet the runner's screenshot shows: every example's canvas as it was checked. */
 function showContactSheet(thumbnails: Array<{ name: string; thumbnail: string }>): void {
     const sheet = document.createElement('div');
@@ -357,9 +498,9 @@ try {
     const gpuAdapter = await navigator.gpu?.requestAdapter();
     if (gpuAdapter) adapter = summarizeAdapter(gpuAdapter);
 
-    const examples = await checkSite(log, data);
+    const links = await checkSite(log, data);
     const results: Record<string, ExampleResult> = {};
-    for (const url of examples) {
+    for (const url of links.examples) {
         const name = url.slice(siteRoot.length);
         const isBake = name.startsWith('ddgi/08-');
         // 08's first visit saves a bake; the second must start from it.
@@ -374,6 +515,11 @@ try {
         log(`${name}: ${result.frames} GI frames in ${result.seconds} s, GI mean ${result.giMean?.toFixed(4) ?? '(canvas only)'}, canvas ${result.canvasLuminance}${result.note ? `; "${result.note}"` : ''}`);
     }
     data.examples = results;
+    const viewerResults = await checkViewer(links.viewer, thumbnails, log);
+    for (const [name, result] of Object.entries(viewerResults)) {
+        log(`${name}: ${result.frames} frames in ${result.seconds} s, canvas ${result.canvasLuminance}; ${result.note}`);
+    }
+    data.viewer = viewerResults;
     showContactSheet(thumbnails);
     reportGpuTest({ status: 'pass', data, adapter, startTime, logLines });
 } catch (error) {

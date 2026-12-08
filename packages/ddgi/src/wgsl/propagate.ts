@@ -1,5 +1,5 @@
 /**
- * Propagation (T2.4c, docs/design/m2-lights.md §4.5): a fine probe takes its
+ * Propagation (T2.4c, docs/internal/design/m2-lights.md §4.5): a fine probe takes its
  * key neighbours' change until it is traced itself.
  *
  * After a change, key probes (every even grid index, about one in 8) are
@@ -291,8 +291,10 @@ fn ddgiEndVisibility(probe: vec3i, origin: vec3f, seen: vec3f) -> f32 {
         return 1.0;
     }
     let scale = ddgiAtlasScale(volume, volume.distanceTexels);
-    let uv = ddgiTileUv(ddgiTileTexel(segment / distance, volume.distanceTexels), probe, scale);
-    let moments = textureSampleLevel(ddgiDistanceAtlas, ddgiAtlasSampler, uv, ddgiAtlasLayer(volume, probe), 0.0).xy;
+    // The segment is in world space; the tile is in the volume's frame (DV-09).
+    let tile = ddgiProbeTile(volume, probe);
+    let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, segment / distance), volume.distanceTexels), tile, scale);
+    let moments = textureSampleLevel(ddgiDistanceAtlas, ddgiAtlasSampler, uv, tile.layer, 0.0).xy;
     let tested = min(distance, ddgi.distanceClamp);
     if (tested <= moments.x) {
         return 1.0;
@@ -413,13 +415,14 @@ fn ddgiNormaliseKeys(fineIndex: u32) {
     ddgiHistoryWords[base + DDGI_HISTORY_KEYS_RECEIVED] = receivedBits | (pack2x16float(vec2f(0.0, saturate(receivedWeight))) & (0xffffu << DDGI_KEYS_WEIGHT_SHIFT));
 }
 
-// The atlas texel of interior texel 'texelIndex' of a probe's tile in
-// irradiance layer 'layer' (the array layer is ddgiProbeLayer(probe); layer
-// L's tiles are L atlas widths of tiles to the right, light-groups.ts).
-fn ddgiIrradianceAtlasTexel(probe: vec3i, layer: u32, texelIndex: u32) -> vec2i {
+// The atlas texel of interior texel 'texelIndex' of a probe's tile 'probeTile'
+// (ddgiSlotTile; the array layer is probeTile.layer) in irradiance layer
+// 'layer' (layer L's tiles are L atlas widths of tiles to the right,
+// light-groups.ts).
+fn ddgiIrradianceAtlasTexel(probeTile: DdgiTile, layer: u32, texelIndex: u32) -> vec2i {
     let border = i32(DDGI_TILE_BORDER);
     let texel = vec2i(vec2u(texelIndex % DDGI_IRRADIANCE_TEXELS, texelIndex / DDGI_IRRADIANCE_TEXELS));
-    let tile = vec2i(probe.x + i32(layer) * ddgiAtlasTilesAcross(), probe.z);
+    let tile = probeTile.xz + vec2i(i32(layer) * ddgiAtlasTilesAcross(), 0);
     return tile * (i32(DDGI_IRRADIANCE_TEXELS) + 2 * border) + border + texel;
 }
 
@@ -445,7 +448,9 @@ fn ddgiPropagateEntry(entry: u32, thread: u32) {
     // irradiance kept at 0 or more (where a large darkening meets noise this
     // biases a little bright; the probe's own update corrects it). Alpha (the
     // opt-in big-change rule's verdict) is kept as it was. ddgiNewTexel sums
-    // the layers, for the probe's mean.
+    // the layers, for the probe's mean. All in linear E: a 10-bit atlas is
+    // decoded here and encoded again by its write (DV-05, wgsl/write.ts).
+    let fineTile = ddgiSlotTile(fine);
     for (var texelIndex = thread; texelIndex < DDGI_IRRADIANCE_TEXEL_COUNT; texelIndex += DDGI_PROPAGATE_WORKGROUP_SIZE) {
         var layersSum = vec3f(0.0);
         for (var layer = 0u; layer < DDGI_IRRADIANCE_LAYERS; layer++) {
@@ -456,8 +461,8 @@ fn ddgiPropagateEntry(entry: u32, thread: u32) {
                     change += share * ddgiKeyDeltaTexel(ddgiKeySlot[neighbour], layer, texelIndex);
                 }
             }
-            let old = textureLoad(ddgiIrradianceAtlas, ddgiIrradianceAtlasTexel(fine, layer, texelIndex), ddgiProbeLayer(fine), 0);
-            let value = max(old.rgb + change, vec3f(0.0));${addToMean}
+            let old = textureLoad(ddgiIrradianceAtlas, ddgiIrradianceAtlasTexel(fineTile, layer, texelIndex), fineTile.layer, 0);
+            let value = max(ddgiDecodeIrradiance(old.rgb, ddgiIrradianceRange()) + change, vec3f(0.0));${addToMean}
             // Layer 0 keeps the seeds it had before there were layers.
             let seed = (fineIndex * DDGI_IRRADIANCE_TEXEL_COUNT + texelIndex) ^ 0x2c1b3c6du ^ (layer * 0x9e3779b9u);
             let word = entry * DDGI_PROPAGATION_STRIDE + layer * DDGI_IRRADIANCE_LAYER_WORDS + 2u * texelIndex;

@@ -24,6 +24,7 @@ export {
     type GIOcclusionSettings,
     type GIOcclusionSource,
 } from './composite.ts';
+export type { GIBehindGlass } from './composite-glass.ts';
 export {
     screenInputs,
     giDiffuseAlbedo,

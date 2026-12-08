@@ -133,7 +133,7 @@ node tools/reference/cycles/run.ts --scene uv-board --camera 1 --samples 1024 --
 node tools/reference/cycles/run.ts --scene sponza --from-shot bench/references/sponza/upper-gallery/cycles.json --samples 1024 --textured
 ```
 
-renders the glTF's own materials the way M4's GI reads them (docs/design/m4-materials.md), and names the files `cycles-textured-*` (`full`, `indirect`, `direct`, `lights-direct`, `gi`, and `cycles-textured.json`). The log's tool column says `cycles-textured`. `blender_scene.apply_textured_material_model` runs on every Principled BSDF before the diffuse-only reset:
+renders the glTF's own materials the way M4's GI reads them (docs/internal/design/m4-materials.md), and names the files `cycles-textured-*` (`full`, `indirect`, `direct`, `lights-direct`, `gi`, and `cycles-textured.json`). The log's tool column says `cycles-textured`. `blender_scene.apply_textured_material_model` runs on every Principled BSDF before the diffuse-only reset:
 
 | glTF | in the render | why |
 | --- | --- | --- |

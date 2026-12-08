@@ -7,7 +7,7 @@
  * that needs a light's unshadowed irradiance at a point without binding the
  * scene, the tracer and the sky: DDGI's change estimate (`ddgi/mark`) works
  * out how much a light's change moved the light at each probe with exactly
- * the falloff that shades the probes' rays (docs/design/m2-lights.md §4.2).
+ * the falloff that shades the probes' rays (docs/internal/design/m2-lights.md §4.2).
  *
  * ```wgsl
  * fn giShadeDistanceAttenuation(lightDistance: f32, range: f32) -> f32

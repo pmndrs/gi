@@ -638,7 +638,7 @@ export const PROBE_RAY_BYPASS = 1;
 
 /**
  * The frame's probe rays, shaped for phase 3's world-cache interface
- * (docs/design/radiance-cache.md, "The world-cache interface"): per ray its
+ * (docs/internal/design/radiance-cache.md, "The world-cache interface"): per ray its
  * origin, direction, hit record and bypass flag, with the ray count on the
  * GPU. The radiance slot is the ray scratch's result for the same ray, which
  * gi/direct adds into and `BlendScreenProbes` reads.

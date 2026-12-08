@@ -1,5 +1,5 @@
 /**
- * `ddgi/scroll`: the camera-following volume's GPU half (docs/design/
+ * `ddgi/scroll`: the camera-following volume's GPU half (docs/internal/design/
  * m3-moving.md §4.2; the CPU half and the words used are in scroll.ts).
  * Two entry points, in one timed pass before the volume's other passes:
  *
@@ -35,6 +35,7 @@
 
 import { PROBE_HISTORY_FLAGS_MASK, PROBE_HISTORY_UPDATES, PROBE_HISTORY_WORD, PROBE_HISTORY_WORDS, PROBE_STATE } from '../layout.ts';
 import { ENTERING_URGENCY, ENTERING_WARMING_UPDATES, VALID_EXTENT_STEP_SPACINGS, WARM_PLANE_COLD_SHARE } from '../scroll.ts';
+import { DDGI_ATLAS_TILE_WGSL } from './sample.ts';
 
 export const SCROLL_ENTRY_POINTS = { reset: 'ddgiScrollReset', extent: 'ddgiScrollExtent' } as const;
 
@@ -61,8 +62,11 @@ export const SCROLL_UNIFORM_WORD = {
     probeBase: 33,
     everySlotEnters: 34,
     extentToTarget: 35,
+    atlasTiles: 36,
+    atlasTilePool: 38,
 } as const;
-export const SCROLL_UNIFORM_WORDS = 36;
+/** 39 words, rounded up to a whole vec4 (WGSL's struct size rule). */
+export const SCROLL_UNIFORM_WORDS = 40;
 export const SCROLL_UNIFORM_BYTES = SCROLL_UNIFORM_WORDS * 4;
 
 /** The valid extent's buffer: min xyz, a spare word, max xyz, a spare word; laid out as the table's two texels. */
@@ -81,10 +85,12 @@ struct DdgiScroll {
     targetMin: vec4f,         // xyz: where the valid extent's low sides head (lattice units)
     targetMax: vec4f,         // xyz: where its high sides head
     coverageReach: vec4f,     // xyz: how far coverage reaches past the extent per axis, in spacings (scroll.ts, coverageReach)
-    layerBase: i32,           // the volume's first layer in the shared atlases
-    probeBase: u32,           // its first point in the points debug view
+    layerBase: i32,           // the volume's first layer in the shared atlases (a layer per row)
+    probeBase: u32,           // its first point in the points debug view, and its first tile slot in a tile pool
     everySlotEnters: u32,     // 1: a teleport or a reset, every slot starts again
     extentToTarget: u32,      // 1: the extent takes its targets outright (with everySlotEnters, and after prepare)
+    atlasTiles: vec2i,        // tiles across and down one atlas layer
+    atlasTilePool: u32,       // 1: the atlases are a tile pool (settings.atlasPacking, volumes.ts)
 }
 
 const DDGI_SCROLL_WORKGROUP_SIZE: u32 = ${SCROLL_WORKGROUP_SIZE}u;
@@ -124,6 +130,12 @@ fn ddgiScrollSlot(windowProbe: vec3i) -> vec3i {
     return ddgiScrollModulo(windowProbe + ddgiScroll.window.xyz, counts);
 }
 
+${DDGI_ATLAS_TILE_WGSL}
+// Where the probe in 'slot' keeps its probe-data texel: the same lookup every other pass makes.
+fn ddgiScrollTile(slot: vec3i) -> DdgiTile {
+    return ddgiAtlasTile(slot, ddgiScroll.counts.xyz, ddgiScroll.layerBase, ddgiScroll.atlasTilePool != 0u, i32(ddgiScroll.probeBase), ddgiScroll.atlasTiles);
+}
+
 // ---- 1. the reset ----
 
 // Whether window probe 'windowProbe' is in a plane that entered this frame:
@@ -159,7 +171,8 @@ fn ${SCROLL_ENTRY_POINTS.reset}(
     if (!ddgiScrollEntered(windowProbe)) {
         return;
     }
-    textureStore(ddgiProbeDataOut, slot.xz, ddgiScroll.layerBase + slot.y, vec4f(0.0, 0.0, 0.0, DDGI_STATE_NOT_UPDATED_YET));
+    let tile = ddgiScrollTile(slot);
+    textureStore(ddgiProbeDataOut, tile.xz, tile.layer, vec4f(0.0, 0.0, 0.0, DDGI_STATE_NOT_UPDATED_YET));
 
     // The history record starts again, owing its warming updates. The
     // scheduler's stamp (the high bits of scheduleAndFlags) stays: it says
@@ -217,8 +230,8 @@ fn ${SCROLL_ENTRY_POINTS.extent}(
             windowProbe[axis] = windowPlane;
             windowProbe[acrossAxis] = i32(inPlane) % counts[acrossAxis];
             windowProbe[downAxis] = i32(inPlane) / counts[acrossAxis];
-            let slot = ddgiScrollSlot(windowProbe);
-            let state = textureLoad(ddgiProbeData, slot.xz, ddgiScroll.layerBase + slot.y, 0).a;
+            let tile = ddgiScrollTile(ddgiScrollSlot(windowProbe));
+            let state = textureLoad(ddgiProbeData, tile.xz, tile.layer, 0).a;
             if (round(state) == DDGI_STATE_NOT_UPDATED_YET) {
                 atomicAdd(&ddgiColdProbes, 1u);
             }

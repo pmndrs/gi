@@ -21,6 +21,11 @@
  *   - `platform-refused`: GPU trees deeper than 3 levels refused, so those
  *     meshes fall back to tinybvh's while the rest keep their GPU trees
  *     (needs subgroups; skipped without);
+ *   `platform` copies the case's scene in while the platform prepares, as a
+ *   host does: the scene copy stages the meshes for the GPU, and H-PLOC reads
+ *   them from its staging buffers (#23; checked: no geometry uploaded from
+ *   arrays). The other two create theirs before `prepare`, so those meshes are
+ *   packed on the CPU and the builders get the arrays;
  * - `watertight-tinybvh`: the same trees assembled and traced directly;
  * - `watertight-tmbuild`: trees built by three-mesh-bvh and converted;
  * - `watertight-lbvh`: trees built on the GPU by the LBVH builder (B1,
@@ -112,6 +117,9 @@ const TRACE_LEVERS = pageTraceLevers();
 
 /** Each platform variant's mesh tree counts per case, for the report. */
 const platformTreeLog: Record<string, Record<string, MeshTreeCounts>> = {};
+
+/** Each platform variant's GPU build geometry bytes, summed over the cases (#23), for the report. */
+const platformGeometryLog: Record<string, { fromStaging: number; uploadedFromArrays: number }> = {};
 
 /** The GPU builders (B1 LBVH, B2 H-PLOC), made once the device is known. */
 const gpuBuilders = new Map<'gpu-lbvh' | 'gpu-hploc', MeshLayoutBuilder>();
@@ -258,13 +266,21 @@ const IDLE_FRAME: FrameInput = {
  * `sceneCopy.instanceSlot()`. Hits report scene-copy instance slots; they
  * are mapped back to the case's own instance indices for the checks.
  */
-async function traceThroughPlatform(device: GPUDevice, oracleCase: OracleCase, trees: PlatformTrees, treeLog: Record<string, MeshTreeCounts>): Promise<GpuAnswers> {
+async function traceThroughPlatform(
+    device: GPUDevice,
+    oracleCase: OracleCase,
+    trees: PlatformTrees,
+    treeLog: Record<string, MeshTreeCounts>,
+    geometryLog: { fromStaging: number; uploadedFromArrays: number },
+): Promise<GpuAnswers> {
     const platform = new GIPlatformImpl(device, {
         label: `oracle ${oracleCase.name}`,
         rayBatches: true,
         meshTrees: trees === 'host' ? {} : trees === 'tinybvh' ? { gpuFirst: false } : { gpuMaxDepth: REFUSED_DEPTH },
         traceLevers: TRACE_LEVERS,
     });
+    // `host` copies the scene in while preparing (staged for the GPU); the fallbacks before (packed on the CPU).
+    const preparing = trees === 'host' ? platform.prepare() : null;
     try {
         const material = platform.scene.createMaterial({ albedo: [1, 1, 1] });
         const meshes = oracleCase.meshes.map((mesh) =>
@@ -284,7 +300,7 @@ async function traceThroughPlatform(device: GPUDevice, oracleCase: OracleCase, t
             });
             caseIndexBySlot.set(platform.sceneCopy.instanceSlot(handle), instance.instanceIndex);
         }
-        await platform.prepare();
+        await (preparing ?? platform.prepare());
         const frame = (): void => {
             const encoder = device.createCommandEncoder({ label: 'oracle platform frame' });
             platform.encode(encoder, IDLE_FRAME);
@@ -307,6 +323,13 @@ async function traceThroughPlatform(device: GPUDevice, oracleCase: OracleCase, t
         }
         if (trees === 'refused') {
             assert(counts.onTinybvhTrees === counts.gpuTreesRefused, `${oracleCase.name}: ${counts.gpuTreesRefused} GPU trees were refused but ${counts.onTinybvhTrees} meshes are on tinybvh trees`);
+        }
+        // #23: staged meshes reach H-PLOC from the scene copy's staging buffers, never uploaded a second time.
+        const geometry = platform.rays.treeBuildGeometryBytes;
+        geometryLog.fromStaging += geometry.fromStaging;
+        geometryLog.uploadedFromArrays += geometry.uploadedFromArrays;
+        if (hostOnGpu) {
+            assert(geometry.uploadedFromArrays === 0 && geometry.fromStaging > 0, `${oracleCase.name}: H-PLOC read ${geometry.fromStaging} bytes from staging and was given ${geometry.uploadedFromArrays} bytes of arrays`);
         }
 
         const answers = await traceOnGpu(device, (encoder, batch) => {
@@ -339,7 +362,8 @@ async function traceCase(
     const built = await buildScene(builder, oracleCase, variant);
     if (variant.treeSource === 'platform') {
         const treeLog = (platformTreeLog[variant.name] ??= {});
-        return { answers: await traceThroughPlatform(device, oracleCase, variant.platformTrees ?? 'host', treeLog), built };
+        const geometryLog = (platformGeometryLog[variant.name] ??= { fromStaging: 0, uploadedFromArrays: 0 });
+        return { answers: await traceThroughPlatform(device, oracleCase, variant.platformTrees ?? 'host', treeLog, geometryLog), built };
     }
     const buffers = uploadTraceScene(device, built.data, oracleCase.name);
     try {
@@ -482,6 +506,7 @@ await runGpuTest(async ({ device, log }) => {
         traceLevers: traceLeverNames(TRACE_LEVERS),
         skipped,
         platformMeshTrees: platformTreeLog,
+        platformGpuBuildGeometryBytes: platformGeometryLog,
         sharedEdgeRaysPerTest: byTest[VARIANTS[0].name].sharedEdges.reduce((sum, report) => sum + report.rays, 0),
         slippedTotals,
         byTest,

@@ -1,0 +1,16 @@
+## WebGPU
+
+- **On the Intel UHD, a DDGI page hangs the GPU when an earlier page in the same browser compiled DDGI's kernels, and Dawn's blob cache is what carries it over.** This was the Intel's batch hang (pmndrs/gi#7, T3.19) and T1.5b's `ddgi-distance-format` hang. Seen with Intel driver 31.0.101.5333 (February 2024), Chrome 158.0.8127.108, D3D12. The runner now turns the cache off for `--gpu intel` (`--enable-dawn-features=disable_blob_cache`, `tools/gpu/chrome.ts`). Source: #7, 2026-12-07.
+  - **What a hang is:** a Windows TDR. One submission runs past `TdrDelay`, which is 8 s on this laptop (`HKLM\...\GraphicsDrivers`, set 2025-10-26). Windows logs each one as a LiveKernelEvent 141 in the Application log, bucket `LKD_0x141_Tdr:6_IMAGE_igdkmdn64.sys_GEN12LP_DX12COMPUTE_BBHANG`, often an hour late. That bucket is 68 of the 71 Intel TDRs on record since 2026-11-05. The page then reports `DXGI_ERROR_DEVICE_HUNG`.
+  - **A sure repro, about 30 s:** `ddgi-schedule-reduction` then `ddgi-warm-two-updates`, in one browser, with the cache on. It hung 18 of 18 times: as a pair, with `ddgi-propagate-reduction` in place of the schedule page, after the three reduction pages, and in a 12-page batch. The hung submission was the first DDGI frame of `ddgi-warm-two-updates`: the schedule kernels, `ddgi/trace`, `gi/direct`, `ddgi/blend` and propagation. Alone, that same submission finished in under 0.2 s. In the batch the device was lost after 9.4 s, and Windows counted 10 to 14 s of busy GPU for it.
+  - **With the cache off,** the same batches pass: 0 hangs in 7 four-page runs and 2 pair runs. The 12-page batch had 3 hangs with the cache on (1,275 s). With it off, all 12 pages passed in one browser (715 s). The old `ddgi-distance-format` order (device A, then device B) after `ddgi-classification` hung with the cache on and passed with it off.
+  - **What it isn't:**
+    - The GPU tree build: it still hung 2 of 2 times with `gpuFirst: false`.
+    - Leftover memory, or a dispatch too long for a small GPU: the hung frame takes under 0.2 s alone.
+    - Any earlier page: a page that only made a device, `smoke` or `platform-compute` before it gave no hang.
+  - **What it needs:** the earlier page must have compiled the schedule kernels in both reductions (`subgroups` and `workgroup`; count or fill was enough). With only one of them, it never hung (2 of 2 runs each way). Cache hits alone aren't the fault: two devices in one page, the second served every DDGI pipeline from the cache (its scene was ready in 66 ms against 6 s), ran fine.
+  - **How the cache works:** on D3D12, Dawn's blob cache keeps compiled shaders and each pipeline's `ID3D12PipelineState::GetCachedBlob()`, and hands the blob back as `CachedPSO`. Its key holds the shader bytecode and root signature, so the two reductions don't share a key on Dawn's side. Where the fault is (the driver's handling of cached pipelines, or Dawn's) is not found.
+  - **Not checked:**
+    - Whether a user's Chrome on this Intel hits it. Chrome keeps the WebGPU cache in the profile, across page loads.
+    - A newer Intel driver, or other GPUs.
+  - **How to look again:** run the two pages above with and without the toggle. A `--gpu intel` run passes `disable_blob_cache` from `buildChromeArgs`. Take that line out to see the hang again.

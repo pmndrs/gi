@@ -1,5 +1,5 @@
 /**
- * T2.M1 items 4 and 8 (docs/design/m3-moving.md §5.1, T3.4 check 2): on the
+ * T2.M1 items 4 and 8 (docs/internal/design/m3-moving.md §5.1, T3.4 check 2): on the
  * closed-door scene with its door moving, the dark room's leak is ≤ 1%
  * within 1 s of the door closing and stays there; and the probes the door's
  * moves mark against the probes whose light really changed by more than 5%

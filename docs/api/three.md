@@ -1,4 +1,11 @@
-# The three.js adapter (`@pmndrs/gi/three`)
+---
+title: The three.js adapter
+description: "Global illumination for a three.js r187 `WebGPURenderer` scene, from `@pmndrs/gi/three`: `DDGIVolume`, the composite, `ThreeGI` and what is mirrored."
+nav: 1
+sourcecode: packages/three/src
+---
+
+# The three.js adapter
 
 The adapter puts the GI platform's global illumination into a three.js r187 `WebGPURenderer` scene. It does three jobs:
 
@@ -83,8 +90,9 @@ renderer.setAnimationLoop(() => pipeline.render());
 `DDGIVolume` has the same shape as three's `LightProbeGrid`, so moving a scene from one to the other is a small change:
 
 - `new DDGIVolume(width, height, depth, nx, ny, nz)`;
-- the box is centred on the object's position and aligned with the world axes;
+- the box is centred on the object's position;
 - there is one probe at the centre of each cell;
+- unlike `LightProbeGrid`, the box turns with the object's world rotation, so its probes can line up with a building that isn't aligned with the world axes (`volume.rotation.y = Math.PI / 6`). Scale is not used. A camera-following volume (`ddgi.volumes` with `follow: 'camera'`) can't be turned;
 - `boundingBox`, `priority` and `intensity` work as they do on `LightProbeGrid`. `intensity = 0` turns GI off.
 
 **`await volume.start(renderer, scene, options?)`** does the set-up:
@@ -158,9 +166,10 @@ const loaded = volume.loadBake(bytes);          // { stale, changedParts, savedA
 `volume.ddgiVolume()` gives the matching DDGI settings, for building a platform by hand:
 
 - the spacing is `width / nx` (and the same on the other axes);
-- the box is one cell smaller than the volume, so the outermost probes sit half a cell inside it.
+- the box is one cell smaller than the volume, so the outermost probes sit half a cell inside it;
+- `rotation` is the object's world rotation as a quaternion, left out when the object isn't turned. `toDDGIRotation(euler or quaternion)` turns any three rotation into the `[x, y, z, w]` DDGI's settings take (platform.md, "A turned volume").
 
-Moving or resizing the volume later needs new settings: `dispose()` and `start` again.
+Moving, turning or resizing the volume later needs new settings: `dispose()` and `start` again.
 
 ### The render-time update
 
@@ -185,10 +194,14 @@ The composite node for three's pipeline (see "Dense scenes" above). Built like t
   - `occlusion` is then `false` or `{ source }`: the composite's own GTAO sizes itself from a pass.
   - It renders the same as the pass form (the `three-composite` page compares them).
 - **Two platforms on one pass** (#108): two GI lights can light one scene pass, and two `ddgi()` composites can read it in one node graph (a wipe between two techniques, as example C2). Per fragment the lights share three's light-probe slot by priority, as with a `LightProbeGrid`. Each composite adds its own platform's GI to the pass colour: two composites don't choose between each other, so show one per pixel.
-- **Which surfaces it lights:** opaque surfaces with Standard, Physical, Lambert or Phong materials. Physical materials with clearcoat, sheen, iridescence, transmission, dispersion or rough diffuse keep GI per fragment, and so do transparent surfaces and unlit ones.
+- **Which surfaces it lights:** opaque surfaces with Standard, Physical, Lambert or Phong materials. Physical materials with clearcoat, sheen, iridescence, transmission, dispersion or rough diffuse keep GI per fragment, and so do transparent surfaces, unlit ones and materials with a `backdropNode`.
 - **Transparent surfaces in front of composited ones.** It depends on whether the transparent surface writes depth:
   - *It writes depth* (three's default for a transparent material): the composited GI behind it is evaluated at the transparent surface, because the pass's normal and depth are its own. Behind a 50%-opaque sphere in Cornell that reads about 19% too dark. Where that matters, draw transparent objects after the composite.
   - *It writes none* (`depthWrite: false`, which GLTFLoader gives every glTF `BLEND` material: foliage cards, decals): the depth is the surface behind's, and so is the normal. `ddgi()` wraps the pass's `normal` output so such a material leaves the normal behind it in place (the output's alpha is 0 for it and the target blends by that alpha), and the surface behind is lit at its own position with its own normal (#38). The `normal` target's alpha is ours for this; its rgb is what you wrote.
+- **What is seen through glass** (`transmission` above 0, issue #12). three draws glass by copying the pass's colour just before the first glass draw, and the glass shows that copy. The composite adds GI after the pass, so without help the room behind a window shows no GI at all (glass-wall's dark room read about 70% too dark through its pane). `giBehindGlass` chooses what to do:
+  - `'split-pass'` (the default): once glass shows up in the pass, the pass draws its opaque objects only; the composite runs on them; then three's own glass and other transparent objects are drawn over the composited image, sharing the pass's depth, so the glass copies a colour that has GI. It matches GI per fragment through the glass (0.06% mean on glass-wall). A pass with no glass in it is drawn exactly as before, with no added cost: the split starts when a material that samples the scene behind it (glass, or a `backdropNode`) is first built for the pass, and stays on after that. With glass in view it draws the transparent objects in a second render, about 0.4 ms of GPU time at 1080p on an RTX 3060; on the CPU that render walks the scene again, about 0.1 ms on glass-wall and about 1 ms more with 1,000 extra meshes. Limits: the transparent objects are no longer in the pass's own MRT targets (a velocity or other channel of yours has no glass in it). The texture form of `ddgi()` takes `'off'` only: a host that draws the scene itself draws its glass after the composite.
+  - `'same-pass'` (opt-in): the pass stays one render. At three's colour copy, the composite also copies the pass's `giAlbedo`, normal and depth, and glass writes its own transmittance into `giAlbedo`; the composite then adds the GI of the surface behind, times the glass's transmittance, at the glass pixel. About 0.04 ms at 1080p on an RTX 3060. It is an approximation for thin, clear glass: no refraction offset and no roughness blur behind rough glass; a double-sided pane counts as one surface (three draws its back face too, so the GI behind reads a few percent light); only the first layer of glass; a transparent object in front of the glass, drawn after the copy, still has GI evaluated at the glass. On glass-wall it reads within 3–6% mean of GI per fragment through the glass. It needs three r187 (it reads three's WebGPU backend at the copy, as the screen inputs do, and refuses any other revision), a pass without MSAA and without a stencil, and it makes the pass's depth 32-bit float (WebGPU can't copy 24-bit depth).
+  - `'off'`: the composite before issue #12. Glass shows the scene behind without GI.
 - **Short-range occlusion on GI, opt-in.** `ddgi()` can run three's own GTAO (`ao()`) on the pass's depth and normal, with a 1 m radius, and multiply the GI term by it, and only the GI term. Probes 1 m apart can't follow light that changes inside small folds: Sponza's curtains read +23% against Cycles without it.
   - **The default is no occlusion, on any pass** (DECISIONS 2026-11-18). Until then a reduced pass got GTAO at half its resolution. With textured scenes it darkened the GI of scenes with little to occlude, against Cycles: the textured furnace about 9% dark with it (−0.9% without), the furnished room 14–17% (5–6% without), the UV board 3–7% (1.5–4% without). It helps Sponza: +8–12% with it, +22–26% without.
   - `occlusion: { radius, resolutionScale, samples }` turns it on. Under the upscaler, `{ resolutionScale: 0.5 }` is the measured setting (table above); on a full-resolution pass it costs several times the composite. It needs 16 samples (three's default): with 8, Sponza reads +16%.
@@ -306,7 +319,7 @@ Other members:
 
 ### Light groups
 
-Dimming or recolouring a whole group of lights in GI shows in the same frame, with no update lag and no noise (T2.5; docs/design/m2-lights.md §5). Put each light in a group with `userData.giLightGroup` (0 to 3), turn groups on in DDGI's settings, and set a weight:
+Dimming or recolouring a whole group of lights in GI shows in the same frame, with no update lag and no noise (T2.5; docs/internal/design/m2-lights.md §5). Put each light in a group with `userData.giLightGroup` (0 to 3), turn groups on in DDGI's settings, and set a weight:
 
 ```ts
 await volume.start(renderer, scene, { ddgi: { lightGroups: { count: 2, weights: [[1, 1, 1], [1, 1, 1]], environmentWeight: [1, 1, 1] } } });
@@ -323,7 +336,7 @@ threeGI.setEnvironmentWeight('white', 0.5); // the sky and emissive surfaces at 
 
 ### The sun layer
 
-With DDGI's `sunLayer` setting, a change of the sun's colour or brightness shows in GI exactly, in the frame it happens, with nothing traced again (T2.6b; docs/design/m2-lights.md §6.1). Change the sun as usual:
+With DDGI's `sunLayer` setting, a change of the sun's colour or brightness shows in GI exactly, in the frame it happens, with nothing traced again (T2.6b; docs/internal/design/m2-lights.md §6.1). Change the sun as usual:
 
 ```ts
 await volume.start(renderer, scene, { ddgi: { sunLayer: true } });
@@ -398,7 +411,7 @@ volume.threeGI?.markChanged(door); // optional: an edit, a hide or a move outsid
 
 ### Exporting a `LightProbeGrid`
 
-A snapshot of the GI as three's own `LightProbeGrid` (r187), for a static fallback where DDGI can't run (T5.3; docs/design/m5-coverage.md §3). It needs no `bake`: the grid is filled straight from our probes.
+A snapshot of the GI as three's own `LightProbeGrid` (r187), for a static fallback where DDGI can't run (T5.3; docs/internal/design/m5-coverage.md §3). It needs no `bake`: the grid is filled straight from our probes.
 
 ```ts
 import { lightProbeGridFromJSON, lightProbeGridToJSON } from '@pmndrs/gi/three';
@@ -412,6 +425,7 @@ scene.add(probes);
 ```
 
 - The probes sit exactly where ours do. `LightProbeGrid` puts its probes at cell centres, so the grid is `counts × spacing` wide and centred on our grid's centre.
+- `LightProbeGrid` is aligned with the world axes, so a turned volume can't be exported: the export throws, saying so.
 - Each probe holds 9 L2 spherical-harmonic coefficients per colour in three's own convention (the radiance SH `LightProbe` stores), so three's `getShIrradianceAt` gives back our irradiance. The core does the projection: `exportIrradianceSH(technique, { volume })` in `@pmndrs/gi/ddgi` returns engine-free data (counts, origin, spacing, coefficients, probe states), and `toLightProbeGrid(data, { intensity, priority })` builds the grid from it. `volume.exportLightProbeGrid()` does both.
 - **Light groups:** the export is the field you see, so with light groups or the sun layer on it is every layer times its weight as of the last rendered frame. A weight set since then shows after the next frame.
 - Probes that live GI doesn't read (inside walls, in empty air, not updated yet) get the mean of their nearest active neighbours, because a grid with no visibility blends every probe. `exportIrradianceSH(..., { fillInactiveProbes: false })` keeps their raw values.
@@ -499,6 +513,8 @@ This is the mirroring on its own, for hosts that call `gi.encode` themselves: `c
 - `distance = 0` means no range limit.
 - A spot light's `angle` and `penumbra` become the outer and inner cones.
 - `userData.giLightGroup` (0 to 3) sets the light group.
+- `userData.giRange` (metres, on a point or spot light) sets how far the light reaches in GI, in place of `distance`. `Infinity` means no limit. Only GI's range changes: three keeps `distance` for its own falloff and for culling the light. Use it when you shorten `distance` only so three's clustered lighting can cull many small lights (candles), but want their light to reach further in GI, where it is shadowed. When it's unset, GI uses `distance`. Other values (0, negatives, non-numbers) are ignored with a warning; 0 doesn't mean "no limit" here as it does for `distance`. A change is picked up like a change to `distance`, with no `markChanged`.
+  - **Beyond its range, a light's bounce follows its changes too.** DDGI checks a change to a point or spot light (its range, intensity, colour or position) at every probe, with a range or without, so the probes beyond the range, which see the light only as bounce, take the change in within a few frames: in a test corridor, the far wall 6 m past a lamp's 3 m range is within 5% of its new light 30 frames after the lamp comes back on or its range is restored ([#218](https://github.com/pmndrs/gi/issues/218)).
 - GI traces shadows for a light when three's `castShadow` is on, or when `userData.giCastsShadows` is `true`. Use the second for lights three draws without shadows only because there are too many for shadow maps (hundreds of candles under three's `ClusteredLighting`, which skips shadowed lights). Without GI shadows their light leaks through walls into GI. `false` turns GI's shadows off for a light three shadows.
 
 **The sky**, the first of these that applies:
@@ -600,6 +616,7 @@ Every name `@pmndrs/gi/three` exports, in one place. A unit test (`tools/docs/do
 | Name | What it is |
 | --- | --- |
 | `DDGIVolume` | GI shaped like `LightProbeGrid`: `new DDGIVolume(width, height, depth, nx, ny, nz)`, then `start` ("`DDGIVolume`" above). |
+| `toDDGIRotation(rotation)` | A three `Euler` or `Quaternion` as the `[x, y, z, w]` quaternion of `DDGIVolumeSettings.rotation` (a turned volume). |
 | `DDGIVolumeStartOptions` | `start`'s options: `preset`, `budget`, `ddgi`, `environment`, `sky`, `light`, `warmUp`, `camera`, `warn`, `label`, `onCreated`. |
 | `StartedGI` | What `start` made: the `platform`, the DDGI `technique` and the `threeGI` (also passed to `onCreated`). |
 | `WarmUpSettings`, `DEFAULT_WARM_UP` | The warm-up's settings (`passes`, `maxSeconds`, `minPasses`, `calibrate`) and their defaults (16, 8 s, 2, true). |
@@ -645,7 +662,8 @@ Every name `@pmndrs/gi/three` exports, in one place. A unit test (`tools/docs/do
 | `GICompositeTextures` | The texture form's first argument: `{ output, giAlbedo, normal, depth, camera }`, a host's own render of the scene. |
 | `prepareGICompositeOutputs(outputs)` | Prepares a host's own MRT node as `ddgi(scenePass)` prepares a pass's: `giAlbedo`'s blending and clear, and `normal` following depth. Returns the node. |
 | `giCompositeContext(existing?)` | The composite's mark as a context node for a render the host draws itself, keeping `existing`'s keys. |
-| `DDGICompositeOptions` | Its one option, `occlusion`: GTAO settings, `false`, or `{ source }`. None by default. |
+| `DDGICompositeOptions` | `occlusion`: GTAO settings, `false`, or `{ source }`; none by default. `giBehindGlass`: what is seen through glass gets GI by `'split-pass'` (the default), `'same-pass'` or `'off'`. |
+| `GIBehindGlass` | The type of `giBehindGlass`. |
 | `CompositeGISource` | What `ddgi()` reads GI from: anything with the GI light as `light`, so a started `DDGIVolume` or a `ThreeGI`. |
 | `GIOcclusionSettings` | GTAO on the GI term: `radius`, `resolutionScale`, `samples`. |
 | `GIOcclusionSource` | An AO node your pipeline already makes from the same pass (three's GTAO node fits), passed as `occlusion: { source }`. |

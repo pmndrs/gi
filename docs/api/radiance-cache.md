@@ -1,4 +1,11 @@
-# The radiance cache (`@pmndrs/gi/radiance-cache`)
+---
+title: The radiance cache
+description: "The second technique, `@pmndrs/gi/radiance-cache`: screen probes over a world cache, with three.js or without, its settings and its limits."
+nav: 3
+sourcecode: packages/cache/src
+---
+
+# The radiance cache
 
 The radiance cache is the GI platform's second technique, next to DDGI. It lights what the camera sees:
 
@@ -16,11 +23,11 @@ It is built from AMD's GI-1.0, as GI-1.2 in [Capsaicin](https://github.com/GPUOp
 - the second bounce's 1 / (1 − p) weight and its misses, which counted no sample;
 - the bypass paths that added light to the wrong probe ray.
 
-Every difference from Capsaicin, with its reason, is in the design doc's divergence register ([docs/design/radiance-cache.md](../design/radiance-cache.md)). Its settings each name the register row they come from.
+Every difference from Capsaicin, with its reason, is in the design doc's divergence register ([docs/internal/design/radiance-cache.md](../internal/design/radiance-cache.md)). Its settings each name the register row they come from.
 
 The code is in [`packages/cache/src/`](../../packages/cache/src/). [Every export](#every-export-of-pmndrsgiradiance-cache) is listed at the end. Which of the two techniques to use, and how they stack, is in [the guide](../guides/ddgi-or-radiance-cache.md). The working example is [`examples/cache/c1-no-volume`](../../examples/cache/c1-no-volume/).
 
-## Getting started with three.js
+## Getting started
 
 The cache runs on a platform you make yourself (`createGI` from `/core`). three.js reaches it through `/three`, the same pieces as for DDGI:
 
@@ -274,16 +281,16 @@ It also turns off, with a warning, with `worldCache: 'sharc'`, with the second b
 
 ## Variants compared
 
-P6.5 compared ten variants on ten views against Cycles ([docs/design/radiance-cache-variants.md](../design/radiance-cache-variants.md); DECISIONS 2026-11-28). The default is the GI-1.2 hash grid with DDGI's bounces when a volume is stacked: it has the smallest bias on every view (3.1% averaged). With no volume the default is SHaRC (`worldCache: 'auto'`, DECISIONS 2026-11-30): the grid alone reads 23-59% dark in closed rooms, SHaRC 0-12%. Budgeted cells (3.4%), the neural tail (11.3%), `cacheFeedback` and `useTemporalFeedback` stay opt-in. Don't stack DDGI under SHaRC: SHaRC ignores it. Planned: a smaller grid (P6.8). `RADIANCE_CACHE_VARIANT_PRESETS` sets every toggle of one variant at once.
+P6.5 compared ten variants on ten views against Cycles ([docs/internal/design/radiance-cache-variants.md](../internal/design/radiance-cache-variants.md); DECISIONS 2026-11-28). The default is the GI-1.2 hash grid with DDGI's bounces when a volume is stacked: it has the smallest bias on every view (3.1% averaged). With no volume the default is SHaRC (`worldCache: 'auto'`, DECISIONS 2026-11-30): the grid alone reads 23-59% dark in closed rooms, SHaRC 0-12%. Budgeted cells (3.4%), the neural tail (11.3%), `cacheFeedback` and `useTemporalFeedback` stay opt-in. Don't stack DDGI under SHaRC: SHaRC ignores it. Planned: a smaller grid (P6.8). `RADIANCE_CACHE_VARIANT_PRESETS` sets every toggle of one variant at once.
 
 ## Reading results and debug views
 
 | Member | What it is |
 | --- | --- |
-| `cache.debugViews` | The technique's three screen debug views: the probe atlas, the probe mask and the probes' SH. A host draws them through the shading module's debug colour (`shading.entryPoints.debugColor`) by id (`RADIANCE_CACHE_DEBUG_VIEW`). |
-| `cache.encodeDebugView(encoder, view, target, exposure?)` | Draws a debug view into your own `rgba8unorm` storage texture, engine-free. |
+| `cache.debugViews` | The technique's debug views. Three `screen` views: the probe atlas, the probe mask and the probes' SH; a host draws them through the shading module's debug colour (`shading.entryPoints.debugColor`) by id (`RADIANCE_CACHE_DEBUG_VIEW`). One `image` view, `World-cache cells` (`worldCacheCells`): the running world cache's cells (the hash grid's or SHaRC's) where they sit on the surfaces, coloured by their samples (blue few, red full, grey no cell) with their edges; the cells are in storage buffers, so it has no debug colour: its entry's `encode(encoder, target)` draws it, and the host shows the texture full screen. |
+| `cache.encodeDebugView(encoder, view, target, exposure?)` | Draws any of the debug views into your own `rgba8unorm` storage texture (at least the screen's size), engine-free, in display colours. |
 | `cache.probes` | The latest screen's GPU resources (`RadianceCacheProbes`): the layout, the probe atlas and mask, the SH, the irradiance and `denoisedIrradiance`, and more. Null before the first screen stage. For tests, debug views and your own composites. |
-| `cache.counters` | What the CPU knows without a readback: the spawn tiles, the most probe rays, the world cache's capacity and memory. |
+| `cache.counters` | What the CPU knows without a readback: the spawn tiles, the most probe rays, the world cache's capacity and memory. Plus `world cache cells in use` (and the hash grid's `world cache tiles in use`), read back from the GPU a few frames late without waiting; absent until the first count lands. |
 | `cache.memoryBytes` | GPU bytes the technique holds. |
 | `cache.resetHistory()` | Forgets the world cache and the probes' history at the next frame (a scene swap). |
 | `cache.resetScreenHistory()` | Forgets the probes' history only (a camera cut). The world cache keeps its cells. |

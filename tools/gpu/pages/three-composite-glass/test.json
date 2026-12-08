@@ -1,0 +1,4 @@
+{
+    "description": "Issue #12: GI behind glass in the composite. On glass-wall's two room views, the composite's pixels seen through the glass pane against GI per fragment, for giBehindGlass 'split-pass' (the default) and 'same-pass', and 'off' must miss; a pass without glass is drawn the same with 'split-pass' as with 'off' (same image, same renders); relative cost of each mode.",
+    "timeoutMs": 600000
+}

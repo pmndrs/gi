@@ -1,6 +1,6 @@
 /**
  * Budget v2: how many work units (DDGI: probes) each technique gets per frame
- * (docs/design/ddgi.md, "Budget v2"; accepted by Dennis, DECISIONS
+ * (docs/internal/design/ddgi.md, "Budget v2"; accepted by Dennis, DECISIONS
  * 2026-11-05). It replaces T1.9a's frame-by-frame millisecond steering.
  *
  * Why work, not milliseconds, is the control: a GPU-millisecond budget and
@@ -45,7 +45,7 @@ import type { GITechnique } from './contract/technique.ts';
 /**
  * Work units a technique gets when `budget.gpuMs` can't be used (no GPU
  * timings: `gpuTiming` off, or no `timestamp-query`) and the budget names no
- * units: DDGI's default probe count per frame on Tier A (docs/design/ddgi.md).
+ * units: DDGI's default probe count per frame on Tier A (docs/internal/design/ddgi.md).
  */
 export const DEFAULT_UNITS_PER_FRAME = 512;
 

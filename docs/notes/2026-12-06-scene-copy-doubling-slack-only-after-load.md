@@ -1,0 +1,3 @@
+## Platform scene copy
+
+- **Buffers grown by doubling are exact after a load; only meshes added later leave them half empty.** A whole scene handed over in one frame (ThreeGI's first walk is whole) grows the vertex, node and triangle buffers straight to their size, GPU trees or tinybvh: Bistro exterior 88.06 / 86.0 / 135.8 MB, 0 spare (`ddgi-memory`'s `*_in_use_mb` columns). One small mesh added after that doubled all three (176.1 / 172.0 / 271.6 MB, 310 MB spare): that is where T2.17's 237 MB came from. Since #21 the vertex and node buffers are trimmed once the scene settles (buffer-trim.ts); the triangle buffer isn't (no trim in @pmndrs/bvh 0.1.2). Source: #21, RTX 3060, Chrome 158.

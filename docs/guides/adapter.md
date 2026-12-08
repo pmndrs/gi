@@ -1,3 +1,10 @@
+---
+title: Writing an engine adapter
+description: Connect a renderer of your own to the GI platform, step by step, through the plain-WebGPU hello example.
+nav: 2
+sourcecode: examples/webgpu/hello/src
+---
+
 # Writing an engine adapter
 
 An adapter connects a renderer to the GI platform: three.js, Babylon, a game engine, or a renderer of your own. This guide walks through the smallest adapter we have, the plain-WebGPU **hello example** in [`examples/webgpu/hello/`](../../examples/webgpu/hello/), one step at a time. Read it next to the code:
@@ -273,6 +280,7 @@ device.queue.submit([encoder.finish()]);
 - **The budget** says how much GPU work GI may do each frame. `gpuMs` needs GPU timings (`gpuTiming` on a device with `timestamp-query`); the platform measures once how many probe updates fit in that time and hands out that many. Without timings, give `units` (probes per frame, 512 say). `targetFps` tells it the frame rate you aim for; `paused: true` skips the updates and keeps the last GI.
 - **The camera** is plain data: its position, its world-to-view matrix, its projection without jitter (an upscaler's jitter would shake GI's priorities), and near and far. DDGI updates probes the camera sees first, and a camera-following volume follows it.
 - `gi.resetHistory()` forgets the accumulated GI (a scene swap). `gi.recalibrate()` measures the budget again after a big change.
+- **The first frames** trace without the meshes whose ray-tracing trees are still building: the trees start at the `encode` that sends the meshes and finish while frames go on. For a frame with every mesh traced (a screenshot, the end of a loading screen), encode once with the scene, `await gi.whenTreesBuilt()`, and the next `encode` has them ([platform.md, "When rays see the scene"](../api/platform.md#getting-started)).
 
 ## Step 9: sampling GI in your shaders
 
@@ -333,7 +341,7 @@ let color = emission + albedo / PI * irradiance;
 - **The furnace:** a closed room with white walls lit only by its own glow comes out evenly lit. If it doesn't, albedo, emission or units are off (`ddgi-furnace`, and `ddgi-textured-furnace` for textures).
 - **Stats:** `gi.stats` gives memory by part, each GPU pass's time, and DDGI's counters (`ddgi.counters`: probes updated, rays traced, ...).
 
-## What else you can do
+## Next steps
 
 - **Quality presets:** `ddgiPreset('low' | 'medium' | 'high')` and `recommendPreset(adapter.info, adapter.limits)` ([platform.md](../api/platform.md#quality-presets)).
 - **Light groups and the sun layer:** dim or recolour groups of lights, or the sun, in the same frame, with nothing traced again ([platform.md](../api/platform.md#lights-and-light-groups)).

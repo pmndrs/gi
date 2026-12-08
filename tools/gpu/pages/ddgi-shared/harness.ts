@@ -20,7 +20,9 @@ import type { EnvironmentDescriptor, LightDescriptor } from '../../../../package
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import { DDGITechnique, type DDGIField, type DDGITechniqueOptions } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import type { DDGISettingsInput } from '../../../../packages/ddgi/src/settings.ts';
+import { decodeIrradiance10Bit, IRRADIANCE_10BIT_STEPS, IRRADIANCE_BYTES_PER_TEXEL, type IrradianceFormat } from '../../../../packages/ddgi/src/layout.ts';
 import { DDGI_SAMPLE_WGSL } from '../../../../packages/ddgi/src/wgsl/sample.ts';
+import { pageAtlasPacking, pageIrradianceStorage } from './page-preset.ts';
 import { buildProceduralParts, mergeScenes } from '../../../../scenes/src/build-scene.ts';
 import type { CameraBookmark, ManifestLight, SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { describeProceduralScene } from '../../../../scenes/src/platform-scene.ts';
@@ -52,7 +54,7 @@ export interface SceneOptions {
     readonly ignoreLightRange?: boolean;
 }
 
-function toPlatformLight(light: ManifestLight, options: SceneOptions): LightDescriptor {
+export function toPlatformLight(light: ManifestLight, options: SceneOptions): LightDescriptor {
     const common = { color: light.color, intensity: light.intensity, castsShadows: light.castsShadows ?? true, label: light.label };
     if (light.type === 'directional') return { ...common, type: 'directional', direction: light.direction };
     const range = options.ignoreLightRange ? 0 : light.range;
@@ -133,9 +135,16 @@ export async function createDdgiScene(
     const instances = new Map<string, InstanceHandle>();
     const data = describeScene(platform, manifest, options, lights, materials, instances);
     const volume = settings.volume ?? { center: manifest.volume.center, size: manifest.volume.size, spacing: manifest.volume.probeSpacing };
-    const ddgi = platform.addTechnique(new DDGITechnique({ warmUpPasses: 0, ...settings, volume }, options.technique));
+    // The run's irradiance storage and atlas packing (VITE_DDGI_IRRADIANCE_STORAGE, VITE_DDGI_ATLAS_PACKING, page-preset.ts) unless the page sets its own.
+    const storage = pageIrradianceStorage();
+    const ddgi = platform.addTechnique(new DDGITechnique({ warmUpPasses: 0, ...storage, ...pageAtlasPacking(), ...settings, volume }, options.technique));
     platform.setOutput(ddgi);
     await platform.prepare();
+    // A run that asked for the 10-bit atlas measures it, or fails: never the fallback by accident.
+    const asked = settings.irradianceStorage ?? storage?.irradianceStorage;
+    if (asked === 'rgb10a2unorm' && ddgi.field?.layout.irradianceFormat !== 'rgb10a2unorm') {
+        throw new Error(`the run asked for the 10-bit irradiance atlas, but the field has ${String(ddgi.field?.layout.irradianceFormat)} (does the device have texture-formats-tier1?)`);
+    }
     // A frame with no probe updates places the scene; then wait for the mesh trees and place them.
     runFrame(device, platform, 0);
     await platform.rays.whenBuilt();
@@ -376,7 +385,10 @@ fn testFieldIrradianceTracedVisibility(position: vec3f, normal: vec3f, viewDirec
         }
         let facing = (dot(normalize(probePosition - position), normal) + 1.0) * 0.5;
         let weight = (facing * facing + DDGI_DIRECTION_WEIGHT_FLOOR) * ddgiTrilinearWeight(cage, step);
-        irradianceSum += weight * textureSampleLevel(testIrradiance, testSampler, ddgiTileUv(normalInTile, probe, irradianceScale), ddgiAtlasLayer(volume, probe), 0.0).rgb;
+        // The four parameters don't say how the atlas stores E; the table does (a 10-bit atlas, DV-05).
+        let irradianceRange = ddgiTableVolume(testVolumeTable, 0u).irradianceRange;
+        let tile = ddgiProbeTile(volume, probe);
+        irradianceSum += weight * ddgiReadIrradiance(testIrradiance, testSampler, ddgiTileUv(normalInTile, tile, irradianceScale), tile.layer, irradianceRange);
         weightSum += weight;
     }
     return irradianceSum / max(weightSum, DDGI_MIN_WEIGHT_SUM);
@@ -602,6 +614,34 @@ export async function readTextureBytes(device: GPUDevice, texture: GPUTexture, b
     buffer.unmap();
     buffer.destroy();
     return packed;
+}
+
+/**
+ * An irradiance atlas read back as E, rgb per texel (row by row, layer by
+ * layer), in either storage (DV-05): half floats as they are, the 10-bit
+ * encoding decoded (r in the low 10 bits of each little-endian word, then
+ * g, then b).
+ */
+export async function readIrradianceTexels(device: GPUDevice, texture: GPUTexture, format: IrradianceFormat): Promise<Float32Array> {
+    const bytes = await readTextureBytes(device, texture, IRRADIANCE_BYTES_PER_TEXEL[format]);
+    const texels = bytes.byteLength / IRRADIANCE_BYTES_PER_TEXEL[format];
+    const rgb = new Float32Array(texels * 3);
+    if (format === 'rgba16float') {
+        const halves = new Uint16Array(bytes.buffer, bytes.byteOffset, texels * 4);
+        for (let texel = 0; texel < texels; texel++) {
+            for (let channel = 0; channel < 3; channel++) rgb[texel * 3 + channel] = halfToFloat(halves[texel * 4 + channel]);
+        }
+        return rgb;
+    }
+    const words = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let texel = 0; texel < texels; texel++) {
+        const word = words.getUint32(texel * 4, true);
+        for (let channel = 0; channel < 3; channel++) {
+            const stored = (word >>> (channel * 10)) & 0x3ff;
+            rgb[texel * 3 + channel] = decodeIrradiance10Bit(stored / IRRADIANCE_10BIT_STEPS);
+        }
+    }
+    return rgb;
 }
 
 export function halfToFloat(half: number): number {

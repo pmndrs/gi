@@ -1,6 +1,6 @@
 /**
  * The radiance cache: a faithful WebGPU port of AMD's GI-1.0/1.2 as Capsaicin
- * v1.3 builds it (docs/design/radiance-cache.md). The screen probes,
+ * v1.3 builds it (docs/internal/design/radiance-cache.md). The screen probes,
  * traced and blended into the probe atlas every frame (RC2.1), then
  * projected to SH and interpolated per pixel into irradiance the shading
  * module reads by screen position (RC2.2, screen-irradiance.ts), with their
@@ -40,6 +40,12 @@
  * (`max_ray_count`, gi1.cpp:2323-2542) with an early return past the probe
  * count, and so do we: they are not sized on the GPU in Capsaicin.
  *
+ * After each `prepare` it traces nothing until the platform's first mesh
+ * trees are built (`waitingForTrees`, pmndrs/gi#159): rays miss a mesh that
+ * has no tree yet, so a frame traced then sees the sky where the scene is,
+ * and the screen probes' history, the world cache and the denoiser carry it
+ * for dozens of frames (Sponza opened at 6.4 times its settled light).
+ *
  * Resources that depend on the screen's size are made when the size changes,
  * as Capsaicin's `ensureMemoryIsAllocated` does (gi1.cpp:113); that makes
  * buffers and textures, never pipelines. Everything the spawn tiles need is
@@ -70,6 +76,7 @@ import { loadMlp } from './neural-cache/mlp-loader.ts';
 import { NeuralTail } from './neural-cache/neural-tail.ts';
 import type { WorldCache, WorldCacheChanges, WorldCacheProbeRays } from './world-cache/world-cache.ts';
 import type { WorldCacheTemporalFeedback } from './world-cache/temporal-feedback.ts';
+import { WorldCacheCellsView } from './world-cache-cells-view.ts';
 import { DEBUG_ENTRY_POINT, DEBUG_GROUP, DEBUG_UNIFORM_BYTES, DEBUG_UNIFORM_OFFSETS, DEBUG_WGSL, RADIANCE_CACHE_DEBUG_VIEW, type RadianceCacheDebugViewId } from './wgsl/debug.ts';
 import {
     BLEND_GROUP,
@@ -270,6 +277,15 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             label: 'Probe SH',
             description: "The light of each tile's probe as its nine SH coefficients hold it, along the pixel's normal, as a white surface would reflect it.",
         },
+        {
+            // EX.1: an image the technique draws (world-cache-cells-view.ts), not a `giDebugColor` view.
+            kind: 'image',
+            id: RADIANCE_CACHE_DEBUG_VIEW.worldCacheCells,
+            label: 'World-cache cells',
+            description:
+                "The world cache's cells where they sit in the scene (the hash grid's or SHaRC's, whichever runs), coloured by their samples: blue few, green half, red full; grey where there is no cell; dark lines at the cell edges, so the cells' growth with distance shows.",
+            encode: (encoder, target) => this.encodeDebugView(encoder, RADIANCE_CACHE_DEBUG_VIEW.worldCacheCells, target),
+        },
     ];
     readonly msPerUnit: number | undefined = undefined;
 
@@ -277,6 +293,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     private prepared: Prepared | null = null;
     /** The world-cache slot's backend, made in `prepare`: Capsaicin's hash grid (RC3.2) or, with `worldCache: 'sharc'`, the SHaRC cache (P6.1). */
     private cache: WorldCache | null = null;
+    /** EX.1's cells view, compiled in `prepare` for that prepare's world cache. */
+    private cellsView: WorldCacheCellsView | null = null;
     /** `resetHistory` empties the cache at the next `encodeScreen` (it has no encoder of its own). */
     private worldCacheResetPending = false;
     /** `worldCache: 'auto'` now means another backend than the one `prepare` made, and that was said once (P6.7). */
@@ -320,6 +338,11 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     private depthMotionCurrent = false;
     /** Frames whose screen motion was camera motion from depth, for `stats.counters` and the GPU page. */
     private framesMovedByDepth = 0;
+    /**
+     * Set by `prepare`, cleared at the first `encodeScreen` that finds the platform's mesh trees
+     * built (see `waitingForTrees`).
+     */
+    private treesPending = true;
     /** The SCREEN_HISTORY_SETTINGS values the history was made under (null before the first frame). */
     private historyRules: string | null = null;
     private disposed = false;
@@ -362,7 +385,9 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const workList = context.shade.direct.defaultWorkList;
         const kernel = (label: string, code: string, entryPoint: string, group: GPUBindGroupLayoutDescriptor, modules: readonly WgslModule[] = []) =>
             context.kernels.computeKernel({ label: `${TECHNIQUE_ID}/${label}`, modules, code, entryPoint, ownGroups: [group] });
-        const [clearCounters, spawn, compact, sample, populate, blend, debug] = await Promise.all([
+        // The cells view (EX.1) compiles alongside the kernels below. Both are awaited together, so a
+        // failure in either rejects `prepare` once and nothing is left unhandled.
+        const compiling = Promise.all([
             kernel('ClearCounters', CLEAR_COUNTERS_WGSL, ENTRY_POINT.clearCounters, CLEAR_COUNTERS_GROUP),
             kernel('SpawnScreenProbes', SPAWN_WGSL, ENTRY_POINT.spawn, SPAWN_GROUP),
             // The platform's GiIndirectArgs and giIndirectItemIndex (code only, nothing bound).
@@ -373,6 +398,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             kernel('BlendScreenProbes', BLEND_WGSL, ENTRY_POINT.blend, BLEND_GROUP),
             kernel('debug-view', DEBUG_WGSL, DEBUG_ENTRY_POINT, DEBUG_GROUP),
         ]);
+        const [[clearCounters, spawn, compact, sample, populate, blend, debug], cellsView] = await Promise.all([compiling, WorldCacheCellsView.create(context, cache)]);
         const kernels: Kernels = { clearCounters, spawn, compact, sample, populate, blend, debug };
         const irradiance = await ScreenIrradiance.create(context);
         this.screenSpaceGI = this.settings.ssgi ? await context.compute.createScreenSpaceGI({ label: TECHNIQUE_ID }) : null;
@@ -408,7 +434,10 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.depthMotion = depthMotion;
         this.depthMotionCurrent = false;
         this.cache = cache;
+        this.cellsView = cellsView;
         this.previousCamera = null;
+        // A prepared technique has its pipelines, which says nothing about the scene's trees.
+        this.treesPending = true;
         this.prepared = {
             kernels,
             spawnTileCapacity,
@@ -445,6 +474,20 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const context = this.context;
         const prepared = this.prepared;
         if (!context || !prepared) throw new Error('@pmndrs/gi: prepare the radiance cache before encodeScreen');
+        // Rays miss a mesh that has no tree yet, so a frame traced while the platform still builds
+        // the first trees sees the sky where the scene is (black indoors), and the probes' history,
+        // the world cache's cells and the denoiser keep it for dozens of frames. Until the trees are
+        // there nothing runs: no screen resources are made, and the shading module reads its
+        // placeholders (no irradiance), as before the first frame. DDGI's warm-up and Split RC wait
+        // the same way. Only the first trees after `prepare`: a mesh added later never stops the light.
+        //
+        // Changes heard while it waits concern a history that is still empty: they are dropped when
+        // the wait ends, so the first traced frame does not start by forgetting what it has just begun.
+        if (this.treesPending) {
+            if (context.queries.rays.building) return;
+            this.treesPending = false;
+            this.changeEvents.clear();
+        }
         // Sized by the host's depth and normals (neither reads velocity).
         const resources = this.resourcesFor(context, prepared, hostFrame.screen);
         const groups = this.inputGroupsFor(context.device, prepared, resources, hostFrame.screen);
@@ -676,7 +719,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     }
 
     /**
-     * Draws a debug view (wgsl/debug.ts) of the latest frame's probes into
+     * Draws a debug view (wgsl/debug.ts; the world-cache cells view, EX.1,
+     * world-cache-cells-view.ts) of the latest frame into
      * `target`: an `rgba8unorm` texture with `STORAGE_BINDING` usage, at least
      * the screen's size. Engine-free: the host shows the image as it likes.
      * `exposure` multiplies radiance before tone mapping (the atlas and SH views).
@@ -690,6 +734,11 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         if (!context || !prepared || !resources || !inputs || !probeSH) throw new Error('@pmndrs/gi: the radiance cache has no probes to show before its first encodeScreen');
         const { width, height } = resources.layout;
         if (target.width < width || target.height < height) throw new RangeError(`@pmndrs/gi: the debug view needs a target of at least ${width} × ${height}`);
+        if (view === RADIANCE_CACHE_DEBUG_VIEW.worldCacheCells) {
+            if (!this.cellsView) throw new Error(`@pmndrs/gi: the world cache ${this.cache?.id ?? '(none)'} has no cells view`);
+            this.cellsView.encode(encoder, { frameUniforms: prepared.frameUniforms, depth: inputs.depth, normal: inputs.normal, width, height }, target);
+            return;
+        }
         const words = new ArrayBuffer(DEBUG_UNIFORM_BYTES);
         const uints = new Uint32Array(words);
         const offsets = DEBUG_UNIFORM_OFFSETS;
@@ -718,7 +767,16 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         pass.end();
     }
 
-    /** The latest screen's probe resources, for debug views and tests; null before the first `encodeScreen`. */
+    /**
+     * Whether the technique is still waiting for the platform's first mesh
+     * trees since its last `prepare`, so its screens trace nothing and the
+     * shading module reads no irradiance. For tools and tests.
+     */
+    get waitingForTrees(): boolean {
+        return this.treesPending;
+    }
+
+    /** The latest screen's probe resources, for debug views and tests; null before the first `encodeScreen` that traced. */
     get probes(): RadianceCacheProbes | null {
         const prepared = this.prepared;
         const resources = this.screenResources;
@@ -801,7 +859,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     get counters(): Readonly<Record<string, number>> {
         const layout = this.screenResources?.layout;
         // What the CPU knows without a readback: the spawned count stays on the GPU. The world
-        // cache adds its capacity and memory (its per-frame counts stay on the GPU too).
+        // cache adds its capacity and memory, and its cells in use read back a few frames late
+        // (EX.2: 'world cache cells in use', absent until the first count lands).
         const screen: Record<string, number> = layout ? { 'spawn tiles': layout.maxProbeSpawnCount, 'probe rays at most': layout.maxRayCount } : {};
         const tail: Record<string, number> = {};
         for (const [name, value] of Object.entries(this.tail?.stats ?? {})) tail[`neural tail ${name}`] = value;
@@ -861,6 +920,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.tail = null;
         this.cache?.dispose();
         this.cache = null;
+        this.cellsView = null;
         this.disposed = true;
     }
 
@@ -913,7 +973,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     /**
      * The world cache's work for this frame, after the probe rays are traced
      * and before they are blended: the slot's `encodeFrame` with the rays and
-     * their radiance slots (docs/design/radiance-cache.md, "The world-cache
+     * their radiance slots (docs/internal/design/radiance-cache.md, "The world-cache
      * interface"), and first, after `resetHistory`, its `reset`.
      */
     private encodeWorldCache(encoder: GPUCommandEncoder, frame: TechniqueScreenFrame, resources: ScreenResources, changes: WorldCacheChanges): void {

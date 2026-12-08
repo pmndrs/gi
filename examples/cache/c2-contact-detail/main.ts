@@ -5,7 +5,7 @@
  *
  * - Left: the radiance cache on a platform made by hand (`createGI`), with
  *   SHaRC as its world cache, so it needs no volume at all (P6.5's choice
- *   when there is none; docs/design/radiance-cache-variants.md).
+ *   when there is none; docs/internal/design/radiance-cache-variants.md).
  * - Right: DDGI, a `DDGIVolume` over the room with its probes 0.25 m or
  *   0.5 m apart. A new spacing is a new volume: `start` it, swap it in,
  *   dispose the old one.

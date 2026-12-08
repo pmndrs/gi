@@ -101,8 +101,10 @@ describe('the DDGI shading module', () => {
         expect(new DDGIShadingModule(fakeSource()).code).toBe(shading.code);
     });
 
-    it('is version 2: the volume table replaced the volume uniforms (M3, several volumes)', () => {
-        expect(shading.version).toBe(2);
+    it('is version 3: the volume table replaced the volume uniforms (M3), then every read found its tile through ddgiProbeTile (the tile pool)', () => {
+        expect(shading.version).toBe(3);
+        expect(shading.code).toContain('fn ddgiProbeTile(volume: DdgiVolume, slot: vec3i) -> DdgiTile');
+        expect(shading.code).not.toContain('ddgiAtlasLayer');
     });
 });
 

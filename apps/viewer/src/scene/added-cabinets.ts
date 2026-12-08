@@ -1,5 +1,5 @@
 /**
- * The cabinet scenario's "add" and "copy" (T3.8, docs/design/m3-moving.md §8,
+ * The cabinet scenario's "add" and "copy" (T3.8, docs/internal/design/m3-moving.md §8,
  * "Add and duplicate cabinets"): small white cabinets put on the cabinet
  * row's floor in front of the run, in rows, up to 100.
  *

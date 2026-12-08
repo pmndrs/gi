@@ -11,8 +11,8 @@ You maintain the native comparison tool for webgpu-ddgi: NVIDIA's RTXGI-DDGI 1.3
 Start by reading:
 1. `CLAUDE.md`;
 2. your task row in `TASKS.md`;
-3. the last PROGRESS entries;
-4. the native sections of `docs/NOTES.md`;
+3. the last progress entries (`progress/`, then the `PROGRESS.md` archive);
+4. the native notes: the native sections of `docs/NOTES.md`, and `grep -ril native docs/notes/`;
 5. `research/native-reference-candidates.md`.
 
 Rules:
@@ -31,5 +31,5 @@ Rules:
   - Never run native and browser GPU timing at the same time.
 
 When you finish:
-- Add a PROGRESS entry; numbers go in `bench/results/native.csv`.
+- Add a progress entry as a new file in `progress/` (template in `progress/README.md`); numbers go in `bench/results/native.csv`.
 - Return a summary of 200 words or less.

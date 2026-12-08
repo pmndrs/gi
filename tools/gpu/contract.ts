@@ -84,6 +84,12 @@ export interface RunSummary {
     pages: PageSummary[];
     /** The runner's own checks, which only the full (unfiltered) run performs. */
     selfTests: Array<{ name: string; ok: boolean; durationMs: number; message: string }>;
+    /**
+     * Each time a page left the browser unusable (device lost, hang, crash) and the
+     * next page got a freshly launched one (tools/gpu/batch.ts, pmndrs/gi#7). The page
+     * named is a failure in `pages` with its full reasons. Missing in runs from before it.
+     */
+    browserReplacements?: Array<{ afterPage: string; reason: string }>;
 }
 
 export interface PageSummary {
@@ -119,6 +125,14 @@ export const QUERY_GPU = 'gpu';
 export const EXAMPLES_SITE_BASE = '/gi/';
 /** The test server's list of the built site's files, `[{ path, bytes }]` (paths under the base). Not part of the site. */
 export const EXAMPLES_SITE_FILES = '/__examples-site-files';
+/**
+ * The checkout's `assets/downloads` as the test server serves it, to any
+ * origin (CORS): the host a published viewer's `?assets=` link names (issue
+ * #181). Not part of the site.
+ */
+export const EXAMPLES_SITE_DOWNLOADS = '/__downloads/';
+/** The test server's list of the asset folders in `assets/downloads` (`["sponza-intel", ...]`; empty without it). */
+export const EXAMPLES_SITE_DOWNLOADS_LIST = '/__downloads-list';
 /**
  * The test server's list of one scene's reference files: `?scene=<id>` gives
  * `{ url, files: [{ path, bytes }] }`, `url` the folder `bench/references/<id>`

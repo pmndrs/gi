@@ -1,5 +1,5 @@
 /**
- * The manifests' `motions` (T2.1, docs/design/m2-lights.md §7): the format's
+ * The manifests' `motions` (T2.1, docs/internal/design/m2-lights.md §7): the format's
  * validator and `motionState`, and the built-in pair every scene with a lamp
  * has, checked against the scene itself: the sweep glides at 1 m/s and comes
  * back, the step jumps every 3 s, and neither moves the lamp through a wall.
