@@ -1,5 +1,5 @@
 /**
- * T3.0 spike, question 3 (docs/design/m3-moving.md §3 and §3.1): after 600
+ * T3.0 spike, question 3 (docs/internal/design/m3-moving.md §3 and §3.1): after 600
  * frames of refits only on a swaying ~100,000-triangle tree, how much slower
  * is tracing than on a fresh build of the same pose?
  *

@@ -173,7 +173,7 @@ export interface HitShading {
     readonly skyChange: WgslModule;
     readonly settings: HitShadingSettings;
     /**
-     * Deferred direct light (`gi/direct`, docs/design/m2-lights.md §2): a
+     * Deferred direct light (`gi/direct`, docs/internal/design/m2-lights.md §2): a
      * tracing kernel writes a surface record for each hit that needs direct
      * light instead of tracing shadow rays itself, and `gi/direct` traces
      * them over that compacted list only.
@@ -320,7 +320,7 @@ export interface HitShadingSettings {
      * With up to this many point and spot lights in the scene, every hit
      * weighs all of them (M1's path; noise-free when no more than
      * `maxShadowedLightsPerHit` reach it). With more, hits draw their lights
-     * from the light grid (docs/design/m2-lights.md §3), so a hit costs the
+     * from the light grid (docs/internal/design/m2-lights.md §3), so a hit costs the
      * same whatever the light count, with some noise that averages out over
      * frames. `Infinity` keeps every scene on the exact path. Defaults to 8.
      */

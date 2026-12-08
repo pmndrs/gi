@@ -10,7 +10,7 @@
  *
  * Everything is plain 32-bit words in a few buffers so it survives a worker
  * hand-off (transferable `ArrayBuffer`s) and a GPU upload without conversion.
- * See docs/design/trace.md for the reasoning.
+ * See docs/internal/design/trace.md for the reasoning.
  */
 
 import {

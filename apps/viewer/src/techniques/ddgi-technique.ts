@@ -60,6 +60,7 @@ import {
     type DebugView,
     type EnvironmentDescriptor,
     type FrameBudget,
+    type IrradianceFormat,
     type GIPlatform,
     type ScreenChannel,
     type ScreenInputsNode,
@@ -147,6 +148,12 @@ export interface DdgiViewerSettings {
      * apart (Bistro exterior: 4 m). Changing it starts DDGI over.
      */
     cameraVolume: boolean;
+    /**
+     * How DDGI stores its irradiance atlas (DV-05, issue #17): half floats, or
+     * 10 bits a channel for half the memory where the GPU can store them
+     * (otherwise DDGI keeps half floats and warns). Changing it starts DDGI over.
+     */
+    irradianceStorage: IrradianceFormat;
     /** Each group's weight (index = group), live; missing ones are white at 1. */
     groupWeights: GroupWeight[];
     /** The environment layer's weight (the sky and glowing surfaces), live. */
@@ -173,7 +180,25 @@ export interface DdgiViewerSettings {
      * compiled); the field takes a few seconds to follow.
      */
     giTextures: boolean;
+    /**
+     * DDGI's resting probes (DV-02, the setting `probeResting`, off by
+     * default): on, probes that settled on a still scene are only re-checked
+     * every 4 s. Off, every probe keeps being updated in turn. Live, one
+     * uniform: for comparing by eye.
+     */
+    probeResting: boolean;
+    /**
+     * A review aid for resting probes: DDGI is handed no scene changes, as on
+     * a host that reports nothing. Lights, objects and materials still change
+     * for the rays (the platform's scene copy is the same); only DDGI's marks
+     * and wake-ups are skipped, so it finds the change itself (the feedback
+     * rule, and the re-checks of resting probes). Live.
+     */
+    hideSceneChanges: boolean;
 }
+
+/** What DDGI is handed in a frame while `hideSceneChanges` is on: nothing changed. */
+const NO_SCENE_CHANGES = { regions: [], global: [], receivers: [], lights: [], lightsOverflowed: false } as const;
 
 export const WHITE_WEIGHT: GroupWeight = { color: [1, 1, 1], intensity: 1 };
 
@@ -184,6 +209,7 @@ export const DEFAULT_DDGI_VIEWER_SETTINGS: DdgiViewerSettings = {
     lightGroups: 0,
     sunLayer: false,
     cameraVolume: false,
+    irradianceStorage: 'rgba16float',
     groupWeights: [],
     environmentWeight: WHITE_WEIGHT,
     showProbes: false,
@@ -194,11 +220,16 @@ export const DEFAULT_DDGI_VIEWER_SETTINGS: DdgiViewerSettings = {
     atlasExposureEv: 0,
     changeFullScalePercent: null,
     giTextures: true,
+    probeResting: false,
+    hideSceneChanges: false,
 };
 
 /** The settings that shape DDGI's layers, volumes and tiles, which only a new start can change (`ViewerCore.configureDdgi`). */
-export function layerKey(settings: Pick<DdgiViewerSettings, 'preset' | 'lightGroups' | 'sunLayer' | 'cameraVolume'>): string {
-    return `preset ${settings.preset}, groups ${settings.lightGroups}, sun layer ${settings.sunLayer ? 'on' : 'off'}, camera volume ${settings.cameraVolume ? 'on' : 'off'}`;
+export function layerKey(settings: Pick<DdgiViewerSettings, 'preset' | 'lightGroups' | 'sunLayer' | 'cameraVolume' | 'irradianceStorage'>): string {
+    return (
+        `preset ${settings.preset}, groups ${settings.lightGroups}, sun layer ${settings.sunLayer ? 'on' : 'off'}, ` +
+        `camera volume ${settings.cameraVolume ? 'on' : 'off'}, irradiance ${settings.irradianceStorage}`
+    );
 }
 
 /**
@@ -356,6 +387,7 @@ export class DdgiTechnique extends ScenePassTechnique {
                 // The weights are set once the technique exists (`applyGroupWeights`); they are live.
                 lightGroups: this.settings.lightGroups > 0 ? { count: this.settings.lightGroups, weights: [], environmentWeight: [1, 1, 1] } : null,
                 sunLayer: this.settings.sunLayer,
+                irradianceStorage: this.settings.irradianceStorage,
                 // Several volumes only with the camera's; one volume stays exactly M2's path (the DDGIVolume's own).
                 ...(this.settings.cameraVolume ? { volumes: ddgiVolumes(loaded.manifest, true, loaded.manifest.cameras[0].position) } : {}),
             },
@@ -379,6 +411,10 @@ export class DdgiTechnique extends ScenePassTechnique {
     private attach(started: StartedGI): void {
         if (this.disposed) return;
         this.gi = started;
+        // `hideSceneChanges`: DDGI's own frame, with the scene's changes left out while the box is on.
+        const technique = started.technique;
+        const encode = technique.encode.bind(technique);
+        technique.encode = (encoder, frame) => encode(encoder, this.settings.hideSceneChanges ? { ...frame, changes: NO_SCENE_CHANGES } : frame);
         this.startup.preparedMs = performance.now() - this.createdAt;
         const { loaded } = this.context;
         // The adapter puts its light on every layer; here only DDGI's camera may see it, so the other
@@ -635,6 +671,11 @@ export class DdgiTechnique extends ScenePassTechnique {
         return this.ddgi?.counters['saved fields loaded'] ?? 0;
     }
 
+    /** How the running field stores irradiance (DV-05: a 10-bit request falls back on a device without it), for automated runs. */
+    get irradianceFormat(): IrradianceFormat | null {
+        return this.ddgi?.field?.layout.irradianceFormat ?? null;
+    }
+
     /** "Start the probes over": forget the field and the calibration, and warm up again (`DDGIVolume.restart`). */
     restartPrepare(): void {
         this.generation++;
@@ -682,6 +723,8 @@ export class DdgiTechnique extends ScenePassTechnique {
         // GI's textures on or off: the platform's host-facing hit-shading setting (DECISIONS 2026-11-18).
         const hitShading = this.platform?.hitShadingSettings;
         if (hitShading && hitShading.sampleTextures !== this.settings.giTextures) hitShading.sampleTextures = this.settings.giTextures;
+        // Resting probes on or off: a live DDGI setting, read in the next frame's uniforms.
+        if (this.ddgi) this.ddgi.settings.probeResting = this.settings.probeResting;
         if (this.spheres) this.spheres.colorBy = this.settings.probeColor;
         if (this.settings.changeFullScalePercent !== null) this.frameChange.fullScalePercent = this.settings.changeFullScalePercent;
     }

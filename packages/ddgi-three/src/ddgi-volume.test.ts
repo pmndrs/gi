@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { probeGrid } from '@pmndrs/gi-ddgi';
-import { DDGIVolume } from './ddgi-volume.ts';
+import { Euler, Group, Quaternion } from 'three/webgpu';
+import { DDGIVolume, toDDGIRotation } from './ddgi-volume.ts';
 
 describe('DDGIVolume (LightProbeGrid-shaped)', () => {
     it('puts a DDGI probe at the centre of each cell', () => {
@@ -62,6 +63,45 @@ describe('DDGIVolume (LightProbeGrid-shaped)', () => {
         const box = volume.updateBoundingBox();
         expect(box.min.toArray()).toEqual([9, -2, -3]);
         expect(box.max.toArray()).toEqual([11, 2, 3]);
+    });
+
+    it('turns with the object (DV-09): its settings carry the world rotation, and its bounding box holds the turned box', () => {
+        const volume = new DDGIVolume(4, 2, 2, 4, 2, 2);
+        volume.position.set(1, 0, 0);
+        volume.rotation.set(0, Math.PI / 6, 0);
+        volume.updateMatrixWorld();
+        const settings = volume.ddgiVolume();
+        const expected = toDDGIRotation(new Euler(0, Math.PI / 6, 0));
+        expect(settings.rotation).toBeDefined();
+        settings.rotation?.forEach((value, index) => expect(value).toBeCloseTo(expected[index], 12));
+        expect(expected[1]).toBeCloseTo(Math.sin(Math.PI / 12), 12);
+        // The settings round-trip through fromSettings: the same turn on the new object.
+        const back = DDGIVolume.fromSettings(settings);
+        back.ddgiVolume().rotation?.forEach((value, index) => expect(value).toBeCloseTo(expected[index], 12));
+        // The 4 m side turned 30° about y spans 4 cos 30° + 2 sin 30° along x.
+        const box = volume.updateBoundingBox();
+        expect(box.max.x - box.min.x).toBeCloseTo(4 * Math.cos(Math.PI / 6) + 2 * Math.sin(Math.PI / 6), 12);
+        expect(box.max.y - box.min.y).toBeCloseTo(2, 12);
+        // An unturned volume's settings have no rotation at all.
+        const straight = new DDGIVolume(4, 2, 2);
+        straight.updateMatrixWorld();
+        expect('rotation' in straight.ddgiVolume()).toBe(false);
+        // A parent's turn counts too: it is the world rotation.
+        const parent = new Group();
+        parent.rotation.set(0, Math.PI / 6, 0);
+        const child = new DDGIVolume(4, 2, 2);
+        parent.add(child);
+        parent.updateMatrixWorld();
+        child.ddgiVolume().rotation?.forEach((value, index) => expect(value).toBeCloseTo(expected[index], 12));
+    });
+
+    it('turns a quaternion or an Euler of three into DDGI rotation settings', () => {
+        const fromQuaternion = toDDGIRotation(new Quaternion(0, 2, 0, 2));
+        fromQuaternion.forEach((value, index) => expect(value).toBeCloseTo([0, Math.SQRT1_2, 0, Math.SQRT1_2][index], 12));
+        // An Euler keeps its own order: XYZ and ZYX of the same angles are different turns.
+        const xyz = toDDGIRotation(new Euler(0.3, 0.5, 0, 'XYZ'));
+        const zyx = toDDGIRotation(new Euler(0.3, 0.5, 0, 'ZYX'));
+        expect(Math.abs(xyz[0] * zyx[0] + xyz[1] * zyx[1] + xyz[2] * zyx[2] + xyz[3] * zyx[3])).toBeLessThan(0.9999);
     });
 
     it('has priority and intensity like LightProbeGrid, above its default priority', () => {

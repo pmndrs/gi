@@ -1,6 +1,6 @@
 /**
  * What DDGI's update costs against how many probes it updates in a frame,
- * whether budget v2 holds (docs/design/ddgi.md, "Budget v2"), and how long
+ * whether budget v2 holds (docs/internal/design/ddgi.md, "Budget v2"), and how long
  * start-up takes. Scenes go through the three adapter (`ThreeGI`) exactly as
  * the viewer loads them (`loadScene`), so Sponza and Bistro are the viewer's.
  * First built in T1.9a; the budget sections were rewritten for budget v2.
@@ -43,7 +43,10 @@
  *    so a batch calibrated at low clocks fails too; no lower bound when every
  *    probe fits). On the Intel UHD this is reported, not judged (a
  *    correctness target only, DECISIONS 2026-11-05). Reported: probes per frame, the calibrated
- *    batch and the floor, and the time for a full sweep at 60 Hz.
+ *    batch and the floor, and the time for a full sweep at 60 Hz. Frames run
+ *    before the platform knows the host's frame rate are not judged: their
+ *    floor assumes 60 Hz, not the rate the host runs at (issue #22; see
+ *    RATE_LEARNING_MAX_SECONDS). The judged frames come after them.
  * 4. **curve**: fixed batches of 32 ... 4,096 probes, each frame waited for,
  *    one sweep up and one down so a clock drift shows; per batch the median
  *    `ddgi/trace`, `ddgi/blend`, `ddgi/write` and `ddgi/census` GPU ms, and a
@@ -147,11 +150,25 @@ const BATCH_SIZES = [32, 64, 128, 256, 512, 1024, 2048, 4096] as const;
 const CURVE_UNTIMED_FRAMES = 6;
 const CURVE_TIMED_FRAMES = 30;
 
-/** GPU-bound budget frames, each waited for (budget v2: the calibrated batch's cost with the clocks up). */
+/** GPU-bound budget frames judged, each waited for (budget v2: the calibrated batch's cost with the clocks up). */
 const BUDGET_FRAMES = 600;
 /**
+ * How long the budget section may run before the platform knows the host's
+ * frame rate; the page fails after that. *Why the section waits for it:*
+ * until a full window of timed frames (SATURATION.windowSeconds) has passed,
+ * the floor assumes 60 Hz (work-budget.ts). The start-up's frames come back
+ * to back (`deltaTime` 0), so they teach no rate, and an uncapped host at
+ * 200-300 Hz then runs its first second at the 60 Hz floor, which on Bistro
+ * exterior is above the calibrated batch. Those frames ran the floor, not the
+ * calibrated batch, and when they were judged with the rest, the batch changed
+ * partway through and neither size got enough timed frames (issue #22). The
+ * budget's check is about the calibrated batch at the host's real rate, so
+ * it is judged on the frames after the rate is known.
+ */
+const RATE_LEARNING_MAX_SECONDS = 4 * SATURATION.windowSeconds;
+/**
  * The calibrated batch's median update must be within this share of the
- * budget, either way (docs/design/ddgi.md, "Defined measurements": ≤ gpuMs
+ * budget, either way (docs/internal/design/ddgi.md, "Defined measurements": ≤ gpuMs
  * +10% with the clocks up; the lower bound added after the budget v2 review).
  */
 const BUDGET_TOLERANCE = 0.1;
@@ -581,21 +598,45 @@ function probesAt(scene: SceneUnderTest, framesPerSecond: number, calibratedUnit
 /**
  * Budget v2, GPU-bound: frames with `budget.gpuMs` back to back, each waited
  * for, `deltaTime` the real interval (a host running uncapped). The check:
- * the calibrated batch's median update is within the budget +10%.
+ * the calibrated batch's median update is within the budget +10%. Judged on
+ * BUDGET_FRAMES frames run once the platform knows the frame rate; the frames
+ * before that are run and counted, not judged (RATE_LEARNING_MAX_SECONDS).
  */
 async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (line: string) => void): Promise<Record<string, number>> {
     const timings = new FrameTimings();
-    const firstFrame = scene.platform.stats.frame + 1;
+    // The platform frames judged, in order: those whose hand-out used a known frame rate.
+    const judgedFrames: number[] = [];
+    // The floor each judged frame's hand-out used, at the known frame rate.
+    const judgedFloors: number[] = [];
     const intervals: number[] = [];
-    const states = new Map<number, string>();
-    let previousAt = performance.now();
+    // Every frame of the section, judged or not: a re-calibration anywhere in it is a failure.
+    let calibrating = 0;
+    let rateLearningFrames = 0;
+    let sectionFrames = 0;
+    const startedAt = performance.now();
+    let previousAt = startedAt;
     const pacing = new GpuBoundPacing(device);
-    for (let index = 0; index < BUDGET_FRAMES; index++) {
+    while (judgedFrames.length < BUDGET_FRAMES) {
         const now = performance.now();
+        sectionFrames++;
         frame(scene, { gpuMs: BUDGET_MS }, (now - previousAt) / 1000);
-        if (index > 0) intervals.push(now - previousAt);
+        const thisFrame = scene.platform.budgetReport(scene.ddgi);
+        if (thisFrame?.state === 'calibrating') calibrating++;
+        // The report's frame rate is the one this frame's floor used (undefined while the floor
+        // assumed 60 Hz), so a frame is judged only when it ran at the host's real rate.
+        if (thisFrame?.framesPerSecond === undefined) {
+            rateLearningFrames++;
+            assert(
+                now - startedAt < RATE_LEARNING_MAX_SECONDS * 1000,
+                `${scene.manifest.id}: the platform did not learn the frame rate in ${RATE_LEARNING_MAX_SECONDS} s of GPU-bound frames (${rateLearningFrames} frames)`,
+            );
+        } else {
+            judgedFrames.push(scene.platform.stats.frame);
+            judgedFloors.push(thisFrame.floorUnits);
+            // The interval that led into a judged frame; the section's first frame has none.
+            if (sectionFrames > 1) intervals.push(now - previousAt);
+        }
         previousAt = now;
-        states.set(scene.platform.stats.frame, scene.platform.budgetReport(scene.ddgi)?.state ?? '');
         timings.note(scene.platform, scene.ddgi);
         await pacing.after();
     }
@@ -610,17 +651,13 @@ async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (lin
     const report = scene.platform.budgetReport(scene.ddgi);
     const calibrated = report?.calibratedUnits;
     assert(calibrated !== undefined, `${scene.manifest.id}: no calibrated batch`);
-    const units: number[] = [];
-    let calibrating = 0;
-    for (let platformFrame = firstFrame; platformFrame < firstFrame + BUDGET_FRAMES; platformFrame++) {
-        units.push(timings.unitsByFrame.get(platformFrame) ?? 0);
-        if (states.get(platformFrame) === 'calibrating') calibrating++;
-    }
+    const units = judgedFrames.map((platformFrame) => timings.unitsByFrame.get(platformFrame) ?? 0);
     // What the technique ran: the calibrated batch, or fewer when every probe fits (its
     // capacity), or more when the floor binds (then the batch's cost isn't the budget's).
     const ran = median(units);
+    const floorProbes = median(judgedFloors);
     const atBatch: number[] = [];
-    for (let platformFrame = firstFrame; platformFrame < firstFrame + BUDGET_FRAMES; platformFrame++) {
+    for (const platformFrame of judgedFrames) {
         const ms = timings.updateMs(platformFrame);
         if (ms !== undefined && timings.unitsByFrame.get(platformFrame) === ran) atBatch.push(ms);
     }
@@ -628,7 +665,7 @@ async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (lin
     assert(atBatch.length >= BUDGET_FRAMES / 2, `${scene.manifest.id}: only ${atBatch.length} timed frames at the batch of ${ran}`);
     // gi/direct at the batch, and the hits it lit (the census's latest frame, which ran the same batch).
     const directMs: number[] = [];
-    for (let platformFrame = firstFrame; platformFrame < firstFrame + BUDGET_FRAMES; platformFrame++) {
+    for (const platformFrame of judgedFrames) {
         const ms = timings.pass(platformFrame, DIRECT_PASS);
         if (ms !== undefined && timings.unitsByFrame.get(platformFrame) === ran) directMs.push(ms);
     }
@@ -645,8 +682,11 @@ async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (lin
         // Every probe the technique can update fits in the budget: no lower bound then. A batch
         // that ran below the calibrated one because it stepped down doesn't count as that.
         all_probes_fit: ran >= techniqueMax && calibrated >= techniqueMax ? 1 : 0,
-        // The floor is above the calibrated batch: its cost is the floor's, not judged.
-        floor_binds: ran > calibrated ? 1 : 0,
+        // The floor is above the calibrated batch and the batch is the floor's: its cost is the
+        // floor's, not judged. A batch above both the calibrated one and the floor is judged, so a
+        // hand-out larger than either can't pass as the floor.
+        floor_binds: ran > calibrated && ran <= floorProbes ? 1 : 0,
+        floor_probes: floorProbes,
         frame_interval_ms_median: round(median(intervals), 3),
         update_ms_median: round(median(atCalibrated)),
         update_ms_p05: round(percentile(atCalibrated, 0.05)),
@@ -658,6 +698,11 @@ async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (lin
         probes_p95: percentile(units, 0.95),
         frames_stepped_down: steppedDown,
         frames_calibrating: calibrating,
+        // Frames run before the platform knew the frame rate (the floor at an assumed 60 Hz): not judged.
+        frames_rate_unknown: rateLearningFrames,
+        frames_judged: judgedFrames.length,
+        // The rate the floor used in the last judged frame.
+        frames_per_second_known: round(report?.framesPerSecond ?? NaN, 1),
         floor_probes_at_60hz: scene.ddgi.minUnitsPerFrame({ framesPerSecond: 60, calibratedUnits: calibrated }),
         probes_per_frame_at_60hz: probesAt60,
         // A full pass over every probe at 60 Hz with this batch (or the floor).
@@ -673,6 +718,7 @@ async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (lin
         `${scene.manifest.id}, budget ${BUDGET_MS} ms, GPU-bound: calibrated ${calibrated} probes (ran ${ran}) cost ${result.update_ms_median} ms median ` +
             `(p05 ${result.update_ms_p05}, p95 ${result.update_ms_p95}; ${Math.round(result.update_over_budget_share * 1000) / 10}% against the budget); ` +
             `probes per frame ${result.probes_median} (p05 ${result.probes_p05}, p95 ${result.probes_p95}), ${steppedDown} frames stepped down; ` +
+            `${judgedFrames.length} frames judged at ${result.frames_per_second_known} Hz after ${rateLearningFrames} before the rate was known; ` +
             `at 60 Hz ${probesAt60} probes a frame (floor ${result.floor_probes_at_60hz}), a sweep every ${result.sweep_s_at_60hz} s` +
             (Number.isFinite(directMedianMs) ? `; gi/direct ${result.gi_direct_ms_median} ms, ${result.gi_direct_hits_per_probe} hits a probe, ${result.gi_direct_mhits_per_s} M hits/s` : ''),
     );
@@ -905,7 +951,7 @@ class SyntheticGpuLoad {
 
 /**
  * Budget v2's saturation step-down on real hardware (the measurement "a
- * saturation step-down that recovers", docs/design/ddgi.md). At the first
+ * saturation step-down that recovers", docs/internal/design/ddgi.md). At the first
  * rate the loop holds (SATURATION_TEST; timer-paced, with `targetFps`: timer
  * pacing isn't steady enough to be learned as a display rate), each frame
  * waited for as a host's display would make it wait: on time, then with the
@@ -1394,7 +1440,9 @@ await runThreePage(async ({ device, renderer, data, log }) => {
             const tooSlow = budget.floor_binds !== 1 && budget.update_ms_median > BUDGET_MS * (1 + BUDGET_TOLERANCE);
             const tooFast = budget.floor_binds !== 1 && budget.all_probes_fit !== 1 && budget.update_ms_median < BUDGET_MS * (1 - BUDGET_TOLERANCE);
             if (judgeCost && (tooSlow || tooFast)) {
-                budgetFailures.push(`${id}: the calibrated batch (${budget.calibrated_probes} probes) took ${budget.update_ms_median} ms back to back against a ${BUDGET_MS} ms budget (±${BUDGET_TOLERANCE * 100}%)`);
+                budgetFailures.push(
+                    `${id}: the batch handed out (${budget.probes_run} probes; calibrated ${budget.calibrated_probes}, floor ${budget.floor_probes}) took ${budget.update_ms_median} ms back to back against a ${BUDGET_MS} ms budget (±${BUDGET_TOLERANCE * 100}%)`,
+                );
             }
             if (budget.frames_calibrating > 0) budgetFailures.push(`${id}: the platform calibrated again during ${budget.frames_calibrating} GPU-bound frames`);
         }

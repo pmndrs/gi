@@ -13,7 +13,7 @@ The examples read the library straight from `packages/`, so a change to it shows
 
 ## The examples
 
-They are grouped by method, one folder each: `ddgi/`, `cache/` and `cascades/` (and `together/` for pages that combine techniques). Which method to use for what is in the guide, [DDGI or the radiance cache?](../docs/guides/ddgi-or-radiance-cache.md), and on the landing page. The plan for the sets is [docs/plans/examples.md](../docs/plans/examples.md).
+They are grouped by method, one folder each: `ddgi/`, `cache/` and `cascades/` (and `together/` for pages that combine techniques). Which method to use for what is in the guide, [DDGI or the radiance cache?](../docs/guides/ddgi-or-radiance-cache.md), and on the landing page. The plan for the sets is [docs/internal/plans/examples.md](../docs/internal/plans/examples.md).
 
 Every page has an explainer panel, top left: what you're seeing, how it works, what to try, and trade-offs with each number's source. Its text is plain data in the page's `about.ts`, so `main.ts` stays the example.
 
@@ -39,7 +39,7 @@ Every page has an explainer panel, top left: what you're seeing, how it works, w
 | C1 | **No volume needed** (`cache/c1-no-volume`) | The radiance cache alone (`@pmndrs/gi/radiance-cache`, `worldCache: 'sharc'`) lighting a sunlit courtyard with no probe box: screen probes over a world cache of cells keyed by position, wired in through `screenInputs` and `ddgi()` on three's `RenderPipeline`. GI on and off, and the sun's height and direction. [docs/api/radiance-cache.md](../docs/api/radiance-cache.md) explains each line. |
 | C2 | **Contact detail** (`cache/c2-contact-detail`) | The cache (SHaRC world cache, no volume) and a `DDGIVolume` on one scene pass of `cabinet-row-objects`, each through its own `ddgi()` composite, wiped by the mouse (`shared/wipe.ts`) with a difference view. DDGI's probe spacing switches between 0.25 m and 0.5 m, so its blur at contacts shows against the cache's screen probes. |
 | C3 | **Light through a doorway** (`cache/c3-doorway`) | Two rooms, the camera in the unlit one: the world cache's second bounce from GI-1.2's own rays (`secondBounce: 'gi1-rays'`), from a DDGI volume stacked under the cache (the default), or from SHaRC (`worldCache: 'sharc'`), switched live, with the door open or shut. The far room's GI is read back and shown as a number and a bar for each. |
-| C4 | **Fast changes: lag against ghosting** (`cache/c4-fast-changes`) | The cache on its defaults in a dark room (the `dark-room` scene): a lamp on a switch, a flashlight on the camera and a box to drag. A chart of the mean GI light over the last 120 frames marks each change and reads the frames to settle; a ghost view shows light still moving; `cellChangeReset` (register E9) switches on and off. |
+| C4 | **Fast changes: lag against ghosting** (`cache/c4-fast-changes`) | The cache on its defaults in a dark room (the `dark-room` scene): a lamp on a switch, a flashlight on the camera and a box to drag. A chart of the mean GI light over the last 120 frames marks each change and reads the frames to settle; a ghost view shows light still moving; the three change resets (`cellChangeReset`, register E9; `cellChangeResetIndirect: 'replace'` and `probeChangeResetAll`, P6.5b), all on by default, switch off to show the lag each removes. |
 | C5 | **Light from surfaces** (`cache/c5-emissive`) | A room with no light objects, lit only by two emissive strips and a screen (the procedural `emissive-room`), through the cache on its defaults: a probe ray that hits an emitter takes its emission. Change the strips' colour and brightness, put one of two pictures made in code on the screen, or show GI only. |
 | C6 | **The cache switcher** (`cache/c6-cache-switcher`) | One world cache at a time from `RADIANCE_CACHE_VARIANT_PRESETS` (`?variant=`), on two closed rooms or the open courtyard (`?scene=courtyard`): a card per variant with how it works, its pros and cons, P6.5's measured bias, lag and memory and what it needs from the host; GPU time per pass and memory live; the cache's debug views (`?overlay=probe-atlas`, `probe-mask`, `probe-sh`). |
 
@@ -49,7 +49,7 @@ Every page has an explainer panel, top left: what you're seeing, how it works, w
 | --- | --- | --- |
 | X1 | **GI and reflections** (`together/x1-gi-reflections`) | A room with a polished floor and a mirror (the `gloss-room` scene): DDGI for the diffuse light and `@pmndrs/reflections` for the specular, with its box-projected probe, screen-space reflections and ray-traced fallback picked live and the `denoiser/ffx` denoiser on a switch. A wipe shows GI only against GI and reflections, and the reflection layer alone; each light path is counted once. |
 | X2 | **Scale** (`together/x2-scale`) | A generated town about 200 m across (the `block-world` scene, from a seed), flown through: DDGI with several volumes (`DDGISettings.volumes`: a coarse one over the town, and one or two finer windows that follow the camera, with their outlines), or the radiance cache with SHaRC and no volume, switched live. GPU time per pass and memory for each method as you fly. |
-| X3 | **Balls in the courtyard** (`together/x3-courtyard-balls`) | Big glowing and PBR balls tossed into Sponza's atrium, bouncing and rolling until they settle (right-click throws another), under DDGI or one of three radiance-cache variants, switched live. Sponza is Intel's New Sponza with its curtains, in a 35.9 MB compressed copy the site serves (`public/assets/sponza/`, CC BY 4.0 with Intel's preface; `tools/assets/sponza-web.ts` rebuilds it); if it can't load, the procedural courtyard. A chart of the picture's brightness marks each throw. |
+| X3 | **Balls in the courtyard** (`together/x3-courtyard-balls`) | Big glowing and PBR balls tossed into Sponza's atrium, bouncing and rolling until they settle (right-click throws another), under DDGI or one of three radiance-cache variants, switched live. Sponza is Intel's New Sponza with its curtains, in a 64.3 MB compressed copy the site serves (`public/assets/sponza/`, CC BY 4.0 with Intel's preface; `tools/assets/sponza-web.ts` rebuilds it); if it can't load, the procedural courtyard. A chart of the picture's brightness marks each throw. On Sponza, DDGI can add a finer volume round the curtains (`curtain-volume.ts`, off by default, `?curtains=fine`), with a view at the curtains to compare the two by eye. |
 
 ### Split Radiance Cascades (`cascades/`)
 
@@ -87,10 +87,12 @@ Run `pnpm examples`, then choose a starting scene. The examples index includes t
 
 `.github/workflows/deploy-pages.yml` builds the site with `PAGES_BASE=/gi/` (GitHub Pages serves a project site under `/<repo>/`; the site is `https://pmndrs.github.io/gi/`) and deploys it on every push to `main`, once Pages is enabled for the repository. Links between pages are relative, so the site works under any base.
 
+`pnpm examples:build` also builds the viewer (`apps/viewer`, with `vite build --mode pages`) into `dist/viewer/`, so it is on the site at `/gi/viewer/` (issue #181). It offers the scenes made in code. Sponza, Bistro and the other scenes made from downloads are marked "not on this site": the site hosts no large downloads. A link loads them from a host it names, laid out like the repo's `assets/downloads` and allowing the site's origin (CORS): `/gi/viewer/?scene=sponza&assets=https://<host>/<folder>/`. The `@pathtracer/mlp` network (the radiance cache's neural tail, Split RC's network bounce) is left out of that build, so those options run without it, as on a checkout without the clone. The pages build has no local paths in it, and `pnpm dev` is unchanged. `pnpm examples` (the dev server) doesn't serve the viewer; use `pnpm dev` for it.
+
 To check a build the way Pages serves it (on a machine with a GPU):
 
 ```bash
 PAGES_BASE=/gi/ pnpm examples:build
-pnpm test:gpu --filter examples-site      # every example in headless Chrome: GI shows, no errors
+pnpm test:gpu --filter examples-site      # every example and the viewer in headless Chrome: GI shows, no errors
 node tools/examples/screenshots.ts         # a picture of each, into bench/screenshots/t5.6
 ```

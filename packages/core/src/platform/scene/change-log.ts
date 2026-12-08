@@ -2,7 +2,7 @@
  * Collects what changed between two `encode` calls, as the contract's
  * `SceneChanges`: dirty world-space boxes with a reason, changes that have no
  * useful box (the sun, the environment, light groups), and every changed
- * light with its old and new state (docs/design/m2-lights.md §1).
+ * light with its old and new state (docs/internal/design/m2-lights.md §1).
  */
 
 import type { InstanceHandle, LightHandle } from '../contract/handles.ts';

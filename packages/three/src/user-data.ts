@@ -14,6 +14,15 @@
  *   maps (hundreds of candles under three's `ClusteredLighting`, which skips
  *   shadowed lights): GI's shadows cost no shadow map, and without them the
  *   light leaks through walls into GI.
+ * - `userData.giRange` (number, metres, on a point or spot light): how far
+ *   the light reaches in GI, in place of three's `distance`; `Infinity` means
+ *   no limit. Only GI's range changes: three's own falloff and its clustered
+ *   lighting's culling keep `distance`. For lights given a short `distance`
+ *   only so three can cull them (DECISIONS 2026-11-08, the viewer's candles),
+ *   while their light reaches further and is shadowed in GI (DECISIONS
+ *   2026-12-06). Unset, GI follows `distance`. A value that isn't a positive
+ *   number is ignored (the sync warns once): 0 does not mean "no limit" here
+ *   as three's `distance = 0` does; `Infinity` says that.
  * - `material.userData.giSingleSided` (boolean, on a *material*): rays pass
  *   through the back of its surfaces. Defaults to false: every material is
  *   double-sided for GI whatever three's `side`, because back-face hits are
@@ -47,6 +56,7 @@ export const GI_USER_DATA = {
     contributes: 'giContributes',
     lightGroup: 'giLightGroup',
     castsShadows: 'giCastsShadows',
+    range: 'giRange',
     singleSided: 'giSingleSided',
     blocksLight: 'giBlocksLight',
     deforming: 'giDeforming',
@@ -80,6 +90,22 @@ export function blocksLightOptIn(userData: Record<string, unknown>): boolean {
 export function castsShadowsForGI(light: Object3D): boolean {
     const value = light.userData[GI_USER_DATA.castsShadows];
     return typeof value === 'boolean' ? value : light.castShadow;
+}
+
+/**
+ * `userData.giRange` when it is a positive number of metres (`Infinity`
+ * included), otherwise undefined: unset or not usable, and GI follows three's
+ * `distance`.
+ */
+export function giRangeFlag(light: Object3D): number | undefined {
+    const value = light.userData[GI_USER_DATA.range];
+    return typeof value === 'number' && value > 0 ? value : undefined;
+}
+
+/** Whether `userData.giRange` is set to something {@link giRangeFlag} can't use (so the sync can warn). */
+export function giRangeIsUnusable(light: Object3D): boolean {
+    const value = light.userData[GI_USER_DATA.range];
+    return value !== undefined && giRangeFlag(light) === undefined;
 }
 
 /** The light group from userData, or 0 when absent or not a valid group. */

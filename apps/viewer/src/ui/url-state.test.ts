@@ -244,6 +244,16 @@ describe('url state', () => {
         expect(serializeUrlState({ ...DEFAULT_URL_STATE, giTextures: true })).toBe('');
     });
 
+    it('reads the resting-probes switch and hidden scene changes (DV-02), and round-trips them', () => {
+        const state = parseUrlState('?resting=on&changes=hidden');
+        expect(state).toMatchObject({ probeResting: true, hideSceneChanges: true });
+        expect(parseUrlState(serializeUrlState(state))).toEqual(state);
+        // Resting is off and changes are reported unless a link says otherwise; the defaults are not written.
+        expect(parseUrlState('').probeResting).toBe(false);
+        expect(parseUrlState('').hideSceneChanges).toBe(false);
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE, probeResting: false, hideSceneChanges: false })).toBe('');
+    });
+
     it('round-trips a state and keeps the default link empty', () => {
         expect(serializeUrlState(DEFAULT_URL_STATE)).toBe('');
         const state = parseUrlState('?scene=sponza&camera=1&wipe=lpg,vxgi&split=0.4');
@@ -277,6 +287,15 @@ describe('url state', () => {
         const nonsense = parseUrlState('?groups=3&tod=25,400,1&motion=../x&reach=-1');
         expect(nonsense).toMatchObject({ lightGroups: 0, timeOfDay: null, motion: null, lightReach: null });
         expect(parseUrlState('?tod=30,0').timeOfDay).toEqual({ hour: 24, dayOfYear: 1 });
+    });
+
+    it('keeps the downloads host (assets=, issue #181) in the link as written, and not as a scene setting', () => {
+        const state = parseUrlState(`?scene=sponza&assets=${encodeURIComponent('http://localhost:8080/downloads/')}`);
+        expect(state.assets).toBe('http://localhost:8080/downloads/');
+        expect(state.sceneSettings).toEqual({});
+        expect(parseUrlState(serializeUrlState(state))).toEqual(state);
+        expect(parseUrlState('?assets=').assets).toBeNull();
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE, scene: 'cornell-box' })).not.toContain('assets');
     });
 
     it('prefers a free camera over a bookmark in the link', () => {

@@ -1,5 +1,5 @@
 /**
- * The `ddgi/trace` kernel (docs/design/ddgi.md, "Revision after T1.5a"):
+ * The `ddgi/trace` kernel (docs/internal/design/ddgi.md, "Revision after T1.5a"):
  * one thread per ray of every probe in this frame's update list. It traces
  * inline with `giTraceClosest`, shades the hit, and writes each ray's
  * radiance and signed distance to the ray results for `ddgi/blend`.
@@ -22,7 +22,7 @@
  *   kernel stores emission + albedo / π × bounce and, if a light can reach
  *   the hit, appends its surface record to the ray scratch's work list;
  *   `gi/direct` adds the direct light before `ddgi/blend` reads the ray
- *   (docs/design/m2-lights.md §2). It traces one round of at most
+ *   (docs/internal/design/m2-lights.md §2). It traces one round of at most
  *   {@link DIRECT_ROUND_PROBES} probes per dispatch, so the work list needs
  *   room for one round only.
  * - **inline** (M1's, {@link DDGI_TRACE_WGSL}): the kernel traces the shadow
@@ -66,7 +66,7 @@ export const DDGI_LIGHT_GROUP_MASK = 0xf;
  * Probes per deferred trace round. The work list needs room for one round's
  * blended rays (1,024 × 224 × 32 bytes = 7.3 MB at the default 256 rays a
  * probe), where a whole 4,096-probe warm-up batch would need 29 MB
- * (docs/design/m2-lights.md §2, "Memory"). Batches at Budget v2's calibrated
+ * (docs/internal/design/m2-lights.md §2, "Memory"). Batches at Budget v2's calibrated
  * sizes on Sponza are one round.
  */
 export const DIRECT_ROUND_PROBES = 1024;
@@ -153,6 +153,10 @@ fn ddgiTrace(
     }
     let rayIndex = group.x * DDGI_TRACE_WORKGROUP_SIZE + thread;
     let probeIndex = ddgiUpdateList[slot];
+    // An entry after the list's last (resting probes were passed over, DV-02).
+    if (probeIndex == DDGI_NO_PROBE) {
+        return;
+    }
     let probe = ddgiProbeCoordinates(probeIndex, ddgiProbeCount());
     let probeData = ddgiReadProbeData(ddgiProbeData, ddgiUniformVolume(), probe);
     if (rayIndex >= ddgiTracedRays(probeData.state)) {
@@ -161,7 +165,8 @@ fn ddgiTrace(
     let rayRecord = slot * ddgi.raysPerProbe + rayIndex;
 
     let isFixed = rayIndex < ddgiSetAsideRays();
-    let direction = ddgiRayDirection(rayIndex);
+    // Traced in world space: the probe's ray turned with the volume (DV-09).
+    let direction = ddgiRayWorldDirection(rayIndex);
     let ray = GiRay(ddgiProbePosition(probe, probeData.offset), 0.0, direction, ddgi.maxRayDistance);
     let hit = giTraceClosest(ray);
 
@@ -261,8 +266,12 @@ struct DdgiLayeredField {
     weight: f32,
 }
 
-fn ddgiLayeredVolume(volume: DdgiVolume, position: vec3f, normal: vec3f, viewDirection: vec3f) -> DdgiLayeredField {
-    let samplePoint = ddgiBiasedPoint(volume, position, normal, viewDirection);
+fn ddgiLayeredVolume(volume: DdgiVolume, worldPosition: vec3f, worldNormal: vec3f, worldViewDirection: vec3f) -> DdgiLayeredField {
+    // Read in the volume's own frame, as ddgiAccumulateVolume reads it (DV-09).
+    let surface = ddgiSurfaceInVolume(volume, worldPosition, worldNormal, worldViewDirection);
+    let position = surface.position;
+    let normal = surface.normal;
+    let samplePoint = ddgiBiasedPoint(volume, position, normal, surface.viewDirection);
     let cage = ddgiCage(volume, samplePoint);
     let blockScale = ddgiAtlasScale(volume, volume.irradianceTexels);
     // The layered atlas is 'layers' blocks wide.
@@ -276,9 +285,10 @@ fn ddgiLayeredVolume(volume: DdgiVolume, position: vec3f, normal: vec3f, viewDir
         if (!weighted.counts) {
             continue;
         }
-        let uv = ddgiTileUv(normalInTile, weighted.slot, irradianceScale);
-        let atlasLayer = ddgiAtlasLayer(volume, weighted.slot);
-${perLayer(plan, (layer) => `        sums.layer${layer} += weighted.weight * textureSampleLevel(ddgiIrradianceAtlas, ddgiAtlasSampler, uv + vec2f(${layer}.0 / DDGI_IRRADIANCE_LAYERS, 0.0), atlasLayer, 0.0).rgb;`)}
+        let uv = ddgiTileUv(normalInTile, weighted.tile, irradianceScale);
+        let atlasLayer = weighted.tile.layer;
+        // Each layer read as sampling reads a tile (DV-05's 10-bit atlas decoded before filtering).
+${perLayer(plan, (layer) => `        sums.layer${layer} += weighted.weight * ddgiReadIrradiance(ddgiIrradianceAtlas, ddgiAtlasSampler, uv + vec2f(${layer}.0 / DDGI_IRRADIANCE_LAYERS, 0.0), atlasLayer, volume.irradianceRange);`)}
         weightSum += weighted.weight;
     }
     return DdgiLayeredField(sums, weightSum);
@@ -453,7 +463,9 @@ fn ddgiTrace(
     @builtin(local_invocation_index) thread: u32,
 ) {
     let slot = ddgiTraceRound.firstSlot + group.y;
-    if (group.y >= ddgiTraceRound.slotCount || slot >= ddgi.updateCount) {
+    // The whole workgroup or none: an entry after the list's last holds no
+    // probe (resting probes were passed over, DV-02). || stops at the first true.
+    if (group.y >= ddgiTraceRound.slotCount || slot >= ddgi.updateCount || ddgiUpdateList[slot] == DDGI_NO_PROBE) {
         return;
     }
     let rayIndex = group.x * DDGI_TRACE_WORKGROUP_SIZE + thread;
@@ -466,7 +478,8 @@ fn ddgiTrace(
     var record = GiSurfaceRecord();
     if (rayIndex < ddgiTracedRays(probeData.state)) {
         let isFixed = rayIndex < ddgiSetAsideRays();
-        let direction = ddgiRayDirection(rayIndex);
+        // Traced in world space: the probe's ray turned with the volume (DV-09).
+        let direction = ddgiRayWorldDirection(rayIndex);
         let ray = GiRay(ddgiProbePosition(probe, probeData.offset), 0.0, direction, ddgi.maxRayDistance);
         let hit = giTraceClosest(ray);
 ${layered ? layeredResultsWgsl(plan) : ONE_LAYER_RESULTS_WGSL}

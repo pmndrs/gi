@@ -1,5 +1,5 @@
 /**
- * T2.4c on Sponza (docs/design/m2-lights.md §4.5, the T2.4c done-when):
+ * T2.4c on Sponza (docs/internal/design/m2-lights.md §4.5, the T2.4c done-when):
  * key probes and propagation after a global change, through the three
  * adapter as the viewer runs it, at the RTX 3060's calibrated batch at 2 ms
  * (316 probes a frame, T2.4b's VALID calibration, so the numbers compare

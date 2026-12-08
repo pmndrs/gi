@@ -91,4 +91,23 @@ export type DebugView =
            * normal as the direction: RTXGI's standard probe view.
            */
           readonly irradianceFunction?: string;
+      }
+    | {
+          /**
+           * A picture the technique draws itself, engine-free, for data a
+           * fragment can't read: the shading module binds only textures
+           * (shading-module.ts), and some debug data lives in storage
+           * buffers (the radiance cache's world-cache cells). `encode`
+           * writes the view of the latest frame into `target`, an
+           * `rgba8unorm` texture with `STORAGE_BINDING` usage at least the
+           * size of the screen the technique last read. Its colours are
+           * display colours already (tone-mapped, gamma-encoded), so the
+           * host shows the texture full screen as it is, in place of the
+           * shaded image.
+           */
+          readonly kind: 'image';
+          readonly id: number;
+          readonly label: string;
+          readonly description: string;
+          readonly encode: (encoder: GPUCommandEncoder, target: GPUTexture) => void;
       };

@@ -15,6 +15,11 @@
  * (Bistro on the 6 GB RTX); and the report has, for the record, the probes
  * DDGI updated per frame over the settle frames at the viewer's default
  * budget, and the texture store's memory (`stats.memory.textures`).
+ *
+ * `VITE_DDGI_IRRADIANCE_STORAGE=rgb10a2unorm` starts DDGI with the 10-bit
+ * irradiance atlas, as the viewer's `irradiance=10bit` does (DV-05, issue
+ * #17), for an off-and-on pair of screenshots; it fails if the field fell
+ * back to half floats.
  */
 
 import { Vector2 } from 'three';
@@ -26,6 +31,7 @@ import { DEFAULT_DDGI_VIEWER_SETTINGS } from '../../../../apps/viewer/src/techni
 const env = import.meta.env as Record<string, unknown>;
 const SCENE = typeof env.VITE_DDGI_SCENES === 'string' && env.VITE_DDGI_SCENES.trim() !== '' ? env.VITE_DDGI_SCENES.trim() : 'sponza';
 const GI_MODE: 'only' | 'on' = env.VITE_DDGI_GI_MODE === 'on' ? 'on' : 'only';
+const IRRADIANCE_STORAGE = env.VITE_DDGI_IRRADIANCE_STORAGE === 'rgb10a2unorm' ? 'rgb10a2unorm' : 'rgba16float';
 const MAX_TEXTURE_SIZE = typeof env.VITE_DDGI_MAX_TEXTURE_SIZE === 'string' && env.VITE_DDGI_MAX_TEXTURE_SIZE !== '' ? Number(env.VITE_DDGI_MAX_TEXTURE_SIZE) : undefined;
 // The page's own view (the runner's 1280 × 720 window less the browser's frame), so the screenshot shows the whole picture.
 const WIDTH = window.innerWidth > 0 ? window.innerWidth : 1280;
@@ -52,7 +58,7 @@ try {
     const manifest = loadAllManifests().find((candidate) => candidate.id === SCENE);
     if (!manifest) throw new Error(`no manifest ${SCENE}`);
     core.layout = { left: 'none', right: null, giMode: GI_MODE, split: 0.5 };
-    core.configureDdgi({ ...DEFAULT_DDGI_VIEWER_SETTINGS });
+    core.configureDdgi({ ...DEFAULT_DDGI_VIEWER_SETTINGS, irradianceStorage: IRRADIANCE_STORAGE });
     await core.loadScene(manifest, () => {}, MAX_TEXTURE_SIZE === undefined ? {} : { maxTextureSize: MAX_TEXTURE_SIZE });
     const bookmark = manifest.cameras[0];
     core.camera.position.set(...bookmark.position);
@@ -72,6 +78,7 @@ try {
         await core.renderThroughLoop();
         await core.pumpPrepare(40);
     }
+    if (ddgi.irradianceFormat !== IRRADIANCE_STORAGE) throw new Error(`the run asked for ${IRRADIANCE_STORAGE} irradiance, but the field has ${String(ddgi.irradianceFormat)}`);
     const probesPerFrame: number[] = [];
     for (let frame = 0; frame < SETTLE_FRAMES; frame++) {
         await core.renderThroughLoop();
@@ -109,6 +116,7 @@ try {
             probesPerFrameMean,
             budgetMs: DEFAULT_DDGI_VIEWER_SETTINGS.budgetMs,
             textureStoreBytes,
+            irradianceFormat: ddgi.irradianceFormat,
         },
         deviceErrors: [...core.gpuErrors],
         startTime,

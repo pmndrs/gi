@@ -1,4 +1,11 @@
-# Platform API (`@pmndrs/gi/core` and `@pmndrs/gi/ddgi`)
+---
+title: The platform API
+description: "The engine-free platform (`@pmndrs/gi/core`) and DDGI (`@pmndrs/gi/ddgi`) on a bare `GPUDevice`, with every export of both."
+nav: 2
+sourcecode: packages/core/src/platform/contract
+---
+
+# The platform API
 
 Status: the contract was **signed off by Dennis on 2026-11-04**, revised after the spikes (T0.8 three.js, T0.9 Babylon, T0.10 BVH) and in each milestone since. The changes are listed under "Revisions" at the end. Brought up to date for M2 to M5 in T5.4 (2026-11-10).
 
@@ -6,40 +13,7 @@ This page covers the engine-free part of the library: `@pmndrs/gi/core`, the GI 
 
 **Writing an adapter for an engine?** Start with [the adapter guide](../guides/adapter.md), which walks through the plain-WebGPU hello example step by step. For three.js, see [three.md](three.md).
 
-## The picture
-
-```
- host app / engine                      platform (engine-free)                   techniques
- ─────────────────                      ──────────────────────                   ──────────
- GPUDevice ───────────────────────────▶ createGI(device)
- adapter mirrors scene ── handles ────▶ scene: meshes, materials, instances,
-                                        lights, environment  ──▶ GPU scene copy ─┐
-                                        queries: rays (BVH)  ◀────────────────────┤ DDGI
- each frame: encode(encoder, frame) ──▶ uploads, BVH top level, refits ──────────▶│ (later: voxels,
-                                        budget → work units                       │  surfels, ...)
- renderer shades with ◀── shading module (WGSL + textures + vec4 uniforms) ◀──────┘
-```
-
-The host owns the device, the scene and the frame. The platform keeps its own simplified copy of the scene and records its GPU work into the host's command encoder. Techniques see only the platform. They never see the host.
-
-## The files
-
-| File | What it defines |
-| --- | --- |
-| `platform.ts` | `GIPlatform`, the object a host talks to, and its options. `GIPlatformModule` declares `createGI`, `requiredLimits`, `optionalFeatures` and `isSupported`, which `gi-platform.ts` and `device-requirements.ts` implement. |
-| `scene.ts` | `SceneApi`: create, update and destroy meshes, textures, materials, instances and lights, and set the environment. Light units. |
-| `handles.ts`, `math.ts` | Opaque handles; plain vectors, colors, matrices and boxes. |
-| `frame.ts` | The per-frame input: time, the budget, the camera and, optionally, the screen buffers. |
-| `scene-copy.ts` | What techniques can read about the scene, and `SceneChanges` (what moved since the last frame). |
-| `queries.ts` | Scene queries. v1 has one backend, `rays`, which offers closest-hit and any-hit in WGSL. |
-| `shade.ts` | Hit shading: the surface at a hit, direct light with shadows, and sky. Also the "bounce source" idea. |
-| `technique.ts` | `GITechnique`, the contract a GI method implements, and the `TechniqueContext` it receives. |
-| `shading-module.ts` | `ShadingModule`, what a renderer reads while shading pixels. |
-| `wgsl.ts` | How WGSL pieces and their bindings are combined into compute kernels. |
-| `stats.ts`, `timing.ts` | Stats, memory, GPU pass timings and debug views. |
-| `errors.ts` | `GINotReadyError` and `GILimitError`. |
-
-## How a host uses it
+## Getting started
 
 1. **Device.** The host asks the adapter for the device using `requiredLimits(adapter)` and `optionalFeatures(adapter)`, then calls `createGI(device)`. The platform never creates, configures or destroys a device. It watches `device.lost`, and after a loss `isReady` turns false and calls throw `GINotReadyError('device-lost')`. The host makes a new platform on the new device, the same rule as the upscaler.
 2. **Scene.** The adapter calls `gi.scene.createMesh(...)`, `createMaterial(...)`, `createInstance(...)`, `createLight(...)` and `setEnvironment(...)`, then sends only what changed (`setTransform`, `updateLight`, ...). The calls are cheap. Changes are queued and uploaded inside the next `encode`. Many moves at once go through `setTransforms(instances, matrices)`, one call with 16 numbers per instance (T2.M1, Chrome on the RTX laptop: 10,000 sliding in 1.4 ms of CPU, 3.5 ms turning).
@@ -47,11 +21,22 @@ The host owns the device, the scene and the frame. The platform keeps its own si
 4. **Every frame.** `gi.encode(encoder, { deltaTime, budget, camera })` comes before the host's own passes, in the same encoder. There are no extra submits and no readbacks frame after frame. The exception is a frame that uploads meshes (the scene at load, and meshes added or replaced later): the GPU's build of those meshes' first trees is submitted by the platform and reads back a few words of stats per mesh (T2.12 and T3.2, DECISIONS 2026-11-08 and 2026-11-09). Deforming meshes add two (T3.3, DECISIONS 2026-11-10; both confirmed by Dennis on 2026-11-18): while a mesh is being posed, its refit's stats are read back at most once every 15 frames; and a drift rebuild submits its own H-PLOC build and reads back that tree's stats and layout. Hosts with screen-space techniques also call `gi.encodeScreen(encoder, screen)` after their depth/normal pass. It does nothing when no technique needs it.
 5. **Shading.** The adapter injects `gi.shading` into its engine once, and rebuilds only when `shading.version` changes.
 
+**When rays see the scene.** Each mesh's ray-tracing tree is built off the frame, on the GPU (or by the fallback builder in a worker), starting at the `encode` that sends the mesh. Until it is in, rays miss a new mesh and see a reshaped mesh's old shape, so GI starts without it. `gi.whenTreesBuilt()` resolves once every mesh sent so far has its tree, and the next `encode` puts them in front of rays. A host that wants a frame with everything traced, for a screenshot or before hiding a loading screen, waits for it (pmndrs/gi#30):
+
+```ts
+gi.encode(encoder, { deltaTime, budget: { gpuMs: 2 }, camera }); // sends the scene and starts its trees
+device.queue.submit([encoder.finish()]);
+await gi.whenTreesBuilt();
+// From the next encode on, rays see every mesh.
+```
+
+Before the first `encode` that sends meshes it resolves at once, since nothing is building yet. In a frame loop that is already running, await it at any time: the loop's own encodes start the trees and place them. Three's `DDGIVolume.start` waits for it before its warm-up.
+
 The lifecycle names match the pmndrs siblings: `prepare()`, `isReady`, `encode()`, `resetHistory()`, `dispose()`, `gpuTiming`, and settings as live objects. Note one rename from SPEC: the per-frame call is `encode(encoder, frame)`, not `update(encoder, budget)`. The budget is a field of `frame`.
 
 ## Quality presets
 
-A host can pick one word instead of thirty settings (T5.1; docs/design/m5-coverage.md §1). `ddgiPreset(name)` returns plain data, a new object each call, so a host can change single fields:
+A host can pick one word instead of thirty settings (T5.1; docs/internal/design/m5-coverage.md §1). `ddgiPreset(name)` returns plain data, a new object each call, so a host can change single fields:
 
 ```ts
 import { createGI } from '@pmndrs/gi/core';
@@ -287,6 +272,29 @@ await gi.prepare();
 - A point outside every volume reads the nearest one. Each volume takes one texture layer per probe row in y; past the device's `maxTextureArrayLayers`, `prepare` throws a `GILimitError`.
 - `ddgi.field.volumes` lists the volumes as built, highest priority first.
 
+### A turned volume
+
+A fixed volume can be turned to fit a building that isn't aligned with the world's axes (DV-09). `rotation` is a unit quaternion `[x, y, z, w]` that turns the box about its `center`; `size` and `spacing` are along the box's own turned axes:
+
+```ts
+import { DDGITechnique } from '@pmndrs/gi/ddgi';
+
+// A hall turned 30° about +y: the quaternion of that turn is [0, sin 15°, 0, cos 15°].
+const half = (30 * Math.PI) / 360;
+const hall = gi.addTechnique(
+    new DDGITechnique({
+        volume: { center: [12, 4, -6], size: [40, 8, 18], spacing: 1, rotation: [0, Math.sin(half), 0, Math.cos(half)] },
+    }),
+);
+```
+
+- Every probe, ray, tile and offset lives in the volume's own frame, and the lookup turns the surface into it, so a turned volume gives the same light as the same building built along the axes (the GPU page `ddgi-rotated-volume` checks this to 0.1%).
+- **Fixed volumes only.** A camera-following volume moves along the world's axes, so giving it a `rotation` throws.
+- A rotation that isn't unit length is normalised; `[0, 0, 0, 1]` or none is the axis-aligned volume, exactly as before.
+- Several volumes may each have their own turn; where they overlap, priority and the fade at each volume's edge work along that volume's own axes.
+- The `points` debug view and `irradianceSH` (`exportIrradianceSH`) give world-space places and light. The three.js `LightProbeGrid` export is axis-aligned, so it refuses a turned volume.
+- A saved field of a turned volume is format version 3, and loads only into a volume turned the same way ("Saved bakes").
+
 ## Materials and textures
 
 The material model, and how an engine's materials map onto it, are walked through in [the adapter guide, step 4](../guides/adapter.md#step-4-materials-and-textures). In short, a ray's hit sees `albedo` × the albedo texture × (1 − `metalness` × the metalness texture), the emission, and the alpha (`opacity` × the albedo texture's alpha) acting as the `alphaMode` says. M4 added textures at hits, `metalness`, `opacity`, `alphaMode` and compressed sources:
@@ -334,6 +342,62 @@ const firstProbe = grid.coefficients.subarray(0, L2_SH_FLOATS_PER_PROBE); // 9 c
 - An explicit call, so its readback is allowed: the no-readback rule is about the frame loop.
 - The pieces it is made of are exported for checks and other formats: `shProjectionDirections` (directions spread evenly over the sphere), `l2ShBasis` (the 9 basis functions at a direction), `l2CosineLobe` (the factor between radiance and irradiance coefficients per band), `projectIrradianceToSH` (the projection on the CPU), and `fillInactiveProbes`.
 
+## Saved bakes (DDGI)
+
+A DDGI field can be saved and loaded later, so a page starts with finished GI and keeps updating from there (docs/internal/design/m5-coverage.md §2). It is DDGI's, not the platform's: `DDGITechnique.saveField()` and `loadField(bytes, options?)`.
+
+```ts
+const bytes = await ddgi.saveField();               // Uint8Array, a .ddgibake file
+// a fresh platform, the same scene and DDGI settings:
+await gi.prepare();
+const loaded = ddgi.loadField(bytes);               // before the first frame: no warm-up passes
+if (loaded.stale) console.log('the scene changed since:', loaded.changedParts);
+```
+
+- **Saving** copies the atlases and histories out and reads them back once, in a submit of its own. It is an explicit host call; nothing reads back in the frame loop.
+- **Loading** writes the sections with `queue.writeTexture` and `writeBuffer`, which land before the host's next submit. It compiles nothing and makes no new GPU objects (`stats.recompiles` doesn't move). The technique waits for the ray-tracing trees, as its warm-up does, and then carries on updating with no warm-up passes. The counters `saved fields loaded` and `saved field stale` say what happened.
+- **Refused** with `SavedFieldError` (its `problem`: `not a saved field`, `format version`, `layout`, `scene changed`) and a plain message: a file that isn't one, a format version this code doesn't read, or a layout that doesn't match (the message names the field: tile texels, the irradiance layers of light groups and the sun layer, a volume's counts, spacing, rotation, place, priority or `follow`). A field saved on a device with `rg16float` distances loads on one without (and back): the texels are converted.
+- **A changed scene** (its fingerprint differs) loads as stale unless `ifSceneChanged: 'refuse'`: the first frame that updates probes marks every probe as a whole change, so the field updates from the loaded values at priority instead of from black.
+- **The scene changes the next frame brings aren't marked:** the fingerprint was checked against the scene with them, and on a fresh platform they are its creation (every object and light added), which would cut every loaded history. So load after the scene is described and before the first frame; a change made between `loadField` and the next frame goes unmarked.
+- **A camera-following volume's window is saved** (where it was on the lattice, and its valid extent) and put back at load. It moves on with the camera from there; a camera far from it is a teleport, which starts that volume over as any teleport does.
+
+**The file (`.ddgibake`), little-endian:** `DDGB`, a `u32` format version, a `u32` header length, the header as UTF-8 JSON, then the sections, each starting on a 256-byte boundary (`packages/ddgi/src/saved-field.ts`).
+
+- The format version is the oldest that holds the field, so older libraries keep loading what they can: 1 for half-float irradiance and no turned volume (byte for byte as before), 2 when the irradiance is `rgb10a2unorm` (the layout's `irradianceFormat` says so), 3 when a volume is turned (its layout carries `rotation`). Files of versions 1 and 2 have no rotation, and load as unturned volumes.
+- The header: `formatVersion`, `library` (`@pmndrs/gi 0.0.0`), `createdAt`, `layout` (what has to match: tile texels, irradiance layers, the distance format, each volume's counts, spacing, rotation, first probe, priority and `follow`), `sections` (name, format, byte offset and length, and a texture's width, height and layers), `fingerprint`, `clockSeconds` (the technique's clock, which the histories' last-update times are on), and `cameraWindows`.
+- The sections: `irradiance` (every irradiance layer side by side, `rgba16float`), `distance`, `probeData` (relocation offsets and states), and `probeHistory/<volume>` for each volume (64 bytes a probe). Texture rows are packed with no padding. The composed atlas isn't saved: the first frame after a load composes it.
+- The probe history is settled before it is written: it keeps each probe's sample count, update count, last-update time, mean and noise, and drops what only meant something in the frames it was saved in (owed updates, marks, wakes, frame stamps, the change clock).
+
+**The scene fingerprint** is `SceneCopy.fingerprint()` (technique-facing, platform/scene/scene-fingerprint.ts): a 64-bit hash per part.
+
+| Part | What is hashed |
+| --- | --- |
+| `geometry` | Each GI instance's mesh content (positions, indices, normals, uv sets, groups, triangle count, deform box), transform and visibility. A deforming mesh counts with its rest pose. |
+| `materials` | Each GI instance's material list: every number of each material, its textures by content hash. Labels are left out. |
+| `textures` | The content of every texture those materials use: the bytes of `PixelData`, `ImageData` and compressed levels (over 1 MB, an even 1 MB sample plus the length). `ImageBitmap`, canvases and `GPUTexture`s count by size, format and colour space only; image elements by URL and size. |
+| `lights` | Every light's numbers and shadow parameters (`castsShadows`), and its group. There are no shadow matrices to leave out. |
+| `sky` | The environment's settings; a texture environment by its texture's size and format, not its texels. |
+
+Each part is order-free, so two loads that create objects in another order agree. Bump `FINGERPRINT_VERSION` when what a part covers changes.
+
+## Resetting offsets and states (DDGI)
+
+`resetHistory()` forgets everything: every probe starts again from its grid point, unlit, and the warm-up runs again. DDGI also has a lighter reset for the two things relocation and classification decide, for when the geometry around the probes changed in a way they won't undo by themselves. It is DDGI's, not the platform's: `DDGITechnique.resetProbes(what)`. The probes keep their irradiance, distances and history, and there is no warm-up.
+
+```ts
+ddgi.resetProbes({ offsets: true });                // every probe back to its grid point
+ddgi.resetProbes({ states: true });                 // every probe that was switched off comes back on
+ddgi.resetProbes({ offsets: true, states: true });  // both
+ddgi.resetProbes({});                               // nothing: each flag is false unless given
+```
+
+- **Offsets:** each probe's relocation offset goes back to 0 and its state stays. Relocation moves it again over its usual updates. A probe that relocation had moved out of geometry is inside it again until its next update, is switched off for that update (as at the start), and comes back on from where relocation moves it. A probe that is off for being inside geometry stays put, since relocation has had its go at it; reset the states too to give it another.
+- **States:** each probe that classification switched off ("inside geometry" or "no surface nearby") becomes "not updated yet", which is how an off probe always comes back on. Its next update traces all its rays and classification decides again; if it stays on, it starts its light from nothing and shading uses it after two blended updates. Active probes and probes not updated yet keep their state, since classification looks at them at every update anyway. Offsets stay. RTXGI's reset makes every probe active instead; ours goes through "not updated yet" so shading never reads an off probe's stale tiles or a tile that was never blended. So in the frame of a states-only reset, nothing renderers see changes.
+- **When:** in the next `encode`, before any update, as one small GPU pass (`ddgi/reset-probes`). The offset and the state share each probe's probe-data texel and the CPU knows neither, so the pass reads a copy of that texture and writes it back with the `points` debug view. The copy (8 bytes a probe) is made at the first reset and kept until the next `prepare`. Calls before a frame add up (`{ offsets }` then `{ states }` is both); a `resetHistory` or `loadField` after the call, before the frame, replaces it. Before `prepare` it does nothing.
+- **A camera-following volume:** its planes count as warm only when few of their probes are "not updated yet", so after a states reset the valid extent waits for those probes' next update before it grows over them.
+
+Through three, `volume.resetProbes(what)` (three.md).
+
 ## Every export of `@pmndrs/gi/core`
 
 Every name `@pmndrs/gi/core` exports, in one place: the platform, with no technique in it. DDGI's names are in [the next section](#every-export-of-pmndrsgiddgi). A unit test (`tools/docs/docs-cover-exports.test.ts`) fails when the package exports a name this page doesn't mention, so these lists stay complete.
@@ -343,7 +407,7 @@ Every name `@pmndrs/gi/core` exports, in one place: the platform, with no techni
 | Name | What it is |
 | --- | --- |
 | `createGI(device, options?)` | Makes the platform on your device. |
-| `GIPlatform` | The platform: `scene`, `addTechnique`, `setOutput`, `setFallback`, `setSurfaceLightSource`, `prepare`, `encode`, `shading`, `stats`, `hitShadingSettings`, `dispose`... |
+| `GIPlatform` | The platform: `scene`, `addTechnique`, `setOutput`, `setFallback`, `setSurfaceLightSource`, `prepare`, `encode`, `whenTreesBuilt` (above, "When rays see the scene"), `shading`, `stats`, `hitShadingSettings`, `dispose`... |
 | `HostHitShadingSettings` | The hit-shading settings a host may change live, `gi.hitShadingSettings`: `sampleTextures` (above, "Materials and textures"). |
 | `GIPlatformOptions` | `createGI`'s options: `gpuTiming`, `label`, `buildIn`, `textureLayerSize`. |
 | `GIPlatformModule` | The contract's declaration of `createGI` and the three helpers below. |
@@ -408,7 +472,7 @@ Every name `@pmndrs/gi/core` exports, in one place: the platform, with no techni
 | `ShadingModule` | `gi.shading`: the WGSL, its `parameters`, `globalsCode(group)`, `writeUniforms`, `version` ([the adapter guide, step 9](../guides/adapter.md#step-9-sampling-gi-in-your-shaders)). |
 | `ShadingParameter` | One resource the module's functions take: a texture, a sampler or a `vec4f`. |
 | `ShadingEntryPoints` | The WGSL names a module gives the contract's entry points (`ShadingModule.entryPoints`): `irradiance`, `coverage`, `debugColor`, and `radiance` when it has one. |
-| `DebugView` | A debug view a technique offers: a screen view by id, or points (probes) in a texture, optionally with the shading-module function that gives each point's own light (`irradianceFunction`). |
+| `DebugView` | A debug view a technique offers: a screen view by id, points (probes) in a texture, optionally with the shading-module function that gives each point's own light (`irradianceFunction`), or an image the technique draws itself (`encode(encoder, target)` into an `rgba8unorm` storage texture at least the screen's size, in display colours) for views of data the shading module can't bind, such as storage buffers. |
 
 ### Stats and GPU timing
 
@@ -433,12 +497,13 @@ A technique gets the platform's services when attached, and never sees the host.
 | `TechniqueRequirements` | What it needs: query kinds, ray batches, screen buffers, a fallback, device limits above the defaults. |
 | `ScreenChannelRequest`, `ScreenChannelNeed` | `TechniqueRequirements.screen` in its long form: which optional screen channels it reads (RC1.1), each `true` (needed: `encodeScreen` throws without it), `'preferred'` (read when the screen has it; the technique checks `FrameScreen` itself) or `false`. `TechniqueRequirements.missingScreenChannelHelp` is one sentence the throw adds, such as the setting that lets the technique run without the channel (step F, 2026-12-01). |
 | `TechniqueContext` | What it gets when attached: the device, the scene copy, queries, hit shading, the kernel builder, the timer, a fallback's shading module and a surface light source's lookup (each when the host stacked one under it). |
-| `TechniqueFrame`, `TechniqueScreenFrame` | What its `encode` (and screen stage) gets each frame: the camera, the changes, its share of the budget. |
+| `TechniqueFrame`, `TechniqueScreenFrame` | What its `encode` (and screen stage) gets each frame: the camera, the changes, its share of the budget, and `calibrating` (true while the platform measures the budget, so the technique keeps its work at full size). |
 | `WorkFloorRate` | What its fewest units per frame may depend on: the frame rate and the calibrated batch. |
 | `SceneCopy` | The scene as techniques read it: WGSL accessors, counts, memory, the first directional light. |
 | `SceneFingerprint` | `SceneCopy.fingerprint()`: content hashes of the scene by part (geometry, materials, textures, lights, sky), which saved bakes match against. |
 | `fingerprintDifferences(saved, current)` | Which parts (geometry, materials, textures, lights, sky) of two `SceneFingerprint`s differ; every part when their versions differ. For saved bakes. |
 | `halfToFloat(bits)` | A binary16 value's 16 bits to a number; reads saved bakes' half-float fields. |
+| `floatToHalf(value)` | A number to binary16 bits, rounded to the nearest; saved bakes convert 10-bit irradiance into half floats with it. |
 | `SceneChanges`, `DirtyRegion`, `ChangeReason`, `LightChange` | The change feed ("Moving, adding and removing objects" above). |
 | `ChangeEventTracker`, `ChangeEvent`, `ChangeEventOptions` | For techniques: the change feed as events over time (`change-events.ts`): one event per source with a box grown to cover it, epochs at its start, every `rearmFrames` while it goes on and once when it stops, so a technique forgets history once per epoch rather than on every frame of a change that goes on (the radiance cache's E8, E9 and D46). |
 | `SceneQueries`, `QueryKind`, `RayQueries` | Scene queries; v1 has one backend, `rays` (`giTraceClosest`, `giTraceAny`, batches). |
@@ -467,12 +532,16 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 
 | Name | What it is |
 | --- | --- |
-| `DDGITechnique` | DDGI. `new DDGITechnique(settings)`; then `settings` (live), `field`, `counters`, `debugViews`, `shading`, `setGroupWeight`, `setEnvironmentWeight`, `resetHistory`, `resetProbes` ("Resetting offsets and states" below). |
+| `DDGITechnique` | DDGI. `new DDGITechnique(settings)`; then `settings` (live), `field`, `counters`, `debugViews`, `shading`, `setGroupWeight`, `setEnvironmentWeight`, `resetHistory`, `resetProbes` ("Resetting offsets and states" above). |
 | `ProbeResetRequest` | What `DDGITechnique.resetProbes` takes: `{ offsets?: boolean; states?: boolean }`, each false unless given. |
-| `DDGISettings` | Every DDGI setting. Most are read every frame; the volumes, tile sizes, `maxProbesPerFrame`, `lightGroups.count` and `sunLayer` need a new `prepare`. |
+| `DDGISettings` | Every DDGI setting. Most are read every frame; the volumes, tile sizes, `irradianceStorage`, `atlasPacking`, `maxProbesPerFrame`, `lightGroups.count` and `sunLayer` need a new `prepare`. |
+| `DDGISettings.atlasPacking`, `AtlasPacking` | How several volumes share the atlases' tiles, an experiment, **off by default**. `'layer-per-row'` (the default): each probe row of a volume is one atlas layer as large as the largest volume's footprint, so a smaller volume leaves part of every layer empty (38% of the atlas in X3 with the curtains' volume). `'tile-pool'`: every probe takes the next tile in probe order, so only the last layer can be partly empty; each shading read finds its probe's tile with a few more operations, no extra texture reads. With one volume, or volumes of the same footprint, the two are the same layout. At most 2^20 probes with `'tile-pool'`; a new `prepare` when it changes (docs/internal/design/ddgi-atlas-packing.md, option 2). |
+| `DDGISettings.probeResting` | Resting probes (DV-02, pmndrs/gi#16), live, **off by default** (`docs/decisions/2026-12-06-ddgi-resting-probes.md`). Set `ddgi.settings.probeResting = true` and, once the scene has been still for 20 s, probes whose light has settled are passed over and only re-checked every 4 s, so a still scene costs a fraction of the update budget; it takes effect on the next frame. Any change the host reports that can alter light (`SceneChanges` regions, global changes, lights) wakes every probe. The trade: light still building up through bounces stops where it is when the probes rest (after a big change in a dark room, a few % dark), and a change the host doesn't report (an emissive texture animated on the GPU, a mesh moved without telling GI) reaches probes away from it only at their re-checks. Nothing rests with `feedback` or `adaptiveHysteresis` off either. The counters "probes listed" and "probes resting" show it working. |
 | `DDGISettingsInput` | What the constructor takes: a `volume` or `volumes`, and any other settings. |
 | `DDGILightGroups` | The type of `DDGISettings.lightGroups`: how many groups get a layer of their own (a new `prepare` when it changes), and their live weights. |
-| `DDGIVolumeSettings` | One box of probes: `center`, `size`, `spacing`, `priority`, `follow`. |
+| `DDGIVolumeSettings` | One box of probes: `center`, `size`, `spacing`, `priority`, `follow`, and `rotation` ("A turned volume" below). |
+| `Quaternion`, `IDENTITY_ROTATION` | A volume's `rotation`: a unit quaternion `[x, y, z, w]`, and the no-turn one `[0, 0, 0, 1]`. |
+| `rotateVector(rotation, v)`, `inverseRotateVector(rotation, v)`, `isIdentityRotation(rotation)` | Turn a vector from a volume's own frame into world space and back (the shaders' `ddgiRotate`, in double precision), and whether a rotation is no turn at all. |
 | `DEFAULT_DDGI_SETTINGS` | The defaults (the `high` preset). |
 | `DEFAULT_WARM_UP_PASSES`, `DEFAULT_WARM_UP_MAX_SECONDS`, `DEFAULT_WARM_UP_MIN_PASSES` | The warm-up's defaults: 16 passes over every probe, stopping after 8 s, but not before 2. |
 | `DDGIField` | What `ddgi.field` gives test tools: the textures, the volume table, and each volume's grid. |
@@ -480,6 +549,8 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 | `PROBE_STATE`, `PROBE_STATE_LABELS` | Probe states (active, off inside geometry, off with no surface nearby, not updated yet) and their names. |
 | `PROBE_HISTORY_WORD`, `PROBE_HISTORY_WORDS` | The layout of each probe's history record, for tools that read it. |
 | `DistanceFormat` | The distance texture's format: `'rg16float'` with `texture-formats-tier1`, otherwise `'rgba16float'`. |
+| `IrradianceFormat` | The irradiance texture's format (`DDGISettings.irradianceStorage`): `'rgba16float'` (the default), or `'rgb10a2unorm'`, half the memory, which needs `texture-formats-tier1` and otherwise falls back to `'rgba16float'` with a warning. `field.layout.irradianceFormat` says which one a field has. |
+| `encodeIrradiance10Bit(E)`, `decodeIrradiance10Bit(stored)`, `IRRADIANCE_10BIT_RANGE`, `IRRADIANCE_ENCODING_GAMMA` | The `'rgb10a2unorm'` atlas's encoding, (E / 64)^(1 / 5), for tools that read its texels. Light above 64 clips. Decode each texel before filtering: the decode is curved, so filtering encoded values reads low. |
 
 ### Reading DDGI while shading
 
@@ -516,14 +587,49 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 
 | Name | What it is |
 | --- | --- |
-| `LoadFieldOptions`, `LoadedField` | `DDGITechnique.loadField`'s options (`ifSceneChanged`: `load stale` or `refuse`) and what it returns (`stale`, `changedParts`, `savedAt`, `library`) ("Saved bakes" below). |
+| `LoadFieldOptions`, `LoadedField` | `DDGITechnique.loadField`'s options (`ifSceneChanged`: `load stale` or `refuse`) and what it returns (`stale`, `changedParts`, `savedAt`, `library`) ("Saved bakes" above). |
 | `SavedFieldError`, `SavedFieldProblem` | The error a refused file throws, and its `problem`: `not a saved field`, `format version`, `layout` or `scene changed`. |
-| `SAVED_FIELD_FORMAT_VERSION` | The `.ddgibake` format version this code writes and reads (1). |
+| `SAVED_FIELD_FORMAT_VERSION` | The newest `.ddgibake` format version this code writes and reads (3). It reads versions 1 to 3, and writes the oldest that holds the field ("The file" above). |
 | `decodeSavedField`, `SavedFieldHeader`, `SavedFieldLayout` | Reads a file's header and sections without a GPU (to show what a bake holds), and the header's types: the layout that must match, the fingerprint, the camera windows. |
 
-## Design choices, and why
+## Design notes
 
-### The scene
+### The picture
+
+```
+ host app / engine                      platform (engine-free)                   techniques
+ ─────────────────                      ──────────────────────                   ──────────
+ GPUDevice ───────────────────────────▶ createGI(device)
+ adapter mirrors scene ── handles ────▶ scene: meshes, materials, instances,
+                                        lights, environment  ──▶ GPU scene copy ─┐
+                                        queries: rays (BVH)  ◀────────────────────┤ DDGI
+ each frame: encode(encoder, frame) ──▶ uploads, BVH top level, refits ──────────▶│ (later: voxels,
+                                        budget → work units                       │  surfels, ...)
+ renderer shades with ◀── shading module (WGSL + textures + vec4 uniforms) ◀──────┘
+```
+
+The host owns the device, the scene and the frame. The platform keeps its own simplified copy of the scene and records its GPU work into the host's command encoder. Techniques see only the platform. They never see the host.
+
+### The files
+
+| File | What it defines |
+| --- | --- |
+| `platform.ts` | `GIPlatform`, the object a host talks to, and its options. `GIPlatformModule` declares `createGI`, `requiredLimits`, `optionalFeatures` and `isSupported`, which `gi-platform.ts` and `device-requirements.ts` implement. |
+| `scene.ts` | `SceneApi`: create, update and destroy meshes, textures, materials, instances and lights, and set the environment. Light units. |
+| `handles.ts`, `math.ts` | Opaque handles; plain vectors, colors, matrices and boxes. |
+| `frame.ts` | The per-frame input: time, the budget, the camera and, optionally, the screen buffers. |
+| `scene-copy.ts` | What techniques can read about the scene, and `SceneChanges` (what moved since the last frame). |
+| `queries.ts` | Scene queries. v1 has one backend, `rays`, which offers closest-hit and any-hit in WGSL. |
+| `shade.ts` | Hit shading: the surface at a hit, direct light with shadows, and sky. Also the "bounce source" idea. |
+| `technique.ts` | `GITechnique`, the contract a GI method implements, and the `TechniqueContext` it receives. |
+| `shading-module.ts` | `ShadingModule`, what a renderer reads while shading pixels. |
+| `wgsl.ts` | How WGSL pieces and their bindings are combined into compute kernels. |
+| `stats.ts`, `timing.ts` | Stats, memory, GPU pass timings and debug views. |
+| `errors.ts` | `GINotReadyError` and `GILimitError`. |
+
+### Design choices, and why
+
+#### The scene
 
 - **Four material ideas.** These are albedo (color and/or texture), emission, alpha cutout, and whether the surface blocks light. M4 adds metalness (it scales the albedo), opacity and an alpha mode. `doubleSided` is there too, because back-face hits are how probes learn they sit inside a wall. Everything else about an engine material is ignored. That keeps adapters small.
 - **Textures** come in as any image source, a same-device `GPUTexture`, or compressed mips (`CompressedPixelData`, M4). The platform always makes its own downsized copy, a layer with mips in its texture store (256² by default, or 128² or 64² with `GIPlatformOptions.textureLayerSize`), so the host can free the source.
@@ -531,9 +637,9 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 - **Deforming meshes** keep their triangles. The host hands over a GPU buffer of positions each frame, and the BVH is refit on the GPU from it.
 - **Lights** use three.js's physical units: directional intensity is irradiance, point and spot intensity is radiant intensity, and emission and sky are radiance. So the three adapter passes values straight through. `range` is required for point and spot lights. `range: 0` means "no limit", as in three.js (`distance = 0`): such a light is never culled, so it costs every probe. Light **group** membership (0–3) is scene data, so it lives on the light. Group *weights* belong to the technique.
 - **Nothing recompiles.** Every table (meshes, instances, materials, lights) is fixed capacity and grows by reallocating, never by changing shader code. `gi.stats.recompiles` counts the compute pipelines made while the platform is ready, so a host can see that it stays 0 (T2.M1).
-- **Moves say how far they went.** A moved instance's two dirty regions (where it was, where it is) carry `moved`, the farthest any corner of its mesh's box travelled, and its slot (`instance`), so a technique can size the change and follow the object (DDGI's geometry marks and mover mask, docs/design/ddgi.md).
+- **Moves say how far they went.** A moved instance's two dirty regions (where it was, where it is) carry `moved`, the farthest any corner of its mesh's box travelled, and its slot (`instance`), so a technique can size the change and follow the object (DDGI's geometry marks and mover mask, docs/internal/design/ddgi.md).
 
-### What techniques see
+#### What techniques see
 
 - **The scene copy** is read through WGSL accessor functions (`giInstanceTransform`, `giInstanceTriangle`, ...), so the table layouts can change without breaking techniques.
 - **`SceneChanges`** lists the dirty world-space boxes since the last frame, with a reason: geometry, material or light. A moved object gives two boxes, where it was and where it is now. Changes with no useful box (the sun, the environment) are flagged as global. This is what lets a technique update "probes near a change first".
@@ -544,7 +650,7 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 - **Bounce light comes from a bounce source,** which is any technique's shading module. For DDGI it's its own previous field (unlimited bounces). For a stacked technique it's the fallback technique below it.
 - **Or from another technique's surface light lookup** (pmndrs/gi#151). A technique that traces rays and lights their hits directly can ask a world-space cache for the rest: "what indirect light does the surface I hit reflect toward me?". The host names the cache with `gi.setSurfaceLightSource(technique, cache)`; the platform prepares and encodes the cache first, and the technique reads `context.surfaceLight` (null when the cache offers none). Unlike a shading module it is compute-only and binds the provider's storage buffers directly, which the technique counts against its storage-buffer limit. The radiance cache offers its hash grid's indirect light when prepared with `useMultibounce` (the default); with SHaRC, or without the multibounce, it offers none.
 
-### Building kernels, and the binding budget
+#### Building kernels, and the binding budget
 
 WGSL has no imports, so every service hands over a `WgslModule`: some source text plus a list of the resources it binds.
 
@@ -552,7 +658,7 @@ WGSL has no imports, so every service hands over a `WgslModule`: some source tex
 
 Every platform WGSL name starts with `gi`/`Gi`, so modules don't collide.
 
-### The shading module (the engine seam)
+#### The shading module (the engine seam)
 
 This is the part the three.js and Babylon spikes test. Two engine facts shape it:
 
@@ -571,7 +677,7 @@ The functions are:
 
 `screenUV` is there for screen-space techniques (see the surfel walk-through). DDGI ignores it. `giDebugColor` got it in RC2.2 (revision below), so the radiance cache can draw its probe atlas, probe mask and SH views by the pixel's place.
 
-## Walk-through 1: a voxel GI technique
+### Walk-through 1: a voxel GI technique
 
 Something like three's VXGI: voxelize the scene, inject direct light into the voxels, and cone-trace for indirect light.
 
@@ -590,7 +696,7 @@ Gaps:
 1. **Texture count per material.** Anisotropic voxels want 6 3D textures. three materials already use many texture slots (maps, shadow maps), and the default limit is 16 sampled textures per stage. **Rule for now:** a shading module uses at most 6 textures. DDGI needs about 4: irradiance, distance, probe data and the volume table.
 2. **Voxels as a shared query backend.** A first voxel technique can voxelize on its own. If a second technique wants voxels, voxelization moves into a `voxels` query backend. The `QueryKind` type already reserves the name.
 
-## Walk-through 2: a surfel GI technique
+### Walk-through 2: a surfel GI technique
 
 Something like EA's GIBS: spawn surfels on visible surfaces, trace rays from them, and gather per pixel from nearby surfels.
 
@@ -608,7 +714,7 @@ Gaps:
 3. **Getting screen buffers out of three.** The three adapter would need a depth/normal (and maybe instance-ID) pre-pass, and must run `encodeScreen` between that pass and lighting. That's adapter work, not a contract problem. It only matters when we build a screen-space technique, after v1.
    - *Closed by RC1.1 (2026-11-09):* `screenInputs(scenePass, threeGI)` adds the outputs to the host's own MRT scene pass and runs `encodeScreen` after that pass and before the node that reads the result (docs/api/three.md, "Screen inputs"). No pre-pass: the host's pass writes them. three's targets are handed over without a copy through one version-pinned backend read (DECISIONS 2026-11-09, register row D13).
 
-## Other open gaps
+### Other open gaps
 
 4. **Deformed vertices from three.js.** three's skinned and morphed positions aren't exposed as a GPU buffer. Decided in M3 (m3-moving.md §7): the CPU form of `setDeformedPositions` first (T3.1), a storage `ExternalTexture` or an upstream `ExternalBufferAttribute` for the GPU form later.
    - *Answered in M3 (T3.3):* `setDeformedPositions` also takes positions on the GPU, as a buffer or an `rgba32float` texture (`DeformedPositionsTexture`). The three adapter poses skinned meshes with three's own `computeSkinning` into a storage `ExternalTexture` and hands that over. See "Deforming meshes" above.
@@ -624,7 +730,7 @@ Gaps:
 9. **Smooth normals at ray hits.** Hit shading used the triangle normal only, so low-poly curved surfaces lit in facets. `MeshDescriptor.normals` is now optional, and `GiSurface.normal` interpolates it when present. Front/back tests keep the triangle normal.
    - Still to decide in M1: whether to store normals compressed (octahedral, 4 bytes per vertex instead of 12) once the scene copy's memory is measured.
 
-## Questions for the spikes
+### Questions for the spikes
 
 - **T0.8 (three.js):**
   - Can a `wgslFn` take `texture_2d_array<f32>`, `texture_3d<f32>`, `sampler` and several `vec4f` parameters fed from `ExternalTexture` and uniform nodes?
@@ -637,66 +743,21 @@ Gaps:
   - Should a batch mode exist at all, or is inline tracing always better?
   - Answered under "After T0.10" below.
 
-## What happens after the spikes
+### What happens after the spikes
 
 The answers go in PROGRESS. Any change to the contract is made in both the TypeScript and this page, and listed in a "Revisions" section here.
 
-## Saved bakes (DDGI, T5.2)
-
-A DDGI field can be saved and loaded later, so a page starts with finished GI and keeps updating from there (docs/design/m5-coverage.md §2). It is DDGI's, not the platform's: `DDGITechnique.saveField()` and `loadField(bytes, options?)`.
-
-```ts
-const bytes = await ddgi.saveField();               // Uint8Array, a .ddgibake file
-// a fresh platform, the same scene and DDGI settings:
-await gi.prepare();
-const loaded = ddgi.loadField(bytes);               // before the first frame: no warm-up passes
-if (loaded.stale) console.log('the scene changed since:', loaded.changedParts);
-```
-
-- **Saving** copies the atlases and histories out and reads them back once, in a submit of its own. It is an explicit host call; nothing reads back in the frame loop.
-- **Loading** writes the sections with `queue.writeTexture` and `writeBuffer`, which land before the host's next submit. It compiles nothing and makes no new GPU objects (`stats.recompiles` doesn't move). The technique waits for the ray-tracing trees, as its warm-up does, and then carries on updating with no warm-up passes. The counters `saved fields loaded` and `saved field stale` say what happened.
-- **Refused** with `SavedFieldError` (its `problem`: `not a saved field`, `format version`, `layout`, `scene changed`) and a plain message: a file that isn't one, a format version this code doesn't read, or a layout that doesn't match (the message names the field: tile texels, the irradiance layers of light groups and the sun layer, a volume's counts, spacing, place, priority or `follow`). A field saved on a device with `rg16float` distances loads on one without (and back): the texels are converted.
-- **A changed scene** (its fingerprint differs) loads as stale unless `ifSceneChanged: 'refuse'`: the first frame that updates probes marks every probe as a whole change, so the field updates from the loaded values at priority instead of from black.
-- **The scene changes the next frame brings aren't marked:** the fingerprint was checked against the scene with them, and on a fresh platform they are its creation (every object and light added), which would cut every loaded history. So load after the scene is described and before the first frame; a change made between `loadField` and the next frame goes unmarked.
-- **A camera-following volume's window is saved** (where it was on the lattice, and its valid extent) and put back at load. It moves on with the camera from there; a camera far from it is a teleport, which starts that volume over as any teleport does.
-
-**The file (`.ddgibake`), little-endian:** `DDGB`, a `u32` format version (1), a `u32` header length, the header as UTF-8 JSON, then the sections, each starting on a 256-byte boundary (`packages/ddgi/src/saved-field.ts`).
-
-- The header: `formatVersion`, `library` (`@pmndrs/gi 0.0.0`), `createdAt`, `layout` (what has to match: tile texels, irradiance layers, the distance format, each volume's counts, spacing, first probe, priority and `follow`), `sections` (name, format, byte offset and length, and a texture's width, height and layers), `fingerprint`, `clockSeconds` (the technique's clock, which the histories' last-update times are on), and `cameraWindows`.
-- The sections: `irradiance` (every irradiance layer side by side, `rgba16float`), `distance`, `probeData` (relocation offsets and states), and `probeHistory/<volume>` for each volume (64 bytes a probe). Texture rows are packed with no padding. The composed atlas isn't saved: the first frame after a load composes it.
-- The probe history is settled before it is written: it keeps each probe's sample count, update count, last-update time, mean and noise, and drops what only meant something in the frames it was saved in (owed updates, marks, wakes, frame stamps, the change clock).
-
-**The scene fingerprint** is `SceneCopy.fingerprint()` (technique-facing, platform/scene/scene-fingerprint.ts): a 64-bit hash per part.
-
-| Part | What is hashed |
-| --- | --- |
-| `geometry` | Each GI instance's mesh content (positions, indices, normals, uv sets, groups, triangle count, deform box), transform and visibility. A deforming mesh counts with its rest pose. |
-| `materials` | Each GI instance's material list: every number of each material, its textures by content hash. Labels are left out. |
-| `textures` | The content of every texture those materials use: the bytes of `PixelData`, `ImageData` and compressed levels (over 1 MB, an even 1 MB sample plus the length). `ImageBitmap`, canvases and `GPUTexture`s count by size, format and colour space only; image elements by URL and size. |
-| `lights` | Every light's numbers and shadow parameters (`castsShadows`), and its group. There are no shadow matrices to leave out. |
-| `sky` | The environment's settings; a texture environment by its texture's size and format, not its texels. |
-
-Each part is order-free, so two loads that create objects in another order agree. Bump `FINGERPRINT_VERSION` when what a part covers changes.
-
-## Resetting offsets and states (DDGI, DV-12)
-
-`resetHistory()` forgets everything: every probe starts again from its grid point, unlit, and the warm-up runs again. DDGI also has a lighter reset for the two things relocation and classification decide, for when the geometry around the probes changed in a way they won't undo by themselves. It is DDGI's, not the platform's: `DDGITechnique.resetProbes(what)`. The probes keep their irradiance, distances and history, and there is no warm-up.
-
-```ts
-ddgi.resetProbes({ offsets: true });                // every probe back to its grid point
-ddgi.resetProbes({ states: true });                 // every probe that was switched off comes back on
-ddgi.resetProbes({ offsets: true, states: true });  // both
-ddgi.resetProbes({});                               // nothing: each flag is false unless given
-```
-
-- **Offsets:** each probe's relocation offset goes back to 0 and its state stays. Relocation moves it again over its usual updates. A probe that relocation had moved out of geometry is inside it again until its next update, is switched off for that update (as at the start), and comes back on from where relocation moves it. A probe that is off for being inside geometry stays put, since relocation has had its go at it; reset the states too to give it another.
-- **States:** each probe that classification switched off ("inside geometry" or "no surface nearby") becomes "not updated yet", which is how an off probe always comes back on. Its next update traces all its rays and classification decides again; if it stays on, it starts its light from nothing and shading uses it after two blended updates. Active probes and probes not updated yet keep their state, since classification looks at them at every update anyway. Offsets stay. RTXGI's reset makes every probe active instead; ours goes through "not updated yet" so shading never reads an off probe's stale tiles or a tile that was never blended. So in the frame of a states-only reset, nothing renderers see changes.
-- **When:** in the next `encode`, before any update, as one small GPU pass (`ddgi/reset-probes`). The offset and the state share each probe's probe-data texel and the CPU knows neither, so the pass reads a copy of that texture and writes it back with the `points` debug view. The copy (8 bytes a probe) is made at the first reset and kept until the next `prepare`. Calls before a frame add up (`{ offsets }` then `{ states }` is both); a `resetHistory` or `loadField` after the call, before the frame, replaces it. Before `prepare` it does nothing.
-- **A camera-following volume:** its planes count as warm only when few of their probes are "not updated yet", so after a states reset the valid extent waits for those probes' next update before it grows over them.
-
-Through three, `volume.resetProbes(what)` (three.md).
-
 ## Revisions
+
+### Resting probes, 2026-12-06 (pmndrs/gi#16, DV-02)
+
+- **Host-facing: `DDGISettings.probeResting`** (live, default `false`): with it on, DDGI stops updating settled probes on a still scene and re-checks them every 4 s ("Every export of `@pmndrs/gi/ddgi`" above). Less GPU time on a still scene, for light that settles a little short after a big change and unreported changes taken in more slowly. Dennis asked for the switch on #212, to judge the trade by eye; it stays off until he has.
+- **Platform contract: `TechniqueFrame.calibrating`** (optional): true while the platform calibrates or confirms the budget, so a technique can keep its work at full size while it is measured. DDGI lets no probe rest then.
+
+### The trees-built signal, 2026-12-06 (pmndrs/gi#30)
+
+- **Host-facing: `gi.whenTreesBuilt()`** resolves once every mesh an `encode` has sent has its first ray-tracing tree and no top-level shape is building; the next `encode` places them ("When rays see the scene" above). It was there before only as the tracer's own `rays.whenBuilt()`, which the contract doesn't give hosts, so three's `DDGIVolume.start` reached for it untyped. That one stays, for the repository's tools.
+- **Who it touches:** nobody's behaviour changes. `DDGIVolume.start` calls the new method where it called `rays.whenBuilt()`.
 
 ### Surface light lookups, 2026-12-01 (pmndrs/gi#151, the provider half)
 
@@ -769,10 +830,10 @@ Through three, `volume.resetProbes(what)` (three.md).
 - **Host-facing (T3.1): `MeshDescriptor.deformBounds` and `setDeformedPositions` with a `Float32Array`.** A `deforming` mesh may give `deformBounds`, a box in its own space that every pose stays inside; its instances keep that box in the top level, and each new pose is logged as that box (in world space, per instance). `setDeformedPositions(mesh, positions)` takes the CPU form (Dennis, 2026-11-05: yes): xyz per vertex, copied at the call, the newest of a frame kept. The GPU forms came with T3.3 (next entry). *As built for the prototype (replaced by T3.3's refit):* the pose is written into the mesh's positions in the scene copy (plain xyz floats, so no layout change) and the mesh is reported as uploaded again, so the tracer rebuilds its tree as for `updateMesh`; new poses wait while trees are being built, so a mesh posed every frame still gets trees (about one in three frames on the RTX for 1,152 triangles). A pose outside `deformBounds` grows the box, with one warning.
 - **Host-facing (T3.3): `setDeformedPositions` takes positions on the GPU, and a pose reaches rays in the next frame.** `DeformedPositions` is now a buffer (`STORAGE` usage, any stride of 12 bytes or more, an offset) or an `rgba32float` texture (`COPY_SRC`, width a multiple of 16, vertex `i` at texel `(i mod width, i / width)`: the form a three.js TSL compute writes into a storage `ExternalTexture`). The mesh must have `deformBounds` for a GPU pose: the platform can't read it to grow the box, so its `DirtyRegion.moved` is the box's diagonal. Every pose (CPU or GPU) is copied into the scene copy and the mesh's tree is refit on the GPU (`GpuMeshRefit`) in the same frame's encoder: no submit, no tree build, no wait (T3.1's rebuild per pose and its hold are gone). A tree whose refit has drifted past 1.1× its built SAH cost for about 60 frames is rebuilt with H-PLOC from the scene copy's positions (DECISIONS 2026-11-09), through T3.2's runtime path, with one readback of its stats and its layout. The refit's stats (the drift signal) are read back at most once every 15 frames per posed mesh. A deforming mesh's normals are dropped: hit shading uses the posed triangle's own normal. Without subgroups (no refit) poses are ignored, with one warning, and the mesh stays in its rest pose. Implementation-only: `SceneUpload.meshesPosed`; `stats.counters['platform deforming meshes']`; the timed pass `platform/mesh refit`.
 - **Technique-facing (T3.1): `SceneChanges.receivers: readonly Aabb[]`** replaces the `movedReceivers` count: the world box, where it is now, of each visible instance that doesn't contribute to GI and was created, shown, moved or deformed, up to 256 a frame (then one merged box). For waking probes in empty space (m3-moving.md §5.3). **`DirtyRegion.moved`** is also set for a deforming mesh's region: the largest vertex travel since the pose before, times the instance's largest axis scale.
-- **Technique-facing (T3.4): `DirtyRegion.emits`** is true on a geometry region whose instance gives off light (a material with a non-black `emissive` and a positive `emissiveIntensity`, as its materials are when the region is logged; a merged region emits if any of its regions did). An emitter that moves or deforms changes the light also where it can't be seen, through the surfaces it lights, so DDGI marks such a change more like a light's (docs/design/ddgi.md).
+- **Technique-facing (T3.4): `DirtyRegion.emits`** is true on a geometry region whose instance gives off light (a material with a non-black `emissive` and a positive `emissiveIntensity`, as its materials are when the region is logged; a merged region emits if any of its regions did). An emitter that moves or deforms changes the light also where it can't be seen, through the surfaces it lights, so DDGI marks such a change more like a light's (docs/internal/design/ddgi.md).
 ### During M4, 2026-11-09
 
-All optional and backward compatible (docs/design/m4-materials.md, "Contract additions"; T4.1).
+All optional and backward compatible (docs/internal/design/m4-materials.md, "Contract additions"; T4.1).
 
 - **Host-facing: textures are sampled at ray hits.** The platform keeps a texture store: one `texture_2d_array` of 256 × 256 layers with full mips, `rgba8unorm-srgb`, a layer per texture. A texture's layer is made in the next `encode` after `createTexture` (`gi/texture-store`, linear-light downsampling and mips). Until then its materials shade with their flat colour; when it lands, the platform logs a `material` change over the instances using them. The array grows by copying layers and rebuilding bind groups, never by recompiling. Texture coordinate (0, 0) is the source's first texel (the top-left of an image), as in WebGPU.
 - **Host-facing: `CompressedPixelData`** (`{ format, levels: { data, width, height }[] }`) is a `TextureSource`. The level nearest above 256² is uploaded and the GPU decodes it. It needs the format's device feature; without it the platform warns once and those materials keep their flat colour. This answers gap 5.
@@ -782,7 +843,7 @@ All optional and backward compatible (docs/design/m4-materials.md, "Contract add
 - **Host-facing: `requiredLimits` asks for `maxTextureArrayLayers`** (the default 256 would cap a scene at 256 textures; adapters give 2,048), and `optionalFeatures` for `texture-compression-bc`, `-etc2` and `-astc` where present. Since 2026-11-20 (DECISIONS) `requiredLimits` also asks for the adapter's `maxComputeWorkgroupStorageSize`, and `optionalFeatures` for `shader-f16` where present (f32 is the fallback).
 - **Technique-facing: `giSurfaceAtCone(ray, hit, spread)`.** Textures are read at the mip a ray cone's footprint covers: `log2(spread × t / max(|cos θ|, 0.1) × texels per metre)`, texels per metre from the hit triangle's uv area (scaled by the uv transform's determinant) against its world area. A technique passes its rays' spread, `sqrt(4π / rays per sphere)`; DDGI passes it from `raysPerProbe`. `giSurfaceAt` uses 0.22 (256 rays). The uv mapping (uv set, 3×2 transform, wrap per axis) is applied for each texture: `repeat` by the sampler, `clamp` and `mirror` on the uv. `GiMaterial` gains `metalness`, `metalnessTexture`, `metalnessChannel`, `metalnessUv`, `opacity` and `alphaMode`, and its texture words are store layers (`GI_NO_TEXTURE` until a layer is made). The scene module gains `giInstanceTriangleUvs`. The hit-shading module binds two more resources, the store's array and its sampler, and still no storage buffer.
 - Since T4.3 the three adapter passes real textures (images, data and compressed) and no longer folds texture averages.
-- **Technique-facing (T4.2, first half): materials in the walk.** `giTraceClosest` and `giTraceAny` now let rays through see-through materials (`blocksLight: false`) and the back faces of single-sided ones (`doubleSided: false`), triangle by triangle, in every instance (docs/design/m4-materials.md §3). `RayQueries.capabilities.perTriangleMaterials` is true; `alphaCutouts` stays false until the second half. No WGSL signature changed. **Binding cost:** the `rays` module now depends on the scene module (the walk reads its material tables), so a kernel that lists `rays` alone binds the scene copy's 2 storage buffers too: inline tracing 3 + 2, a batch kernel 7 of 8. Kernels that list hit shading had both already, so DDGI's count is unchanged. Implementation-only: `rays.requestTriangleFlags(meshSlot)` (the install hook every path that writes tree triangles called; trace/triangle-flags.ts; gone since step D, 2026-11-30, when `SceneTreesOptions.onTrianglesWritten` took its place) and `rays.triangleFlagRewrites`. Hosts see nothing new. Since T4.3 the three adapter no longer leaves see-through meshes out of GI; the walk handles them per triangle.
+- **Technique-facing (T4.2, first half): materials in the walk.** `giTraceClosest` and `giTraceAny` now let rays through see-through materials (`blocksLight: false`) and the back faces of single-sided ones (`doubleSided: false`), triangle by triangle, in every instance (docs/internal/design/m4-materials.md §3). `RayQueries.capabilities.perTriangleMaterials` is true; `alphaCutouts` stays false until the second half. No WGSL signature changed. **Binding cost:** the `rays` module now depends on the scene module (the walk reads its material tables), so a kernel that lists `rays` alone binds the scene copy's 2 storage buffers too: inline tracing 3 + 2, a batch kernel 7 of 8. Kernels that list hit shading had both already, so DDGI's count is unchanged. Implementation-only: `rays.requestTriangleFlags(meshSlot)` (the install hook every path that writes tree triangles called; trace/triangle-flags.ts; gone since step D, 2026-11-30, when `SceneTreesOptions.onTrianglesWritten` took its place) and `rays.triangleFlagRewrites`. Hosts see nothing new. Since T4.3 the three adapter no longer leaves see-through meshes out of GI; the walk handles them per triangle.
 - **Technique-facing (T4.2, second half): alpha in the walk.** `RayQueries.capabilities.alphaCutouts` is true. Rays also pass a cutout where its alpha (`opacity` × the albedo texture's alpha, through the albedo texture's uv mapping) is below `alphaCutoff` (0.5 by default), and a stochastic material with probability 1 − alpha (a hash of the frame number, the instance, the triangle and the hit's barycentrics, so rays that repeat exactly from frame to frame, such as shadow rays from a still camera, average out instead of freezing into one pattern), for closest hit and any hit alike. The alpha is read from the texture store at a fixed mip, 1 (`ALPHA_TEST_LOD`), whatever `sampleTextures` says: a hole is geometry. No WGSL signature changed. **Bindings:** the material test binds one uniform (the frame number, written by the `rays` backend each update). The store's array and its sampler now come from one module of their own, `gi-texture-store` (`giTextureSampleMapped`, `giTextureMappedUv`, `giTextureWrap`; textures/texture-sampling-wgsl.ts), which hit shading and the walk both list, so a kernel with both binds them once. The `rays` module now binds them too: still no storage buffer, so a batch kernel stays at 7 of 8 and inline tracing at 3 + 2. Hit shading's own entries drop from six to four (the uniforms, the sky map, its sampler, the light grid's picks).
 - **Implementation-only (T4.2, second half): the alpha-test mip is a constant, not a setting** (`ALPHA_TEST_LOD` = 1, trace/material-test-wgsl.ts): holes are geometry, and no host or technique has needed another mip.
 - **Host-facing (T4.2, second half):** `MaterialDescriptor.alphaMode` and `opacity` now act on rays (above). The store's mips weight colour by alpha, so the coarse mips of cutout foliage keep the leaves' colour. A texture source that throws when read (a closed `ImageBitmap`, transferred `PixelData`) fails alone, with a warning; a `GPUTexture` source is checked for this device first (one or two frames), so another device's texture is refused with a warning instead of invalidating the host's frame.
@@ -800,15 +861,15 @@ All optional and backward compatible (docs/design/m4-materials.md, "Contract add
 - **Technique-facing (T2.5): light groups in `gi/direct` and the ray scratch.** `direct.createScratch` takes `layers` (1 to 8, default 1): a result per ray per layer, ray `i`'s layer `l` at result `i × layers + l` (`RayScratch.layers`). `DirectLightFrame.groupLayers` names the layer each light group's direct light goes into (default all 0). Tracing kernels store a layer with `giStoreRayLayerResult(ray, layer, radiance, half)`; `giStoreRayResult` is layer 0. Hit shading gains `giDirectGroupIrradiance(surface, groupMask, random) -> GiDirectGroups`, the same light choice and shadow rays split by group; `giDirectIrradiance` is its sum. With one layer everything is as before.
 - **Host-facing (T2.5): `GIPlatform.outputTechnique`** (read-only): the technique `setOutput` chose. **Technique-facing: optional `GITechnique.setGroupWeight(group, weight)` and `setEnvironmentWeight(weight)`**, linear RGB multipliers on a whole light group (DDGI implements them with `settings.lightGroups`). Adapters reach them through `outputTechnique` (three: `ThreeGI.setGroupWeight`).
 
-- **Technique-facing (T2.2): `HitShading.direct`, deferred direct light (`gi/direct`; docs/design/m2-lights.md §2).** A tracing kernel no longer has to trace shadow rays itself. It keeps its rays' results in a `RayScratch` from `direct.createScratch` (one storage buffer: a header, the results, a work list), includes `direct.traceWgsl(variable, workList)`, stores results with `giStoreRayResult`, and puts each hit a light can reach (`giNeedsDirect`) on the list with `giSurfaceRecord` and `giDeferDirect`. Then `direct.encode` runs `gi/direct` over the list in one pass timed as `<technique>/gi-direct`, so it counts towards that technique's budget, and empties the list. A ray's result is two `u32`s: radiance as halves, plus one half that is the technique's own (DDGI's hit distance). `gi/direct` adds `albedo / π × direct` to the radiance. The work list is filled with subgroups first; the declared fallback is one atomic per hit (`DirectWorkList`). Hit shading also gains `giDirectReaches` (does any light of the groups light this side) and `giDirectRandom` (`gi/direct`'s random numbers for a ray). Not built yet from the design's sketch: `giDirectLightSamples` (T2.3's light grid) and the `gridBounds` argument (T2.3); `groupLayers` came with T2.5 (below). Hosts don't see this.
+- **Technique-facing (T2.2): `HitShading.direct`, deferred direct light (`gi/direct`; docs/internal/design/m2-lights.md §2).** A tracing kernel no longer has to trace shadow rays itself. It keeps its rays' results in a `RayScratch` from `direct.createScratch` (one storage buffer: a header, the results, a work list), includes `direct.traceWgsl(variable, workList)`, stores results with `giStoreRayResult`, and puts each hit a light can reach (`giNeedsDirect`) on the list with `giSurfaceRecord` and `giDeferDirect`. Then `direct.encode` runs `gi/direct` over the list in one pass timed as `<technique>/gi-direct`, so it counts towards that technique's budget, and empties the list. A ray's result is two `u32`s: radiance as halves, plus one half that is the technique's own (DDGI's hit distance). `gi/direct` adds `albedo / π × direct` to the radiance. The work list is filled with subgroups first; the declared fallback is one atomic per hit (`DirectWorkList`). Hit shading also gains `giDirectReaches` (does any light of the groups light this side) and `giDirectRandom` (`gi/direct`'s random numbers for a ray). Not built yet from the design's sketch: `giDirectLightSamples` (T2.3's light grid) and the `gridBounds` argument (T2.3); `groupLayers` came with T2.5 (below). Hosts don't see this.
 - **`PlatformHitShading` takes the kernel builder** (constructor), because `gi/direct` is a platform kernel compiled on a technique's first `direct.prepare()`. Platform-internal.
-- **Host-facing settings (T2.3): `HitShadingSettings.exactLightLimit` (default 8), `lightGridMaxCells` (default 2,048) and `lightGridShadowedLightsPerHit` (default 1).** With more point and spot lights than `exactLightLimit`, hit shading draws them from the light grid (`platform/shade/light-grid.ts`; docs/design/m2-lights.md §3): the platform rebuilds it each unpaused frame over the scene's bounds (`gi/light-grid`, a platform pass), and `giDirectIrradiance` and `giDirectReaches` read their hit's cell. No WGSL signature changed; techniques get the grid through the hit-shading module, which now also binds the grid's picks as a `uint` texture (still no storage buffer). `lightGridShadowedLightsPerHit` then counts the shadow rays a hit traces among its cell's 16 picks (`maxShadowedLightsPerHit` still applies to the exact path). As built, the grid covers the scene's bounds, so the design's `gridBounds` argument and `giDirectLightSamples` were not added (light selection stays inside `giDirectIrradiance`, which keeps one shadow-ray call site).
+- **Host-facing settings (T2.3): `HitShadingSettings.exactLightLimit` (default 8), `lightGridMaxCells` (default 2,048) and `lightGridShadowedLightsPerHit` (default 1).** With more point and spot lights than `exactLightLimit`, hit shading draws them from the light grid (`platform/shade/light-grid.ts`; docs/internal/design/m2-lights.md §3): the platform rebuilds it each unpaused frame over the scene's bounds (`gi/light-grid`, a platform pass), and `giDirectIrradiance` and `giDirectReaches` read their hit's cell. No WGSL signature changed; techniques get the grid through the hit-shading module, which now also binds the grid's picks as a `uint` texture (still no storage buffer). `lightGridShadowedLightsPerHit` then counts the shadow rays a hit traces among its cell's 16 picks (`maxShadowedLightsPerHit` still applies to the exact path). As built, the grid covers the scene's bounds, so the design's `gridBounds` argument and `giDirectLightSamples` were not added (light selection stays inside `giDirectIrradiance`, which keeps one shadow-ray call site).
 
 ### During M1, 2026-11-04
 
 - **Host-facing (budget v2, 2026-11-05, after its review): `GIPlatform.recalibrate()`.** Measures again how much work fits in `gpuMs`, at the next millisecond frame. The platform calibrates by itself after `prepare`; a geometry change only marks the calibration stale (reported in `stats.counters['<technique> budget']`), since a burst during play makes frames heavier for a moment; a new `gpuMs` is solved from what was measured. `FrameBudget.gpuMs` now says it needs `gpuTiming` (without timings the hand-out is `units`, or 512).
 - **Technique-facing (budget v2, 2026-11-05): optional `GITechnique.minUnitsPerFrame(rate)`,** the fewest units the technique wants per frame under a millisecond budget, given the host's frame rate and the calibrated batch (`WorkFloorRate`). It wins over the millisecond ceiling; `budget.units` caps it. DDGI implements it from `minProbesPerFrame`.
-- **Host-facing, accepted by Dennis with budget v2 (2026-11-05): `FrameBudget.targetFps`, optional.** The frame rate the host aims for. Budget v2 (docs/design/ddgi.md) hands out a calibrated number of work units each frame and steps it down only when frames are late, so it needs the target interval; without `targetFps` it uses the rate it observes from `deltaTime` when frames are on time. Without it, an observed rate that isn't a display refresh rate (up to 165 Hz) means an uncapped host, which gets no frame-rate ceiling. It also sets the frame rate for floors given in seconds (DDGI's `minProbesPerFrame: 'auto'`, a full sweep within 4 s). `gpuMs` now means "per frame, measured with the GPU's clocks up", and `units` caps the floor too. (Budget v2 implementation, 2026-11-05.)
+- **Host-facing, accepted by Dennis with budget v2 (2026-11-05): `FrameBudget.targetFps`, optional.** The frame rate the host aims for. Budget v2 (docs/internal/design/ddgi.md) hands out a calibrated number of work units each frame and steps it down only when frames are late, so it needs the target interval; without `targetFps` it uses the rate it observes from `deltaTime` when frames are on time. Without it, an observed rate that isn't a display refresh rate (up to 165 Hz) means an uncapped host, which gets no frame-rate ceiling. It also sets the frame rate for floors given in seconds (DDGI's `minProbesPerFrame: 'auto'`, a full sweep within 4 s). `gpuMs` now means "per frame, measured with the GPU's clocks up", and `units` caps the floor too. (Budget v2 implementation, 2026-11-05.)
 
 - **`requiredLimits` also covers compute workgroups:** it asks for 256 invocations per workgroup (and size X 256), capped at the adapter, because compatibility-mode devices default to 128. Host-facing only in that hosts get one more limit in the list they already pass through. (T1.6, 2026-11-05)
 

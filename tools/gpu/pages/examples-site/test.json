@@ -1,4 +1,4 @@
 {
-    "description": "T5.6: the built examples site (PAGES_BASE=/gi/ pnpm examples:build), served under /gi/: under 50 MB (X3's Sponza copy, assets/sponza/, against its own cap), every link and asset resolves inside the base, and every example shows GI with no errors.",
+    "description": "T5.6: the built examples site (PAGES_BASE=/gi/ pnpm examples:build), served under /gi/: under 50 MB (X3's Sponza copy, assets/sponza/, against its own cap), no local paths in its files, every link and asset resolves inside the base, every example shows GI with no errors, and the viewer (viewer/, #181) draws its built-in scenes and, with the download, Sponza through ?assets=.",
     "timeoutMs": 900000
 }

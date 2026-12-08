@@ -1,5 +1,5 @@
 /**
- * Shared by the T2.M1 pages (rigid moving objects, docs/design/m3-moving.md
+ * Shared by the T2.M1 pages (rigid moving objects, docs/internal/design/m3-moving.md
  * §5): each probe's record and state read back, how much a probe's light
  * really changed between two converged fields, the marks against those
  * changes (the far-set check, m3-moving.md risk 4), and a per-pixel error.

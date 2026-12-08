@@ -1,5 +1,5 @@
 /**
- * T3.6 (docs/design/m3-moving.md §4.2, "Draft done-whens"): the
+ * T3.6 (docs/internal/design/m3-moving.md §4.2, "Draft done-whens"): the
  * camera-following DDGI volume on Bistro exterior's fly-through, on a real
  * GPU.
  *

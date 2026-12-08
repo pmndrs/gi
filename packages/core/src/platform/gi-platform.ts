@@ -344,6 +344,12 @@ export class GIPlatformImpl implements GIPlatform {
         this.prepared = true;
     }
 
+    whenTreesBuilt(): Promise<void> {
+        // The host-facing name for the tracer's own signal (`PlatformRayQueries.whenBuilt`), so hosts and
+        // adapters needn't reach into `rays`, which the contract doesn't give them.
+        return this.rays.whenBuilt();
+    }
+
     encode(encoder: GPUCommandEncoder, frame: FrameInput): void {
         this.checkUsable();
         if (!this.prepared) throw new GINotReadyError('preparing');
@@ -399,12 +405,15 @@ export class GIPlatformImpl implements GIPlatform {
                 }
                 const budget = this.budgetFor(technique);
                 const units = budget.unitsFor({ frame: this.frame, deltaTime: frame.deltaTime, budget: frame.budget, shareMs, timed, sceneSettling });
+                // The burst and its confirming frames measure cost per unit: the technique uses every unit then.
+                const report = budget.report;
                 const techniqueFrame: TechniqueFrame = {
                     frame: this.frame,
                     deltaTime: frame.deltaTime,
                     camera: frame.camera,
                     changes,
                     units,
+                    calibrating: report.state === 'calibrating' || report.confirming,
                 };
                 const reported = technique.encode(encoder, techniqueFrame);
                 // Cost is measured against the units actually used: a hand-out bigger than the

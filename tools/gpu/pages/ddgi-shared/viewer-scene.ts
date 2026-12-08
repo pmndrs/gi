@@ -21,6 +21,7 @@ import { ThreeGI } from '../../../../packages/three/src/three-gi.ts';
 import { loadScene, type LoadedScene, type LoadSceneOptions } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
+import { pageIrradianceStorage } from './page-preset.ts';
 
 /**
  * `VITE_DDGI_SUN_LAYER=on` runs any page built on this helper with the sun
@@ -95,12 +96,16 @@ export async function startViewerScene(
 
     const platform = new GIPlatformImpl(device, { label: options.label, gpuTiming: options.gpuTiming, meshTrees: options.meshTrees });
     const volume = manifest.volume;
-    const settings = { ...(SUN_LAYER_FROM_ENV ? { sunLayer: true } : {}), ...options.settings };
+    // `VITE_DDGI_IRRADIANCE_STORAGE` (DV-05, ddgi-shared/page-preset.ts) under the page's own settings.
+    const settings = { ...(SUN_LAYER_FROM_ENV ? { sunLayer: true } : {}), ...pageIrradianceStorage(), ...options.settings };
     const ddgi = platform.addTechnique(
         new DDGITechnique({ ...settings, volume: { center: volume.center, size: volume.size, spacing: volume.probeSpacing }, warmUpPasses: 0 }, options.technique),
     );
     platform.setOutput(ddgi);
     await platform.prepare();
+    if (settings.irradianceStorage === 'rgb10a2unorm' && ddgi.field?.layout.irradianceFormat !== 'rgb10a2unorm') {
+        throw new Error(`the run asked for the 10-bit irradiance atlas, but the field has ${String(ddgi.field?.layout.irradianceFormat)} (does the device have texture-formats-tier1?)`);
+    }
     const threeGI = new ThreeGI(platform, loaded.scene, { budget: { paused: true }, environment: environmentFor(manifest), warn: () => {} });
     threeGI.update(camera, 0);
     await platform.rays.whenBuilt();

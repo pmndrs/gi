@@ -19,8 +19,11 @@
  * gives the DDGI settings, and `ThreeGI` takes `{ volume }`.
  *
  * As in `LightProbeGrid`, the box is `width × height × depth`, centred on the
- * object's world position and axis-aligned (rotation and scale are not
- * used), split into `nx × ny × nz` cells with a probe at each cell's centre.
+ * object's world position, split into `nx × ny × nz` cells with a probe at
+ * each cell's centre. Unlike `LightProbeGrid` it turns with the object's
+ * world rotation (DV-09), so the probes can line up with a turned building's
+ * walls; scale is not used. {@link toDDGIRotation} turns a three rotation
+ * into the quaternion DDGI's settings take, for hosts that build them.
  * `boundingBox`, `priority` and `intensity` mean what they mean there;
  * `ThreeGI` copies `priority` and `intensity` onto its GI light each frame,
  * so turning GI down or off works on the volume too.
@@ -36,12 +39,30 @@
  * `Light` because `LightProbeGrid` is one; its registered node does nothing.
  */
 
-import { AnalyticLightNode, Box3, Light, Vector3, type Node, type Scene, type WebGPURenderer } from 'three/webgpu';
+import { AnalyticLightNode, Box3, Light, Quaternion, Vector3, type Euler, type Node, type Scene, type WebGPURenderer } from 'three/webgpu';
 import type { GIPlatform, Vec3 } from '@pmndrs/gi-core';
 import { exportIrradianceSH, probeGrid, type DDGIVolumeSettings, type LoadedField, type LoadFieldOptions, type ProbeResetRequest } from '@pmndrs/gi-ddgi';
 import { GI_LIGHT_PRIORITY, type GILight, type ThreeGI } from '@pmndrs/gi-three';
 import { toLightProbeGrid, type ExportedLightProbeGrid, type ToLightProbeGridOptions } from './light-probe-grid.ts';
 import { restartVolume, startVolume, type DDGIVolumeStartOptions, type StartedGI } from './volume-start.ts';
+
+/**
+ * A three rotation (an `Euler`, in its own axis order, or a `Quaternion`) as
+ * the unit quaternion `[x, y, z, w]` DDGI's volume settings take
+ * (`DDGIVolumeSettings.rotation`, DV-09). The core takes a quaternion so it
+ * carries no axis order; this is where three's convention is read.
+ */
+export function toDDGIRotation(rotation: Euler | Quaternion): readonly [number, number, number, number] {
+    const quaternion = rotation instanceof Quaternion ? rotation.clone() : new Quaternion().setFromEuler(rotation);
+    quaternion.normalize();
+    return [quaternion.x, quaternion.y, quaternion.z, quaternion.w];
+}
+
+/** Scratch for reading the world rotation out of `matrixWorld`. */
+const worldPosition = new Vector3();
+const worldRotation = new Quaternion();
+const worldScale = new Vector3();
+const corner = new Vector3();
 
 /**
  * `LightProbeGrid`'s default probe count for an axis: one per unit of length,
@@ -113,6 +134,7 @@ export class DDGIVolume extends Light {
         const [sx, sy, sz] = grid.spacing;
         const volume = new DDGIVolume(nx * sx, ny * sy, nz * sz, nx, ny, nz);
         volume.position.set(settings.center[0], settings.center[1], settings.center[2]);
+        volume.quaternion.set(grid.rotation[0], grid.rotation[1], grid.rotation[2], grid.rotation[3]);
         volume.updateMatrixWorld();
         return volume;
     }
@@ -123,11 +145,26 @@ export class DDGIVolume extends Light {
         return [e[12], e[13], e[14]];
     }
 
-    /** Sets `boundingBox` from the world position and the size. */
+    /**
+     * The volume's world rotation as DDGI's settings take it (`[x, y, z, w]`),
+     * from `matrixWorld` (which must be current). Exactly `[0, 0, 0, 1]` for
+     * an unturned volume.
+     */
+    private worldTurn(): readonly [number, number, number, number] {
+        this.matrixWorld.decompose(worldPosition, worldRotation, worldScale);
+        return [worldRotation.x, worldRotation.y, worldRotation.z, worldRotation.w];
+    }
+
+    /** Sets `boundingBox` from the world position, rotation and size: the world box around the (turned) volume. */
     updateBoundingBox(): Box3 {
         const [x, y, z] = this.center();
-        this.boundingBox.min.set(x - this.width / 2, y - this.height / 2, z - this.depth / 2);
-        this.boundingBox.max.set(x + this.width / 2, y + this.height / 2, z + this.depth / 2);
+        const [qx, qy, qz, qw] = this.worldTurn();
+        worldRotation.set(qx, qy, qz, qw);
+        this.boundingBox.makeEmpty();
+        for (let index = 0; index < 8; index++) {
+            corner.set(index & 1 ? this.width / 2 : -this.width / 2, index & 2 ? this.height / 2 : -this.height / 2, index & 4 ? this.depth / 2 : -this.depth / 2);
+            this.boundingBox.expandByPoint(corner.applyQuaternion(worldRotation).add(worldPosition.set(x, y, z)));
+        }
         return this.boundingBox;
     }
 
@@ -135,7 +172,8 @@ export class DDGIVolume extends Light {
      * The DDGI volume settings with a probe at the centre of each of the
      * `resolution` cells: spacing = size / probes per axis, and a box one
      * cell smaller than the volume, so `floor(size / spacing) + 1` gives the
-     * probe counts back. World matrices must be current.
+     * probe counts back; and the object's world rotation, when it is turned
+     * (DV-09). World matrices must be current.
      */
     ddgiVolume(): DDGIVolumeSettings {
         this.updateBoundingBox();
@@ -143,7 +181,10 @@ export class DDGIVolume extends Light {
         const probes: Vec3 = [this.resolution.x, this.resolution.y, this.resolution.z];
         const spacing = lengths.map((length, axis) => length / probes[axis]) as unknown as Vec3;
         const size = lengths.map((length, axis) => length - spacing[axis]) as unknown as Vec3;
-        return { center: this.center(), size, spacing };
+        const rotation = this.worldTurn();
+        const turned = rotation[0] !== 0 || rotation[1] !== 0 || rotation[2] !== 0;
+        // An unturned volume's settings stay exactly as they were before rotations.
+        return turned ? { center: this.center(), size, spacing, rotation } : { center: this.center(), size, spacing };
     }
 
     /**

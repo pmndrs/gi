@@ -2,7 +2,7 @@
  * The neural tail (phase 6 experiment P6.4, register E11): pmndrs/pathtracer's
  * neural radiance cache network (`@pathtracer/mlp`, MIT; Müller et al. 2021's
  * design as VkNRC builds it; THIRD_PARTY.md) as an enhancement of the GI-1.2
- * hash grid, not a replacement (docs/design/radiance-cache.md, "Neural tail").
+ * hash grid, not a replacement (docs/internal/design/radiance-cache.md, "Neural tail").
  *
  * The grid stays the near cache and keeps reacting as fast as it does: every
  * probe-ray hit is still lit, inserted and resolved by it. What the network

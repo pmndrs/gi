@@ -2,9 +2,9 @@
 
 import { API_PAGES, docsLink, showExplainer } from '../../shared/explainer.ts';
 
-const VARIANTS = docsLink('design/radiance-cache-variants.md#summary', 'P6.5, radiance-cache-variants.md, "Summary"');
-const VARIANT_TRADE_OFFS = docsLink('design/radiance-cache-variants.md#trade-offs', 'P6.5, radiance-cache-variants.md, "Trade-offs"');
-const REGISTER_D68 = docsLink('design/radiance-cache.md#divergence-register', 'RC3.6, design/radiance-cache.md, register row D68');
+const VARIANTS = docsLink('internal/design/radiance-cache-variants.md#summary', 'P6.5, radiance-cache-variants.md, "Summary"');
+const VARIANT_TRADE_OFFS = docsLink('internal/design/radiance-cache-variants.md#trade-offs', 'P6.5, radiance-cache-variants.md, "Trade-offs"');
+const REGISTER_D68 = docsLink('internal/design/radiance-cache.md#divergence-register', 'RC3.6, design/radiance-cache.md, register row D68');
 const TWO_BOUNCES = docsLink('NOTES.md#radiance-cache-measured-lessons', 'NOTES.md, "Radiance cache (measured lessons)"');
 
 /** One bounce: lamp → wall → floor → eye. */
@@ -72,5 +72,5 @@ showExplainer({
         ],
     },
     api: API_PAGES.radianceCache,
-    more: [docsLink('api/radiance-cache.md#stacking-ddgi-under-the-cache', 'Stacking DDGI under the cache'), docsLink('design/radiance-cache-variants.md', 'The world-cache variants compared (P6.5)')],
+    more: [docsLink('api/radiance-cache.md#stacking-ddgi-under-the-cache', 'Stacking DDGI under the cache'), docsLink('internal/design/radiance-cache-variants.md', 'The world-cache variants compared (P6.5)')],
 });

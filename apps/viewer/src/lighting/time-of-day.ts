@@ -1,5 +1,5 @@
 /**
- * Time of day in the viewer (docs/design/m2-lights.md §7): an hour and a day
+ * Time of day in the viewer (docs/internal/design/m2-lights.md §7): an hour and a day
  * of the year move the sun, and three things follow it together:
  *
  * 1. **the scene's sun light** (three's directional light, the manifest's
