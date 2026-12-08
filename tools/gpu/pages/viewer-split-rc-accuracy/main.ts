@@ -854,6 +854,8 @@ try {
                         matchedShare: round(shares.matched),
                         giNearerShare: round(shares.giNearer),
                         giFartherShare: round(shares.giFarther),
+                        // In a gap narrower than Split RC's ray lift, not compared (SAMPLE_STATUS.inGap).
+                        inGapShare: round(shares.inGap),
                         compared: points.length,
                         // Of the compared samples: the G-buffer normal faces away from the side the camera sees.
                         normalAwayShare: round(normalAway / points.length),
