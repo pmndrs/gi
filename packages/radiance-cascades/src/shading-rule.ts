@@ -18,7 +18,7 @@
  */
 
 import { KEY_OFFSET, levelsOf } from './cells.ts';
-import { binDirection, type Vec2, type Vec3 } from './directions.ts';
+import { binDirection, type DirectionFrame, type Vec2, type Vec3 } from './directions.ts';
 import { IRRADIANCE_SIZE, IRRADIANCE_TEXELS } from './layout.ts';
 import type { Merged } from './merge-rule.ts';
 import { probeSpacing, type SplitRcSettings } from './settings.ts';
@@ -104,9 +104,10 @@ function cosineWeight(towards: Vec3, from: Vec3): number {
  * every probe.
  *
  * @param theta The first cascade's polar resolution.
+ * @param frame How the directions' layout sits in the world (the solver's `directionFrame`).
  */
-export function irradianceWeight(texel: number, bin: number, theta: number): number {
-    return cosineWeight(texelDirection(texel), binDirection(bin, theta));
+export function irradianceWeight(texel: number, bin: number, theta: number, frame: DirectionFrame): number {
+    return cosineWeight(texelDirection(texel), binDirection(bin, theta, frame));
 }
 
 /**
@@ -117,16 +118,17 @@ export function irradianceWeight(texel: number, bin: number, theta: number): num
  *
  * @param merged The probe's merged light per direction (`mergeCascades()`'s first cascade).
  * @param theta The first cascade's polar resolution.
+ * @param frame How the directions' layout sits in the world (the solver's `directionFrame`).
  */
-export function irradianceMap(merged: readonly Merged[], theta: number): IrradianceTexel[] {
+export function irradianceMap(merged: readonly Merged[], theta: number, frame: DirectionFrame): IrradianceTexel[] {
     const texels: IrradianceTexel[] = [];
     for (let texel = 0; texel < IRRADIANCE_TEXELS; texel++) {
         const towards = texelDirection(texel);
         const sum: IrradianceTexel = { light: [0, 0, 0], weight: 0 };
         merged.forEach((light, bin) => {
             if (!light) return;
-            // The same weight as irradianceWeight(texel, bin, theta), with the texel's direction worked out once.
-            const cosine = cosineWeight(towards, binDirection(bin, theta));
+            // The same weight as irradianceWeight(texel, bin, theta, frame), with the texel's direction worked out once.
+            const cosine = cosineWeight(towards, binDirection(bin, theta, frame));
             for (let channel = 0; channel < 3; channel++) sum.light[channel] += light[channel] * cosine;
             sum.weight += cosine;
         });

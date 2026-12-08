@@ -22,7 +22,7 @@
 import type { InstanceHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
 import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
 import type { SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
-import { binDirection, decodeDirection } from '../../../../packages/radiance-cascades/src/directions.ts';
+import { binDirection, decodeDirection, type DirectionFrame } from '../../../../packages/radiance-cascades/src/directions.ts';
 import { polarResolution } from '../../../../packages/radiance-cascades/src/settings.ts';
 import { LANE_BYTES, packAlbedo, RESULT_BYTES, RESULT_FLOAT, unpackAlbedo } from '../../../../packages/radiance-cascades/src/transport.ts';
 import { RAY_BYTES, RAY_UNBOUNDED } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
@@ -465,7 +465,7 @@ const PATCH_STEPS = 10;
  * lean away from the normal, so their cosines are smaller than the light's
  * own (SPEC, "Known limits").
  */
-function panelIrradianceOfTheMethod(point: Vector, theta: number): number {
+function panelIrradianceOfTheMethod(point: Vector, theta: number, frame: DirectionFrame): number {
     const H = PANEL_HEIGHT - point[1];
     const lightFrom = (direction: readonly number[]): number => {
         if (direction[1] <= 0) return 0;
@@ -476,13 +476,13 @@ function panelIrradianceOfTheMethod(point: Vector, theta: number): number {
     let sum = 0;
     let cosines = 0;
     for (let bin = 0; bin < 2 * theta * theta; bin++) {
-        const cosine = binDirection(bin, theta)[1];
+        const cosine = binDirection(bin, theta, frame)[1];
         if (cosine <= 0) continue;
         const column = bin % (2 * theta);
         const row = Math.floor(bin / (2 * theta));
         let light = 0;
         for (let i = 0; i < PATCH_STEPS; i++) {
-            for (let j = 0; j < PATCH_STEPS; j++) light += lightFrom(decodeDirection([(column + (i + 0.5) / PATCH_STEPS) / (2 * theta), (row + (j + 0.5) / PATCH_STEPS) / theta]));
+            for (let j = 0; j < PATCH_STEPS; j++) light += lightFrom(decodeDirection([(column + (i + 0.5) / PATCH_STEPS) / (2 * theta), (row + (j + 0.5) / PATCH_STEPS) / theta], frame));
         }
         sum += (cosine * light) / (PATCH_STEPS * PATCH_STEPS);
         cosines += cosine;
@@ -549,6 +549,7 @@ export async function directLightChecks(device: GPUDevice, storage: ScreenStorag
         const solver = run.technique.solver;
         assert(solver, 'the technique should have a solver');
         const theta = polarResolution(solver.settings, 0);
+        const frame = solver.settings.directionFrame;
         let largest = 0;
         let largestAtTheRim = 0;
         let worst = { x: -1, y: -1, signed: 0 };
@@ -556,7 +557,7 @@ export async function directLightChecks(device: GPUDevice, storage: ScreenStorag
         for (let y = 0; y < SIDE; y++) {
             for (let x = 0; x < SIDE; x++) {
                 const pixel = y * SIDE + x;
-                const answer = panelIrradianceOfTheMethod(pixelPoint(view, x, y), theta);
+                const answer = panelIrradianceOfTheMethod(pixelPoint(view, x, y), theta, frame);
                 const inTheMiddle = Math.min(x, y, SIDE - 1 - x, SIDE - 1 - y) >= PANEL_RIM;
                 for (let channel = 0; channel < 3; channel++) {
                     const error = Math.abs(lit[pixel * 4 + channel] - answer) / answer;
@@ -569,12 +570,12 @@ export async function directLightChecks(device: GPUDevice, storage: ScreenStorag
         }
         const mean = sum / (SIDE * SIDE * 3);
         // The answer is not flat: a check that passed on a uniform guess would prove little.
-        const middleAnswer = panelIrradianceOfTheMethod(pixelPoint(view, SIDE / 2, SIDE / 2), theta);
-        assert(panelIrradianceOfTheMethod(pixelPoint(view, 0, 0), theta) < middleAnswer * 0.9, `${what}: the method's answer should fall off towards the corner`);
+        const middleAnswer = panelIrradianceOfTheMethod(pixelPoint(view, SIDE / 2, SIDE / 2), theta, frame);
+        assert(panelIrradianceOfTheMethod(pixelPoint(view, 0, 0), theta, frame) < middleAnswer * 0.9, `${what}: the method's answer should fall off towards the corner`);
         assert(largest < PANEL_TOLERANCE, `${what}: a pixel is ${(largest * 100).toFixed(1)}% off the method's answer`);
         assert(mean < PANEL_MEAN_TOLERANCE, `${what}: the pixels are ${(mean * 100).toFixed(2)}% off the method's answer on average`);
         // Beside it, for the record: the exact integral, which the method reads low under the lamp.
-        const sample = (x: number, y: number) => ({ solver: lit[(y * SIDE + x) * 4], method: panelIrradianceOfTheMethod(pixelPoint(view, x, y), theta), integral: panelIrradiance(pixelPoint(view, x, y)) });
+        const sample = (x: number, y: number) => ({ solver: lit[(y * SIDE + x) * 4], method: panelIrradianceOfTheMethod(pixelPoint(view, x, y), theta, frame), integral: panelIrradiance(pixelPoint(view, x, y)) });
         return { tracePath: run.technique.tracePath, largest, worst, largestAtTheRim, mean, brightestRadiance: brightest, middle: sample(SIDE / 2, SIDE / 2), edge: sample(0, SIDE / 2), corner: sample(0, 0) };
     } finally {
         run.dispose();

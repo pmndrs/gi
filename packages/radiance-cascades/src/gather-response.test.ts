@@ -21,8 +21,8 @@
  * because the weights are divided by their sum.
  *
  * The tests also read with the layout turned so that no world axis lies on
- * a patch corner or a pole (`turnBack` gives a patch's world directions;
- * the irradiance map stays in world axes, as it would on the GPU). Read
+ * a patch corner or a pole: the solver's `'diagonal'` direction frame
+ * (`directions.ts`; the irradiance map stays in world axes, as on the GPU). Read
  * from the 32 directions at the normal, as the second bounce reads at a
  * hit, that is then within a few percent; through the 6 × 6 map, whose
  * texels are then off the directions' centres, a little less close.
@@ -32,7 +32,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { binDirection, decodeDirection, type Vec3 } from './directions.ts';
+import { binDirection, decodeDirection, type DirectionFrame, type Vec3 } from './directions.ts';
 import { texelDirection, texelsAround } from './shading-rule.ts';
 import { directionCount, polarResolution, resolveSplitRcSettings } from './settings.ts';
 
@@ -41,25 +41,6 @@ const theta = polarResolution(settings, 0);
 const bins = directionCount(settings, 0);
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-
-/** A turn of the world, as the three rows of its matrix. */
-type Turn = readonly [Vec3, Vec3, Vec3];
-const NO_TURN: Turn = [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-];
-const turnBack = (turn: Turn, v: Vec3): Vec3 => [0, 1, 2].map((axis) => turn[0][axis] * v[0] + turn[1][axis] * v[1] + turn[2][axis] * v[2]) as unknown as Vec3;
-
-/**
- * Turns world (1, 1, 1) onto the layout's pole: a turn under which every
- * world axis is 54.7 degrees from the pole and off every patch corner.
- */
-const POLE_ON_DIAGONAL: Turn = [
-    [Math.SQRT1_2, -Math.SQRT1_2, 0],
-    [1 / Math.sqrt(6), 1 / Math.sqrt(6), -2 / Math.sqrt(6)],
-    [1 / Math.sqrt(3), 1 / Math.sqrt(3), 1 / Math.sqrt(3)],
-];
 
 /** Points per side of a patch when light is averaged over it. */
 const PATCH_SAMPLES = 48;
@@ -70,13 +51,12 @@ type Reading = 'map' | 'directions';
 /**
  * A surface's irradiance from light `radiance` (a function of world
  * direction): the exact integral, and the solver's reading of it through one
- * probe's 32 directions. The directions' layout is turned by `turn` (a
- * patch's world directions are `turnBack` of the untouched layout's); the
- * irradiance map stays in world axes, as it would on the GPU. Rays reach only
+ * probe's 32 directions, laid out in `frame`; the irradiance map stays in
+ * world axes, as it does on the GPU. Rays reach only
  * the surface's side, so a direction's light is the average over the part of
  * its patch on that side.
  */
-function readIrradiance(normal: Vec3, radiance: (direction: Vec3) => number, reading: Reading = 'map', turn: Turn = NO_TURN): { exact: number; solver: number } {
+function readIrradiance(normal: Vec3, radiance: (direction: Vec3) => number, reading: Reading = 'map', frame: DirectionFrame = 'world'): { exact: number; solver: number } {
     const merged: (number | null)[] = [];
     let exact = 0;
     const patchSolidAngle = (4 * Math.PI) / bins / (PATCH_SAMPLES * PATCH_SAMPLES);
@@ -87,7 +67,7 @@ function readIrradiance(normal: Vec3, radiance: (direction: Vec3) => number, rea
         let count = 0;
         for (let i = 0; i < PATCH_SAMPLES; i++) {
             for (let j = 0; j < PATCH_SAMPLES; j++) {
-                const direction = turnBack(turn, decodeDirection([(column + (i + 0.5) / PATCH_SAMPLES) / (2 * theta), (row + (j + 0.5) / PATCH_SAMPLES) / theta]));
+                const direction = decodeDirection([(column + (i + 0.5) / PATCH_SAMPLES) / (2 * theta), (row + (j + 0.5) / PATCH_SAMPLES) / theta], frame);
                 const cosine = dot(direction, normal);
                 if (cosine <= 0) continue;
                 const light = radiance(direction);
@@ -98,7 +78,7 @@ function readIrradiance(normal: Vec3, radiance: (direction: Vec3) => number, rea
         }
         merged.push(count > 0 ? sum / count : null);
     }
-    const centres = merged.map((_, bin) => turnBack(turn, binDirection(bin, theta)));
+    const centres = merged.map((_, bin) => binDirection(bin, theta, frame));
     /** The cosine-weighted average of the directions with light about `towards` (a texel's direction, or the normal). */
     const average = (towards: Vec3): { light: number; weight: number } => {
         let light = 0;
@@ -115,7 +95,7 @@ function readIrradiance(normal: Vec3, radiance: (direction: Vec3) => number, rea
         const { light, weight } = average(normal);
         return { exact, solver: (Math.PI * light) / weight };
     }
-    // irradianceMap() and shade() in shading-rule.ts, with the directions' centres turned.
+    // irradianceMap() and shade() in shading-rule.ts.
     let light = 0;
     let weight = 0;
     for (const { texel, weight: share } of texelsAround(normal)) {
@@ -146,10 +126,10 @@ const AXIS_NORMALS: Record<string, Vec3> = { '+x': [1, 0, 0], '-x': [-1, 0, 0], 
 const degrees = (value: number) => (value * Math.PI) / 180;
 
 /** The solver's reading over the exact, for a 12-degree cone light `angle` from the normal, averaged over 8 turns about it. */
-function coneResponse(normal: Vec3, angle: number, reading: Reading, turn: Turn = NO_TURN): number {
+function coneResponse(normal: Vec3, angle: number, reading: Reading, frame: DirectionFrame): number {
     let ratio = 0;
     for (let step = 0; step < 8; step++) {
-        const read = readIrradiance(normal, coneLight(tilted(normal, degrees(angle), (step * Math.PI) / 4), degrees(12)), reading, turn);
+        const read = readIrradiance(normal, coneLight(tilted(normal, degrees(angle), (step * Math.PI) / 4), degrees(12)), reading, frame);
         ratio += read.solver / read.exact;
     }
     return ratio / 8;
@@ -169,7 +149,7 @@ const panelLight =
     };
 
 /** The solver's reading over the exact for the panel's light, summed over a 5 × 5 grid of points on one wall. */
-function panelOnWall(wall: 'floor' | 'red' | 'back', reading: Reading, turn: Turn = NO_TURN): number {
+function panelOnWall(wall: 'floor' | 'red' | 'back', reading: Reading, frame: DirectionFrame): number {
     const { width, height, depth } = CORNELL;
     const walls = {
         floor: { normal: [0, 1, 0] as Vec3, at: (a: number, b: number): Vec3 => [a * width, 0, b * depth] },
@@ -181,7 +161,7 @@ function panelOnWall(wall: 'floor' | 'red' | 'back', reading: Reading, turn: Tur
     for (let i = 0; i < 5; i++) {
         for (let j = 0; j < 5; j++) {
             const point = walls[wall].at((i + 0.5) / 5, (j + 0.5) / 5);
-            const read = readIrradiance(walls[wall].normal, panelLight(point), reading, turn);
+            const read = readIrradiance(walls[wall].normal, panelLight(point), reading, frame);
             solver += read.solver;
             exact += read.exact;
         }
@@ -189,15 +169,15 @@ function panelOnWall(wall: 'floor' | 'red' | 'back', reading: Reading, turn: Tur
     return solver / exact;
 }
 
-const LAYOUTS: Record<string, Turn> = { today: NO_TURN, 'pole on (1, 1, 1)': POLE_ON_DIAGONAL };
+const LAYOUTS: Record<string, DirectionFrame> = { today: 'world', 'pole on (1, 1, 1)': 'diagonal' };
 const READINGS: Reading[] = ['map', 'directions'];
 
 describe('the first cascade’s reading of light by angle (dark views study)', () => {
     it('reads light that is the same from every direction exactly, at any normal, either way', () => {
         for (const reading of READINGS) {
-            for (const turn of Object.values(LAYOUTS)) {
+            for (const frame of Object.values(LAYOUTS)) {
                 for (const normal of [...Object.values(AXIS_NORMALS), [0.48, 0.6, 0.64] as Vec3]) {
-                    const read = readIrradiance(normal, () => 1, reading, turn);
+                    const read = readIrradiance(normal, () => 1, reading, frame);
                     expect(read.solver / read.exact).toBeCloseTo(1, 3);
                 }
             }
@@ -208,9 +188,9 @@ describe('the first cascade’s reading of light by angle (dark views study)', (
         const rows: string[] = [];
         const headOn: Record<string, number> = {};
         for (const reading of READINGS) {
-            for (const [layout, turn] of Object.entries(LAYOUTS)) {
+            for (const [layout, frame] of Object.entries(LAYOUTS)) {
                 // Averaged over the six axis normals.
-                const responses = [0, 30, 60].map((angle) => Object.values(AXIS_NORMALS).reduce((sum, normal) => sum + coneResponse(normal, angle, reading, turn), 0) / 6);
+                const responses = [0, 30, 60].map((angle) => Object.values(AXIS_NORMALS).reduce((sum, normal) => sum + coneResponse(normal, angle, reading, frame), 0) / 6);
                 headOn[`${reading} ${layout}`] = responses[0];
                 rows.push(`${reading}, ${layout}: ${responses.map((value) => value.toFixed(3)).join(' / ')}`);
             }
@@ -223,12 +203,29 @@ describe('the first cascade’s reading of light by angle (dark views study)', (
         expect(Math.abs(headOn['directions pole on (1, 1, 1)'] - 1)).toBeLessThan(0.05);
     });
 
+    it('reads narrow light near a 45-degree wall’s normal a little lower with the layout turned: the turn’s price', () => {
+        // Walls at 45 degrees in plan for a y-up scene. With the pole on (1, 1, 1) two of the four face it at
+        // right angles, so their normals lie on the layout's equator, a row edge (DIAGONAL_FRAME_AXES).
+        const normals: Vec3[] = [[Math.SQRT1_2, 0, Math.SQRT1_2], [Math.SQRT1_2, 0, -Math.SQRT1_2], [-Math.SQRT1_2, 0, Math.SQRT1_2], [-Math.SQRT1_2, 0, -Math.SQRT1_2]];
+        const rows: string[] = [];
+        const headOn: Record<string, number> = {};
+        for (const reading of READINGS) {
+            for (const [layout, frame] of Object.entries(LAYOUTS)) {
+                const responses = [0, 30, 60].map((angle) => normals.reduce((sum, normal) => sum + coneResponse(normal, angle, reading, frame), 0) / normals.length);
+                headOn[`${reading} ${layout}`] = responses[0];
+                rows.push(`${reading}, ${layout}: ${responses.map((value) => value.toFixed(3)).join(' / ')}`);
+            }
+        }
+        console.log(`A 12-degree cone light at 0 / 30 / 60 degrees from a 45-degree wall's normal, solver over exact, mean of four walls:\n  ${rows.join('\n  ')}`);
+        for (const reading of READINGS) expect(headOn[`${reading} pole on (1, 1, 1)`]).toBeLessThan(headOn[`${reading} today`]);
+    });
+
     it('reads the Cornell panel’s direct light low on the floor and the side walls with today’s layout', () => {
         const rows: string[] = [];
         const ratios: Record<string, Record<'floor' | 'red' | 'back', number>> = {};
         for (const reading of READINGS) {
-            for (const [layout, turn] of Object.entries(LAYOUTS)) {
-                const walls = { floor: panelOnWall('floor', reading, turn), red: panelOnWall('red', reading, turn), back: panelOnWall('back', reading, turn) };
+            for (const [layout, frame] of Object.entries(LAYOUTS)) {
+                const walls = { floor: panelOnWall('floor', reading, frame), red: panelOnWall('red', reading, frame), back: panelOnWall('back', reading, frame) };
                 ratios[`${reading} ${layout}`] = walls;
                 rows.push(`${reading}, ${layout}: ${walls.floor.toFixed(3)} / ${walls.red.toFixed(3)} / ${walls.back.toFixed(3)}`);
             }

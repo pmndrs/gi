@@ -20,7 +20,11 @@
  *   - a hit exactly at an interval's end gives its colour: one interval
  *     owns it;
  *   - rays split by direction between near red and distant blue give half
- *     of each.
+ *     of each. With the directions' layout turned (`'diagonal'`) some
+ *     directions straddle the split and hold a few rays' estimate of their
+ *     share of each: the answer is then the bins' own (about 0.297 red,
+ *     0.202 blue), on the mean over the floor, within the directional
+ *     tolerance.
  *   And the case the dense prototype's six axis values get wrong: a sky
  *   brighter to one side lights a tilted surface by the cosine to its
  *   normal, `base + 2/3 · (towards · normal)`.
@@ -41,7 +45,7 @@
 
 import { intervalEnds, keyOf, levelsOf } from '../../../../packages/radiance-cascades/src/cells.ts';
 import { binSumsBytes, SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
-import { decodeDirection, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import { decodeDirection, type DirectionFrame, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
 import { IRRADIANCE_SIZE, IRRADIANCE_TEXELS, splitRcLayout } from '../../../../packages/radiance-cascades/src/layout.ts';
 import { SplitRcMerge } from '../../../../packages/radiance-cascades/src/merge.ts';
 import type { Merged } from '../../../../packages/radiance-cascades/src/merge-rule.ts';
@@ -49,8 +53,9 @@ import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes
 import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
 import { r2Point } from '../../../../packages/radiance-cascades/src/sequence.ts';
 import { polarResolution, resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { pageSettingsSummary, withPageSettings } from '../rc-split-shared/page-settings.ts';
 import { SplitRcShading } from '../../../../packages/radiance-cascades/src/shading.ts';
-import { irradianceMap, octahedralEncode, shade, type IrradianceTexel, type ShadingProbe } from '../../../../packages/radiance-cascades/src/shading-rule.ts';
+import { irradianceMap, octahedralEncode, shade, texelsAround, type IrradianceTexel, type ShadingProbe } from '../../../../packages/radiance-cascades/src/shading-rule.ts';
 import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/merge.ts';
 import { IRRADIANCE_TEXEL_BYTES, MAX_SHADED } from '../../../../packages/radiance-cascades/src/wgsl/shading.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
@@ -74,7 +79,7 @@ interface Rig {
 }
 
 async function createRig(device: GPUDevice, settings: Partial<SplitRcSettings>): Promise<Rig> {
-    const store = await SplitRcProbes.create(device, settings);
+    const store = await SplitRcProbes.create(device, withPageSettings(settings));
     const rays = await SplitRcRays.create(device, store);
     const deposits = await SplitRcDeposits.create(device, store, rays);
     const merge = await SplitRcMerge.create(device, store, deposits);
@@ -190,7 +195,7 @@ function checkFrame(what: string, rig: Rig, screen: ShadedScreen, pixels: readon
             const base = (first.mergedOffset + slot * first.mergedValues + bin) * mergedFloats;
             light.push(state.merged[base + MERGED_FLOAT.known] > 0 ? [state.merged[base], state.merged[base + 1], state.merged[base + 2]] : null);
         }
-        const expected = irradianceMap(light, theta);
+        const expected = irradianceMap(light, theta, settings.directionFrame);
         const stored: IrradianceTexel[] = [];
         expected.forEach((cpu, texel) => {
             const base = firstTexel + texel * texelFloats;
@@ -307,6 +312,46 @@ const FLAT_TOLERANCE = 2e-3;
  */
 const DIRECTIONAL_TOLERANCE = 0.05;
 
+/** Points along each side of a direction's patch when its share of each side of the split is worked out. */
+const SPLIT_PATCH_POINTS = 64;
+
+/**
+ * What a floor facing up reads when rays towards +x bring `towardsX` and the
+ * others `away`, through the first cascade's directions in `frame`: each holds
+ * the two in the shares of its patch's part above the floor, and the
+ * irradiance map (the CPU's `irradianceMap()`) reads them at the normal.
+ *
+ * @param theta The first cascade's polar resolution.
+ */
+function splitAnswerOfTheBins(theta: number, frame: DirectionFrame, towardsX: Vec3, away: Vec3): [number, number, number] {
+    const columns = 2 * theta;
+    const merged: Merged[] = [];
+    for (let bin = 0; bin < columns * theta; bin++) {
+        const column = bin % columns;
+        const row = Math.floor(bin / columns);
+        let above = 0;
+        let towards = 0;
+        for (let i = 0; i < SPLIT_PATCH_POINTS; i++) {
+            for (let j = 0; j < SPLIT_PATCH_POINTS; j++) {
+                const direction = decodeDirection([(column + (i + 0.5) / SPLIT_PATCH_POINTS) / columns, (row + (j + 0.5) / SPLIT_PATCH_POINTS) / theta], frame);
+                if (direction[1] <= 0) continue;
+                above += 1;
+                if (direction[0] > 0) towards += 1;
+            }
+        }
+        const share = above > 0 ? towards / above : 0;
+        merged.push(above > 0 ? [0, 1, 2].map((channel) => towardsX[channel] * share + away[channel] * (1 - share)) as [number, number, number] : null);
+    }
+    const map = irradianceMap(merged, theta, frame);
+    const light = [0, 0, 0];
+    let weight = 0;
+    for (const { texel, weight: share } of texelsAround([0, 1, 0])) {
+        for (let channel = 0; channel < 3; channel++) light[channel] += map[texel].light[channel] * share;
+        weight += map[texel].weight * share;
+    }
+    return [light[0] / weight, light[1] / weight, light[2] / weight];
+}
+
 function unit(vector: readonly number[]): Vec3 {
     const length = Math.hypot(vector[0], vector[1], vector[2]);
     return [vector[0] / length, vector[1] / length, vector[2] / length];
@@ -386,9 +431,28 @@ async function ruleChecks(device: GPUDevice) {
         // The split by direction: near red towards +x, distant blue the other way. A floor facing
         // up sees half of each, weighted alike by the cosine.
         const split = await run('rays split between near red and distant blue', { kind: 'split', towardsX: [0.6, 0, 0, ends[0] * 0.5], away: [0, 0, 0.4, ends[1] * 3] }, near);
-        errors['rays split between near red and distant blue'] = largestError('rays split by direction', split, near.pixels, [0.3, 0, 0.2]);
-        // The two halves mirror each other about the normal, so the cosines cancel exactly: the flat tolerance applies.
-        assert(errors['rays split between near red and distant blue'] < FLAT_TOLERANCE, `rays split by direction: a pixel is ${(errors['rays split between near red and distant blue'] * 100).toFixed(1)}% off [0.3, 0, 0.2]`);
+        if (settings.directionFrame === 'world') {
+            errors['rays split between near red and distant blue'] = largestError('rays split by direction', split, near.pixels, [0.3, 0, 0.2]);
+            // The two halves mirror each other about the normal, and no direction straddles x = 0, so the cosines
+            // cancel exactly: the flat tolerance applies.
+            assert(errors['rays split between near red and distant blue'] < FLAT_TOLERANCE, `rays split by direction: a pixel is ${(errors['rays split between near red and distant blue'] * 100).toFixed(1)}% off [0.3, 0, 0.2]`);
+        } else {
+            // Turned, directions straddle x = 0: each holds red and blue in the share of its rays that went each
+            // way, a few rays' estimate of its patch's share. The answer is the bins' own, and the floor's mean
+            // must reach it within the directional tolerance; a pixel alone carries its probes' few rays' noise.
+            const answer = splitAnswerOfTheBins(polarResolution(settings, 0), settings.directionFrame, [0.6, 0, 0], [0, 0, 0.4]);
+            const mean = [0, 0, 0];
+            let counted = 0;
+            near.pixels.forEach((surface, pixel) => {
+                if (!surface) return;
+                for (let channel = 0; channel < 3; channel++) mean[channel] += split.shaded[pixel * 4 + channel] / Math.PI;
+                counted += 1;
+            });
+            const meanError = Math.max(...mean.map((sum, channel) => Math.abs(sum / counted - answer[channel]))) / Math.max(...answer);
+            errors['rays split between near red and distant blue, the floor\'s mean'] = meanError;
+            errors['rays split between near red and distant blue, largest pixel'] = largestError('rays split by direction', split, near.pixels, answer);
+            assert(meanError < DIRECTIONAL_TOLERANCE, `rays split by direction: the floor's mean is ${(meanError * 100).toFixed(1)}% off the bins' answer [${answer.map((value) => value.toFixed(4))}]`);
+        }
 
         // A sky brighter to one side, base + towards · direction. Its cosine-weighted average
         // around a normal is base + 2/3 · (towards · normal). The dense prototype blended six
@@ -439,7 +503,8 @@ async function everyNormalChecks(device: GPUDevice) {
         const surfaces: Pixel[] = [];
         for (let index = 0; index < screen.width * screen.height; index++) {
             const position = asFloats([3 + ((index % screen.width) + 0.5) * settings.spacing * 0.25, settings.spacing * 0.1, -5 + (Math.floor(index / screen.width) + 0.5) * settings.spacing * 0.25]);
-            surfaces.push({ position, normal: asFloats(decodeDirection(r2Point(index))) });
+            // Normals spread over the sphere; the world frame's decoding is only a way to spread them.
+            surfaces.push({ position, normal: asFloats(decodeDirection(r2Point(index), 'world')) });
         }
         const pixels = seenFrom(settings, surfaces, camera);
         // How the normals fall on the map: in which half of the sphere, and how many read a texel beyond an edge.
@@ -582,5 +647,5 @@ await runGpuTest(async ({ device }) => {
     const everyNormal = await everyNormalChecks(device);
     const fullPool = await fullPoolChecks(device);
     const defaultSize = await defaultSizeChecks();
-    return { room, rule, everyNormal, fullPool, defaultSize, tolerances: { map: MAP_TOLERANCE, pixel: PIXEL_TOLERANCE, flat: FLAT_TOLERANCE, directional: DIRECTIONAL_TOLERANCE } };
+    return { ranUnder: pageSettingsSummary(), room, rule, everyNormal, fullPool, defaultSize, tolerances: { map: MAP_TOLERANCE, pixel: PIXEL_TOLERANCE, flat: FLAT_TOLERANCE, directional: DIRECTIONAL_TOLERANCE } };
 });

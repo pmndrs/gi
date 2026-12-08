@@ -61,7 +61,7 @@ import { SplitRcBounce } from '../../../../packages/radiance-cascades/src/bounce
 import { hitRay, secondaryLight, secondaryProbeAt } from '../../../../packages/radiance-cascades/src/bounce-rule.ts';
 import { cascadeOfDistance, decodeKey, keyOf, KEY_OFFSET, levelIndex, levelOf, parentCell } from '../../../../packages/radiance-cascades/src/cells.ts';
 import { SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
-import { binDirection, decodeDirection, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import { binDirection, decodeDirection, type DirectionFrame, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
 import { ageRaysSeen } from '../../../../packages/radiance-cascades/src/history.ts';
 import { SplitRcMerge } from '../../../../packages/radiance-cascades/src/merge.ts';
 import type { Merged } from '../../../../packages/radiance-cascades/src/merge-rule.ts';
@@ -76,6 +76,7 @@ import { NO_RAY, RAY_BYTES, RAY_FLOAT, RAY_UNBOUNDED } from '../../../../package
 import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
 import { assert, runGpuTest } from '../../client.ts';
 import { candidateBins } from '../rc-split-shared/bins.ts';
+import { pageSettingsSummary, withPageSettings } from '../rc-split-shared/page-settings.ts';
 import { FixtureTransport, type FixtureRule } from '../rc-split-shared/fixture.ts';
 import { IDENTITY, PlatformSolver, rectangle, soupMesh } from '../rc-split-shared/platform.ts';
 import { asFloats, countWhere, pixelProbes, readState, seenFrom, slotsByKey, TestScreen, toInteger, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
@@ -245,13 +246,15 @@ function checkHitRays(what: string, rig: Rig, camera: Vec3, last: Left, rebuilt:
         wrong.expect(direction.every((value, axis) => closeTo(value, expected.direction[axis], 5e-5)), () => `${what}: lane ${lane} points along [${direction}], expected [${expected.direction}]`);
         wrong.expect(now.rays[ray + RAY_FLOAT.tMin] === 0 && reach === Math.fround(RAY_UNBOUNDED), () => `${what}: lane ${lane} reaches from ${now.rays[ray + RAY_FLOAT.tMin]} to ${reach}`);
 
-        // The same, stated without the CPU version. The probe is two levels of detail coarser than
-        // the hit's own distance from the camera gives, and its cell holds the point the hit is keyed at.
+        // The same, stated without the CPU version. The probe is secondaryLevelsCoarser levels of detail
+        // coarser than the hit's own distance from the camera gives, and its cell holds the point the hit
+        // is keyed at.
         const distance = Math.max(...hit.position.map((coordinate, axis) => Math.abs(coordinate - camera[axis])));
-        const level = Math.min(Math.ceil(Math.max(Math.log2(distance / settings.levelDistance), 0)) + 2, settings.levels - 1);
+        const coarser = settings.secondaryLevelsCoarser;
+        const level = Math.min(Math.ceil(Math.max(Math.log2(distance / settings.levelDistance), 0)) + coarser, settings.levels - 1);
         const named = decodeKey(settings, now.sources[lane], camera, 0);
         const width = settings.spacing * 2 ** level;
-        wrong.expect(named.level === level, () => `${what}: lane ${lane}'s probe is in level ${named.level}; its hit, ${distance} m from the camera, belongs two coarser than its own: ${level}`);
+        wrong.expect(named.level === level, () => `${what}: lane ${lane}'s probe is in level ${named.level}; its hit, ${distance} m from the camera, belongs ${coarser} coarser than its own: ${level}`);
         wrong.expect(
             hit.position.every((coordinate, axis) => Math.abs((named.cell[axis] + 0.5) * width - (coordinate + hit.normal[axis] * width * 0.25)) <= width * 0.501),
             () => `${what}: lane ${lane}'s probe cell [${named.cell}] of level ${named.level} does not hold its hit at [${hit.position}]`,
@@ -262,7 +265,7 @@ function checkHitRays(what: string, rig: Rig, camera: Vec3, last: Left, rebuilt:
         const lift = origin.reduce((sum, value, axis) => sum + (value - hit.position[axis]) * hit.normal[axis], 0);
         const ownLevel = Math.ceil(Math.max(Math.log2(distance / settings.levelDistance), 0));
         wrong.expect(closeTo(lift, settings.spacing * 2 ** ownLevel * 0.05, 1e-3), () => `${what}: lane ${lane}'s ray starts ${lift} m off its surface`);
-        if (level < Math.ceil(Math.max(Math.log2(distance / settings.levelDistance), 0)) + 2) stats.hitRaysInTheLastLevel += 1;
+        if (level < Math.ceil(Math.max(Math.log2(distance / settings.levelDistance), 0)) + coarser) stats.hitRaysInTheLastLevel += 1;
         stats.cosineSum += cosine;
         stats.cosineSquaredSum += cosine * cosine;
         stats.hitRays += 1;
@@ -309,7 +312,7 @@ function checkLight(what: string, rig: Rig, camera: Vec3, before: Traced, after:
             unchanged();
             continue;
         }
-        const light = secondaryLight(merged, hit.normal, theta);
+        const light = secondaryLight(merged, hit.normal, theta, settings.directionFrame);
         if (light.some((channel) => channel > 0)) stats.raysLit += 1;
         for (let channel = 0; channel < 3; channel++) {
             const expected = before.results[base + channel] + hit.albedo[channel] * light[channel];
@@ -350,7 +353,7 @@ function checkHitDeposit(what: string, rig: Rig, camera: Vec3, traced: Traced, b
             if (slot === undefined) continue;
             expected[cascade].set(slot, (expected[cascade].get(slot) ?? 0) + 1);
             const { binOffset, bins, theta } = layout.cascades[cascade];
-            const candidates = candidateBins(direction, theta);
+            const candidates = candidateBins(direction, theta, settings.directionFrame);
             if (candidates.length > 1) for (const bin of candidates) uncertain[binOffset + slot * bins + bin] = 1;
             const sums = (binOffset + slot * bins + candidates[0]) * sumFloats;
             added[sums + BIN_SUMS_FLOAT.rays] += 1;
@@ -455,7 +458,7 @@ const SMALL_POOL = 176;
 async function createRig(device: GPUDevice, maxProbes: number): Promise<Rig> {
     // Three levels of detail: a hit more than a metre from the camera is in the second, and has no
     // level two coarser to put its probe in. It takes the last.
-    const store = await SplitRcProbes.create(device, { spacing: 0.125, levelDistance: 1, levels: 3, blendingRadius: 1.25, maxProbes });
+    const store = await SplitRcProbes.create(device, withPageSettings({ spacing: 0.125, levelDistance: 1, levels: 3, blendingRadius: 1.25, maxProbes }));
     const rays = await SplitRcRays.create(device, store);
     const deposits = await SplitRcDeposits.create(device, store, rays);
     const merge = await SplitRcMerge.create(device, store, deposits);
@@ -864,17 +867,17 @@ const PATCH_STEPS = 10;
  * the cosine of their middles (section 6). `lightFrom` is the light arriving
  * from a direction.
  */
-function averageOverDirections(normal: Vec3, theta: number, lightFrom: (direction: Vec3) => number): number {
+function averageOverDirections(normal: Vec3, theta: number, frame: DirectionFrame, lightFrom: (direction: Vec3) => number): number {
     let sum = 0;
     let cosines = 0;
     for (let bin = 0; bin < 2 * theta * theta; bin++) {
-        const cosine = binDirection(bin, theta).reduce((total, value, axis) => total + value * normal[axis], 0);
+        const cosine = binDirection(bin, theta, frame).reduce((total, value, axis) => total + value * normal[axis], 0);
         if (cosine <= 0) continue;
         const column = bin % (2 * theta);
         const row = Math.floor(bin / (2 * theta));
         let light = 0;
         for (let i = 0; i < PATCH_STEPS; i++) {
-            for (let j = 0; j < PATCH_STEPS; j++) light += lightFrom(decodeDirection([(column + (i + 0.5) / PATCH_STEPS) / (2 * theta), (row + (j + 0.5) / PATCH_STEPS) / theta]));
+            for (let j = 0; j < PATCH_STEPS; j++) light += lightFrom(decodeDirection([(column + (i + 0.5) / PATCH_STEPS) / (2 * theta), (row + (j + 0.5) / PATCH_STEPS) / theta], frame));
         }
         sum += (cosine * light) / (PATCH_STEPS * PATCH_STEPS);
         cosines += cosine;
@@ -889,7 +892,7 @@ function averageOverDirections(normal: Vec3, theta: number, lightFrom: (directio
  * ceiling's does at the floor, reads low this way: a patch's light is
  * weighed by the cosine of its middle, wherever in the patch the light is.
  */
-function ceilingAnswerOfTheMethod(points: readonly Vec3[], theta: number): number[] {
+function ceilingAnswerOfTheMethod(points: readonly Vec3[], theta: number, frame: DirectionFrame): number[] {
     const height = SIZE[1];
     const inside = (x: number, z: number) => x >= LOW[0] && x <= LOW[0] + SIZE[0] && z >= LOW[2] && z <= LOW[2] + SIZE[2];
     const floorAt = (index: number, axis: 0 | 2) => LOW[axis] + (index / (FLOOR_POINTS - 1)) * SIZE[axis];
@@ -899,7 +902,7 @@ function ceilingAnswerOfTheMethod(points: readonly Vec3[], theta: number): numbe
         for (let ix = 0; ix < FLOOR_POINTS; ix++) {
             const x = floorAt(ix, 0);
             const z = floorAt(iz, 2);
-            reflected[iz * FLOOR_POINTS + ix] = FLOOR_ALBEDO * averageOverDirections([0, 1, 0], theta, (direction) => (direction[1] > 0 && inside(x + (direction[0] * height) / direction[1], z + (direction[2] * height) / direction[1]) ? 1 : 0));
+            reflected[iz * FLOOR_POINTS + ix] = FLOOR_ALBEDO * averageOverDirections([0, 1, 0], theta, frame, (direction) => (direction[1] > 0 && inside(x + (direction[0] * height) / direction[1], z + (direction[2] * height) / direction[1]) ? 1 : 0));
         }
     }
     const reflectedAt = (x: number, z: number) => {
@@ -913,7 +916,7 @@ function ceilingAnswerOfTheMethod(points: readonly Vec3[], theta: number): numbe
         return (at(0, 0) * (1 - alongX) + at(1, 0) * alongX) * (1 - alongZ) + (at(0, 1) * (1 - alongX) + at(1, 1) * alongX) * alongZ;
     };
     return points.map((point) =>
-        averageOverDirections([0, -1, 0], theta, (direction) => {
+        averageOverDirections([0, -1, 0], theta, frame, (direction) => {
             if (direction[1] >= 0) return 0;
             const x = point[0] - (direction[0] * height) / direction[1];
             const z = point[2] - (direction[2] * height) / direction[1];
@@ -964,7 +967,7 @@ async function ceilingChecks(device: GPUDevice, secondBounce: boolean) {
             return { brightest };
         }
         const positions = pixels.map(({ position }) => position);
-        const expected = ceilingAnswerOfTheMethod(positions, polarResolution(solver.settings, 0));
+        const expected = ceilingAnswerOfTheMethod(positions, polarResolution(solver.settings, 0), solver.settings.directionFrame);
         const exact = ceilingAnswer(positions);
         const read = (pixel: number, channel = 0) => shaded[pixel * 4 + channel] / Math.PI / CEILING_GLOW[channel];
         let largest = 0;
@@ -1013,7 +1016,7 @@ await runGpuTest(
         const bounceOff = await boxChecks(device, false);
         const bounceOn = await boxChecks(device, true);
         const ceiling = { bounceOff: await ceilingChecks(device, false), bounceOn: await ceilingChecks(device, true), frames: CEILING_FRAMES };
-        return { passes, smallPool, box: { bounceOff, bounceOn, frames: FRAMES }, ceiling, tolerances: { bounce: BOUNCE_TOLERANCE, flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE } };
+        return { ranUnder: pageSettingsSummary(), passes, smallPool, box: { bounceOff, bounceOn, frames: FRAMES }, ceiling, tolerances: { bounce: BOUNCE_TOLERANCE, flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE } };
     },
     // Subgroups when the adapter has them, so the platform builds its trees on the GPU as a host's does.
     { optionalFeatures: ['subgroups' as GPUFeatureName] },

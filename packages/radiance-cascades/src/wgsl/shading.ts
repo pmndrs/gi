@@ -76,7 +76,7 @@ export function irradianceWeightTable(settings: SplitRcSettings): number[] | nul
     const theta = polarResolution(settings, 0);
     const weights: number[] = [];
     for (let bin = 0; bin < directions; bin++) {
-        for (let texel = 0; texel < IRRADIANCE_TEXELS; texel++) weights.push(Math.fround(irradianceWeight(texel, bin, theta)));
+        for (let texel = 0; texel < IRRADIANCE_TEXELS; texel++) weights.push(Math.fround(irradianceWeight(texel, bin, theta, settings.directionFrame)));
     }
     return weights;
 }

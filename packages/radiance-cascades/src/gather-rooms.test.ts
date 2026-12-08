@@ -26,9 +26,9 @@
  *
  * With today's layout (Algorithm 2 around world z) every wall, floor and
  * ceiling of a box room faces a patch corner or a pole of the directions
- * (`gather-response.test.ts`). Turning the layout off the world axes is the
- * same as turning the rays' bins, which the model does with no change to
- * the solver.
+ * (`gather-response.test.ts`). The solver's `'diagonal'` direction frame
+ * turns the layout off them (`directions.ts`): the model sorts the same
+ * rays into its bins and weighs them by its bins' centres.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -40,16 +40,6 @@ const theta = polarResolution(settings, 0);
 const bins = directionCount(settings, 0);
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-
-/** Turns world (1, 1, 1) onto the layout's pole (rows of the matrix): no world axis then sits on a patch corner or a pole. */
-const POLE_ON_DIAGONAL: readonly [Vec3, Vec3, Vec3] = [
-    [Math.SQRT1_2, -Math.SQRT1_2, 0],
-    [1 / Math.sqrt(6), 1 / Math.sqrt(6), -2 / Math.sqrt(6)],
-    [1 / Math.sqrt(3), 1 / Math.sqrt(3), 1 / Math.sqrt(3)],
-];
-const toTurnedLayout = (direction: Vec3): Vec3 => [dot(POLE_ON_DIAGONAL[0], direction), dot(POLE_ON_DIAGONAL[1], direction), dot(POLE_ON_DIAGONAL[2], direction)];
-const fromTurnedLayout = (direction: Vec3): Vec3 =>
-    [0, 1, 2].map((axis) => POLE_ON_DIAGONAL[0][axis] * direction[0] + POLE_ON_DIAGONAL[1][axis] * direction[1] + POLE_ON_DIAGONAL[2][axis] * direction[2]) as unknown as Vec3;
 
 /** A rectangle facing one way along a world axis; light reaches it from that side only. */
 interface Wall {
@@ -213,8 +203,8 @@ function buildModel() {
             ) as unknown as Vec3;
             const slot = index * RAYS + ray;
             cosine[slot] = up;
-            binToday[slot] = binOf(direction, theta);
-            binTurned[slot] = binOf(toTurnedLayout(direction), theta);
+            binToday[slot] = binOf(direction, theta, 'world');
+            binTurned[slot] = binOf(direction, theta, 'diagonal');
             const found = trace(walls, origin, direction);
             if (found) hit[slot] = patchAt(found.wall, [origin[0] + direction[0] * found.distance, origin[1] + direction[1] * found.distance, origin[2] + direction[2] * found.distance]);
         }
@@ -229,7 +219,7 @@ function solve(model: ReturnType<typeof buildModel>, gather: Gather, bounces: nu
     const { walls, patches, direct, hit, cosine } = model;
     const centreCosines = patches.map((patch) =>
         Array.from({ length: bins }, (_, bin) => {
-            const centre = gather === 'turned' ? fromTurnedLayout(binDirection(bin, theta)) : binDirection(bin, theta);
+            const centre = binDirection(bin, theta, gather === 'turned' ? 'diagonal' : 'world');
             return Math.max(0, dot(centre, patch.normal));
         }),
     );
