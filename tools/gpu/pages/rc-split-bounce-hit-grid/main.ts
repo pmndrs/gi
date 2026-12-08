@@ -66,15 +66,20 @@
  * start).
  *
  * **7. The response to scene changes** (`hitGrid.changeKeptSamples`): the
- * glowing panel's floor with a small lamp above the panel, its reach 0.5 m,
- * so its change box lies in front of the floor's cells and behind some of
- * the panel's. After 100 frames (the cells at the cap of 64) the lamp gets
+ * glowing panel's floor with a small lamp, in two cases (`CHANGE_CASES`):
+ * above the panel, its box in front of every floor cell and behind some of
+ * the panel's (most cells touched: the cut must happen), and 3 m under the
+ * floor, its box behind the floor's middle cells and inside the gather cone
+ * of those further out (a minority touched, cells on both sides of the
+ * cone's edge). After 100 frames (the cells at the cap of 64) the lamp gets
  * brighter. Every cell that held the cap before that frame is judged against
  * the CPU's rule (`hitGridCellTouchedByChanges`, on the cell's place read
  * back and the boxes the frame constants held): with the response on (1
- * sample kept), a cell the rule says the box touches must be below the cap
- * after the frame and every other cell at it, within `LIMITS.changeMismatch`
- * of the compared cells; some of each are required. With the response off,
+ * sample kept), at most `LIMITS.changeTouchedNotCut` of the cells the box
+ * touches may stay at the cap and at most `LIMITS.changeUntouchedCut` of the
+ * others may drop below it, each case needing enough cells of each side.
+ * Each cell's place, read back, must hash to the checksum it holds, so a
+ * wrong packing in the WGSL cannot agree with itself. With the response off,
  * no cell may drop below the cap.
  *
  * Fails on real faults (device errors, light that is not a finite number, a
@@ -91,7 +96,7 @@ import type { LightDescriptor, SceneApi } from '../../../../packages/core/src/pl
 import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import type { SplitRcChanges } from '../../../../packages/radiance-cascades/src/history.ts';
-import { HIT_GRID_CELL_WORD, HIT_GRID_CELL_WORDS, HIT_GRID_HEADER_WORDS, hitGridCellTouchedByChanges, hitGridUnpackPlace, type SplitRcHitGridSettings } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
+import { HIT_GRID_CELL_WORD, HIT_GRID_HEADER_WORDS, hitGridCellTouchedByChanges, hitGridCellWords, hitGridHashes, hitGridKeepsPlace, hitGridUnpackPlace, type SplitRcHitGridSettings } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 import type { SplitRcHitGridStats } from '../../../../packages/radiance-cascades/src/hit-grid.ts';
 import { CHANGE_BOX_BYTES, CHANGE_BOX_OFFSET, FRAME_OFFSET, SPLIT_RC_MAX_CHANGE_BOXES } from '../../../../packages/radiance-cascades/src/wgsl/probes.ts';
 import type { SplitRcBounceSource, SplitRcOptions } from '../../../../packages/radiance-cascades/src/solver.ts';
@@ -186,7 +191,15 @@ const LIMITS = {
      * the CPU's rule. The GPU tests in f32 and the CPU in f64, so a cell right on the edge of the cone
      * may go either way; a broken test or a missing cut differs on many.
      */
-    changeMismatch: 0.005,
+    /**
+     * The response to changes (7), each side judged on its own: of the compared cells the CPU's rule says a
+     * box touches, the share the GPU may leave uncut; and of those it says it does not touch, the share the
+     * GPU may cut. The GPU tests in f32 and the CPU in f64, so a cell right on the cone's edge may go either
+     * way; a test too wide or too narrow by a few cells in the hundreds near the edge fails one of them.
+     * Measured 0 and 0 on the lamp above the panel (667 touched, 12 not) before this split.
+     */
+    changeTouchedNotCut: 0.01,
+    changeUntouchedCut: 0.01,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -869,8 +882,34 @@ async function runGlowingWall(device: GPUDevice, failures: string[], arm: Arm): 
 // 7. The response to scene changes: which cells a change cuts
 // ---------------------------------------------------------------------------
 
-/** A lamp above the glowing panel, with a short reach, so its change box is small: some cells see it, some have it behind them. */
-const CHANGE_LAMP: LightDescriptor = { type: 'point', position: [0, 4, 0], color: [1, 1, 1], intensity: 1, range: 0.5, label: 'change lamp' };
+/** A lamp whose change box the cells are judged against, and what the case asks of it. */
+interface ChangeCase {
+    readonly name: string;
+    readonly lamp: LightDescriptor;
+    /** The least the case must have of the compared cells the box touches, and of those it does not: enough to judge each side. */
+    readonly leastTouched: number;
+    readonly leastUntouched: number;
+}
+
+const CHANGE_CASES: readonly ChangeCase[] = [
+    {
+        // Above the glowing panel, with a short reach, so its box is small: in front of every floor cell and
+        // straight behind the panel's middle cells. Most cells are touched: it judges that the cut happens.
+        name: 'lamp above the panel',
+        lamp: { type: 'point', position: [0, 4, 0], color: [1, 1, 1], intensity: 1, range: 0.5, label: 'change lamp' },
+        leastTouched: 100,
+        leastUntouched: 1,
+    },
+    {
+        // Under the floor, small and 3 m down: straight behind the floor's cells near the middle, and within the
+        // gather cone of those further out (the cone's edge about 1.2 m out). It judges the cone's geometry on
+        // both sides of its edge and behind the surface.
+        name: 'lamp under the floor',
+        lamp: { type: 'point', position: [0, -3, 0], color: [1, 1, 1], intensity: 1, range: 0.3, label: 'change lamp' },
+        leastTouched: 100,
+        leastUntouched: 100,
+    },
+];
 /** Frames before the lamp changes: enough for the floor's cells to hold the cap. */
 const CHANGE_WARM_FRAMES = 100;
 /** The cap of the arms here: the default. A cell holding it before the change and less after it was cut. */
@@ -878,25 +917,29 @@ const CHANGE_CAP = 64;
 /** The samples a cut cell keeps in the arm that reacts. */
 const CHANGE_KEPT = 1;
 
-/** The grid's cells as read back: per cell its checksum, held samples and place (`HIT_GRID_CELL_WORD`). */
+/** The grid's cells as read back: per cell its checksum, held samples and, in a grid that keeps it, its place (`HIT_GRID_CELL_WORD`). */
 interface GridCells {
     checksum: Uint32Array;
     held: Float32Array;
-    place: Uint32Array;
+    place: Uint32Array | null;
 }
 
-async function readGridCells(device: GPUDevice, buffer: GPUBuffer, cells: number): Promise<GridCells> {
+async function readGridCells(device: GPUDevice, buffer: GPUBuffer, settings: SplitRcHitGridSettings): Promise<GridCells> {
     const words = new Uint32Array(await readBuffer(device, buffer));
     const floats = new Float32Array(words.buffer);
+    const { cells } = settings;
+    const cellWords = hitGridCellWords(settings);
     const checksum = new Uint32Array(cells);
     const held = new Float32Array(cells);
-    const place = new Uint32Array(cells * 2);
+    const place = hitGridKeepsPlace(settings) ? new Uint32Array(cells * 2) : null;
     for (let cell = 0; cell < cells; cell++) {
-        const base = HIT_GRID_HEADER_WORDS + cell * HIT_GRID_CELL_WORDS;
+        const base = HIT_GRID_HEADER_WORDS + cell * cellWords;
         checksum[cell] = words[base + HIT_GRID_CELL_WORD.checksum];
         held[cell] = floats[base + HIT_GRID_CELL_WORD.heldSamples];
-        place[cell * 2] = words[base + HIT_GRID_CELL_WORD.place];
-        place[cell * 2 + 1] = words[base + HIT_GRID_CELL_WORD.place + 1];
+        if (place) {
+            place[cell * 2] = words[base + HIT_GRID_CELL_WORD.place];
+            place[cell * 2 + 1] = words[base + HIT_GRID_CELL_WORD.place + 1];
+        }
     }
     return { checksum, held, place };
 }
@@ -917,6 +960,7 @@ async function readFrameChanges(device: GPUDevice, frameBuffer: GPUBuffer): Prom
 }
 
 interface ChangeResponseRecord {
+    case: string;
     arm: string;
     changeKeptSamples: number | null;
     /** The change the frame constants held in the lamp's frame. */
@@ -929,24 +973,33 @@ interface ChangeResponseRecord {
     /** Cells whose held samples fell below the cap in the lamp's frame: touched, and untouched. */
     cutTouched: number;
     cutUntouched: number;
+    /** With the response on: compared cells whose place, read back and hashed again, does not give the checksum the cell holds. */
+    placeMismatches: number;
 }
 
 /**
- * The glowing panel's floor with a lamp above the panel: after CHANGE_WARM_FRAMES
+ * The glowing panel's floor with a lamp somewhere: after CHANGE_WARM_FRAMES
  * the lamp gets brighter. Read back before and after that frame, every cell
  * that held the cap and kept its key is compared with the CPU's rule
  * (`hitGridCellTouchedByChanges` on its place, with the boxes the frame
- * constants held): with the response on a touched cell must have been cut
- * below the cap and an untouched one not; with it off, none.
+ * constants held): with the response on, of the cells the rule says a box
+ * touches at most `LIMITS.changeTouchedNotCut` may be left uncut, and of the
+ * others at most `LIMITS.changeUntouchedCut` cut; with it off, none is cut.
+ *
+ * The place is the GPU's own packing, read back with the CPU's unpacking, so
+ * a coordinate swapped in the WGSL would read back swapped and agree with
+ * itself. So each compared cell's key is hashed again on the CPU
+ * (`hitGridHashes`): its checksum must be the one the cell holds, which the
+ * GPU made from the key it packed.
  */
-async function runChangeResponse(device: GPUDevice, failures: string[], keptSamples: number | null): Promise<ChangeResponseRecord> {
+async function runChangeResponse(device: GPUDevice, failures: string[], change: ChangeCase, keptSamples: number | null): Promise<ChangeResponseRecord> {
     const arm: Arm = { ...ARMS.gridHits, name: keptSamples === null ? 'hit grid + hits, no response' : `hit grid + hits, keeping ${keptSamples}`, hitGrid: { maxSamples: CHANGE_CAP, changeKeptSamples: keptSamples } };
-    const what = `change response, '${arm.name}'`;
+    const what = `change response, ${change.name}, '${arm.name}'`;
     // Made inside the scene's description, which the run calls.
     const made: { lamp: LightHandle | null } = { lamp: null };
     const run = await startRun(device, what, arm, (scene) => {
         describeGlowingWall(scene);
-        made.lamp = scene.createLight(CHANGE_LAMP);
+        made.lamp = scene.createLight(change.lamp);
     }, WALL_CAMERA);
     try {
         const solver = run.split.solver;
@@ -955,21 +1008,27 @@ async function runChangeResponse(device: GPUDevice, failures: string[], keptSamp
         if (!solver || !hitGrid || !lamp) throw new Error(`${what}: no solver, hit grid or lamp`);
         for (let index = 0; index < CHANGE_WARM_FRAMES; index++) run.frame(WALL_CAMERA);
         await device.queue.onSubmittedWorkDone();
-        const cells = hitGrid.settings.cells;
-        const before = await readGridCells(device, hitGrid.cells, cells);
+        const settings = hitGrid.settings;
+        const before = await readGridCells(device, hitGrid.cells, settings);
         run.platform.scene.updateLight(lamp, { intensity: 3 });
         run.frame(WALL_CAMERA);
         await device.queue.onSubmittedWorkDone();
         const changes = await readFrameChanges(device, solver.probes.buffers.frame);
-        const after = await readGridCells(device, hitGrid.cells, cells);
-        const record: ChangeResponseRecord = { arm: arm.name, changeKeptSamples: keptSamples, changes, compared: 0, touched: 0, untouched: 0, cutTouched: 0, cutUntouched: 0 };
+        const after = await readGridCells(device, hitGrid.cells, settings);
+        const record: ChangeResponseRecord = { case: change.name, arm: arm.name, changeKeptSamples: keptSamples, changes, compared: 0, touched: 0, untouched: 0, cutTouched: 0, cutUntouched: 0, placeMismatches: 0 };
         const camera = WALL_CAMERA.position;
-        for (let cell = 0; cell < cells; cell++) {
+        for (let cell = 0; cell < settings.cells; cell++) {
             if (before.checksum[cell] === 0 || before.checksum[cell] !== after.checksum[cell] || !(before.held[cell] >= CHANGE_CAP)) continue;
             record.compared += 1;
-            const key = hitGridUnpackPlace([after.place[cell * 2], after.place[cell * 2 + 1]], hitGrid.settings, camera);
-            const touched = hitGridCellTouchedByChanges(key, hitGrid.settings, changes);
             const cut = after.held[cell] < CHANGE_CAP;
+            // Without the response the cells keep no place: nothing to judge but that none is cut.
+            if (!after.place) {
+                if (cut) record.cutUntouched += 1;
+                continue;
+            }
+            const key = hitGridUnpackPlace([after.place[cell * 2], after.place[cell * 2 + 1]], settings, camera);
+            if (hitGridHashes(key).checksum !== after.checksum[cell]) record.placeMismatches += 1;
+            const touched = hitGridCellTouchedByChanges(key, settings, changes);
             if (touched) {
                 record.touched += 1;
                 if (cut) record.cutTouched += 1;
@@ -981,15 +1040,21 @@ async function runChangeResponse(device: GPUDevice, failures: string[], keptSamp
         if (record.compared === 0) failures.push(`${what}: no cell held the cap of ${CHANGE_CAP} after ${CHANGE_WARM_FRAMES} frames`);
         if (keptSamples === null) {
             if (record.cutTouched + record.cutUntouched > 0) failures.push(`${what}: ${record.cutTouched + record.cutUntouched} cells were cut with the response off`);
-        } else {
-            if (changes.boxes.length === 0 && !changes.everywhere) failures.push(`${what}: the lamp's frame brought no change box into the frame constants`);
-            if (record.touched === 0 || record.untouched === 0) failures.push(`${what}: the lamp's box touches ${record.touched} of the compared cells and misses ${record.untouched} (some of each needed to judge the cut)`);
-            // f32 on the GPU against f64 here: a cell right on the cone's edge may go either way.
-            const allowed = Math.ceil(LIMITS.changeMismatch * record.compared);
-            const mismatched = record.touched - record.cutTouched + record.cutUntouched;
-            if (mismatched > allowed) {
-                failures.push(`${what}: ${record.touched - record.cutTouched} of ${record.touched} touched cells were not cut and ${record.cutUntouched} of ${record.untouched} untouched ones were (at most ${allowed} in all)`);
-            }
+            return record;
+        }
+        if (changes.boxes.length === 0 && !changes.everywhere) failures.push(`${what}: the lamp's frame brought no change box into the frame constants`);
+        if (record.placeMismatches > 0) failures.push(`${what}: ${record.placeMismatches} of ${record.compared} cells' places, hashed again, do not give the checksum the cell holds`);
+        if (record.touched < change.leastTouched || record.untouched < change.leastUntouched) {
+            failures.push(`${what}: the lamp's box touches ${record.touched} of the compared cells and misses ${record.untouched} (at least ${change.leastTouched} and ${change.leastUntouched} needed to judge each side)`);
+        }
+        // f32 on the GPU against f64 here: a cell right on the cone's edge may go either way. Each side has its own
+        // limit, so a test that is too wide (untouched cells cut) or too narrow (touched cells kept) fails.
+        const notCut = record.touched - record.cutTouched;
+        if (notCut > Math.floor(LIMITS.changeTouchedNotCut * record.touched)) {
+            failures.push(`${what}: ${notCut} of the ${record.touched} cells the box touches were not cut (at most ${LIMITS.changeTouchedNotCut} of them)`);
+        }
+        if (record.cutUntouched > Math.floor(LIMITS.changeUntouchedCut * record.untouched)) {
+            failures.push(`${what}: ${record.cutUntouched} of the ${record.untouched} cells the box does not touch were cut (at most ${LIMITS.changeUntouchedCut} of them)`);
         }
         return record;
     } finally {
@@ -1092,7 +1157,10 @@ try {
     }
 
     // 7: the response to scene changes, on and off.
-    const changeResponse = { reacting: await runChangeResponse(device, failures, CHANGE_KEPT), still: await runChangeResponse(device, failures, null) };
+    const changeResponse: ChangeResponseRecord[] = [];
+    for (const change of CHANGE_CASES) {
+        changeResponse.push(await runChangeResponse(device, failures, change, CHANGE_KEPT), await runChangeResponse(device, failures, change, null));
+    }
 
     // 5: the buffers.
     const buffers = await bufferLists(device);

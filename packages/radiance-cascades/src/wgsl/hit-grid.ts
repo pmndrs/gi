@@ -35,7 +35,8 @@ import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatc
 import { KEY_OFFSET } from '../cells.ts';
 import {
     HIT_GRID_CELL_WORD,
-    HIT_GRID_CELL_WORDS,
+    hitGridCellWords,
+    hitGridKeepsPlace,
     HIT_GRID_CHECKSUM_SEED,
     HIT_GRID_EMPTY,
     HIT_GRID_GATHER_HALF_ANGLE,
@@ -68,6 +69,51 @@ export const HIT_GRID_PIXEL_TRIES = 4;
 /** A third word for the hash that picks a screen sample's pixel, so it shares nothing with the rays' other hashes. */
 export const HIT_GRID_PIXEL_SALT = 223;
 
+/**
+ * The WGSL a grid that responds to changes adds to every pass's common part
+ * (`hitGridKeepsPlace`): where a cell's place is in its record, and how it is
+ * packed. A grid without the response has none of it: its shader texts are
+ * what they were before the response existed.
+ */
+function hitGridPlaceConstantsWgsl(grid: SplitRcHitGridSettings): string {
+    if (!hitGridKeepsPlace(grid)) return '';
+    return /* wgsl */ `
+const HIT_GRID_PLACE = ${HIT_GRID_CELL_WORD.place}u;
+
+// A cell's place (hitGridPackPlace() in hit-grid-rule.ts): each cube coordinate's low bits, and
+// above the z coordinate's the key's last hash word, level << 3 | normal direction.
+const HIT_GRID_PLACE_BITS = ${HIT_GRID_PLACE_COORDINATE_BITS}u;
+const HIT_GRID_PLACE_MASK = ${(1 << HIT_GRID_PLACE_COORDINATE_BITS) - 1}u;`;
+}
+
+/** A key as the passes hold it: its two hashes, and with the response to changes its place, which the sample that claims the cell writes into it. */
+function hitGridKeyStructWgsl(grid: SplitRcHitGridSettings): string {
+    if (!hitGridKeepsPlace(grid)) {
+        return /* wgsl */ `// A cell's two hashes: where its walk starts, and the checksum its slot holds (never HIT_GRID_EMPTY).
+struct HitGridKey {
+    first: u32,
+    checksum: u32,
+}`;
+    }
+    return /* wgsl */ `// A cell's two hashes: where its walk starts, and the checksum its slot holds (never HIT_GRID_EMPTY);
+// and its place, which the sample that claims the cell writes into it.
+struct HitGridKey {
+    first: u32,
+    checksum: u32,
+    place: vec2u,
+}`;
+}
+
+/** The last lines of `hitGridKeyOf`: the key made from its hashes, and with the response to changes its place packed. */
+function hitGridKeyReturnWgsl(grid: SplitRcHitGridSettings): string {
+    const first = `hitGridHashChain(${HIT_GRID_INDEX_SEED >>> 0}u, cell, levelAndBin)`;
+    const checksum = 'select(checksum, 1u, checksum == HIT_GRID_EMPTY)';
+    if (!hitGridKeepsPlace(grid)) return `    return HitGridKey(${first}, ${checksum});`;
+    return /* wgsl */ `    let coordinates = bitcast<vec3u>(cell) & vec3u(HIT_GRID_PLACE_MASK);
+    let place = vec2u(coordinates.x | (coordinates.y << HIT_GRID_PLACE_BITS), coordinates.z | (levelAndBin << HIT_GRID_PLACE_BITS));
+    return HitGridKey(${first}, ${checksum}, place);`;
+}
+
 /** The settings, the record's layout and the key's functions: what every grid pass starts with. Needs the store's shader head before it. */
 function hitGridCommonWgsl(grid: SplitRcHitGridSettings): string {
     const word = HIT_GRID_CELL_WORD;
@@ -89,32 +135,20 @@ const HIT_GRID_DROPPED = ${HIT_GRID_HEADER.dropped}u;
 const HIT_GRID_BORN = ${HIT_GRID_HEADER.born}u;
 const HIT_GRID_LIVE = ${HIT_GRID_HEADER.live}u;
 const HIT_GRID_FREED = ${HIT_GRID_HEADER.freed}u;
-const HIT_GRID_CELL_WORDS = ${HIT_GRID_CELL_WORDS}u;
+const HIT_GRID_CELL_WORDS = ${hitGridCellWords(grid)}u;
 const HIT_GRID_CHECKSUM = ${word.checksum}u;
 const HIT_GRID_LAST_SAMPLED = ${word.lastSampled}u;
 const HIT_GRID_FRAME_COUNT = ${word.frameCount}u;
 const HIT_GRID_HELD_SAMPLES = ${word.heldSamples}u;
 const HIT_GRID_FRAME_SUM = ${word.frameSum}u;
-const HIT_GRID_IRRADIANCE = ${word.irradiance}u;
-const HIT_GRID_PLACE = ${word.place}u;
-
-// A cell's place (hitGridPackPlace() in hit-grid-rule.ts): each cube coordinate's low bits, and
-// above the z coordinate's the key's last hash word, level << 3 | normal direction.
-const HIT_GRID_PLACE_BITS = ${HIT_GRID_PLACE_COORDINATE_BITS}u;
-const HIT_GRID_PLACE_MASK = ${(1 << HIT_GRID_PLACE_COORDINATE_BITS) - 1}u;
+const HIT_GRID_IRRADIANCE = ${word.irradiance}u;${hitGridPlaceConstantsWgsl(grid)}
 
 // The first word of a cell's record.
 fn hitGridCellBase(cell: u32) -> u32 {
     return HIT_GRID_HEADER_WORDS + cell * HIT_GRID_CELL_WORDS;
 }
 
-// A cell's two hashes: where its walk starts, and the checksum its slot holds (never HIT_GRID_EMPTY);
-// and its place, which the sample that claims the cell writes into it.
-struct HitGridKey {
-    first: u32,
-    checksum: u32,
-    place: vec2u,
-}
+${hitGridKeyStructWgsl(grid)}
 
 // The coarse direction of a normal (hitGridNormalBin() in hit-grid-rule.ts): its main axis, the
 // first on a tie, times two, plus one where it points the negative way.
@@ -148,9 +182,7 @@ fn hitGridKeyOf(position: vec3f, normal: vec3f) -> HitGridKey {
     let cell = vec3i(floor((position + normal * (size * HIT_GRID_KEY_OFFSET)) / size));
     let levelAndBin = (u32(level) << 3u) | hitGridNormalBin(normal);
     let checksum = hitGridHashChain(${HIT_GRID_CHECKSUM_SEED >>> 0}u, cell, levelAndBin);
-    let coordinates = bitcast<vec3u>(cell) & vec3u(HIT_GRID_PLACE_MASK);
-    let place = vec2u(coordinates.x | (coordinates.y << HIT_GRID_PLACE_BITS), coordinates.z | (levelAndBin << HIT_GRID_PLACE_BITS));
-    return HitGridKey(hitGridHashChain(${HIT_GRID_INDEX_SEED >>> 0}u, cell, levelAndBin), select(checksum, 1u, checksum == HIT_GRID_EMPTY), place);
+${hitGridKeyReturnWgsl(grid)}
 }
 `;
 }
@@ -251,6 +283,122 @@ fn addHitGridLight(
 `;
 }
 
+// ---------------------------------------------------------------------------
+// The response to scene changes (`changeKeptSamples` in hit-grid-rule.ts)
+//
+// Pieces of the fill and resolve passes that only a grid with the response
+// on has: each is empty without it, so those passes' texts are what they were
+// before the response existed, word for word (`bounce-source.test.ts` holds
+// their fingerprint).
+// ---------------------------------------------------------------------------
+
+/** In the claim: the place written into a new cell, once. */
+function hitGridClaimPlaceWgsl(grid: SplitRcHitGridSettings): string {
+    if (!hitGridKeepsPlace(grid)) return '';
+    return /* wgsl */ `
+                // Its place is written once, here: a key never changes its cell's place. No pass reads
+                // it before the resolve, so the other threads adding to the cell need not wait for it.
+                atomicStore(&hitGrid[hitGridCellBase(cell) + HIT_GRID_PLACE], key.place.x);
+                atomicStore(&hitGrid[hitGridCellBase(cell) + HIT_GRID_PLACE + 1u], key.place.y);`;
+}
+
+/** Before the resolve: the response's constants, and the test of a cell's place against the frame's change boxes. */
+function hitGridResponseFunctionsWgsl(grid: SplitRcHitGridSettings): string {
+    if (grid.changeKeptSamples === null) return '';
+    return /* wgsl */ `// The samples a cell a change touches keeps at most (changeKeptSamples in hit-grid-rule.ts).
+const HIT_GRID_CHANGE_KEPT_SAMPLES = ${wgslFloat(grid.changeKeptSamples)};
+// How wide a cell gathers light about its normal direction's axis (HIT_GRID_GATHER_HALF_ANGLE in
+// hit-grid-rule.ts), and how far its surfaces may lie from its cube's centre in sides of the cube:
+// half the cube's diagonal, plus the key's lift along the normal.
+const HIT_GRID_GATHER_HALF_ANGLE = ${wgslFloat(HIT_GRID_GATHER_HALF_ANGLE)};
+const HIT_GRID_CELL_SPREAD = ${wgslFloat(Math.sqrt(3) / 2 + KEY_OFFSET)};
+
+// The cell whose record starts at 'base', placed in the world: its cube's centre and side, and the
+// axis of its normal direction (hitGridUnpackPlace() and hitGridBinAxis() in hit-grid-rule.ts).
+struct HitGridPlace {
+    centre: vec3f,
+    size: f32,
+    axis: vec3f,
+}
+
+// The coordinate whose low HIT_GRID_PLACE_BITS bits are 'stored', nearest to 'near' (the camera's
+// cube): the difference's low bits, read as a signed number.
+fn hitGridUnwrapCoordinate(stored: u32, near: i32) -> i32 {
+    let difference = bitcast<u32>(i32(stored) - near) & HIT_GRID_PLACE_MASK;
+    let half = 1u << (HIT_GRID_PLACE_BITS - 1u);
+    return near + select(i32(difference), i32(difference) - i32(HIT_GRID_PLACE_MASK + 1u), difference >= half);
+}
+
+fn hitGridPlaceOf(base: u32) -> HitGridPlace {
+    let low = atomicLoad(&hitGrid[base + HIT_GRID_PLACE]);
+    let high = atomicLoad(&hitGrid[base + HIT_GRID_PLACE + 1u]);
+    let levelAndBin = high >> HIT_GRID_PLACE_BITS;
+    let size = ldexp(HIT_GRID_CELL_SIZE, i32(levelAndBin >> 3u));
+    let cameraCube = vec3i(floor(splitRcFrame.camera / size));
+    let cube = vec3i(
+        hitGridUnwrapCoordinate(low & HIT_GRID_PLACE_MASK, cameraCube.x),
+        hitGridUnwrapCoordinate(low >> HIT_GRID_PLACE_BITS, cameraCube.y),
+        hitGridUnwrapCoordinate(high & HIT_GRID_PLACE_MASK, cameraCube.z),
+    );
+    // The bin is the normal's main axis times two, plus one where it points the negative way.
+    let bin = levelAndBin & 7u;
+    var axis = vec3f(0.0);
+    axis[bin >> 1u] = select(1.0, -1.0, (bin & 1u) == 1u);
+    return HitGridPlace((vec3f(cube) + 0.5) * size, size, axis);
+}
+
+// Whether the frame's changes may change a cell's light (hitGridCellTouchedByChanges() in
+// hit-grid-rule.ts, which says why): whether a change box's sphere, widened by how far the cell's
+// surfaces lie from its cube's centre, comes within the cell's gather angle of its normal's axis.
+// A change with no bounds touches every cell.
+fn hitGridTouchedByChanges(base: u32) -> bool {
+    if (splitRcFrame.changeEverywhere != 0u) {
+        return true;
+    }
+    let place = hitGridPlaceOf(base);
+    let spread = HIT_GRID_CELL_SPREAD * place.size;
+    let boxes = min(splitRcFrame.changeCount, SPLIT_RC_MAX_CHANGE_BOXES);
+    for (var index = 0u; index < boxes; index++) {
+        let box = splitRcFrame.changeBoxes[index];
+        let towards = (box.min + box.max) * 0.5 - place.centre;
+        let radius = length(box.max - box.min) * 0.5 + spread;
+        let distance = length(towards);
+        if (distance <= radius) {
+            return true;
+        }
+        let widest = HIT_GRID_GATHER_HALF_ANGLE + asin(radius / distance);
+        if (widest >= HIT_GRID_PI || dot(towards / distance, place.axis) >= cos(widest)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// With the response on, the resolve first cuts the held samples of every cell the frame's changes
+// touch to at most HIT_GRID_CHANGE_KEPT_SAMPLES (cutHeldSamples()), sampled this frame or not; the
+// blend below then reads the cut count.
+
+`;
+}
+
+/** At the resolve's start: whether this frame has changes, the same for every thread, so a still frame skips the test. */
+function hitGridResolveReactsWgsl(grid: SplitRcHitGridSettings): string {
+    if (grid.changeKeptSamples === null) return '';
+    return /* wgsl */ `
+    // The same for every thread: a still frame skips the test.
+    let reacts = splitRcFrameHasChanges();`;
+}
+
+/** In the resolve, for a live cell, before its samples are blended in: the cut. */
+function hitGridResolveCutWgsl(grid: SplitRcHitGridSettings): string {
+    if (grid.changeKeptSamples === null) return '';
+    return /* wgsl */ `
+            if (reacts && hitGridLoadFloat(base + HIT_GRID_HELD_SAMPLES) > HIT_GRID_CHANGE_KEPT_SAMPLES && hitGridTouchedByChanges(base)) {
+                // Stored, so a cell with no sample this frame keeps the cut for its next one.
+                atomicStore(&hitGrid[base + HIT_GRID_HELD_SAMPLES], bitcast<u32>(HIT_GRID_CHANGE_KEPT_SAMPLES));
+            }`;
+}
+
 /**
  * The fill and resolve passes, `fillHitGrid` and `resolveHitGrid`, one
  * module (the grid bound as atomics). Needs the store's shader head (math,
@@ -269,17 +417,6 @@ ${splitRcScreenWgsl(HIT_GRID_GROUP.screen)}
 
 const HIT_GRID_SCREEN_SAMPLES = ${options.grid.screenSamples}u;
 const HIT_GRID_PIXEL_TRIES = ${HIT_GRID_PIXEL_TRIES}u;
-
-// The response to scene changes (changeKeptSamples in hit-grid-rule.ts): whether the resolve cuts
-// the cells a change touches, and the samples they keep at most (0 when there is no response; the
-// resolve's change code is then dead code the compiler drops).
-const HIT_GRID_CHANGE_RESPONSE = ${options.grid.changeKeptSamples !== null};
-const HIT_GRID_CHANGE_KEPT_SAMPLES = ${wgslFloat(options.grid.changeKeptSamples ?? 0)};
-// How wide a cell gathers light about its normal direction's axis (HIT_GRID_GATHER_HALF_ANGLE in
-// hit-grid-rule.ts), and how far its surfaces may lie from its cube's centre in sides of the cube:
-// half the cube's diagonal, plus the key's lift along the normal.
-const HIT_GRID_GATHER_HALF_ANGLE = ${wgslFloat(HIT_GRID_GATHER_HALF_ANGLE)};
-const HIT_GRID_CELL_SPREAD = ${wgslFloat(Math.sqrt(3) / 2 + KEY_OFFSET)};
 
 @group(${HIT_GRID_GROUP.grid}) @binding(${HIT_GRID_BINDING.rayGrid}) var<uniform> rayGrid: SplitRcRayGrid;
 // The training rays' tail is read: their starts, normals and light (wgsl/hit-samples.ts).
@@ -332,11 +469,7 @@ fn hitGridFindOrClaim(key: HitGridKey) -> u32 {
         loop {
             let exchange = atomicCompareExchangeWeak(&hitGrid[hitGridCellBase(cell) + HIT_GRID_CHECKSUM], HIT_GRID_EMPTY, key.checksum);
             if (exchange.exchanged) {
-                // Counted as born; a freed cell's other words were zeroed by the resolve that freed it.
-                // Its place is written once, here: a key never changes its cell's place. No pass reads
-                // it before the resolve, so the other threads adding to the cell need not wait for it.
-                atomicStore(&hitGrid[hitGridCellBase(cell) + HIT_GRID_PLACE], key.place.x);
-                atomicStore(&hitGrid[hitGridCellBase(cell) + HIT_GRID_PLACE + 1u], key.place.y);
+                // Counted as born; a freed cell's other words were zeroed by the resolve that freed it.${hitGridClaimPlaceWgsl(options.grid)}
                 atomicAdd(&bornInWorkgroup, 1u);
                 return cell;
             }
@@ -438,98 +571,27 @@ fn fillHitGrid(
     }
 }
 
-// The cell whose record starts at 'base', placed in the world: its cube's centre and side, and the
-// axis of its normal direction (hitGridUnpackPlace() and hitGridBinAxis() in hit-grid-rule.ts).
-struct HitGridPlace {
-    centre: vec3f,
-    size: f32,
-    axis: vec3f,
-}
-
-// The coordinate whose low HIT_GRID_PLACE_BITS bits are 'stored', nearest to 'near' (the camera's
-// cube): the difference's low bits, read as a signed number.
-fn hitGridUnwrapCoordinate(stored: u32, near: i32) -> i32 {
-    let difference = bitcast<u32>(i32(stored) - near) & HIT_GRID_PLACE_MASK;
-    let half = 1u << (HIT_GRID_PLACE_BITS - 1u);
-    return near + select(i32(difference), i32(difference) - i32(HIT_GRID_PLACE_MASK + 1u), difference >= half);
-}
-
-fn hitGridPlaceOf(base: u32) -> HitGridPlace {
-    let low = atomicLoad(&hitGrid[base + HIT_GRID_PLACE]);
-    let high = atomicLoad(&hitGrid[base + HIT_GRID_PLACE + 1u]);
-    let levelAndBin = high >> HIT_GRID_PLACE_BITS;
-    let size = ldexp(HIT_GRID_CELL_SIZE, i32(levelAndBin >> 3u));
-    let cameraCube = vec3i(floor(splitRcFrame.camera / size));
-    let cube = vec3i(
-        hitGridUnwrapCoordinate(low & HIT_GRID_PLACE_MASK, cameraCube.x),
-        hitGridUnwrapCoordinate(low >> HIT_GRID_PLACE_BITS, cameraCube.y),
-        hitGridUnwrapCoordinate(high & HIT_GRID_PLACE_MASK, cameraCube.z),
-    );
-    // The bin is the normal's main axis times two, plus one where it points the negative way.
-    let bin = levelAndBin & 7u;
-    var axis = vec3f(0.0);
-    axis[bin >> 1u] = select(1.0, -1.0, (bin & 1u) == 1u);
-    return HitGridPlace((vec3f(cube) + 0.5) * size, size, axis);
-}
-
-// Whether the frame's changes may change a cell's light (hitGridCellTouchedByChanges() in
-// hit-grid-rule.ts, which says why): whether a change box's sphere, widened by how far the cell's
-// surfaces lie from its cube's centre, comes within the cell's gather angle of its normal's axis.
-// A change with no bounds touches every cell.
-fn hitGridTouchedByChanges(base: u32) -> bool {
-    if (splitRcFrame.changeEverywhere != 0u) {
-        return true;
-    }
-    let place = hitGridPlaceOf(base);
-    let spread = HIT_GRID_CELL_SPREAD * place.size;
-    let boxes = min(splitRcFrame.changeCount, SPLIT_RC_MAX_CHANGE_BOXES);
-    for (var index = 0u; index < boxes; index++) {
-        let box = splitRcFrame.changeBoxes[index];
-        let towards = (box.min + box.max) * 0.5 - place.centre;
-        let radius = length(box.max - box.min) * 0.5 + spread;
-        let distance = length(towards);
-        if (distance <= radius) {
-            return true;
-        }
-        let widest = HIT_GRID_GATHER_HALF_ANGLE + asin(radius / distance);
-        if (widest >= HIT_GRID_PI || dot(towards / distance, place.axis) >= cos(widest)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// One thread a cell (HitGridTable.resolve in hit-grid-rule.ts). In a frame with changes, with the
-// response on, a cell they touch first keeps at most HIT_GRID_CHANGE_KEPT_SAMPLES of its held samples
-// (cutHeldSamples()), sampled this frame or not. Then a cell that got samples blends their mean into
-// its running mean (blendFrameMean()); one without a sample for HIT_GRID_MAX_AGE frames is freed,
-// every word zeroed. Counts the cells still holding a key and those freed. Nothing else touches the
-// grid in this pass, so plain atomic loads and stores do.
+${hitGridResponseFunctionsWgsl(options.grid)}// One thread a cell (HitGridTable.resolve in hit-grid-rule.ts): a cell that got samples blends their
+// mean into its running mean (blendFrameMean()); one without a sample for HIT_GRID_MAX_AGE frames is
+// freed, every word zeroed. Counts the cells still holding a key and those freed. Nothing else
+// touches the grid in this pass, so plain atomic loads and stores do.
 @compute @workgroup_size(${LINEAR_WORKGROUP_SIZE})
 fn resolveHitGrid(
     @builtin(global_invocation_id) id: vec3u,
     @builtin(num_workgroups) workgroups: vec3u,
     @builtin(local_invocation_index) local: u32,
 ) {
-    let cell = splitRcThreadNumber(id, workgroups);
-    // The same for every thread: a still frame, or one with the response off, skips the test.
-    let reacts = HIT_GRID_CHANGE_RESPONSE && splitRcFrameHasChanges();
+    let cell = splitRcThreadNumber(id, workgroups);${hitGridResolveReactsWgsl(options.grid)}
     // No early return: every thread of the workgroup must reach the barrier below.
     if (cell < HIT_GRID_CELLS) {
         let base = hitGridCellBase(cell);
         if (atomicLoad(&hitGrid[base + HIT_GRID_CHECKSUM]) != HIT_GRID_EMPTY) {
             let count = atomicLoad(&hitGrid[base + HIT_GRID_FRAME_COUNT]);
-            let frame = splitRcFrame.frame;
-            var heldBefore = hitGridLoadFloat(base + HIT_GRID_HELD_SAMPLES);
-            if (reacts && heldBefore > HIT_GRID_CHANGE_KEPT_SAMPLES && hitGridTouchedByChanges(base)) {
-                // Stored now as well, so a cell with no sample this frame keeps the cut for its next one.
-                heldBefore = HIT_GRID_CHANGE_KEPT_SAMPLES;
-                atomicStore(&hitGrid[base + HIT_GRID_HELD_SAMPLES], bitcast<u32>(heldBefore));
-            }
+            let frame = splitRcFrame.frame;${hitGridResolveCutWgsl(options.grid)}
             if (count > 0u) {
                 let sum = vec3f(hitGridLoadFloat(base + HIT_GRID_FRAME_SUM), hitGridLoadFloat(base + HIT_GRID_FRAME_SUM + 1u), hitGridLoadFloat(base + HIT_GRID_FRAME_SUM + 2u));
                 let before = vec3f(hitGridLoadFloat(base + HIT_GRID_IRRADIANCE), hitGridLoadFloat(base + HIT_GRID_IRRADIANCE + 1u), hitGridLoadFloat(base + HIT_GRID_IRRADIANCE + 2u));
-                let held = min(heldBefore + f32(count), HIT_GRID_MAX_SAMPLES);
+                let held = min(hitGridLoadFloat(base + HIT_GRID_HELD_SAMPLES) + f32(count), HIT_GRID_MAX_SAMPLES);
                 let weight = min(f32(count) / held, 1.0);
                 let irradiance = before + (sum / f32(count) - before) * weight;
                 for (var channel = 0u; channel < 3u; channel++) {

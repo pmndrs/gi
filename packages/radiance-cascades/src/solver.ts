@@ -45,7 +45,7 @@
 
 import { SplitRcBounce } from './bounce.ts';
 import { SplitRcHitGrid } from './hit-grid.ts';
-import { hitGridBytes, resolveHitGridSettings, type SplitRcHitGridSettings } from './hit-grid-rule.ts';
+import { hitGridBytes, hitGridCellWords, resolveHitGridSettings, type SplitRcHitGridSettings } from './hit-grid-rule.ts';
 import type { Vec3 } from './directions.ts';
 import { binSumsBytes, binSumsRanges, binSumsSmallestBindingBytes, SplitRcDeposits } from './deposits.ts';
 import { NO_SPLIT_RC_CHANGES, type SplitRcChanges, type SplitRcHistorySettings } from './history.ts';
@@ -274,7 +274,9 @@ function countsSurfaceLight(source: SplitRcBounceSource | null): boolean {
 
 /** Bytes of the hit grid's buffer for these options, or 0 without the hit grid. */
 function hitGridBufferBytes(options: SplitRcOptions): number {
-    return bounceSourceOf(options) === 'hit-grid' ? hitGridBytes(resolveHitGridSettings(options.hitGrid).cells) : 0;
+    if (bounceSourceOf(options) !== 'hit-grid') return 0;
+    const grid = resolveHitGridSettings(options.hitGrid);
+    return hitGridBytes(grid.cells, hitGridCellWords(grid));
 }
 
 /**

@@ -76,7 +76,8 @@
  * light lit are cut too, not only those inside its reach. To test a cell the
  * resolve needs its place, which the key's hashes do not give back: the
  * record keeps its cube, level and normal direction (`place`, two words,
- * `hitGridPackPlace`).
+ * `hitGridPackPlace`), in a grid with the response on only: without it the
+ * grid's buffer and passes are what they were before the response existed.
  *
  * **Bounces.** The training rays' own hits look up the grid too, so their
  * light holds the grid's bounce there, and the samples they give carry it on:
@@ -93,7 +94,7 @@ import type { SplitRcSettings } from './settings.ts';
 
 /** The hit grid's settings. */
 export interface SplitRcHitGridSettings {
-    /** Cells of the table: a power of two. Each is `HIT_GRID_CELL_BYTES` (48) of GPU memory. */
+    /** Cells of the table: a power of two. Each is `HIT_GRID_CELL_BYTES` (40) of GPU memory, 48 with the response to changes. */
     cells: number;
     /** Side of a cell in metres within Split RC's first level of detail; each further level doubles it. */
     cellSize: number;
@@ -116,8 +117,9 @@ export interface SplitRcHitGridSettings {
 }
 
 /**
- * The defaults. 2^18 cells are 12 MiB. The cell size is the cascades' own
- * second-bounce probes' (see the file's comment). The cap of 64 samples
+ * The defaults. 2^18 cells are 10 MiB (12 MiB with the response to
+ * changes). The cell size is the cascades' own second-bounce probes' (see
+ * the file's comment). The cap of 64 samples
  * settles a cell that gets one screen sample a frame in about 64 frames, near
  * Split RC's own history (about 33 frames at its default decay), and keeps a
  * cell that only training rays reach within a few percent of its mean. 240
@@ -190,20 +192,43 @@ export const HIT_GRID_HEADER_WORDS = Object.keys(HIT_GRID_HEADER).length;
  * - `heldSamples`: an f32, the samples the running mean holds (at most `maxSamples`);
  * - `frameSum`: three f32, this frame's samples added up;
  * - `irradiance`: three f32, the resolved E;
- * - `place`: two words, the key's cube, level and normal direction, written
- *   by the sample that claims the cell (`hitGridPackPlace`), so the resolve
- *   can tell which cells a change box touches.
+ * - `place`: only in a grid that responds to changes (`hitGridKeepsPlace`),
+ *   two words, the key's cube, level and normal direction, written by the
+ *   sample that claims the cell (`hitGridPackPlace`), so the resolve can tell
+ *   which cells a change box touches.
  */
 export const HIT_GRID_CELL_WORD = { checksum: 0, lastSampled: 1, frameCount: 2, heldSamples: 3, frameSum: 4, irradiance: 7, place: 10 } as const;
 
-export const HIT_GRID_CELL_WORDS = 12;
+/** Words of a cell without its place: what every grid holds. */
+export const HIT_GRID_CELL_WORDS = 10;
 
-/** Bytes of a cell: 48. */
+/** Words a cell's place adds, in a grid that responds to changes. */
+export const HIT_GRID_PLACE_WORDS = 2;
+
+/** Bytes of a cell without its place: 40. */
 export const HIT_GRID_CELL_BYTES = HIT_GRID_CELL_WORDS * 4;
 
-/** Bytes of the grid's buffer for a table of `cells` cells: the header and the cells. 12 MiB at the default 2^18. */
-export function hitGridBytes(cells: number): number {
-    return (HIT_GRID_HEADER_WORDS + cells * HIT_GRID_CELL_WORDS) * 4;
+/**
+ * Whether a grid's cells keep their place: only with the response to changes
+ * on, which needs it, so a grid without the response is the size it was and
+ * its passes read and write what they did.
+ */
+export function hitGridKeepsPlace(grid: Pick<SplitRcHitGridSettings, 'changeKeptSamples'>): boolean {
+    return grid.changeKeptSamples !== null;
+}
+
+/** Words of a cell in a grid with these settings: 10, or 12 with the place. */
+export function hitGridCellWords(grid: Pick<SplitRcHitGridSettings, 'changeKeptSamples'>): number {
+    return HIT_GRID_CELL_WORDS + (hitGridKeepsPlace(grid) ? HIT_GRID_PLACE_WORDS : 0);
+}
+
+/**
+ * Bytes of the grid's buffer for a table of `cells` cells of `cellWords`
+ * words (`hitGridCellWords`): the header and the cells. 10 MiB at the
+ * default 2^18 cells, 12 MiB with the place.
+ */
+export function hitGridBytes(cells: number, cellWords: number = HIT_GRID_CELL_WORDS): number {
+    return (HIT_GRID_HEADER_WORDS + cells * cellWords) * 4;
 }
 
 /** Seeds of the two hashes of a key: different starts make them two unrelated functions. */
@@ -274,10 +299,18 @@ export function hitGridHashes(key: HitGridKey): { index: number; checksum: numbe
  * Bits of a packed place a cube coordinate keeps: its low 16. A coordinate is
  * read back as the one with those bits nearest the camera's cube in the same
  * level (`hitGridUnpackPlace`), which is right while the cell is within 2^15
- * cubes of the camera: 8 km at 25 cm, more in the coarser levels. A cell is
- * filled only from points in its own level, so near the camera's distance
- * for it, and is freed `maxAge` frames after its last sample: no cell lives
- * that far from the camera.
+ * cubes of the camera along each axis: 8 km at 25 cm, more in the coarser
+ * levels. A cell of a finer level is filled only from points within that
+ * level's reach of the camera, far inside that. The last level is not: it
+ * takes every point beyond it, at any distance (with the default 16 levels
+ * its cubes are 8 km, so the bound is out of reach, but a solver made with 4
+ * levels has 2 m cubes there, and the bound is 65 km). And a cell is judged until it is freed, up to `maxAge` frames after
+ * its last sample, so a camera that jumps far in that time can leave it
+ * beyond the bound. Such a cell reads back as a cube 2^16 cubes from where it
+ * is, so its cut is decided for the wrong place: it may be cut when nothing
+ * near it changed, or kept when something did. It is far from view by then,
+ * so few rays read it before it is freed or sampled again (and sampling
+ * gives it back its own cube's light).
  */
 export const HIT_GRID_PLACE_COORDINATE_BITS = 16;
 

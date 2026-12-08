@@ -21,9 +21,12 @@ import {
     HIT_GRID_INDEX_SEED,
     HIT_GRID_GATHER_HALF_ANGLE,
     HIT_GRID_PLACE_COORDINATE_BITS,
+    HIT_GRID_PLACE_WORDS,
     HIT_GRID_PROBE_STEPS,
     hitGridBytes,
     hitGridCellSize,
+    hitGridCellWords,
+    hitGridKeepsPlace,
     hitGridCellTouchedByBox,
     hitGridCellTouchedByChanges,
     hitGridExpired,
@@ -336,13 +339,18 @@ describe("Split RC's hit grid: bounces through its own samples", () => {
 });
 
 describe("Split RC's hit grid: settings and the WGSL twin", () => {
-    it('defaults to 2^18 cells of 48 bytes, 12 MiB, no response to changes, and checks every setting', () => {
+    it('defaults to 2^18 cells of 40 bytes, 10 MiB, no response to changes; 48 bytes and 12 MiB with it; and checks every setting', () => {
         expect(DEFAULT_SPLIT_RC_HIT_GRID).toEqual({ cells: 2 ** 18, cellSize: 0.25, maxSamples: 64, maxAge: 240, screenSamples: 16384, changeKeptSamples: null });
-        expect(HIT_GRID_CELL_BYTES).toBe(48);
-        // The last field is the place's two words.
-        expect(Object.values(HIT_GRID_CELL_WORD).at(-1)! + 2).toBe(HIT_GRID_CELL_WORDS);
-        expect(hitGridBytes(2 ** 18)).toBe(HIT_GRID_HEADER_WORDS * 4 + 2 ** 18 * 48);
-        expect(hitGridBytes(2 ** 18) / 2 ** 20).toBeCloseTo(12, 3);
+        expect(HIT_GRID_CELL_BYTES).toBe(40);
+        // The irradiance's three words end the record without the place; the place's two follow it.
+        expect(HIT_GRID_CELL_WORD.irradiance + 3).toBe(HIT_GRID_CELL_WORDS);
+        expect(HIT_GRID_CELL_WORD.place).toBe(HIT_GRID_CELL_WORDS);
+        expect(hitGridKeepsPlace(DEFAULT_SPLIT_RC_HIT_GRID)).toBe(false);
+        expect(hitGridCellWords(DEFAULT_SPLIT_RC_HIT_GRID)).toBe(10);
+        expect(hitGridCellWords({ changeKeptSamples: 0 })).toBe(10 + HIT_GRID_PLACE_WORDS);
+        expect(hitGridBytes(2 ** 18)).toBe(HIT_GRID_HEADER_WORDS * 4 + 2 ** 18 * 40);
+        expect(hitGridBytes(2 ** 18) / 2 ** 20).toBeCloseTo(10, 3);
+        expect(hitGridBytes(2 ** 18, hitGridCellWords({ changeKeptSamples: 1 })) / 2 ** 20).toBeCloseTo(12, 3);
         expect(resolveHitGridSettings({ cells: 1024, cellSize: undefined })).toEqual({ ...DEFAULT_SPLIT_RC_HIT_GRID, cells: 1024 });
         expect(resolveHitGridSettings({ changeKeptSamples: 0 }).changeKeptSamples).toBe(0);
         expect(() => resolveHitGridSettings({ cells: 1000 })).toThrow(RangeError);
@@ -378,14 +386,20 @@ describe("Split RC's hit grid: settings and the WGSL twin", () => {
         // A hit adds albedo / π of the cell's irradiance; a training ray's sample is π × its light.
         expect(lookup).toContain('hit.albedo / HIT_GRID_PI * max(irradiance, vec3f(0.0))');
         expect(update).toContain('HIT_GRID_PI * max(radiance, vec3f(0.0))');
-        // The place's layout and the change test's constants, as the CPU has them; no response by default.
-        expect(update).toContain(`const HIT_GRID_PLACE = ${HIT_GRID_CELL_WORD.place}u;`);
-        expect(update).toContain(`const HIT_GRID_PLACE_BITS = ${HIT_GRID_PLACE_COORDINATE_BITS}u;`);
-        expect(update).toContain(`const HIT_GRID_GATHER_HALF_ANGLE = ${HIT_GRID_GATHER_HALF_ANGLE};`);
-        expect(update).toContain('const HIT_GRID_CHANGE_RESPONSE = false;');
-        const reacting = splitRcHitGridUpdateWgsl({ grid: { ...options.grid, changeKeptSamples: 2 } });
-        expect(reacting).toContain('const HIT_GRID_CHANGE_RESPONSE = true;');
+        // No response by default: cells of 10 words, and nothing of the place or the change test in any pass.
+        for (const code of [lookup, update]) {
+            expect(code).toContain(`const HIT_GRID_CELL_WORDS = ${HIT_GRID_CELL_WORDS}u;`);
+            expect(code).not.toMatch(/HIT_GRID_PLACE|hitGridTouchedByChanges|HIT_GRID_CHANGE_KEPT_SAMPLES/);
+        }
+        // With it, the place's layout and the change test's constants, as the CPU has them.
+        const reactingGrid = { ...options.grid, changeKeptSamples: 2 };
+        const reacting = splitRcHitGridUpdateWgsl({ grid: reactingGrid });
+        expect(reacting).toContain(`const HIT_GRID_CELL_WORDS = ${HIT_GRID_CELL_WORDS + HIT_GRID_PLACE_WORDS}u;`);
+        expect(reacting).toContain(`const HIT_GRID_PLACE = ${HIT_GRID_CELL_WORD.place}u;`);
+        expect(reacting).toContain(`const HIT_GRID_PLACE_BITS = ${HIT_GRID_PLACE_COORDINATE_BITS}u;`);
+        expect(reacting).toContain(`const HIT_GRID_GATHER_HALF_ANGLE = ${HIT_GRID_GATHER_HALF_ANGLE};`);
         expect(reacting).toContain('const HIT_GRID_CHANGE_KEPT_SAMPLES = 2.0;');
+        expect(splitRcHitGridLookupWgsl({ grid: reactingGrid, countsStart: 77 })).toContain(`const HIT_GRID_CELL_WORDS = ${HIT_GRID_CELL_WORDS + HIT_GRID_PLACE_WORDS}u;`);
     });
 });
 

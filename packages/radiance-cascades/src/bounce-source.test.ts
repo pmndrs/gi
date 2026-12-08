@@ -22,7 +22,8 @@ import type { TechniqueContext, TechniqueScreenFrame } from '@pmndrs/gi-core/pla
 import type { ComputeKernelOptions } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { surfaceLightGroups } from './platform-surface-light.ts';
 import { SplitRadianceCascades, splitRcLargestBindingBytes, splitRcLargestBufferBytes, type SplitRcOptions } from './solver.ts';
-import { hitGridBytes } from './hit-grid-rule.ts';
+import { DEFAULT_SPLIT_RC_HIT_GRID, hitGridBytes } from './hit-grid-rule.ts';
+import { GPU_BUFFER_USAGE } from './gpu-constants.ts';
 import { SplitRcTechnique } from './technique.ts';
 import { SPLIT_RC_BOUNCE_LIGHT_WGSL, SPLIT_RC_HIT_WGSL } from './wgsl/bounce.ts';
 import { probeStorageLayout, SURFACE_LIGHT_COUNT_WORDS } from './wgsl/probes.ts';
@@ -563,7 +564,7 @@ describe("Split RC bounce source: its own hit grid ('hit-grid')", () => {
         expect(bound).toEqual([solver.rays.gridBuffer, solver.rays.buffers!.rays, solver.rays.buffers!.lanes, solver.hitGrid!.cells]);
     });
 
-    it("reacting to changes adds no buffer and no pass, and changes no shader but the grid's update", async () => {
+    it("reacting to changes adds no buffer and no pass, and changes only the grid's own: its size and its two modules", async () => {
         const run = async (hitGrid: SplitRcOptions['hitGrid']) => {
             const prepared = await preparedTechnique({ bounceSource: 'hit-grid', hitSamples: 4096, hitGrid }, { current: null });
             const passes: string[][] = [];
@@ -572,12 +573,19 @@ describe("Split RC bounce source: its own hit grid ('hit-grid')", () => {
         };
         const plain = await run({});
         const reacting = await run({ changeKeptSamples: 1 });
-        expect(reacting.buffers).toEqual(plain.buffers);
+        // The same buffers, but the grid is larger by its cells' place words.
+        const gridShape = (cells: number, cellWords: number) => `Split RC hit grid ${hitGridBytes(cells, cellWords)} ${GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC | GPU_BUFFER_USAGE.COPY_DST}`;
+        const cells = DEFAULT_SPLIT_RC_HIT_GRID.cells;
+        expect(plain.buffers.filter((shape) => shape.startsWith('Split RC hit grid'))).toEqual([gridShape(cells, 10)]);
+        expect(reacting.buffers.filter((shape) => shape.startsWith('Split RC hit grid'))).toEqual([gridShape(cells, 12)]);
+        expect(reacting.buffers.filter((shape) => !shape.startsWith('Split RC hit grid'))).toEqual(plain.buffers.filter((shape) => !shape.startsWith('Split RC hit grid')));
         expect(reacting.passes).toEqual(plain.passes);
-        // Every shader module the plain grid made is made again as it was, but the grid's update: its resolve reacts.
+        // Every shader module the plain grid made is made again as it was, but the grid's two: their cells are
+        // longer, and the update's claim and resolve keep and read the place.
         const label = (shader: string) => shader.split('\n', 1)[0];
-        expect(reacting.shaders.filter((shader) => !plain.shaders.includes(shader)).map(label)).toEqual(['Split RC hit grid update']);
-        expect(plain.shaders.filter((shader) => !reacting.shaders.includes(shader)).map(label)).toEqual(['Split RC hit grid update']);
+        const gridModules = ['Split RC hit grid look-up', 'Split RC hit grid update'];
+        expect(reacting.shaders.filter((shader) => !plain.shaders.includes(shader)).map(label).sort()).toEqual(gridModules);
+        expect(plain.shaders.filter((shader) => !reacting.shaders.includes(shader)).map(label).sort()).toEqual(gridModules);
         // The frame's changes reach the frame constants for the grid alone too: the history does not respond here.
         const solver = reacting.prepared.technique.solver!;
         expect(solver.history.changeKeptRays).toBeNull();
@@ -666,6 +674,30 @@ const FINGERPRINTS: Record<string, string> = {
     network: '2136bdc2e5ec058d3685f0c4be2ba6df4337fa4e40d7272d9abc3ffc2df4c66d',
     'network with 4,096 training rays': '77acbe595b3441a5b3e4d0b670c04e4d18260adaa48f783a053ab5a7f11769fd',
 };
+
+/**
+ * The hit grid's own shader modules (label and code) and buffer (label, size and usage), with the response
+ * to changes off, over 20 frames of the fake device. The response's cells keep their place in two more
+ * words and its passes read and write them; a grid without it must be what it was before the response
+ * existed, so that only the grids that use the response pay for it. The value was computed from the code
+ * of c695b7aa, main before the response (`packages/radiance-cascades` has not changed on main since), with
+ * this test run on it; the branch's code with the response off gives the same.
+ */
+const HIT_GRID_WITHOUT_RESPONSE_FINGERPRINT = 'to be computed';
+
+describe("Split RC's hit grid without the response to changes: as before the response existed", () => {
+    it('compiles and makes what the grid compiled and made before the response', async () => {
+        const prepared = await preparedTechnique({ bounceSource: 'hit-grid', hitSamples: 4096 }, { current: null });
+        for (let frame = 0; frame < 20; frame++) prepared.runFrame();
+        const isGrid = (text: string) => text.startsWith('Split RC hit grid');
+        const made = { shaders: prepared.device.shaders.filter(isGrid), buffers: prepared.device.bufferShapes.filter(isGrid) };
+        expect(made.shaders).toHaveLength(2);
+        expect(made.buffers).toHaveLength(1);
+        // Line ends as \n whatever the checkout's: the code is read from source files.
+        const found = createHash('sha256').update(JSON.stringify(made).replaceAll('\\r\\n', '\\n')).digest('hex');
+        expect(found).toBe(HIT_GRID_WITHOUT_RESPONSE_FINGERPRINT);
+    });
+});
 
 describe("Split RC bounce source: the other sources' shaders and buffers, fingerprinted", () => {
     const configurations: Record<string, SplitRcOptions> = {
