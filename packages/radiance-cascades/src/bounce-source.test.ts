@@ -683,7 +683,7 @@ const FINGERPRINTS: Record<string, string> = {
  * of c695b7aa, main before the response (`packages/radiance-cascades` has not changed on main since), with
  * this test run on it; the branch's code with the response off gives the same.
  */
-const HIT_GRID_WITHOUT_RESPONSE_FINGERPRINT = 'to be computed';
+const HIT_GRID_WITHOUT_RESPONSE_FINGERPRINT = 'e4d00564e4c9df1ed87220fdf6961b20f6346d780283dc3d9e63dc95adc1b86b';
 
 describe("Split RC's hit grid without the response to changes: as before the response existed", () => {
     it('compiles and makes what the grid compiled and made before the response', async () => {
