@@ -32,8 +32,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { binDirection, binOf, type Vec3 } from './directions.ts';
+import { binOf, type DirectionFrame, type Vec3 } from './directions.ts';
 import { directionCount, polarResolution, resolveSplitRcSettings } from './settings.ts';
+import { lobeWeights, type LobeWeighting } from './testing/lobe-weights.ts';
 
 const settings = resolveSplitRcSettings();
 const theta = polarResolution(settings, 0);
@@ -212,18 +213,34 @@ function buildModel() {
     return { walls, patches, direct, hit, cosine, binToday, binTurned };
 }
 
-type Gather = 'exact' | 'today' | 'turned';
+/**
+ * How a patch reads its rays: the exact estimate, or the 32 directions laid
+ * out in `frame` and weighted by `weighting` (`testing/lobe-weights.ts`; the
+ * solver's is `'centre'`).
+ */
+type Gather = 'exact' | { frame: DirectionFrame; weighting: LobeWeighting };
+
+const GATHERS: Record<string, Exclude<Gather, 'exact'>> = {
+    'today (world, centre)': { frame: 'world', weighting: 'centre' },
+    'diagonal, centre': { frame: 'diagonal', weighting: 'centre' },
+    'world, integrated': { frame: 'world', weighting: 'integrated' },
+    'diagonal, integrated': { frame: 'diagonal', weighting: 'integrated' },
+    'world, patches at the normal': { frame: 'world', weighting: 'patches at the normal' },
+    'diagonal, patches at the normal': { frame: 'diagonal', weighting: 'patches at the normal' },
+};
 
 /** Each patch's indirect irradiance after `bounces` gathers (the lamp's light at the patch itself left out). */
 function solve(model: ReturnType<typeof buildModel>, gather: Gather, bounces: number): Float64Array {
     const { walls, patches, direct, hit, cosine } = model;
-    const centreCosines = patches.map((patch) =>
-        Array.from({ length: bins }, (_, bin) => {
-            const centre = binDirection(bin, theta, gather === 'turned' ? 'diagonal' : 'world');
-            return Math.max(0, dot(centre, patch.normal));
-        }),
-    );
-    const binOfRay = gather === 'turned' ? model.binTurned : model.binToday;
+    // Patches share a handful of normals: each one's weights are worked out once.
+    const weightsByNormal = new Map<string, number[]>();
+    const directionWeights = patches.map((patch) => {
+        if (gather === 'exact') return [];
+        const key = patch.normal.join(',');
+        if (!weightsByNormal.has(key)) weightsByNormal.set(key, lobeWeights(patch.normal, theta, gather.frame, gather.weighting));
+        return weightsByNormal.get(key) as number[];
+    });
+    const binOfRay = gather !== 'exact' && gather.frame === 'diagonal' ? model.binTurned : model.binToday;
     let irradiance = new Float64Array(patches.length);
     for (let bounce = 0; bounce < bounces; bounce++) {
         // What each patch sends on: its albedo over π times all the light that falls on it.
@@ -251,8 +268,8 @@ function solve(model: ReturnType<typeof buildModel>, gather: Gather, bounces: nu
             let weight = 0;
             for (let bin = 0; bin < bins; bin++) {
                 if (counts[bin] === 0) continue;
-                light += (sums[bin] / counts[bin]) * centreCosines[index][bin];
-                weight += centreCosines[index][bin];
+                light += (sums[bin] / counts[bin]) * directionWeights[index][bin];
+                weight += directionWeights[index][bin];
             }
             next[index] = weight > 0 ? (Math.PI * light) / weight : 0;
         });
@@ -278,21 +295,26 @@ describe('the 32 directions in a model of two-room (dark views study)', () => {
         const exactAll = solve(model, 'exact', BOUNCES);
         const rows: string[] = [];
         const ratios: Record<string, number> = {};
-        for (const gather of ['today', 'turned'] as const) {
+        for (const [name, gather] of Object.entries(GATHERS)) {
             const one = solve(model, gather, 1);
             const all = solve(model, gather, BOUNCES);
             for (const room of ['A', 'B'] as const) {
-                ratios[`${gather} ${room}`] = areaMean(all, room) / areaMean(exactAll, room);
+                ratios[`${name} ${room}`] = areaMean(all, room) / areaMean(exactAll, room);
                 rows.push(
-                    `${gather}, room ${room}: one bounce ${(areaMean(one, room) / areaMean(exactOne, room)).toFixed(3)}, every bounce ${ratios[`${gather} ${room}`].toFixed(3)} ` +
+                    `${name}, room ${room}: one bounce ${(areaMean(one, room) / areaMean(exactOne, room)).toFixed(3)}, every bounce ${ratios[`${name} ${room}`].toFixed(3)} ` +
                         `(bounced share of the exact light ${(1 - areaMean(exactOne, room) / areaMean(exactAll, room)).toFixed(2)})`,
                 );
             }
         }
         console.log(`two-room without furniture, ${model.patches.length} patches, 32 directions over exact:\n  ${rows.join('\n  ')}`);
         // The lamp-lit room loses little, the room lit only by bounces through the doorway several times more.
-        expect(ratios['today B']).toBeLessThan(0.95);
-        expect(ratios['today B']).toBeLessThan(ratios['today A']);
-        for (const room of ['A', 'B']) expect(Math.abs(ratios[`turned ${room}`] - 1)).toBeLessThan(0.02);
+        expect(ratios['today (world, centre) B']).toBeLessThan(0.95);
+        expect(ratios['today (world, centre) B']).toBeLessThan(ratios['today (world, centre) A']);
+        for (const room of ['A', 'B']) expect(Math.abs(ratios[`diagonal, centre ${room}`] - 1)).toBeLessThan(0.02);
+        // Integrated weights (testing/lobe-weights.ts) read both rooms low in either frame, even worked out at the
+        // normal itself: light inside a patch is brighter where its cosine is higher, and they count it at the mean.
+        for (const name of ['world, integrated', 'diagonal, integrated', 'world, patches at the normal', 'diagonal, patches at the normal']) {
+            expect(ratios[`${name} B`]).toBeLessThan(0.96);
+        }
     });
 });
