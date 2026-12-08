@@ -49,7 +49,7 @@ const SPLIT_RC_BLENDING_OCTAVES = ${wgslFloat(Math.max(Math.log2(settings.blendi
 // The first cascade's ray length over its probe spacing (intervalScale() in settings.ts).
 const SPLIT_RC_INTERVAL_SCALE = ${wgslFloat(intervalScale(settings))};
 const SPLIT_RC_KEY_OFFSET = ${wgslFloat(KEY_OFFSET)};
-// Levels of detail a second-bounce probe is coarser than its surface's own (SECONDARY_LEVELS_COARSER in cells.ts).
+// Levels of detail a second-bounce probe is coarser than its surface's own (secondaryLevelsCoarser in settings.ts).
 const SPLIT_RC_SECONDARY_LEVELS_COARSER = ${settings.secondaryLevelsCoarser};
 `;
 }

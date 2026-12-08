@@ -637,12 +637,12 @@ describe("Split RC bounce source: its own hit grid ('hit-grid')", () => {
  * the printed value in `FINGERPRINTS`, in the same commit.
  */
 const FINGERPRINTS: Record<string, string> = {
-    'second bounce off': '4c1a61cbc80981d0927a9b3bc48f89a673767b29f2e7f3da653a4422c108599b',
-    'cascades, fused': 'ed973d61e78a44b8e5a92dcd3358931bf68ab3bcc748467ee2aa89ee11de8ef9',
-    'cascades, separate passes': '8b24c59e898ae1172ac9c02f89c057002fd95864d24c1a27714df68ab4914041',
-    'world cache': 'd9e817e052e6619fc1843c97d13c4abafdfb2469e3d6069a34c692abc9acdfc9',
-    network: '2136bdc2e5ec058d3685f0c4be2ba6df4337fa4e40d7272d9abc3ffc2df4c66d',
-    'network with 4,096 training rays': '77acbe595b3441a5b3e4d0b670c04e4d18260adaa48f783a053ab5a7f11769fd',
+    'second bounce off': 'b8b8faf6552b1f2d1622e6b90a2c89dfa765c8f325c10421f5349ee26a5dfa90',
+    'cascades, fused': '53553b4e17e48876c880593fecf2fcc9451c27dfc02384bb4297940143c6fefa',
+    'cascades, separate passes': '3390231951fa97445a6c2f23963f9868075bd66a77890879226f80e47f21117f',
+    'world cache': '4875a2290663f5ec81e95f4d792da7783c5561048a3e4c11146c80cd98e4f253',
+    network: '252029b0ab3654efbf1f1f0852a4cf1b77a8d607b6c2559a82db05e36639e4ed',
+    'network with 4,096 training rays': '0728d072b05df9c7a12bc95779acc0ee9e36f3662744d42f8e07516c05fd5830',
 };
 
 describe("Split RC bounce source: the other sources' shaders and buffers, fingerprinted", () => {
