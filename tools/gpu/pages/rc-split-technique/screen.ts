@@ -34,6 +34,26 @@ import type { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-p
 
 export type Vector = [number, number, number];
 
+/**
+ * How far a floor's normal stored as 0..1 bytes leans from the floor's own, in radians: (0, 1, 0)
+ * stores its zeros as 128 / 255, which reads back as 1 / 255 on x and on z. Rays the technique
+ * turns to the stored normal's side then reach that far below the floor's plane, and hit it.
+ * With the directions' layout turned (`directionFrame: 'diagonal'`) the floor's plane cuts some
+ * directions, whose centres stand above it, so those rays count; in the world frame no direction
+ * straddles the plane and they fall in directions below it. The share of the half sphere within
+ * that lean of the plane is about the lean itself, which bounds what the floor can add.
+ */
+export const UNORM_NORMAL_LEAN = Math.atan(Math.hypot(1 / 255, 1 / 255));
+
+/**
+ * What a check of light the same from every direction over a floor allows on top of its own
+ * tolerance, as a share: {@link UNORM_NORMAL_LEAN} with 0..1 normals in the diagonal frame, else 0.
+ * Measured 0.32 to 0.48% (Apple M5 Pro).
+ */
+export function unormLeanAllowance(storage: ScreenStorage, frame: string | undefined): number {
+    return storage.normalEncoding === 'unorm' && frame === 'diagonal' ? UNORM_NORMAL_LEAN : 0;
+}
+
 /** How the page stores its screen: the ways `FrameScreen` allows for normals and depth. */
 export interface ScreenStorage {
     readonly name: string;

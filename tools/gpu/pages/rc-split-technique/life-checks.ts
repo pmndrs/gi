@@ -42,7 +42,7 @@ import {
     startRun,
     type Run,
 } from './run.ts';
-import { downPageView, type DownView, type ScreenStorage } from './screen.ts';
+import { downPageView, unormLeanAllowance, type DownView, type ScreenStorage } from './screen.ts';
 
 /**
  * Probes of the first cascade at first: the 64 × 64 screen shows 4 m of
@@ -153,7 +153,8 @@ export async function lifeChecks(device: GPUDevice, storage: ScreenStorage) {
         assert(lit > (side * side) / 2, `${storage.name}: the first frame after a reset lit only ${lit} pixels`);
         await run.frames(view, CEILING_FRAMES - 1);
         const allSky = errors(`${storage.name}: a ceiling the sky's colour`, await readIrradiance(device, run, side), view, () => SKY, Math.max(...SKY));
-        assert(allSky.largest < FLAT_TOLERANCE, `${storage.name}: a ceiling the sky's colour: a pixel is ${(allSky.largest * 100).toFixed(2)}% off the sky`);
+        // 0..1 normals in the diagonal frame see a little of the floor below its plane (unormLeanAllowance).
+        assert(allSky.largest < FLAT_TOLERANCE + unormLeanAllowance(storage, run.technique.solver?.settings.directionFrame), `${storage.name}: a ceiling the sky's colour: a pixel is ${(allSky.largest * 100).toFixed(2)}% off the sky`);
         const reset = { pixelsKeepingOldLightWithoutReset: keptOrange, pixelsLitAfterReset: lit, settled: allSky };
 
         // 3. The ceiling orange again, and fewer probes: a second prepare.

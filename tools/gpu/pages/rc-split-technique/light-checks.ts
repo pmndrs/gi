@@ -30,7 +30,7 @@ import { assert } from '../../client.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
 import { readTexture } from '../radiance-cache-probes/readback.ts';
 import { IDENTITY, readIrradiance, rectangle, soupMesh, startRun } from './run.ts';
-import { lookPageView, pixelPoint, type DownView, type ScreenStorage, type Vector } from './screen.ts';
+import { lookPageView, pixelPoint, UNORM_NORMAL_LEAN, type DownView, type ScreenStorage, type Vector } from './screen.ts';
 
 const SIDE = 48;
 
@@ -386,6 +386,8 @@ export async function bounceChecks(device: GPUDevice, storage: ScreenStorage, se
 /** The point light just above the floor, white, radiant intensity 10, no range window. */
 const LAMP: Vector = [0.03, 0.2, 0.02];
 const LAMP_INTENSITY = 10;
+/** The lamp-lit floor's albedo, a grey. */
+const LAMP_FLOOR_ALBEDO = 0.5;
 /** A white panel 12 m square, 3 m up, front face down, centred over the lamp. */
 const PANEL_HEIGHT = 3;
 const PANEL_HALF = 6;
@@ -505,7 +507,7 @@ export async function directLightChecks(device: GPUDevice, storage: ScreenStorag
     let scene: SceneApi | null = null;
     const run = await startRun(device, storage, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 4096, ...extra }, SIDE, (described) => {
         scene = described;
-        const floor = described.createMaterial({ albedo: [0.5, 0.5, 0.5], doubleSided: true, label: 'floor' });
+        const floor = described.createMaterial({ albedo: [LAMP_FLOOR_ALBEDO, LAMP_FLOOR_ALBEDO, LAMP_FLOOR_ALBEDO], doubleSided: true, label: 'floor' });
         described.createInstance({ mesh: soupMesh(described, rectangle([-200, 0, -200], [0, 0, 400], [400, 0, 0]), 'floor'), materials: [floor], transform: IDENTITY, label: 'floor' });
         described.createLight({ type: 'point', position: LAMP, color: [1, 1, 1], intensity: LAMP_INTENSITY, range: 0, label: 'lamp' });
         described.setEnvironment({ type: 'color', color: [0, 0, 0], intensity: 1 });
@@ -517,9 +519,15 @@ export async function directLightChecks(device: GPUDevice, storage: ScreenStorag
         run.technique.resetHistory();
         await run.frames(view, LIT_FRAMES);
         const dark = await readIrradiance(device, run, SIDE);
+        // Exactly none, except where 0..1 normals lean and the layout is turned (UNORM_NORMAL_LEAN): rays that
+        // far below the floor's plane see the floor, at most the floor's brightest light (straight under the
+        // lamp) over that share of the half sphere.
+        const leans = storage.normalEncoding === 'unorm' && run.technique.solver?.settings.directionFrame === 'diagonal';
+        const brightestFloor = (LAMP_FLOOR_ALBEDO / Math.PI) * (LAMP_INTENSITY / (LAMP[1] * LAMP[1]));
+        const darkest = leans ? UNORM_NORMAL_LEAN * Math.PI * brightestFloor : 0;
         for (let pixel = 0; pixel < SIDE * SIDE; pixel++) {
             assert(dark[pixel * 4 + 3] === 1, `${storage.name}: the lamp-lit floor: pixel ${pixel} has no known irradiance`);
-            for (let channel = 0; channel < 3; channel++) assert(dark[pixel * 4 + channel] === 0, `${storage.name}: the lamp-lit floor under a black sky: pixel ${pixel} reads ${dark[pixel * 4 + channel]}, not 0`);
+            for (let channel = 0; channel < 3; channel++) assert(dark[pixel * 4 + channel] <= darkest, `${storage.name}: the lamp-lit floor under a black sky: pixel ${pixel} reads ${dark[pixel * 4 + channel]}, not ${darkest === 0 ? '0' : `at most ${darkest}`}`);
         }
 
         assert(scene, 'the scene should be described');
