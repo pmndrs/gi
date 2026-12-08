@@ -219,6 +219,18 @@ async function furnaceChecks(device: GPUDevice, storage: ScreenStorage, extra: S
 // 2 and 3. A floor under the sky, half covered and open
 // ---------------------------------------------------------------------------
 
+/**
+ * How far a floor's normal stored as 0..1 bytes leans from the floor's own, in radians: (0, 1, 0)
+ * stores its zeros as 128 / 255, which reads back as 1 / 255 on x and on z. Rays the technique
+ * turns to the stored normal's side then reach that far below the floor's plane, and hit it.
+ * With the directions' layout turned (`directionFrame: 'diagonal'`) the floor's plane cuts some
+ * directions, whose centres stand above it, so those rays darken directions that count; in the
+ * world frame no direction straddles the plane and they fall in directions below it. The open sky
+ * then reads up to about this share dark, measured 0.37 to 0.48% (Apple M5 Pro), and the check
+ * allows it on top of the flat tolerance there alone.
+ */
+const UNORM_NORMAL_LEAN = Math.atan(Math.hypot(1 / 255, 1 / 255));
+
 async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
     let ceiling: InstanceHandle | null = null;
     const run = await startRun(device, storage, { ...SETTINGS, maxProbes: 4096 }, SIDE, (scene) => {
@@ -268,7 +280,8 @@ async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
         await run.frames(view, CEILING_FRAMES - 1);
         const open = await readIrradiance(device, run, SIDE);
         const openSky = errors(`${storage.name}: an open sky`, open, view, () => SKY, Math.max(...SKY));
-        assert(openSky.largest < FLAT_TOLERANCE, `${storage.name}: an open sky: a pixel is ${(openSky.largest * 100).toFixed(2)}% off the sky`);
+        const openSkyTolerance = FLAT_TOLERANCE + (storage.normalEncoding === 'unorm' && run.technique.solver?.settings.directionFrame === 'diagonal' ? UNORM_NORMAL_LEAN : 0);
+        assert(openSky.largest < openSkyTolerance, `${storage.name}: an open sky: a pixel is ${(openSky.largest * 100).toFixed(2)}% off the sky`);
 
         // What the technique reports without a readback, and its memory as the sum of what it holds.
         const technique = run.technique;

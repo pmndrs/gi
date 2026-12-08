@@ -76,7 +76,7 @@ import { NO_RAY, RAY_BYTES, RAY_FLOAT, RAY_UNBOUNDED } from '../../../../package
 import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
 import { assert, runGpuTest } from '../../client.ts';
 import { candidateBins } from '../rc-split-shared/bins.ts';
-import { pageSettingsSummary, withPageSettings } from '../rc-split-shared/page-settings.ts';
+import { pageSecondaryLevelsCoarser, pageSettingsSummary, withPageSettings } from '../rc-split-shared/page-settings.ts';
 import { FixtureTransport, type FixtureRule } from '../rc-split-shared/fixture.ts';
 import { IDENTITY, PlatformSolver, rectangle, soupMesh } from '../rc-split-shared/platform.ts';
 import { asFloats, countWhere, pixelProbes, readState, seenFrom, slotsByKey, TestScreen, toInteger, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
@@ -450,15 +450,27 @@ async function stagedFrame(rig: Rig, screen: TestScreen, pixels: readonly Pixel[
     return { traced: lit, merged: new Float32Array(await readBuffer(device, merge.merged)), probes };
 }
 
-/** First-cascade probes the pass checks' pool holds. */
-const POOL = 240;
-/** A pool with room for the screen's 144 probes and half of the 64 at its hits. */
-const SMALL_POOL = 176;
+/** First-cascade probes the floor scene's screen needs. */
+const SCREEN_PROBES = 144;
+/**
+ * First-cascade probes at the floor scene's hits, by how many levels of detail coarser than its hits
+ * they are (`VITE_SPLIT_RC_SECONDARY_LEVELS_COARSER`): the most alive in a frame less the screen's,
+ * Apple M5 Pro. One level finer, the cells are half as wide and there are eight times as many.
+ */
+const HIT_PROBES_BY_LEVELS_COARSER: Readonly<Record<number, number>> = { 1: 520, 2: 64 };
+const HIT_PROBES = HIT_PROBES_BY_LEVELS_COARSER[pageSecondaryLevelsCoarser()];
+if (HIT_PROBES === undefined) throw new Error(`rc-split-bounce knows its scene's probes at hits only for bounce probes 1 or 2 levels coarser, not ${pageSecondaryLevelsCoarser()}`);
+/** First-cascade probes the pass checks' pool holds: the scene's, and half as many again as it has at hits (240 at the default). */
+const POOL = SCREEN_PROBES + HIT_PROBES + HIT_PROBES / 2;
+/** A pool with room for the screen's probes and half of those at its hits (176 at the default). */
+const SMALL_POOL = SCREEN_PROBES + HIT_PROBES / 2;
 
 async function createRig(device: GPUDevice, maxProbes: number): Promise<Rig> {
-    // Three levels of detail: a hit more than a metre from the camera is in the second, and has no
-    // level two coarser to put its probe in. It takes the last.
-    const store = await SplitRcProbes.create(device, withPageSettings({ spacing: 0.125, levelDistance: 1, levels: 3, blendingRadius: 1.25, maxProbes }));
+    // One level of detail more than the bounce probes are coarser (three at the default two): a hit more
+    // than a metre from the camera is in the second, and has no level that much coarser to put its probe
+    // in. It takes the last. So the scene reaches the last level at every coarseness from 1 up.
+    const levels = 1 + pageSecondaryLevelsCoarser();
+    const store = await SplitRcProbes.create(device, withPageSettings({ spacing: 0.125, levelDistance: 1, levels, blendingRadius: 1.25, maxProbes }));
     const rays = await SplitRcRays.create(device, store);
     const deposits = await SplitRcDeposits.create(device, store, rays);
     const merge = await SplitRcMerge.create(device, store, deposits);
@@ -530,7 +542,7 @@ async function smallPoolChecks(device: GPUDevice) {
             if (record.alive === last.probes.frame && record.born === last.probes.frame) born += 1;
         }
         assert(born === free && unassigned > 0, `the moved frame should use up the ${free} free slots and leave probes without one: ${born} born, ${unassigned} without`);
-        assert(wanted.size >= 144 && withoutASlot === 0, `${withoutASlot} of the screen's ${wanted.size} probes got no slot, while probes at hits did`);
+        assert(wanted.size >= SCREEN_PROBES && withoutASlot === 0, `${withoutASlot} of the screen's ${wanted.size} probes got no slot, while probes at hits did`);
         assert(stats.hitsWithoutAProbe > 0, 'some hits should have been left without a probe in the moved frame');
 
         for (let frame = 3; frame <= 6; frame++) last = await stagedFrame(rig, screen, moved.pixels, moved.camera, surfacesRule(frame), last, stats);
@@ -544,7 +556,7 @@ async function smallPoolChecks(device: GPUDevice) {
 
 async function passChecks(device: GPUDevice) {
     // The pool is only a little larger than the scene needs (144 probes for the screen and 64 at its
-    // hits), so that when the screen comes back after the dark frames, most new probes must take a slot
+    // hits at the default level, HIT_PROBES_BY_LEVELS_COARSER), so that when the screen comes back after the dark frames, most new probes must take a slot
     // an earlier probe left its merged light in. Which free slot a new probe gets is up to the GPU.
     // Chandra's number (`secondary_lifetime`, rc.rs:52), written out here so that changing ours fails.
     assert(SECONDARY_PROBE_FRAMES === 10, `a probe at a hit should stay 10 frames, the solver says ${SECONDARY_PROBE_FRAMES}`);
@@ -587,16 +599,19 @@ async function passChecks(device: GPUDevice) {
         const meanCosine = stats.cosineSum / stats.hitRays;
         const meanSquare = stats.cosineSquaredSum / stats.hitRays;
         assert(Math.abs(meanCosine - 1 / 2) < 0.02 && Math.abs(meanSquare - 1 / 3) < 0.02, `the rays from hits should spread evenly over the hit's side: mean cosine ${meanCosine}, mean square ${meanSquare}`);
-        assert(stats.hitRaysInTheLastLevel > 500 && stats.hitRaysInTheLastLevel < stats.hitRays * 0.9, `some hits, not all, should lie where no level two coarser exists: ${stats.hitRaysInTheLastLevel} of ${stats.hitRays}`);
+        assert(stats.hitRaysInTheLastLevel > 500 && stats.hitRaysInTheLastLevel < stats.hitRays * 0.9, `some hits, not all, should lie where no level that much coarser exists: ${stats.hitRaysInTheLastLevel} of ${stats.hitRays}`);
         assert(stats.hitRays > 5000 && stats.raysLit > 500 && stats.probesDepositedInto > 100, `the frames should bounce plenty: ${JSON.stringify(stats)}`);
         assert(stats.uncertainHits < stats.hits * 0.03, `${stats.uncertainHits} of ${stats.hits} hits were too close to a boundary to compare`);
-        // The probes at the hits are two levels coarser than the floor's own, which is in the first level.
+        // The probes at the hits are secondaryLevelsCoarser levels coarser than the floor's own, which is in
+        // the first level: none lie between.
+        const coarser = store.settings.secondaryLevelsCoarser;
         const levels = new Set<number>();
         for (let slot = 0; slot < store.layout.cascades[0].capacity; slot++) {
             const record = last.probes.cascades[0].record(slot);
             if (record.alive === last.probes.frame) levels.add(record.level);
         }
-        assert(levels.has(0) && levels.has(2) && !levels.has(1), `the first cascade should hold the floor's level 0 and the hits' level 2 and up, it holds levels ${[...levels].sort()}`);
+        const between = [...levels].filter((level) => level > 0 && level < coarser);
+        assert(levels.has(0) && levels.has(coarser) && between.length === 0, `the first cascade should hold the floor's level 0 and the hits' level ${coarser} and up, it holds levels ${[...levels].sort()}`);
 
         // ---- 2. the screen goes dark: the probes at the hits outlive their rays ----
         const empty: Pixel[] = [];
