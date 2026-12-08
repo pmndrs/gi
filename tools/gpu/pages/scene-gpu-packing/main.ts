@@ -22,7 +22,6 @@
 
 import type { BufferGeometry, Mesh, Object3D } from 'three';
 import type { MeshDescriptor } from '../../../../packages/core/src/platform/contract/scene.ts';
-import { NONE } from '../../../../packages/core/src/platform/scene/layout.ts';
 import { packMesh } from '../../../../packages/core/src/platform/scene/mesh-packing.ts';
 import { PACK_MESH_PASS } from '../../../../packages/core/src/platform/scene/gpu-mesh-packing.ts';
 import { PlatformScene, type UploadedMesh } from '../../../../packages/core/src/platform/scene/platform-scene.ts';
@@ -33,6 +32,7 @@ import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { assert } from '../../client.ts';
 import { runThreePage } from '../three-shared/harness.ts';
+import { comparePackedWords, readWords, type PackedComparison } from './packed-words.ts';
 
 const env = import.meta.env as Record<string, unknown>;
 
@@ -55,60 +55,11 @@ function sceneGeometries(root: Object3D): BufferGeometry[] {
     return [...geometries];
 }
 
-/** The signed snorm16 halves of an octahedral word. */
-function halves(word: number): [number, number] {
-    const toSigned = (bits: number) => (bits >= 0x8000 ? bits - 0x10000 : bits);
-    return [toSigned(word & 0xffff), toSigned(word >>> 16)];
-}
-
-function octahedralSteps(a: number, b: number): number {
-    const [au, av] = halves(a);
-    const [bu, bv] = halves(b);
-    return Math.max(Math.abs(au - bu), Math.abs(av - bv));
-}
-
-interface MeshComparison {
-    /** Words other than normals that differ: must be 0. */
-    readonly wrongWords: number;
-    readonly firstWrong: string | null;
-    readonly normals: number;
-    /** Normals one step away from the CPU's. */
-    readonly normalsOneStep: number;
-    readonly worstNormalSteps: number;
-}
-
-function compareMesh(descriptor: MeshDescriptor, uploaded: UploadedMesh, vertices: Uint32Array): MeshComparison {
+/** A mesh's words in the vertex buffer against the CPU packer's (see packed-words.ts for what may differ). */
+function compareMesh(descriptor: MeshDescriptor, uploaded: UploadedMesh, vertices: Uint32Array): PackedComparison {
     const reference = packMesh(descriptor);
-    const normalsStart = reference.offsets.normals;
-    const normalsEnd = normalsStart === NONE ? NONE : normalsStart + reference.vertexCount;
-    let wrongWords = 0;
-    let firstWrong: string | null = null;
-    let normalsOneStep = 0;
-    let worstNormalSteps = 0;
-    for (let word = 0; word < reference.words.length; word++) {
-        const actual = vertices[uploaded.vertexOffset + word];
-        const expected = reference.words[word];
-        if (normalsStart !== NONE && word >= normalsStart && word < normalsEnd) {
-            const steps = octahedralSteps(actual, expected);
-            if (steps > 0) normalsOneStep++;
-            worstNormalSteps = Math.max(worstNormalSteps, steps);
-        } else if (actual !== expected) {
-            wrongWords++;
-            firstWrong ??= `word ${word} of ${reference.words.length}: ${actual.toString(16)} against ${expected.toString(16)}`;
-        }
-    }
-    return { wrongWords, firstWrong, normals: normalsStart === NONE ? 0 : reference.vertexCount, normalsOneStep, worstNormalSteps };
-}
-
-async function readWords(device: GPUDevice, buffer: GPUBuffer, words: number): Promise<Uint32Array> {
-    const readable = device.createBuffer({ label: 'scene-gpu-packing readback', size: words * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-    const encoder = device.createCommandEncoder();
-    encoder.copyBufferToBuffer(buffer, 0, readable, 0, words * 4);
-    device.queue.submit([encoder.finish()]);
-    await readable.mapAsync(GPUMapMode.READ);
-    const result = new Uint32Array(readable.getMappedRange().slice(0));
-    readable.destroy();
-    return result;
+    const packed = vertices.subarray(uploaded.vertexOffset, uploaded.vertexOffset + reference.words.length);
+    return comparePackedWords(reference, packed, reference.words);
 }
 
 await runThreePage(async ({ device, log, data }) => {
@@ -156,7 +107,7 @@ await runThreePage(async ({ device, log, data }) => {
             meshes++;
             wrongWords += comparison.wrongWords;
             normals += comparison.normals;
-            normalsOneStep += comparison.normalsOneStep;
+            normalsOneStep += comparison.normalsDiffering;
             worstNormalSteps = Math.max(worstNormalSteps, comparison.worstNormalSteps);
             if (comparison.firstWrong) failures.push(`${id}, mesh ${uploaded.slot}: ${comparison.firstWrong} (${comparison.wrongWords} words wrong)`);
         }

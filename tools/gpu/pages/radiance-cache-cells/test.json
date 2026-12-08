@@ -1,0 +1,4 @@
+{
+    "description": "EX.1: the radiance cache's world-cache cells debug view on cornell-box at 1280x720, for the GI-1.2 hash grid and SHaRC: sky black, cell edges where the CPU's cell-size rules put them (90% each way), and the colours following the cache's samples (one frame after emptying against 60 frames later). Correctness only.",
+    "timeoutMs": 180000
+}

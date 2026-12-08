@@ -1,5 +1,5 @@
 /**
- * The per-frame random rotation of the blended rays (docs/design/ddgi.md,
+ * The per-frame random rotation of the blended rays (docs/internal/design/ddgi.md,
  * "Rays"). One rotation per frame, shared by every probe updated that frame,
  * so successive updates of a probe sample different directions and the
  * hysteresis blend averages them into a smooth estimate.

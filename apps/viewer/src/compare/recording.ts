@@ -1,6 +1,6 @@
 /**
  * Motion recordings, ours and native's, as the compare page reads them
- * (T2.8 check 3, docs/design/m2-lights.md §7 "Native side by side").
+ * (T2.8 check 3, docs/internal/design/m2-lights.md §7 "Native side by side").
  *
  * Both sides write the same folder shape (tools/native/README.md, "Motions
  * and recordings"): `recording.json`, `frames.csv` with one row a frame, and

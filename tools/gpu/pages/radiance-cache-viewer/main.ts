@@ -92,6 +92,8 @@ const SCAN_FRAMES = [1, 30, 60];
 const FRAMES_PER_VIEW = 4;
 /** How long the techniques get to start, per scene. */
 const START_TIMEOUT_MS = 180000;
+/** How long a restarted radiance cache gets to find the scene's first mesh trees built. */
+const TREES_TIMEOUT_MS = 180000;
 /** RC4.5: frames drawn after each toggle before its picture is read, and between the two reads of ours (the noise). */
 const COMPARE_FRAMES = 30;
 const COMPARE = env.VITE_RC_VIEWER_COMPARE !== '0';
@@ -287,6 +289,17 @@ async function checkCompareToggles(core: ViewerCore, compareControls: RcCompareC
     const settle = async (): Promise<void> => {
         await showReady(core, { left: 'rc', right: null, giMode: 'on' });
         if (rc().failed) failures.push(`${sceneId}: the radiance cache failed: ${rc().failed}`);
+        // The cache traces nothing while the platform still builds the scene's first mesh trees
+        // (`waitingForTrees`, pmndrs/gi#159). Over DDGI, DDGI's warm-up has already waited for them;
+        // "Run the cache alone" has no warm-up, so `showReady` returns while they build, and frames
+        // are drawn until the cache traces.
+        const treesWaitStarted = performance.now();
+        while (rc().radianceCache?.waitingForTrees === true) {
+            if (performance.now() - treesWaitStarted > TREES_TIMEOUT_MS) {
+                throw new Error(`${sceneId}: the radiance cache still waited for the scene's mesh trees ${TREES_TIMEOUT_MS / 1000} s after it started`);
+            }
+            await drawFrames(core, 1);
+        }
     };
     // With temporal feedback on, the technique asks for the lit picture and albedo at construction,
     // and the scene pass renders the albedo for it (without them it silently reads the cache instead).

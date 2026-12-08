@@ -1,0 +1,5 @@
+{
+    "description": "Issue #21's owed timing (PR #225's triangle trim): what the buffer trims cost in the frame they land on. Sponza (VITE_DDGI_SCENES picks another), one ball added after the load as X3 does, then frames one at a time until the scene has settled and the trims have run: per frame the adapter's CPU ms (encode and submit) and the submit-to-done wall ms, and which frame each trim (vertex, node, triangle) landed on; then a reference GPU copy of each trimmed buffer's in-use bytes, timed by timestamps. Needs the Sponza download; for hand use under the bench lock.",
+    "timeoutMs": 900000,
+    "manual": true
+}

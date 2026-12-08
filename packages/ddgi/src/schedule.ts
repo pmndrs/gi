@@ -1,6 +1,6 @@
 /**
  * Which probes update each frame: the CPU side of the GPU scheduler
- * (docs/design/m2-lights.md §4.3; the kernels are wgsl/schedule.ts).
+ * (docs/internal/design/m2-lights.md §4.3; the kernels are wgsl/schedule.ts).
  *
  * - The round robin walks every probe in one fixed scrambled order,
  *   `order[i] = (i × stride) mod N`, with `stride` coprime with N and near
@@ -11,7 +11,7 @@
  *   order; the GPU keeps the cursor now.)
  * - `priorityBucket` and `scheduleOnCpu` are the CPU twins of the kernels'
  *   rules, for the unit tests: what the list holds for given owed probes,
- *   urgencies and camera weights.
+ *   urgencies, camera weights and resting probes.
  */
 
 import { PRIORITY_BUCKET_OFFSET, PRIORITY_BUCKETS } from './layout.ts';
@@ -57,6 +57,12 @@ export interface ScheduledProbe {
     readonly priority: number;
     /** Waiting for its keys (T2.4d): listed by nobody, unless the round robin has nothing else left. */
     readonly waiting?: boolean;
+    /**
+     * Resting, with its re-check not due yet (DV-02): the round robin passes
+     * it over. It takes its place in the window as if it were updated, so
+     * the cursor moves on as before, but it isn't listed.
+     */
+    readonly resting?: boolean;
 }
 
 export interface CpuSchedule {
@@ -64,6 +70,8 @@ export interface CpuSchedule {
     readonly priority: number[];
     /** The round robin's part, in order. */
     readonly roundRobin: number[];
+    /** Resting probes the round robin passed over, in order (DV-02). */
+    readonly restingPassed: number[];
     /** The probe at the cursor afterwards. */
     readonly cursorProbe: number;
     /** Probes per bucket. */
@@ -89,14 +97,17 @@ export function scheduleOnCpu(probes: readonly ScheduledProbe[], count: number, 
     }
     const stamped = new Set(priority);
     const roundRobin: number[] = [];
+    const restingPassed: number[] = [];
     let used = 0;
     // Two passes through the order: waiting probes only in the second, when nothing else is left.
-    for (let position = 0; position < 2 * probeCount && priority.length + roundRobin.length < listCount; position++) {
+    // The window is full once the probes listed and the resting probes passed over fill the batch.
+    for (let position = 0; position < 2 * probeCount && priority.length + roundRobin.length + restingPassed.length < listCount; position++) {
         const probe = (cursorProbe + position * stride) % probeCount;
         const secondPass = position >= probeCount;
         if (stamped.has(probe) || (probes[probe].waiting === true) !== secondPass) continue;
-        roundRobin.push(probe);
+        if (probes[probe].resting === true) restingPassed.push(probe);
+        else roundRobin.push(probe);
         used = position + 1;
     }
-    return { priority, roundRobin, cursorProbe: (cursorProbe + used * stride) % probeCount, histogram };
+    return { priority, roundRobin, restingPassed, cursorProbe: (cursorProbe + used * stride) % probeCount, histogram };
 }

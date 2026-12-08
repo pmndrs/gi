@@ -2,7 +2,7 @@
 
 import { API_PAGES, docsLink, showExplainer } from '../../shared/explainer.ts';
 
-const VARIANTS = 'design/radiance-cache-variants.md';
+const VARIANTS = 'internal/design/radiance-cache-variants.md';
 const P65_SUMMARY = docsLink(`${VARIANTS}#summary`, 'radiance-cache-variants.md, "Summary"');
 const P65_TRADE_OFFS = docsLink(`${VARIANTS}#trade-offs`, 'radiance-cache-variants.md, "Trade-offs"');
 
@@ -67,7 +67,7 @@ showExplainer({
         cons: [
             {
                 text: 'DDGI is the steadier choice: a fixed probe grid, which the cache\'s design doc calls "stable but blurry and slow to react".',
-                source: docsLink('design/radiance-cache.md', 'design/radiance-cache.md'),
+                source: docsLink('internal/design/radiance-cache.md', 'design/radiance-cache.md'),
             },
             {
                 text: "DDGI needs only the camera. The cache needs the scene pass's depth, normals and motion every frame, at full resolution, and doesn't run under `@pmndrs/upscaler` yet.",

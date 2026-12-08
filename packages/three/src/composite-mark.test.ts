@@ -1,8 +1,22 @@
 import { MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, MeshPhysicalMaterial, MeshStandardMaterial, MeshToonMaterial, PerspectiveCamera, Scene, type Material } from 'three';
-import { MeshBasicNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu';
-import { builtinAOContext, context, float, pass } from 'three/tsl';
+import { MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial } from 'three/webgpu';
+import { builtinAOContext, context, float, pass, vec3 } from 'three/tsl';
 import { describe, expect, it } from 'vitest';
-import { GI_COMPOSITE_MARK, compositeTakesGI, compositedModel, flowContextData, hasCompositeMark, markCompositePass, type MarkablePass } from './composite-mark.ts';
+import {
+    GI_COMPOSITE_MARK,
+    GI_GLASS_SAME_PASS,
+    GI_GLASS_SIGHTING,
+    compositeTakesGI,
+    compositedModel,
+    flowContextData,
+    glassSightingOf,
+    hasCompositeMark,
+    hasSamePassGlassMark,
+    hasTransmission,
+    markCompositePass,
+    samplesSceneBehind,
+    type MarkablePass,
+} from './composite-mark.ts';
 
 function scenePass() {
     return pass(new Scene(), new PerspectiveCamera());
@@ -89,5 +103,46 @@ describe('which surfaces the composite lights', () => {
         expect(compositedModel(new MeshPhysicalMaterial({ sheen: 1 }))).toBeNull();
         expect(compositedModel(new MeshPhysicalMaterial({ iridescence: 1 }))).toBeNull();
         expect(compositedModel(new MeshPhysicalMaterial({ transmission: 1 }))).toBeNull();
+    });
+
+    it('leaves a backdrop out: it mixes the scene behind, GI included, into its light (issue #12)', () => {
+        const backdrop = new MeshStandardNodeMaterial();
+        backdrop.backdropNode = vec3(1);
+        expect(compositedModel(backdrop)).toBeNull();
+    });
+});
+
+describe('glass in a marked pass (issue #12)', () => {
+    it('knows which materials sample the scene behind them, and which of those are glass', () => {
+        const backdrop = new MeshStandardNodeMaterial();
+        backdrop.backdropNode = vec3(1);
+        const glassNode = new MeshPhysicalNodeMaterial();
+        glassNode.transmissionNode = float(1);
+        expect(samplesSceneBehind(new MeshPhysicalMaterial({ transmission: 1 }))).toBe(true);
+        expect(samplesSceneBehind(glassNode)).toBe(true);
+        expect(samplesSceneBehind(backdrop)).toBe(true);
+        expect(samplesSceneBehind(new MeshPhysicalMaterial())).toBe(false);
+        expect(samplesSceneBehind(new MeshStandardMaterial({ transparent: true, opacity: 0.5 }))).toBe(false);
+        expect(hasTransmission(new MeshPhysicalMaterial({ transmission: 0.5 }))).toBe(true);
+        expect(hasTransmission(glassNode)).toBe(true);
+        expect(hasTransmission(backdrop)).toBe(false);
+    });
+
+    it('puts the glass keys in the mark, so materials built for the pass see them', () => {
+        const sighting = { seen: false };
+        const split = scenePass();
+        markCompositePass(split as unknown as MarkablePass, { [GI_GLASS_SIGHTING]: sighting });
+        expect(glassSightingOf(flowContextData(split.contextNode!))).toBe(sighting);
+        expect(hasSamePassGlassMark(flowContextData(split.contextNode!))).toBe(false);
+
+        const same = scenePass();
+        markCompositePass(same as unknown as MarkablePass, { [GI_GLASS_SAME_PASS]: true });
+        expect(hasSamePassGlassMark(flowContextData(same.contextNode!))).toBe(true);
+        expect(glassSightingOf(flowContextData(same.contextNode!))).toBeNull();
+
+        const plain = scenePass();
+        markCompositePass(plain as unknown as MarkablePass);
+        expect(glassSightingOf(flowContextData(plain.contextNode!))).toBeNull();
+        expect(hasSamePassGlassMark(flowContextData(plain.contextNode!))).toBe(false);
     });
 });

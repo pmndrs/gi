@@ -1,4 +1,4 @@
 {
-    "description": "T5.2: saved bakes. Cornell and two-room (and two-room with a camera-following volume): a converged field saved, loaded into a fresh platform (first-frame view mean within 1%, no warm-up pass, recompiles 0), a layout mismatch refused by name, and a changed scene loaded as stale that settles within the usual response.",
+    "description": "T5.2: saved bakes. Cornell and two-room (and two-room with a camera-following volume, and with its volume turned 30°): a converged field saved, loaded into a fresh platform (first-frame view mean within 1%, no warm-up pass, recompiles 0), a layout mismatch refused by name (a turned volume's file is format 3 and an unturned volume refuses it), and a changed scene loaded as stale that settles within the usual response.",
     "timeoutMs": 900000
 }

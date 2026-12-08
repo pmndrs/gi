@@ -1,6 +1,6 @@
 /**
  * Deferred direct light, `gi/direct` (contract/shade.ts `DeferredDirectLight`;
- * docs/design/m2-lights.md §2). T2.2, rebuilt from T2.0's spike.
+ * docs/internal/design/m2-lights.md §2). T2.2, rebuilt from T2.0's spike.
  *
  * Why: in M1 a tracing kernel traced each hit's shadow rays itself, in a
  * kernel that also held the closest-hit walk, the bounce lookup and the

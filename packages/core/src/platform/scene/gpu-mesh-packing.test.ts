@@ -4,7 +4,9 @@
  * buffer is compared with the CPU packer, the reference: everything bit for
  * bit except octahedral normals, which may differ by one step (1/32767) per
  * component. The GPU page `scene-gpu-packing` checks the real WGSL the same
- * way on procedural scenes and Sponza.
+ * way on procedural scenes and Sponza, and `scene-gpu-packing-fallbacks` checks
+ * the fallbacks below (before prepare, too large to stage, replaced or
+ * destroyed before upload) on a real device against the kernel's packing.
  */
 
 import { describe, expect, it } from 'vitest';

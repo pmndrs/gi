@@ -1,0 +1,4 @@
+{
+    "description": "pmndrs/gi#159: the radiance cache traces nothing before the platform's first mesh trees are built. A black floor under a blue sky; a box glowing orange added just before the technique's first screen, so its tree is still building then: that screen must trace nothing (waitingForTrees, no probes made). The screen after rays.whenBuilt() traces, and the denoised irradiance on the floor must have the glow's colour: each channel within 10% of its value 32 frames later (a frame traced without the box leaves the sky's blue in the history). Correctness only.",
+    "timeoutMs": 300000
+}

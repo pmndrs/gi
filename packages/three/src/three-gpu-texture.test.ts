@@ -1,6 +1,6 @@
 import { REVISION, Texture } from 'three';
 import { describe, expect, it } from 'vitest';
-import { PINNED_THREE_REVISION, checkThreeRevision, threeGpuTexture } from './three-gpu-texture.ts';
+import { PINNED_THREE_REVISION, checkThreeRevision, threeGpuTexture, watchFramebufferCopies } from './three-gpu-texture.ts';
 
 /** A WebGPU backend's data map, as three r187 keeps it: a WeakMap from object to its data. */
 function fakeBackend(isWebGPUBackend = true) {
@@ -44,5 +44,46 @@ describe('the backend step (three-gpu-texture.ts, D13)', () => {
         texture.name = 'giNormal';
         backend.get(texture).texture = { not: 'a texture' };
         expect(() => threeGpuTexture({ backend }, texture)).toThrow(/'giNormal' isn't a GPUTexture/);
+    });
+});
+
+/** A WebGPU backend with three r187's mid-pass copy method, recording what happens in order. */
+function fakeCopyingBackend(isWebGPUBackend = true) {
+    const events: string[] = [];
+    const backend = {
+        isWebGPUBackend,
+        _copyFramebufferToTexture(_encoder: GPUCommandEncoder, texture: unknown, sourceGPU: GPUTexture, ...rest: unknown[]): void {
+            events.push(`three copies ${sourceGPU.label} into ${String(texture)} (${rest.length} more arguments)`);
+        },
+    };
+    return { backend, events };
+}
+
+const encoder = {} as GPUCommandEncoder;
+const colour = { label: 'colour' } as GPUTexture;
+
+describe("the copy watch for giBehindGlass 'same-pass' (three-gpu-texture.ts, issue #12)", () => {
+    it("runs its listeners after three's own copy, with three's arguments unchanged", () => {
+        const { backend, events } = fakeCopyingBackend();
+        watchFramebufferCopies({ backend }, (_encoder, copied) => events.push(`listener sees ${copied.label}`));
+        backend._copyFramebufferToTexture(encoder, 'viewport', colour);
+        expect(events).toEqual(['three copies colour into viewport (0 more arguments)', 'listener sees colour']);
+    });
+
+    it('wraps the backend once however many listeners there are, and removes a listener', () => {
+        const { backend, events } = fakeCopyingBackend();
+        const removeFirst = watchFramebufferCopies({ backend }, () => events.push('first'));
+        const wrapped = backend._copyFramebufferToTexture;
+        watchFramebufferCopies({ backend }, () => events.push('second'));
+        expect(backend._copyFramebufferToTexture).toBe(wrapped);
+        removeFirst();
+        backend._copyFramebufferToTexture(encoder, 'viewport', colour, { x: 0 }, 0, false);
+        expect(events).toEqual(['three copies colour into viewport (3 more arguments)', 'second']);
+    });
+
+    it('fails loudly on another three revision, a backend that is not WebGPU, or a backend without the copy', () => {
+        expect(() => watchFramebufferCopies({ backend: fakeCopyingBackend().backend }, () => {}, '188')).toThrow(/giBehindGlass: 'same-pass'.*r188/);
+        expect(() => watchFramebufferCopies({ backend: fakeCopyingBackend(false).backend }, () => {})).toThrow(/WebGPU backend/);
+        expect(() => watchFramebufferCopies({ backend: { isWebGPUBackend: true } }, () => {})).toThrow(/no _copyFramebufferToTexture/);
     });
 });

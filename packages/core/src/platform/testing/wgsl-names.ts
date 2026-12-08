@@ -6,7 +6,7 @@
  *
  * It came from the frozen BVH copy (`packages/bvh/src/wgsl-names.ts`) with the
  * scan, when gi moved onto the published `@pmndrs/bvh`, which doesn't export
- * it (pmndrs/gi#63; docs/plans/sibling-migration.md §3, item 3).
+ * it (pmndrs/gi#63; docs/internal/plans/sibling-migration.md §3, item 3).
  */
 
 // WGSL's reserved words (WGSL spec, "Reserved Words").

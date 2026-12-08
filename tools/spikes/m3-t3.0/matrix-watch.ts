@@ -1,5 +1,5 @@
 /**
- * T3.0 spike, question 2 (docs/design/m3-moving.md §6): find moved objects by
+ * T3.0 spike, question 2 (docs/internal/design/m3-moving.md §6): find moved objects by
  * comparing each world matrix right after three computes it, while it is still
  * in the cache, instead of walking the scene later.
  *

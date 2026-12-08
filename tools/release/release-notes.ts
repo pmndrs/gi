@@ -79,7 +79,7 @@ if (isDirectRun(import.meta.url)) {
         const section = changelogSection(readFileSync(changelog, 'utf8'), version);
         if (!section) {
             throw new Error(
-                `${changelog} has no "## ${version}" section with text in it. Write the release notes there first (docs/releasing.md).`,
+                `${changelog} has no "## ${version}" section with text in it. Write the release notes there first (docs/internal/releasing.md).`,
             );
         }
         // A beta of 0.1.0 is published while 0.1.0 is still unreleased; a stable 0.1.0 should be dated.

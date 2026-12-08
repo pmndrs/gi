@@ -10,6 +10,8 @@ pnpm dev
 
 Open http://localhost:5200/ in Chrome or Edge (WebGPU needed). It opens on the Cornell box with DDGI. Pick another scene in the panel on the right; the big ones (Sponza, Bistro) take a few seconds to load and a progress bar shows how far along it is. DDGI then warms its probes up (the pill at the bottom says how far); on Sponza that takes about 10 seconds.
 
+A built copy is on the examples site at https://pmndrs.github.io/gi/viewer/ (`pnpm examples:build` builds it with `--mode pages`; [examples/README.md](../../examples/README.md#the-published-site)). It has the scenes made in code. The scenes made from downloads load there only when the link names a host for them, `?assets=<address of a folder laid out like assets/downloads>`, which must allow the site's origin (CORS).
+
 The picture sits to the left of the panel, never under it. Hover over any control and the box at the bottom of the panel explains it in plain words. Press `H` to hide the panel; the picture then takes the whole window.
 
 ## What you can do
@@ -59,7 +61,7 @@ The address bar follows what you do, so a link reopens the same view:
 ?scene=sponza&camera=1&wipe=lpg,vxgi&split=0.5
 ```
 
-`scene`, `camera` (number or name), `motion` (a motion playing), `scenario` (one of the Moving things scenarios: `furniture`, `door`, `cabinets`, `wind-tree`, `fly-through`; alone it opens its scene, view and motion), `follow=camera` (DDGI's camera-following probes), `wind` (wind strength in percent), `tod=hour,day` (time of day on), `groups` (`2` or `4`), `reach` (metres for many unranged candles), `technique` (`ddgi`, `lpg` or `vxgi`), `gi` (`off`, `on`, `only`), `wipe` (two of `none`, `ddgi`, `lpg`, `vxgi`, `cycles`), `split`, `ev` (absent: the scene's own), `tone`, `nav` (`orbit` or `fly`), `upscale` (an upscaler quality preset), `preset` (DDGI's quality preset, `low` or `medium`; absent is `high`), `budget` (DDGI's ms per frame; absent is the preset's), `probes=1`, `probecolor` (`history`, or `irradiance`: each probe by its own light, RTXGI's probe view), `debug` (`gi-only`, `coverage`, `probe-states`), `atlas` (`irradiance`, `distance`), `atlasfill=1`, `atlasev` (stops), `change` (`0.25`, `1`, `4`), and `cam=px,py,pz,tx,ty,tz,fov` for a free camera. See `src/ui/url-state.ts`.
+`scene`, `camera` (number or name), `motion` (a motion playing), `scenario` (one of the Moving things scenarios: `furniture`, `door`, `cabinets`, `wind-tree`, `fly-through`; alone it opens its scene, view and motion), `follow=camera` (DDGI's camera-following probes), `wind` (wind strength in percent), `tod=hour,day` (time of day on), `groups` (`2` or `4`), `reach` (metres for many unranged candles), `technique` (`ddgi`, `lpg` or `vxgi`), `gi` (`off`, `on`, `only`), `wipe` (two of `none`, `ddgi`, `lpg`, `vxgi`, `cycles`), `split`, `ev` (absent: the scene's own), `tone`, `nav` (`orbit` or `fly`), `upscale` (an upscaler quality preset), `preset` (DDGI's quality preset, `low` or `medium`; absent is `high`), `budget` (DDGI's ms per frame; absent is the preset's), `probes=1`, `probecolor` (`history`, or `irradiance`: each probe by its own light, RTXGI's probe view), `debug` (`gi-only`, `coverage`, `probe-states`), `atlas` (`irradiance`, `distance`), `atlasfill=1`, `atlasev` (stops), `change` (`0.25`, `1`, `4`), `cam=px,py,pz,tx,ty,tz,fov` for a free camera, and `assets` (a host for the scenes made from downloads, as on the published copy). See `src/ui/url-state.ts`.
 
 ## Checks and measurements
 

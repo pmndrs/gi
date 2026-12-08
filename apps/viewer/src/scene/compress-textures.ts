@@ -19,7 +19,7 @@
  * encoders are made here once per model instead.
  *
  * The compressed bytes stay in `texture.mipmaps` after three uploads them: M4
- * reads them for GI (docs/design/m4-materials.md §5).
+ * reads them for GI (docs/internal/design/m4-materials.md §5).
  *
  * Until M4, the three adapter averages the colours of the base colour,
  * emissive and metalness maps on the CPU for GI's albedo and emission

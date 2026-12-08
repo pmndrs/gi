@@ -1,7 +1,7 @@
 /**
  * T2.4a done-whens 2 and 4: a lamp step on two-room, in a test mode that
  * updates every probe every frame (the 16 ms test budget; 1,071 probes), so
- * this tests the history without a scheduler (docs/design/m2-lights.md,
+ * this tests the history without a scheduler (docs/internal/design/m2-lights.md,
  * "Draft done-whens", T2.4a).
  *
  * - **Check 2 (response):** the lamp moves 2 m in one frame. The GI-only

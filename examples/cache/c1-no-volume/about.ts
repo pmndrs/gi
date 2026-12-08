@@ -2,7 +2,7 @@
 
 import { API_PAGES, docsLink, showExplainer } from '../../shared/explainer.ts';
 
-const VARIANTS_TRADE_OFFS = docsLink('design/radiance-cache-variants.md#trade-offs', 'radiance-cache-variants.md, "Trade-offs"');
+const VARIANTS_TRADE_OFFS = docsLink('internal/design/radiance-cache-variants.md#trade-offs', 'radiance-cache-variants.md, "Trade-offs"');
 const DEVICE_NEEDS = docsLink('api/radiance-cache.md#what-it-needs-from-the-device', 'radiance-cache.md, "What it needs from the device"');
 
 /** Side view: the camera sees a surface; a probe there sends rays; cells sit only where rays land, larger with distance. */
@@ -60,10 +60,10 @@ showExplainer({
         cons: [
             { text: 'The host renders an MRT pass with depth, normals and motion: up to 56 bytes a pixel. The device needs 10 storage buffers per shader stage; three\'s own device gives 8.', source: DEVICE_NEEDS },
             { text: 'It follows changes more slowly than the grid over DDGI: after the lights double, 90% of the change shows at a median of 83 frames, against 77.', source: VARIANTS_TRADE_OFFS },
-            { text: 'Its frame costs more: 26.2 ms against 21.8 ms for the grid over DDGI on Bistro exterior (RTX 3060 laptop, 1280 × 720).', source: docsLink('design/radiance-cache-variants.md#gpu-time', 'radiance-cache-variants.md, "GPU time"') },
+            { text: 'Its frame costs more: 26.2 ms against 21.8 ms for the grid over DDGI on Bistro exterior (RTX 3060 laptop, 1280 × 720).', source: docsLink('internal/design/radiance-cache-variants.md#gpu-time', 'radiance-cache-variants.md, "GPU time"') },
             { text: 'Indirect diffuse only, at full resolution only: not under the upscaler yet.', source: docsLink('api/radiance-cache.md#known-limits', 'radiance-cache.md, "Known limits"') },
         ],
     },
     api: API_PAGES.radianceCache,
-    more: [docsLink('design/radiance-cache-variants.md#recommendation', 'Which world cache, and why')],
+    more: [docsLink('internal/design/radiance-cache-variants.md#recommendation', 'Which world cache, and why')],
 });

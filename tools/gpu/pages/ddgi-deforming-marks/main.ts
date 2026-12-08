@@ -1,5 +1,5 @@
 /**
- * T3.4, deforming movers (docs/design/m3-moving.md §5.1): a deforming mesh's
+ * T3.4, deforming movers (docs/internal/design/m3-moving.md §5.1): a deforming mesh's
  * poses mark probes the way a move does, from the region the platform logs
  * for each pose (T3.1): its `deformBounds` box in world space, with how far
  * its vertices travelled (`moved`) and its instance.

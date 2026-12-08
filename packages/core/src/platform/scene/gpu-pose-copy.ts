@@ -1,7 +1,7 @@
 /**
  * Deformed positions the host hands over on the GPU (`setDeformedPositions`
  * with a {@link DeformedPositions}), copied into the scene copy's vertex
- * buffer by `gi/pose-copy` (T3.3, docs/design/m3-moving.md §3 and §7).
+ * buffer by `gi/pose-copy` (T3.3, docs/internal/design/m3-moving.md §3 and §7).
  *
  * **Why a kernel, not `copyBufferToBuffer`.** The scene copy keeps a mesh's
  * positions as tight xyz floats (3 words a vertex, mesh-packing.ts), while a

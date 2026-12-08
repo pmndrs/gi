@@ -1,14 +1,14 @@
 /**
  * One card per world-cache variant (`RADIANCE_CACHE_VARIANT_PRESETS`): how it
  * works, its pros and cons, P6.5's measured numbers and what it needs from
- * the host. Plain data, written from docs/design/radiance-cache-variants.md
+ * the host. Plain data, written from docs/internal/design/radiance-cache-variants.md
  * and docs/api/radiance-cache.md; every number is from there, with its
  * source beside it. main.ts shows the card of the variant it runs.
  */
 
 import { docsLink, parseInline, type ExplainerLink, type TradeOff } from '../../shared/explainer.ts';
 
-const VARIANTS_DOC = 'design/radiance-cache-variants.md';
+const VARIANTS_DOC = 'internal/design/radiance-cache-variants.md';
 const SUMMARY = docsLink(`${VARIANTS_DOC}#summary`, 'radiance-cache-variants.md, "Summary"');
 const TRADE_OFFS = docsLink(`${VARIANTS_DOC}#trade-offs`, 'radiance-cache-variants.md, "Trade-offs"');
 /** The five VALID timing runs: Bistro exterior, 1280 × 720, RTX 3060 Laptop. */

@@ -35,7 +35,14 @@
  * **3. Cornell's outliers, camera moving** (the stability page's slide and
  * turn): the denoised change per pixel and frame, its largest values, and
  * how many of them sit within `EDGE_RADIUS` pixels of a pixel the
- * reprojection left out (a disocclusion) or of the screen's edge.
+ * reprojection left out (a disocclusion) or of the screen's edge. Issue #194
+ * adds what each outlier has about it (`OUTLIER_FLAGS`: its previous pixel on
+ * a surface facing another way, a cut denoiser history, a raw jump too, ...)
+ * against each flag's base rate, the change over the pixels whose previous
+ * pixel is the same surface (`sameSurface`), and a picture of where the
+ * outliers are. It found them all on the page's own correspondence: on a
+ * crease, or between two facets of a faceted mesh (this screen's normals are
+ * the triangles'), the nearest previous pixel is often the other face.
  *
  * **4. The worst pixels** (the defaults only): the 5% of pixels with the
  * largest denoised change against the rest, by what could set them apart:
@@ -52,8 +59,10 @@
  * cache's rays then see cutouts too), still and moving.
  *
  * `VITE_RC_FLICKER_VARIANTS=defaults` runs the defaults alone; `stable`,
- * every variant on part 5's Sponza and nothing else; any other text, the
- * defaults and the variants whose name holds it.
+ * every variant on part 5's Sponza and nothing else; `moving`, part 3 alone
+ * on Cornell and on part 5's Sponza; any other text, the defaults and the
+ * variants whose name holds it. `VITE_RC_FLICKER_ONLY` (or `?only=`) picks one
+ * scene: `sponza`, `two-room` or `cornell`.
  *
  * The screenshot shows Sponza's denoised change per pixel at the defaults
  * (black 0, white 2% a frame).
@@ -542,6 +551,36 @@ function worldOf(depth: Float32Array, camera: PageCamera): (x: number, y: number
     };
 }
 
+/**
+ * Issue #194: what each moving-camera outlier pixel-frame has about it. Each is a flag on its
+ * own (an outlier may have several); `outlierFlags` counts each over the outliers and
+ * `baseFlags` over every measured pixel-frame, so a flag that sets the outliers apart shows as
+ * a share far above its base rate.
+ */
+const OUTLIER_FLAGS = {
+    /**
+     * The page's correspondence (nearest previous pixel, positions within 3 pixel sizes) lands
+     * on a surface facing another way (normals' dot under 0.95, the denoiser's own test): the
+     * change measured is between two surfaces, not one surface's change over time.
+     */
+    otherSurface: 1,
+    /** Within `EDGE_RADIUS` pixels of a pixel the page's correspondence left out (a disocclusion). */
+    nearDisocclusion: 2,
+    /** Within `EDGE_RADIUS` pixels of the screen's edge. */
+    nearScreenEdge: 4,
+    /** The denoiser's reprojected history held under 8 samples this frame (its blur mask is on): it was cut. */
+    youngHistory: 8,
+    /** The interpolation hinted this frame's raw sample as not to keep (alpha 0). */
+    hinted: 16,
+    /** The raw (undenoised) E changed by over `OUTLIER_CHANGE` too, on the same correspondence. */
+    rawJump: 32,
+    /** The previous frame's denoised E is under the 5% floor (the floor sets the scale). */
+    dark: 64,
+    /** Within `EDGE_RADIUS` pixels of a depth edge in this frame (a neighbour over 10% nearer or farther). */
+    nearDepthEdge: 128,
+} as const;
+type OutlierFlag = keyof typeof OUTLIER_FLAGS;
+
 interface MovingReport {
     readonly meanChange: number;
     readonly p95Change: number;
@@ -559,9 +598,35 @@ interface MovingReport {
     /** Of those elsewhere: the previous frame's E under 5% of the frame's mean (a dark pixel, where the floor sets the scale). */
     readonly elsewhereDark: number;
     readonly largest: number;
+    /** Issue #194: each flag's share of the outliers, and of the summed outlier change. */
+    readonly outlierFlags: Record<OutlierFlag, { readonly share: number; readonly changeShare: number }>;
+    /** Each flag's share of every measured pixel-frame (the base rate). */
+    readonly baseFlags: Record<OutlierFlag, number>;
+    /** The mean and p95 change, and the outliers' share of it, over the pixel-frames whose correspondence stays on one surface (normals agree). */
+    readonly sameSurface: { readonly meanChange: number; readonly p95Change: number; readonly outliers: number; readonly outlierShareOfChange: number };
+    /** The raw (undenoised) mean change on the same correspondence, over every measured pixel-frame. */
+    readonly rawMeanChange: number;
 }
 
-/** Part 3: the denoised change with the camera moving, and what its largest values are. */
+/** Linear view depth from the page camera's 0..1 depth (its projection: d = far (L - near) / ((far - near) L)). */
+function linearDepth(depth: number, camera: PageCamera): number {
+    return (camera.far * camera.near) / (camera.far - depth * (camera.far - camera.near));
+}
+
+/** The outlier picture's colours by the first flag that holds, in this order; white for none. */
+const PICTURE_COLOURS: readonly (readonly [OutlierFlag, readonly [number, number, number]])[] = [
+    ['otherSurface', [255, 40, 40]],
+    ['nearDisocclusion', [255, 200, 0]],
+    ['nearDepthEdge', [255, 120, 0]],
+    ['youngHistory', [255, 0, 255]],
+    ['dark', [0, 160, 255]],
+];
+
+/**
+ * Part 3: the denoised change with the camera moving, and what its largest values are. Issue
+ * #194 adds, per outlier pixel-frame, the flags of `OUTLIER_FLAGS`, the change over the
+ * pixel-frames whose correspondence stays on one surface, and a picture of where the outliers are.
+ */
 async function movingOutliers(device: GPUDevice, id: string, loader: 'manifest' | 'viewer', blendedAsCutouts = false): Promise<MovingReport> {
     const scene = await openScene(device, id, loader, blendedAsCutouts);
     try {
@@ -577,6 +642,11 @@ async function movingOutliers(device: GPUDevice, id: string, loader: 'manifest' 
         };
         for (let index = 0; index < 30; index++) advance();
         await device.queue.onSubmittedWorkDone();
+        const deltaMaskTexture = (): GPUTexture => {
+            const texture = (scene.technique as unknown as { denoiser: { denoiser: { debugDeltaMask?: GPUTexture } } | null }).denoiser?.denoiser.debugDeltaMask;
+            if (!texture) throw new Error('the denoiser has no debug delta mask');
+            return texture;
+        };
         const read = async () => {
             const velocityTexture = scene.screen.screen.velocity;
             if (!velocityTexture) throw new Error('the page screen has no velocity');
@@ -587,11 +657,30 @@ async function movingOutliers(device: GPUDevice, id: string, loader: 'manifest' 
                 velocity[pixel * 2] = HALF_TABLE[halves[pixel * 4]];
                 velocity[pixel * 2 + 1] = HALF_TABLE[halves[pixel * 4 + 1]];
             }
-            return { e: await scene.readE(true), depth: await scene.readDepth(), velocity, camera: scene.state.camera };
+            const normalBytes = await readTexture(device, scene.screen.screen.normal, 8, WIDTH, HEIGHT);
+            const normalHalves = new Uint16Array(normalBytes.buffer, normalBytes.byteOffset, normalBytes.byteLength / 2);
+            const normal = new Float32Array(WIDTH * HEIGHT * 3);
+            for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) for (let axis = 0; axis < 3; axis++) normal[pixel * 3 + axis] = HALF_TABLE[normalHalves[pixel * 4 + axis]];
+            // The denoiser's delta mask: the blur mask (high half) is (8 - reprojected samples) / 8, above 0 when the history was cut.
+            const maskBytes = await readTexture(device, deltaMaskTexture(), 4, WIDTH, HEIGHT);
+            const maskHalves = new Uint16Array(maskBytes.buffer, maskBytes.byteOffset, maskBytes.byteLength / 2);
+            const youngHistory = new Uint8Array(WIDTH * HEIGHT);
+            for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) youngHistory[pixel] = HALF_TABLE[maskHalves[pixel * 2 + 1]] > 0 ? 1 : 0;
+            return {
+                e: await scene.readE(true),
+                raw: await scene.readE(false),
+                hint: await scene.readHint(),
+                depth: await scene.readDepth(),
+                velocity,
+                normal,
+                youngHistory,
+                camera: scene.state.camera,
+            };
         };
         let previous = await read();
         let measured = 0;
         let changeSum = 0;
+        let rawChangeSum = 0;
         let outlierSum = 0;
         let outliers = 0;
         let nearDisocclusion = 0;
@@ -599,26 +688,55 @@ async function movingOutliers(device: GPUDevice, id: string, loader: 'manifest' 
         let elsewhere = 0;
         let elsewhereDark = 0;
         let largest = 0;
+        let sameSurfaceMeasured = 0;
+        let sameSurfaceSum = 0;
+        let sameSurfaceOutliers = 0;
+        let sameSurfaceOutlierSum = 0;
+        const flagNames = Object.keys(OUTLIER_FLAGS) as OutlierFlag[];
+        const outlierFlagCount = Object.fromEntries(flagNames.map((name) => [name, 0])) as Record<OutlierFlag, number>;
+        const outlierFlagChange = Object.fromEntries(flagNames.map((name) => [name, 0])) as Record<OutlierFlag, number>;
+        const baseFlagCount = Object.fromEntries(flagNames.map((name) => [name, 0])) as Record<OutlierFlag, number>;
         const histogram = new Uint32Array(10001);
+        const sameSurfaceHistogram = new Uint32Array(10001);
+        /** Per pixel of the screen, the flags of the last outlier found there (0: none), for the picture. */
+        const outlierPicture = new Uint8Array(WIDTH * HEIGHT);
+        const outlierFound = new Uint8Array(WIDTH * HEIGHT);
+        const nearAny = (mark: (x: number, y: number) => boolean, x: number, y: number): boolean => {
+            for (let dy = -EDGE_RADIUS; dy <= EDGE_RADIUS; dy++) {
+                for (let dx = -EDGE_RADIUS; dx <= EDGE_RADIUS; dx++) {
+                    const nx = x + dx;
+                    const ny = y + dy;
+                    if (nx >= 0 && ny >= 0 && nx < WIDTH && ny < HEIGHT && mark(nx, ny)) return true;
+                }
+            }
+            return false;
+        };
         for (let index = 0; index < MOVING_FRAMES; index++) {
             advance();
             await device.queue.onSubmittedWorkDone();
             const current = await read();
             let previousSum = 0;
+            let previousRawSum = 0;
             let previousCount = 0;
             for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) {
                 if (previous.depth[pixel] === 1) continue;
                 previousSum += previous.e[pixel];
+                previousRawSum += previous.raw[pixel];
                 previousCount++;
             }
             const floor = DARK_FLOOR * (previousSum / Math.max(previousCount, 1));
+            const rawFloor = DARK_FLOOR * (previousRawSum / Math.max(previousCount, 1));
             const worldNow = worldOf(current.depth, current.camera);
             const worldBefore = worldOf(previous.depth, previous.camera);
             const pixelSize = (2 * Math.tan((current.camera.fovYDeg * Math.PI) / 360)) / HEIGHT;
+            const viewDepth = new Float32Array(WIDTH * HEIGHT);
+            for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) viewDepth[pixel] = current.depth[pixel] === 1 ? Infinity : linearDepth(current.depth[pixel], current.camera);
             // 1 where the reprojection finds no matching surface (the stability page's rule), then each pixel's change.
             const leftOut = new Uint8Array(WIDTH * HEIGHT);
             const change = new Float32Array(WIDTH * HEIGHT).fill(-1);
+            const rawChange = new Float32Array(WIDTH * HEIGHT);
             const dark = new Uint8Array(WIDTH * HEIGHT);
+            const otherSurface = new Uint8Array(WIDTH * HEIGHT);
             for (let y = 0; y < HEIGHT; y++) {
                 for (let x = 0; x < WIDTH; x++) {
                     const pixel = y * WIDTH + x;
@@ -636,66 +754,139 @@ async function movingOutliers(device: GPUDevice, id: string, loader: 'manifest' 
                         leftOut[pixel] = 1;
                         continue;
                     }
-                    const beforeE = previous.e[py * WIDTH + px];
+                    const source = py * WIDTH + px;
+                    const beforeE = previous.e[source];
                     change[pixel] = Math.abs(current.e[pixel] - beforeE) / Math.max(beforeE, floor);
+                    rawChange[pixel] = Math.abs(current.raw[pixel] - previous.raw[source]) / Math.max(previous.raw[source], rawFloor);
                     if (beforeE < floor) dark[pixel] = 1;
+                    let normalDot = 0;
+                    for (let axis = 0; axis < 3; axis++) normalDot += current.normal[pixel * 3 + axis] * previous.normal[source * 3 + axis];
+                    if (normalDot < 0.95) otherSurface[pixel] = 1;
                 }
             }
             for (let y = 0; y < HEIGHT; y++) {
                 for (let x = 0; x < WIDTH; x++) {
-                    const value = change[y * WIDTH + x];
+                    const pixel = y * WIDTH + x;
+                    const value = change[pixel];
                     if (value < 0) continue;
                     changeSum += value;
+                    rawChangeSum += rawChange[pixel];
                     measured++;
                     histogram[Math.min(Math.floor(value / 0.0005), histogram.length - 1)]++;
+                    const depthEdge = (nx: number, ny: number): boolean => Math.abs(viewDepth[ny * WIDTH + nx] / viewDepth[pixel] - 1) > 0.1;
+                    let flags = 0;
+                    if (otherSurface[pixel]) flags |= OUTLIER_FLAGS.otherSurface;
+                    const disocclusion = nearAny((nx, ny) => leftOut[ny * WIDTH + nx] === 1, x, y);
+                    if (disocclusion) flags |= OUTLIER_FLAGS.nearDisocclusion;
+                    const screenEdge = x < EDGE_RADIUS || y < EDGE_RADIUS || x >= WIDTH - EDGE_RADIUS || y >= HEIGHT - EDGE_RADIUS;
+                    if (screenEdge) flags |= OUTLIER_FLAGS.nearScreenEdge;
+                    if (current.youngHistory[pixel]) flags |= OUTLIER_FLAGS.youngHistory;
+                    if (current.hint[pixel] <= 0) flags |= OUTLIER_FLAGS.hinted;
+                    if (rawChange[pixel] > OUTLIER_CHANGE) flags |= OUTLIER_FLAGS.rawJump;
+                    if (dark[pixel]) flags |= OUTLIER_FLAGS.dark;
+                    if (nearAny(depthEdge, x, y)) flags |= OUTLIER_FLAGS.nearDepthEdge;
+                    for (const name of flagNames) if (flags & OUTLIER_FLAGS[name]) baseFlagCount[name]++;
+                    if (!otherSurface[pixel]) {
+                        sameSurfaceMeasured++;
+                        sameSurfaceSum += value;
+                        sameSurfaceHistogram[Math.min(Math.floor(value / 0.0005), sameSurfaceHistogram.length - 1)]++;
+                        if (value > OUTLIER_CHANGE) {
+                            sameSurfaceOutliers++;
+                            sameSurfaceOutlierSum += value;
+                        }
+                    }
                     if (value <= OUTLIER_CHANGE) continue;
                     outliers++;
                     outlierSum += value;
                     largest = Math.max(largest, value);
-                    let disocclusion = false;
-                    for (let dy = -EDGE_RADIUS; dy <= EDGE_RADIUS && !disocclusion; dy++) {
-                        for (let dx = -EDGE_RADIUS; dx <= EDGE_RADIUS; dx++) {
-                            const nx = x + dx;
-                            const ny = y + dy;
-                            if (nx >= 0 && ny >= 0 && nx < WIDTH && ny < HEIGHT && leftOut[ny * WIDTH + nx]) disocclusion = true;
-                        }
+                    for (const name of flagNames) {
+                        if (!(flags & OUTLIER_FLAGS[name])) continue;
+                        outlierFlagCount[name]++;
+                        outlierFlagChange[name] += value;
                     }
+                    outlierPicture[pixel] = flags;
+                    outlierFound[pixel] = 1;
                     if (disocclusion) nearDisocclusion++;
-                    else if (x < EDGE_RADIUS || y < EDGE_RADIUS || x >= WIDTH - EDGE_RADIUS || y >= HEIGHT - EDGE_RADIUS) nearScreenEdge++;
+                    else if (screenEdge) nearScreenEdge++;
                     else {
                         elsewhere++;
-                        if (dark[y * WIDTH + x]) elsewhereDark++;
+                        if (dark[pixel]) elsewhereDark++;
                     }
                 }
             }
             previous = current;
         }
-        const pixels = measured;
-        let running = 0;
-        let p95 = Infinity;
-        for (let bin = 0; bin < histogram.length; bin++) {
-            running += histogram[bin];
-            if (running >= 0.95 * pixels) {
-                p95 = (bin + 1) * 0.0005;
-                break;
+        showOutlierPicture(`${id}${blendedAsCutouts ? ', blended as cutouts' : ''}, camera moving`, previous.e, previous.depth, outlierPicture, outlierFound);
+        const p95Of = (bins: Uint32Array, count: number): number => {
+            let running = 0;
+            for (let bin = 0; bin < bins.length; bin++) {
+                running += bins[bin];
+                if (running >= 0.95 * count) return (bin + 1) * 0.0005;
             }
-        }
+            return Infinity;
+        };
+        const pixels = measured;
+        const share = (part: number, whole: number, digits = 4): number => Number((part / Math.max(whole, 1e-30)).toFixed(digits));
         return {
             meanChange: Number((changeSum / Math.max(pixels, 1)).toFixed(5)),
-            p95Change: Number(p95.toFixed(4)),
+            p95Change: Number(p95Of(histogram, pixels).toFixed(4)),
             pixels,
             outliers,
-            outlierShareOfChange: Number((outlierSum / Math.max(changeSum, 1e-30)).toFixed(3)),
+            outlierShareOfChange: share(outlierSum, changeSum, 3),
             meanChangeWithoutOutliers: Number(((changeSum - outlierSum) / Math.max(pixels - outliers, 1)).toFixed(5)),
             nearDisocclusion,
             nearScreenEdge,
             elsewhere,
             elsewhereDark,
             largest: Number(largest.toFixed(2)),
+            outlierFlags: Object.fromEntries(
+                flagNames.map((name) => [name, { share: share(outlierFlagCount[name], outliers), changeShare: share(outlierFlagChange[name], outlierSum) }]),
+            ) as MovingReport['outlierFlags'],
+            baseFlags: Object.fromEntries(flagNames.map((name) => [name, share(baseFlagCount[name], pixels)])) as MovingReport['baseFlags'],
+            sameSurface: {
+                meanChange: Number((sameSurfaceSum / Math.max(sameSurfaceMeasured, 1)).toFixed(5)),
+                p95Change: Number(p95Of(sameSurfaceHistogram, sameSurfaceMeasured).toFixed(4)),
+                outliers: sameSurfaceOutliers,
+                outlierShareOfChange: share(sameSurfaceOutlierSum, sameSurfaceSum, 3),
+            },
+            rawMeanChange: Number((rawChangeSum / Math.max(pixels, 1)).toFixed(5)),
         };
     } finally {
         await scene.dispose();
     }
+}
+
+/**
+ * Issue #194: where the moving-camera outliers are. The last frame's denoised E in grey
+ * (E / (E + the frame's mean)), and each pixel that held an outlier in any measured frame in the
+ * colour of its first flag in `PICTURE_COLOURS` (white for none). The camera moves slowly (0.17 m
+ * and 2° over the series), so the marks sit close to where they were found.
+ */
+function showOutlierPicture(title: string, e: Float32Array, depth: Float32Array, flags: Uint8Array, found: Uint8Array): void {
+    let sum = 0;
+    let count = 0;
+    for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) {
+        if (depth[pixel] === 1) continue;
+        sum += e[pixel];
+        count++;
+    }
+    const mean = sum / Math.max(count, 1);
+    const canvas = document.createElement('canvas');
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    canvas.style.width = `${WIDTH / 2}px`;
+    canvas.title = title;
+    const context = canvas.getContext('2d')!;
+    const image = context.createImageData(WIDTH, HEIGHT);
+    for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) {
+        let colour: readonly [number, number, number] = depth[pixel] === 1 ? [0, 0, 40] : [0, 0, 0].map(() => Math.round((e[pixel] / (e[pixel] + mean)) * 160)) as [number, number, number];
+        if (found[pixel]) colour = PICTURE_COLOURS.find(([name]) => flags[pixel] & OUTLIER_FLAGS[name])?.[1] ?? [255, 255, 255];
+        image.data.set([colour[0], colour[1], colour[2], 255], pixel * 4);
+    }
+    context.putImageData(image, 0, 0);
+    const label = document.createElement('div');
+    label.textContent = `${title}: outliers red on another surface, yellow near a disocclusion, orange near a depth edge, magenta a cut denoiser history, blue dark, white none of these`;
+    document.body.append(label, canvas);
 }
 
 /** The denoised change per pixel as a grey picture: black 0, white 2% a frame. */
@@ -724,12 +915,18 @@ try {
     const device = await adapter.requestDevice({ requiredLimits: requiredLimits(adapter), requiredFeatures: optionalFeatures(adapter) });
     releaseDeviceOnPageHide(device);
     deviceErrors = watchDevice(device);
-    const only = new URLSearchParams(location.search).get('only');
-    const wanted = (import.meta.env as Record<string, unknown>).VITE_RC_FLICKER_VARIANTS;
+    const environment = import.meta.env as Record<string, unknown>;
+    // The runner opens pages without a query of its own, so the scene can be picked by the environment too.
+    const only = new URLSearchParams(location.search).get('only') ?? (typeof environment.VITE_RC_FLICKER_ONLY === 'string' && environment.VITE_RC_FLICKER_ONLY !== '' ? environment.VITE_RC_FLICKER_ONLY : null);
+    const wanted = environment.VITE_RC_FLICKER_VARIANTS;
     // 'defaults': the defaults alone; any other text: the defaults and the variants whose name holds it.
     const variants = typeof wanted !== 'string' || wanted === '' ? VARIANTS : VARIANTS.filter(([name], index) => index === 0 || (wanted !== 'defaults' && name.includes(wanted)));
     const data: Record<string, unknown> = { width: WIDTH, height: HEIGHT, seriesFrames: SERIES_FRAMES, step: STEP };
-    if (wanted === 'stable') {
+    if (wanted === 'moving') {
+        // Issue #194: part 3 alone, on Cornell and on Sponza with the screen that holds still.
+        if (!only || only === 'cornell') data['cornell-box moving'] = await movingOutliers(device, 'cornell-box', 'manifest');
+        if (!only || only === 'sponza') data['sponza moving, blended materials as cutouts'] = await movingOutliers(device, 'sponza', 'viewer', true);
+    } else if (wanted === 'stable') {
         // Part 2 again on the screen that holds still (part 5), where the stages show.
         data['sponza, blended materials as cutouts'] = (await stillVariants(device, 'sponza', 'viewer', VARIANTS, true)).results;
     } else if (!only || only === 'sponza') {
@@ -743,8 +940,8 @@ try {
         data['sponza moving, blended materials as cutouts'] = await movingOutliers(device, 'sponza', 'viewer', true);
     }
     // two-room is under the bar: the defaults there say what a steady scene's series looks like.
-    if (wanted !== 'stable' && (!only || only === 'two-room')) data['two-room'] = (await stillVariants(device, 'two-room', 'manifest', VARIANTS.slice(0, 1))).results;
-    if (wanted !== 'stable' && (!only || only === 'cornell')) {
+    if (wanted !== 'stable' && wanted !== 'moving' && (!only || only === 'two-room')) data['two-room'] = (await stillVariants(device, 'two-room', 'manifest', VARIANTS.slice(0, 1))).results;
+    if (wanted !== 'stable' && wanted !== 'moving' && (!only || only === 'cornell')) {
         data['cornell-box'] = (await stillVariants(device, 'cornell-box', 'manifest', VARIANTS.slice(0, 1))).results;
         data['cornell-box moving'] = await movingOutliers(device, 'cornell-box', 'manifest');
     }

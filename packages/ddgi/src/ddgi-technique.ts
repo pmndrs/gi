@@ -1,5 +1,5 @@
 /**
- * DDGI as a platform technique (docs/design/ddgi.md): a box of probes whose
+ * DDGI as a platform technique (docs/internal/design/ddgi.md): a box of probes whose
  * irradiance and distance atlases are updated a budget of probes per frame.
  *
  * Each frame, into the host's encoder:
@@ -8,7 +8,7 @@
  *    lights' own numbers or how far an object moved and how much of the
  *    probe's view it covers (wgsl/mark.ts, mark-table.ts), so its next blend
  *    cuts its history to match, and promises it updates at priority
- *    (docs/design/m2-lights.md §4.1, §4.2; m3-moving.md §5.1). The hot movers
+ *    (docs/internal/design/m2-lights.md §4.1, §4.2; m3-moving.md §5.1). The hot movers
  *    (mover-table.ts) follow the frame's moves first: their mask bits go in
  *    the mark table, and their boxes to `ddgi/blend`'s mover table;
  * 0b. `ddgi/schedule`: the GPU scheduler's four dispatches fill the update
@@ -47,7 +47,7 @@
  * out of the budget's calibration. A host's loading screen runs them, so
  * the first frame a user sees has converged GI.
  *
- * **Several volumes** (M3, docs/design/m3-moving.md §4.1, volumes.ts): the
+ * **Several volumes** (M3, docs/internal/design/m3-moving.md §4.1, volumes.ts): the
  * volumes share the atlases, the kernels and the volume table, and each has
  * its own uniforms, buffers and bind groups (`PreparedResources`, one per
  * volume, with the shared parts the same objects in each). Each frame every
@@ -103,7 +103,9 @@ import {
     distanceFormatFor,
     fieldBytes,
     fieldLayout,
-    IRRADIANCE_FORMAT,
+    IRRADIANCE_BYTES_PER_TEXEL,
+    irradianceFormatFor,
+    irradianceRangeOf,
     keyDeltaStrideWords,
     keyProbeCount,
     PROBE_DATA_FORMAT,
@@ -111,7 +113,6 @@ import {
     PROBE_STATE,
     PROBE_STATE_LABELS,
     pointsSize,
-    PRIORITY_BUCKETS,
     PROPAGATE_WORKGROUPS,
     PROPAGATION_STATE_WORDS,
     propagationListCapacity,
@@ -130,6 +131,7 @@ import {
     type AtlasSize,
     type DistanceFormat,
     type FieldLayout,
+    type IrradianceFormat,
     type ScratchLayout,
 } from './layout.ts';
 import { frameRayRotation } from './ray-rotation.ts';
@@ -141,6 +143,7 @@ import {
     blendedRaysPerProbe,
     clockStep,
     CLOCK_WRAP_SECONDS,
+    DEFAULT_DDGI_SETTINGS,
     FIXED_RAYS,
     distanceClamp,
     effectiveMaxRayDistance,
@@ -160,7 +163,9 @@ import {
 } from './settings.ts';
 import { cameraFalloffDistance, frustumPlanes, inViewMargin } from './camera.ts';
 import {
+    ATLAS_PACKINGS,
     planVolumes,
+    probeDataTexelIndex,
     UnitSharer,
     volumeFloorUnits,
     volumeSettingsList,
@@ -173,8 +178,10 @@ import {
     VOLUME_TABLE_TEXELS,
     FIXED_VOLUME_FADE,
     wholeGridExtent,
+    writeVolumeAtlas,
     writeVolumeParameters,
     writeVolumeWindow,
+    type AtlasPacking,
     type PlacedVolume,
     type VolumePlan,
 } from './volumes.ts';
@@ -196,6 +203,7 @@ import { layerPlan, MAX_IRRADIANCE_LAYERS, MAX_LIGHT_GROUPS, sunLayerWeight, sun
 import { COMPOSE_ENTRY_POINTS, COMPOSE_WEIGHTS_BYTES, composeKernelWgsl } from './wgsl/compose.ts';
 import { MoverTable } from './mover-table.ts';
 import { ChangeIntakeBatch } from './change-intake-batch.ts';
+import { changesRestartQuietRuns, restingUniforms } from './resting.ts';
 import { priorityCount, scrambleStride } from './schedule.ts';
 import { DDGIShadingModule } from './shading.ts';
 import { blendKernelWgsl, type PhaseBReduction } from './wgsl/blend.ts';
@@ -210,7 +218,9 @@ import { fingerprintDifferences } from '@pmndrs/gi-core/platform/contract/helper
 import {
     alignUp,
     convertDistanceTexels,
+    convertIrradianceTexels,
     decodeSavedField,
+    savedIrradianceFormat,
     encodeSavedField,
     fileBytes,
     layoutMismatch,
@@ -225,6 +235,7 @@ import {
     type SavedFieldLayout,
     type SectionData,
 } from './saved-field.ts';
+import { isIdentityRotation, latticeToWorld } from './volume-frame.ts';
 
 /** A frame's changes when there are none to mark (the frame after `loadField`). */
 const NO_CHANGES: SceneChanges = { regions: [], global: [], receivers: [], lights: [], lightsOverflowed: false };
@@ -264,7 +275,7 @@ export interface DDGITechniqueOptions {
      * Where a blended ray's direct light is computed:
      * - `deferred` (the default): `ddgi/trace` puts each hit a light can
      *   reach on a work list, and the platform's `gi/direct` traces the
-     *   shadow rays over that list only (docs/design/m2-lights.md §2; 2.2×
+     *   shadow rays over that list only (docs/internal/design/m2-lights.md §2; 2.2×
      *   the probes at 2 ms on Sponza, T2.0);
      * - `inline`: M1's `ddgi/trace`, which traces the shadow rays itself.
      *   Kept for comparison.
@@ -309,9 +320,9 @@ export interface DDGIFieldVolume {
     readonly grid: ProbeGrid;
     /** Its priority (volumes.ts); the volumes are listed highest first, as the volume table's rows. */
     readonly priority: number;
-    /** The atlas layer of its probe row y = 0. */
+    /** The atlas layer of its probe row y = 0 (with the tile pool, the layer of its first tile: volumes.ts, `PlacedVolume`). */
     readonly layerBase: number;
-    /** Its first probe in the `points` debug view. */
+    /** Its first probe in the `points` debug view (and its first tile slot with the tile pool). */
     readonly probeBase: number;
     /**
      * Its four `vec4f` parameters of `ddgiSampleIrradiance` (the start of its
@@ -375,7 +386,7 @@ export interface DDGIField {
 interface CensusStaging {
     readonly buffer: GPUBuffer;
     state: 'free' | 'copied' | 'mapping';
-    /** The probes the copied frame listed (its update count). */
+    /** The copied frame's batch (its update count); the census holds the probes really listed. */
     listedProbes: number;
     /** The platform frame the copy was recorded in. */
     frame: number;
@@ -438,8 +449,18 @@ interface VolumeFrameState {
     latestCensus: Uint32Array | null;
     /** The batch while a change is taken in (§4.5's second count; T2.4d, T2.18), from the census's rays a listed probe. */
     readonly changeIntake: ChangeIntakeBatch;
-    /** Probes listed in the latest frame. */
+    /**
+     * The batch of the latest frame: the update list's entries. Resting
+     * probes the round robin passes over take entries too (DV-02), so the
+     * probes really updated can be fewer: the census's `listLength`.
+     */
     probesUpdated: number;
+    /**
+     * Every probe's quiet run starts again at the next frame that runs the
+     * scheduler (DV-02, resting.ts): the scene reported a change that can
+     * alter light since the last one.
+     */
+    restartQuietRuns: boolean;
     /** The last frame's update count above 0: the batch "far probes owe 2" judges a frame with no updates by. */
     lastUpdateCount: number;
     /** Probe updates the current warm-up has made in this volume. */
@@ -608,16 +629,18 @@ const BLEND_GROUP: GPUBindGroupLayoutDescriptor = {
 };
 
 /** `ddgi/write`'s irradiance-tile entry point, propagation's write (wgsl/write.ts). */
-const WRITE_TILES_GROUP: GPUBindGroupLayoutDescriptor = {
-    label: 'ddgi/propagate-write group 1',
-    entries: [
-        { binding: 0, visibility: COMPUTE, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
-        { binding: 2, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
-        { binding: 3, visibility: COMPUTE, storageTexture: { access: 'write-only', format: IRRADIANCE_FORMAT, viewDimension: '2d-array' } },
-        { binding: 7, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
-    ],
-};
+function writeTilesGroupLayout(irradianceFormat: IrradianceFormat): GPUBindGroupLayoutDescriptor {
+    return {
+        label: 'ddgi/propagate-write group 1',
+        entries: [
+            { binding: 0, visibility: COMPUTE, buffer: { type: 'uniform' } },
+            { binding: 1, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
+            { binding: 2, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
+            { binding: 3, visibility: COMPUTE, storageTexture: { access: 'write-only', format: irradianceFormat, viewDimension: '2d-array' } },
+            { binding: 7, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
+        ],
+    };
+}
 
 /** `ddgi/propagate-find` group 1 (wgsl/propagate.ts). */
 const PROPAGATE_FIND_GROUP: GPUBindGroupLayoutDescriptor = {
@@ -657,7 +680,7 @@ const PROPAGATE_GROUP: GPUBindGroupLayoutDescriptor = {
 };
 
 /** `ddgi/write` group 1 (wgsl/write.ts). */
-function writeGroupLayout(distanceFormat: DistanceFormat): GPUBindGroupLayoutDescriptor {
+function writeGroupLayout(irradianceFormat: IrradianceFormat, distanceFormat: DistanceFormat): GPUBindGroupLayoutDescriptor {
     const storage = (format: GPUTextureFormat, viewDimension: GPUTextureViewDimension = '2d-array'): GPUStorageTextureBindingLayout => ({ access: 'write-only', format, viewDimension });
     return {
         label: 'ddgi/write group 1',
@@ -665,7 +688,7 @@ function writeGroupLayout(distanceFormat: DistanceFormat): GPUBindGroupLayoutDes
             { binding: 0, visibility: COMPUTE, buffer: { type: 'uniform' } },
             { binding: 1, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
             { binding: 2, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
-            { binding: 3, visibility: COMPUTE, storageTexture: storage(IRRADIANCE_FORMAT) },
+            { binding: 3, visibility: COMPUTE, storageTexture: storage(irradianceFormat) },
             { binding: 4, visibility: COMPUTE, storageTexture: storage(distanceFormat) },
             { binding: 5, visibility: COMPUTE, storageTexture: storage(PROBE_DATA_FORMAT) },
             { binding: 6, visibility: COMPUTE, storageTexture: storage('rgba32float', '2d') },
@@ -700,17 +723,19 @@ const SCHEDULE_GROUP: GPUBindGroupLayoutDescriptor = {
 };
 
 /** `ddgi/compose` group 1 (wgsl/compose.ts): the same for its three entry points. */
-const COMPOSE_GROUP: GPUBindGroupLayoutDescriptor = {
-    label: 'ddgi/compose group 1',
-    entries: [
-        { binding: 0, visibility: COMPUTE, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
-        { binding: 2, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
-        { binding: 3, visibility: COMPUTE, texture: SAMPLED_ARRAY },
-        { binding: 4, visibility: COMPUTE, storageTexture: { access: 'write-only', format: IRRADIANCE_FORMAT, viewDimension: '2d-array' } },
-        { binding: 5, visibility: COMPUTE, buffer: { type: 'uniform' } },
-    ],
-};
+function composeGroupLayout(irradianceFormat: IrradianceFormat): GPUBindGroupLayoutDescriptor {
+    return {
+        label: 'ddgi/compose group 1',
+        entries: [
+            { binding: 0, visibility: COMPUTE, buffer: { type: 'uniform' } },
+            { binding: 1, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
+            { binding: 2, visibility: COMPUTE, buffer: { type: 'read-only-storage' } },
+            { binding: 3, visibility: COMPUTE, texture: SAMPLED_ARRAY },
+            { binding: 4, visibility: COMPUTE, storageTexture: { access: 'write-only', format: irradianceFormat, viewDimension: '2d-array' } },
+            { binding: 5, visibility: COMPUTE, buffer: { type: 'uniform' } },
+        ],
+    };
+}
 
 /** `ddgi/scroll`'s reset (wgsl/scroll.ts): history, feedback requests, probe data and points, written. */
 const SCROLL_RESET_GROUP: GPUBindGroupLayoutDescriptor = {
@@ -787,6 +812,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
     private readonly frameTimes: number[] = [];
     /** The warm-up (see the file comment): its phase and when it started warming (wall clock, ms); each volume counts its own probe updates. */
     private warmUp: { phase: WarmUpPhase; startedAt: number | null } = { phase: 'done', startedAt: null };
+    /** Frames since the warm-up ended or the scene last reported a change that can alter light (resting probes, resting.ts). */
+    private framesStill = 0;
     /** `resetHistory` asked for the history and the feedback requests to be cleared, in the next encode. */
     private historyClearPending = false;
     /** `resetProbes` asked for offsets or states to be reset, in the next encode (probe-reset.ts). */
@@ -916,15 +943,22 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         if (this.disposed) throw new Error('@pmndrs/gi: this DDGI technique was disposed');
         const device = context.device;
 
-        // The volumes in priority order, each with its layers in the shared atlases (volumes.ts).
-        const volumePlan = planVolumes(volumeSettingsList(this.settings), device.limits.maxTextureArrayLayers);
+        // The volumes in priority order, each with its place in the shared atlases (volumes.ts).
+        const volumePlan = planVolumes(volumeSettingsList(this.settings), device.limits.maxTextureArrayLayers, atlasPackingSetting(this.settings.atlasPacking));
         const irradianceTexels = positiveInteger(this.settings.irradianceTexels, 'irradianceTexels');
         const distanceTexels = positiveInteger(this.settings.distanceTexels, 'distanceTexels');
         // Light groups (T2.5): one irradiance layer per group and one for the environment, or one layer with groups off;
         // and the sun's own layer last (T2.6b).
         const plan = layerPlan(this.settings.lightGroups, this.settings.sunLayer === true);
         const layerCount = plan.layers.length;
-        const layout = fieldLayout({ counts: volumePlan.atlasCounts }, irradianceTexels, distanceTexels, distanceFormatFor(device.features as ReadonlySet<string>), layerCount);
+        const features = device.features as ReadonlySet<string>;
+        // The 10-bit irradiance atlas (DV-05) needs texture-formats-tier1 for storage use; half floats are its one fallback.
+        const irradianceStorage = irradianceStorageSetting(this.settings.irradianceStorage);
+        const irradianceChoice = irradianceFormatFor(irradianceStorage, features);
+        if (irradianceChoice.fellBack) {
+            context.warn("@pmndrs/gi: irradianceStorage 'rgb10a2unorm' needs the device feature 'texture-formats-tier1', which this device doesn't have; DDGI stores irradiance as 'rgba16float' instead (twice the memory, same light).");
+        }
+        const layout = fieldLayout({ counts: volumePlan.atlasCounts }, irradianceTexels, distanceTexels, distanceFormatFor(features), layerCount, irradianceChoice.format);
         checkFieldLimits(layout, device.limits);
         const points = pointsSize(volumePlan.probeCount, device.limits.maxTextureDimension2D);
         if (points.height > device.limits.maxTextureDimension2D) throw new GILimitError('maxTextureDimension2D', points.height, device.limits.maxTextureDimension2D);
@@ -945,13 +979,14 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         // Compile first: if a kernel fails, the old resources stay usable.
         const scheduleCode = scheduleKernelWgsl(reduction);
         const markCode = markKernelWgsl(reduction);
-        const writeCode = writeKernelWgsl({ irradianceTexels, distanceTexels, scratch, distanceFormat: layout.distanceFormat });
+        const writeCode = writeKernelWgsl({ irradianceTexels, distanceTexels, scratch, distanceFormat: layout.distanceFormat, irradianceFormat: layout.irradianceFormat });
         // The kernels take one list size: the largest volume's, which every volume's list is made to hold.
         const propagationCapacity = Math.max(...volumePlan.volumes.map((volume) => propagationListCapacity(volume.grid.counts, maxProbesPerFrame(volume.grid))));
         const propagateCode = propagateKernelWgsl({ irradianceTexels, irradianceLayers: layerCount, reduction, listCapacity: propagationCapacity, sunLayer: plan.sunLayer });
-        const composeCode = plan.composed ? composeKernelWgsl({ irradianceTexels, irradianceLayers: layerCount }) : null;
+        const composeCode = plan.composed ? composeKernelWgsl({ irradianceTexels, irradianceLayers: layerCount, irradianceFormat: layout.irradianceFormat }) : null;
+        const composeGroup = composeGroupLayout(layout.irradianceFormat);
         const composeKernel = (entryPoint: string, name: string): Promise<ComputeKernel | null> =>
-            composeCode ? context.kernels.computeKernel({ label: `ddgi/compose-${name}`, modules: [], code: composeCode, entryPoint, ownGroups: [COMPOSE_GROUP] }) : Promise.resolve(null);
+            composeCode ? context.kernels.computeKernel({ label: `ddgi/compose-${name}`, modules: [], code: composeCode, entryPoint, ownGroups: [composeGroup] }) : Promise.resolve(null);
         const propagateKernel = (entryPoint: string, name: string, group: GPUBindGroupLayoutDescriptor): Promise<ComputeKernel> =>
             context.kernels.computeKernel({ label: `ddgi/${name} (${reduction})`, modules: [], code: propagateCode, entryPoint, ownGroups: [group] });
         const scheduleKernel = (entryPoint: string, name: string): Promise<ComputeKernel> =>
@@ -1003,7 +1038,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 modules: [],
                 code: writeCode,
                 entryPoint: WRITE_ENTRY_POINTS.all,
-                ownGroups: [writeGroupLayout(layout.distanceFormat)],
+                ownGroups: [writeGroupLayout(layout.irradianceFormat, layout.distanceFormat)],
             }),
             context.kernels.computeKernel({
                 label: 'ddgi/census',
@@ -1039,7 +1074,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 modules: [],
                 code: writeCode,
                 entryPoint: WRITE_ENTRY_POINTS.irradianceTiles,
-                ownGroups: [WRITE_TILES_GROUP],
+                ownGroups: [writeTilesGroupLayout(layout.irradianceFormat)],
             }),
             composeKernel(COMPOSE_ENTRY_POINTS.updated, 'updated'),
             composeKernel(COMPOSE_ENTRY_POINTS.listed, 'listed'),
@@ -1068,8 +1103,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         // Shared by every volume (volumes.ts). The layers side by side (one block with groups off), and the composed atlas
         // renderers sample when there are several.
         // COPY_DST on the atlases a saved field is written into (loadField, saved-field.ts).
-        const irradiance = arrayTexture(layerCount > 1 ? 'irradiance layers' : 'irradiance', layout.layeredIrradiance, IRRADIANCE_FORMAT, TEXTURE_USAGE.copyDst);
-        const composed = plan.composed ? arrayTexture('composed irradiance', layout.irradiance, IRRADIANCE_FORMAT) : null;
+        const irradiance = arrayTexture(layerCount > 1 ? 'irradiance layers' : 'irradiance', layout.layeredIrradiance, layout.irradianceFormat, TEXTURE_USAGE.copyDst);
+        const composed = plan.composed ? arrayTexture('composed irradiance', layout.irradiance, layout.irradianceFormat) : null;
         const distance = arrayTexture('distance', layout.distance, layout.distanceFormat, TEXTURE_USAGE.copyDst);
         const probeData = arrayTexture('probe data', layout.probeData, PROBE_DATA_FORMAT, TEXTURE_USAGE.copyDst);
         const pointsTexture = device.createTexture({ label: 'ddgi points', size: points, format: 'rgba32float', usage: atlasUsage | TEXTURE_USAGE.copyDst });
@@ -1372,6 +1407,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 latestCensus: null,
                 changeIntake: new ChangeIntakeBatch(),
                 probesUpdated: 0,
+                restartQuietRuns: false,
                 lastUpdateCount: 0,
                 warmUpProbeUpdates: 0,
                 sampleParameters: new Float32Array(VOLUME_SAMPLING_FLOATS),
@@ -1479,6 +1515,9 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         words[SCROLL_UNIFORM_WORD.probeBase] = resources.volume.probeBase;
         words[SCROLL_UNIFORM_WORD.everySlotEnters] = everySlot ? 1 : 0;
         words[SCROLL_UNIFORM_WORD.extentToTarget] = scroll.extentToTarget ? 1 : 0;
+        const atlas = atlasPlacement(resources.volumePlan);
+        words.set([atlas.tilesAcross, atlas.tilesDown], SCROLL_UNIFORM_WORD.atlasTiles);
+        words[SCROLL_UNIFORM_WORD.atlasTilePool] = atlas.tilePool ? 1 : 0;
         context.device.queue.writeBuffer(scroll.uniforms, 0, data);
         scroll.resetEverySlot = false;
         scroll.extentToTarget = false;
@@ -1543,6 +1582,11 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         // After a load, this frame's changes are the loaded scene's own (loadedChangesPending): nothing to mark.
         const changes = this.loadedChangesPending ? NO_CHANGES : frame.changes;
         this.loadedChangesPending = false;
+        // Resting probes (DV-02, resting.ts): a change that can alter light wakes every probe, and none rests again
+        // until the field has been still for RESTING_STILL_SECONDS (counted from the warm-up's end, too).
+        const lightChanged = changesRestartQuietRuns(changes);
+        if (lightChanged) for (const volume of volumes) volume.state.restartQuietRuns = true;
+        this.framesStill = warming || this.warmUp.phase !== 'done' || lightChanged ? 0 : this.framesStill + 1;
         // The hot movers follow this frame's moves first, so a mover's mask bit is known in the frame it moves.
         this.movers.update(changes, frame.frame);
         if (this.movers.dirty) {
@@ -1657,7 +1701,11 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
             this.encodeMark(encoder, context, resources, markTable, maxPerDimension);
             shared.marks.frames++;
         }
-        if (count > 0) this.encodeSchedule(encoder, context, resources, maxPerDimension);
+        if (count > 0) {
+            this.encodeSchedule(encoder, context, resources, maxPerDimension);
+            // ddgi/schedule-count took the restart in (writeUniforms wrote it above).
+            state.restartQuietRuns = false;
+        }
         if (this.warmUp.phase === 'warming') state.warmUpProbeUpdates += count;
         if (count === 0) {
             if (composeAll) this.encodeCompose(encoder, context, resources, 0, false, true, maxPerDimension);
@@ -1861,7 +1909,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
      * one pass is one timing, `ddgi/schedule`). The histogram starts at zero.
      */
     private encodeSchedule(encoder: GPUCommandEncoder, context: TechniqueContext, resources: PreparedResources, maxPerDimension: number): void {
-        encoder.clearBuffer(resources.scheduleState, SCHEDULE_STATE_WORD.histogram * 4, PRIORITY_BUCKETS * 4);
+        // The resting count and the histogram: ddgi/schedule-count adds into both (the words up to the end of the state).
+        encoder.clearBuffer(resources.scheduleState, SCHEDULE_STATE_WORD.resting * 4, (SCHEDULE_STATE_WORDS - SCHEDULE_STATE_WORD.resting) * 4);
         const groups = Math.ceil(resources.grid.probeCount / SCHEDULE_WORKGROUP_SIZE);
         const groupsX = Math.min(groups, maxPerDimension);
         const groupsY = Math.ceil(groups / groupsX);
@@ -1977,7 +2026,9 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
      * "probes marked" (marks in that frame; a probe marked by two lights
      * counts twice), "probes marked (total)" (every mark since `prepare`),
      * "probes owed updates" and "probes updated at priority" (the
-     * scheduler's), "feedback requests" (updates whose feedback test fired
+     * scheduler's), "probes listed" (the probes the update list really held:
+     * "probes updated" is the batch, whose entries resting probes the round
+     * robin passed over take too) and "probes resting" (DV-02), "feedback requests" (updates whose feedback test fired
      * that frame), "feedback requests (total)", "probes blended (total)" and
      * "updates skipped for back faces (total)" (since `prepare`), "key
      * probes passing a change" and "probes propagated" (that frame; T2.4c),
@@ -2033,6 +2084,9 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
             'probes marked (total)': census[CENSUS_PROBES_MARKED_TOTAL],
             'probes owed updates': census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.owed],
             'probes updated at priority': census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.listed],
+            // DV-02: the probes the update list really held (the batch less the resting probes passed over), and those resting.
+            'probes listed': census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.listLength],
+            'probes resting': census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.resting],
             'feedback requests': census[CENSUS_FEEDBACK_FIRED],
             'feedback requests (total)': census[CENSUS_FEEDBACK_FIRED_TOTAL],
             'probes blended (total)': census[CENSUS_PROBES_BLENDED_TOTAL],
@@ -2262,7 +2316,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         };
         const { layout } = first;
         const atlases = {
-            irradiance: readAtlas('irradiance', first.irradiance, layout.layeredIrradiance, PROBE_DATA_TEXEL_BYTES),
+            irradiance: readAtlas('irradiance', first.irradiance, layout.layeredIrradiance, IRRADIANCE_BYTES_PER_TEXEL[layout.irradianceFormat]),
             distance: readAtlas('distance', first.distance, layout.distance, BYTES_PER_TEXEL[layout.distanceFormat]),
             probeData: readAtlas('probe data', first.probeData, layout.probeData, PROBE_DATA_TEXEL_BYTES),
         };
@@ -2290,7 +2344,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 bytes: unpadRows(mapped(atlas.buffer), atlas.rowBytes, atlas.paddedRowBytes, atlas.rows),
             });
             const sections: SectionData[] = [
-                atlasSection(SECTION.irradiance, IRRADIANCE_FORMAT, atlases.irradiance),
+                atlasSection(SECTION.irradiance, layout.irradianceFormat, atlases.irradiance),
                 atlasSection(SECTION.distance, layout.distanceFormat, atlases.distance),
                 atlasSection(SECTION.probeData, PROBE_DATA_FORMAT, atlases.probeData),
                 ...histories.map((buffer, index): SectionData => {
@@ -2364,13 +2418,19 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         const queue = context.device.queue;
         const atlasBytes = (size: AtlasSize, bytesPerTexel: number): number => size.width * size.height * size.layers * bytesPerTexel;
         // Read every section before writing any, so a short file changes nothing.
-        const irradiance = sectionBytes(SECTION.irradiance, atlasBytes(layout.layeredIrradiance, PROBE_DATA_TEXEL_BYTES));
+        const savedIrradianceAs = savedIrradianceFormat(header.layout);
+        const savedIrradiance = sectionBytes(SECTION.irradiance, atlasBytes(layout.layeredIrradiance, IRRADIANCE_BYTES_PER_TEXEL[savedIrradianceAs]));
         const savedDistance = sectionBytes(SECTION.distance, atlasBytes(layout.distance, BYTES_PER_TEXEL[header.layout.distanceFormat]));
         const probeData = sectionBytes(SECTION.probeData, atlasBytes(layout.probeData, PROBE_DATA_TEXEL_BYTES));
         const histories = this.volumes.map((volume, index) => sectionBytes(SECTION.probeHistory(index), volume.probeHistory.size));
         const writeAtlas = (texture: GPUTexture, size: AtlasSize, bytesPerTexel: number, data: FileBytes): void =>
             queue.writeTexture({ texture }, data, { bytesPerRow: size.width * bytesPerTexel, rowsPerImage: size.height }, { width: size.width, height: size.height, depthOrArrayLayers: size.layers });
-        writeAtlas(first.irradiance, layout.layeredIrradiance, PROBE_DATA_TEXEL_BYTES, irradiance);
+        writeAtlas(
+            first.irradiance,
+            layout.layeredIrradiance,
+            IRRADIANCE_BYTES_PER_TEXEL[layout.irradianceFormat],
+            convertIrradianceTexels(savedIrradiance, savedIrradianceAs, layout.irradianceFormat),
+        );
         writeAtlas(first.distance, layout.distance, BYTES_PER_TEXEL[layout.distanceFormat], convertDistanceTexels(savedDistance, header.layout.distanceFormat, layout.distanceFormat));
         writeAtlas(first.probeData, layout.probeData, PROBE_DATA_TEXEL_BYTES, probeData);
         this.volumes.forEach((volume, index) => {
@@ -2421,13 +2481,20 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
             distanceTexels: first.distanceTexels,
             irradianceLayers: first.plan.layers.map((layer) => (layer.kind === 'lightGroup' ? `lightGroup ${layer.group}` : layer.kind)),
             distanceFormat: first.layout.distanceFormat,
+            // Only when it isn't half floats: a field with half-float irradiance is saved exactly as format 1 was (saved-field.ts).
+            ...(first.layout.irradianceFormat === 'rgba16float' ? {} : { irradianceFormat: first.layout.irradianceFormat }),
             volumes: this.volumes.map((volume) => ({
                 counts: volume.grid.counts,
                 spacing: volume.grid.spacing,
                 origin: volume.grid.origin,
                 priority: volume.volume.priority,
                 follow: volume.scroll ? 'camera' : 'fixed',
+                // Only when turned: an axis-aligned volume is saved exactly as before rotations (saved-field.ts, format 3).
+                ...(isIdentityRotation(volume.grid.rotation) ? {} : { rotation: volume.grid.rotation }),
             })),
+            // Only when the tile pool lays the atlas out differently from a layer per row (volumes of different
+            // footprints); otherwise the two are the same bytes, saved exactly as before the pool (saved-field.ts).
+            ...(packingChangesLayout(first.volumePlan) ? { atlasPacking: first.volumePlan.atlasPacking } : {}),
         };
     }
 
@@ -2586,7 +2653,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                     resources.state.changeIntake.noteCensus({
                         frame: staging.frame,
                         raysTraced: census[CENSUS_RAYS_TRACED],
-                        listedProbes: staging.listedProbes,
+                        // The probes really listed: resting probes passed over cost nothing (DV-02).
+                        listedProbes: Math.min(staging.listedProbes, census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.listLength]),
                         owedProbes: census[CENSUS_SCHEDULE_STATE + SCHEDULE_STATE_WORD.owed],
                         probesPropagated: census[CENSUS_PROBES_PROPAGATED],
                         activeProbes: census[PROBE_STATE.active] + census[PROBE_STATE.notUpdatedYet],
@@ -2663,19 +2731,20 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         const context = this.context;
         if (!first || !context) return;
         const points = first.points;
-        const { width, height } = first.layout.probeData;
         const pointData = new Float32Array(points.width * points.height * 4);
         for (const resources of this.volumes) {
             const { grid, volume } = resources;
             const [nx, , nz] = grid.counts;
             // A camera-following volume's slots hold its window's probes (scroll.ts); a fixed volume's window is at 0.
             const window = resources.scroll?.window.window ?? [0, 0, 0];
-            const origin = windowGrid(resources).origin;
+            const placed = windowGrid(resources);
             for (let probe = 0; probe < grid.probeCount; probe++) {
-                const slot = [probe % nx, Math.floor(probe / (nx * nz)), Math.floor(probe / nx) % nz];
-                // A probe's texel: (x, z) in the layer of its row (volumes.ts).
-                const texel = probeData ? readProbeDataTexel(probeData, ((volume.layerBase + slot[1]) * height + slot[2]) * width + slot[0]) : null;
-                const at = slot.map((index, axis) => origin[axis] + (windowProbeOf(index, window[axis], grid.counts[axis]) + (texel?.offset[axis] ?? 0)) * grid.spacing[axis]);
+                const slot: [number, number, number] = [probe % nx, Math.floor(probe / (nx * nz)), Math.floor(probe / nx) % nz];
+                // A probe's texel: one per tile, where the plan packs its tiles (volumes.ts, probeTile).
+                const texel = probeData ? readProbeDataTexel(probeData, probeDataTexelIndex(resources.volumePlan, volume, slot)) : null;
+                const lattice = slot.map((index, axis) => windowProbeOf(index, window[axis], grid.counts[axis]) + (texel?.offset[axis] ?? 0));
+                // Its grid point plus its offset, turned into world space with the volume (DV-09).
+                const at = latticeToWorld(placed, [lattice[0], lattice[1], lattice[2]]);
                 pointData.set([...at, texel?.state ?? PROBE_STATE.notUpdatedYet], (volume.probeBase + probe) * 4);
             }
         }
@@ -2726,7 +2795,10 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 window?.fadeSpacings ?? FIXED_VOLUME_FADE,
                 window ? window.initialExtent() : wholeGridExtent(volume.grid),
                 this.settings.samplingWeightFloors === true,
+                irradianceRangeOf(first.layout.irradianceFormat),
+                volume.grid.rotation,
             );
+            writeVolumeAtlas(rows, offset, volume.volume, volume.volumePlan);
         });
         // Compare the CPU texels only: the extents in `rows` are the starting ones, not what the GPU holds.
         const cpuFloats = VOLUME_TABLE_CPU_TEXELS * 4;
@@ -2752,11 +2824,16 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         const { grid } = resources;
         const data = this.uniformData;
         const words = this.uniformWords;
-        // The first four vec4s: the volume, as its volume-table row; and where its window is on the lattice (scroll.ts).
+        // The first four vec4s: the volume, as its volume-table row; and where its window is on the lattice (scroll.ts),
+        // with how the irradiance atlas stores E, as the table's window texel has them.
         data.set(this.volumeParameters(resources), UNIFORM_WORD.volumeOrigin);
-        data.set([...(resources.scroll?.window.window ?? [0, 0, 0]), 0], UNIFORM_WORD.volumeWindow);
-        // Its probes' points from here on in the points debug view (volumes.ts).
+        data.set([...(resources.scroll?.window.window ?? [0, 0, 0]), irradianceRangeOf(resources.layout.irradianceFormat)], UNIFORM_WORD.volumeWindow);
+        // The volume's turn into world space (DV-09), as the table's rotation texel has it.
+        data.set(grid.rotation, UNIFORM_WORD.volumeRotation);
+        // Its probes' points from here on in the points debug view, and with the tile pool its first tile slot (volumes.ts);
+        // the packing as the table's atlas texel has it.
         words[UNIFORM_WORD.probeBase] = resources.volume.probeBase;
+        words[UNIFORM_WORD.atlasTilePool] = resources.volumePlan.atlasPacking === 'tile-pool' ? 1 : 0;
         const rotation = frameRayRotation(frame.frame);
         for (let column = 0; column < 3; column++) {
             data.set(rotation.slice(column * 3, column * 3 + 3), UNIFORM_WORD.rayRotation + column * MAT3_COLUMN_WORDS);
@@ -2810,6 +2887,18 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         words[UNIFORM_WORD.propagation] = blend.keyProbes ? 1 : 0;
         words[UNIFORM_WORD.holdFineProbes] = blend.holdFineProbes ? 1 : 0;
         data[UNIFORM_WORD.backFaceRayThreshold] = blend.backFaceRayThreshold;
+        // Resting probes (DV-02, resting.ts): none with the setting off, while warming up or calibrating, nor without the
+        // feedback rule or the adaptive history.
+        const resting = restingUniforms({
+            allowed: this.settings.probeResting === true && this.warmUp.phase === 'done' && frame.calibrating !== true && blend.feedback && blend.adaptiveHysteresis,
+            framesStill: this.framesStill,
+            framesPerSecond: this.observedFramesPerSecond() ?? FLOOR_ASSUMED_FRAMES_PER_SECOND,
+            restartQuietRuns: resources.state.restartQuietRuns,
+        });
+        words[UNIFORM_WORD.restRecheckFrames] = resting.recheckFrames;
+        words[UNIFORM_WORD.restQuietFrames] = resting.quietFrames;
+        words[UNIFORM_WORD.restartQuietRuns] = resting.restartQuietRuns;
+        words[UNIFORM_WORD.restWokenHoldFrames] = resting.wokenHoldFrames;
         // The sun layer's unit (T2.6b): the blend weighs that layer by it in the probe's mean. Read only with a sun layer.
         data.set([...(sun ? sunLightOf(sun) : [0, 0, 0]), 0], UNIFORM_WORD.sunLight);
         data[UNIFORM_WORD.cameraFalloffDistance] = cameraFalloffDistance(grid);
@@ -2859,7 +2948,21 @@ function probeResetVolume(resources: PreparedResources): ProbeResetVolume {
         window: resources.scroll?.window.window ?? [0, 0, 0],
         layerBase: volume.layerBase,
         probeBase: volume.probeBase,
+        rotation: grid.rotation,
+        atlas: atlasPlacement(resources.volumePlan),
     };
+}
+
+/** Whether the plan's packing puts any tile elsewhere than a layer per row would: a tile pool of volumes whose footprints (nx, nz) differ. */
+function packingChangesLayout(plan: VolumePlan): boolean {
+    if (plan.atlasPacking === 'layer-per-row') return false;
+    const [tilesAcross, , tilesDown] = plan.atlasCounts;
+    return plan.volumes.some((volume) => volume.grid.counts[0] !== tilesAcross || volume.grid.counts[2] !== tilesDown);
+}
+
+/** A layer's tiles across and down and whether they are a tile pool: what kernels outside the field's own uniforms need to find a tile (`ddgiAtlasTile`). */
+function atlasPlacement(plan: VolumePlan): { tilesAcross: number; tilesDown: number; tilePool: boolean } {
+    return { tilesAcross: plan.atlasCounts[0], tilesDown: plan.atlasCounts[2], tilePool: plan.atlasPacking === 'tile-pool' };
 }
 
 function windowGrid(resources: Pick<PreparedResources, 'grid' | 'scroll'>): ProbeGrid {
@@ -2903,4 +3006,19 @@ function summedCensus(volumes: readonly PreparedResources[]): Uint32Array | null
 function positiveInteger(value: number, name: string): number {
     if (!Number.isInteger(value) || value < 1) throw new Error(`@pmndrs/gi: ${name} must be a positive whole number, got ${value}`);
     return value;
+}
+
+/** The `irradianceStorage` setting, checked (a host in plain JavaScript can pass anything). */
+export function irradianceStorageSetting(value: unknown): IrradianceFormat {
+    if (value === undefined) return DEFAULT_DDGI_SETTINGS.irradianceStorage;
+    if (value === 'rgba16float' || value === 'rgb10a2unorm') return value;
+    throw new Error(`@pmndrs/gi: irradianceStorage must be 'rgba16float' or 'rgb10a2unorm', got ${JSON.stringify(value)}`);
+}
+
+/** The `atlasPacking` setting, checked (a host in plain JavaScript can pass anything). */
+export function atlasPackingSetting(value: unknown): AtlasPacking {
+    if (value === undefined) return DEFAULT_DDGI_SETTINGS.atlasPacking;
+    const packing = ATLAS_PACKINGS.find((known) => known === value);
+    if (packing) return packing;
+    throw new Error(`@pmndrs/gi: atlasPacking must be ${ATLAS_PACKINGS.map((known) => `'${known}'`).join(' or ')}, got ${JSON.stringify(value)}`);
 }

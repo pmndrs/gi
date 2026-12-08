@@ -8,3 +8,5 @@
 export { fingerprintDifferences } from '../scene/scene-fingerprint.ts';
 /** binary16 bits to a number (the reading half of the half-float files and saved bakes). */
 export { halfToFloat } from '../sky/half-float.ts';
+/** A number to binary16 bits, rounded to the nearest (saved bakes convert 10-bit irradiance into half floats with it). */
+export { floatToHalf } from '../sky/half-float.ts';

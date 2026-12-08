@@ -1,5 +1,5 @@
 /**
- * T2.6a check 4 (docs/design/m2-lights.md §6.4, the T2.6a done-when): by
+ * T2.6a check 4 (docs/internal/design/m2-lights.md §6.4, the T2.6a done-when): by
  * re-tracing alone (no instant sky yet), the sun 30° lower (in elevation,
  * same azimuth) on the furnished room, the sun light and the procedural sky
  * moved together as a time-of-day slider moves them, through the three adapter as the viewer

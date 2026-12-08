@@ -31,6 +31,12 @@ export const RADIANCE_CACHE_DEBUG_VIEW = {
     probeMask: 1,
     /** The irradiance from each probe's SH along the pixel's normal (RC2.2). */
     sphericalHarmonics: 2,
+    /**
+     * The world cache's cells where they sit in the scene, coloured by their
+     * samples (EX.1). Drawn by its own kernel (world-cache-cells-view.ts),
+     * not this file's nor `giDebugColor`: the cells are in storage buffers.
+     */
+    worldCacheCells: 3,
 } as const;
 
 export type RadianceCacheDebugViewId = (typeof RADIANCE_CACHE_DEBUG_VIEW)[keyof typeof RADIANCE_CACHE_DEBUG_VIEW];

@@ -4,7 +4,7 @@
  * sink, drag to look, Shift to go four times faster. Until you touch it, the
  * camera tours the town on its own: a loop down four streets at head height,
  * at 5 m/s, the speed DDGI's camera-following volume was sized for
- * (docs/design/m3-moving.md §4.2).
+ * (docs/internal/design/m3-moving.md §4.2).
  */
 
 import * as THREE from 'three/webgpu';

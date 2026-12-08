@@ -140,6 +140,15 @@ describe('toLightProbeGrid', () => {
     });
 });
 
+describe('a rotated volume (DV-09)', () => {
+    it("is refused: three's LightProbeGrid is axis-aligned", () => {
+        const turned = { ...sampleGrid([2, 2, 2]), rotation: [0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12)] as const };
+        expect(() => toLightProbeGrid(turned)).toThrow(/rotated DDGI volume can't be exported as a LightProbeGrid/);
+        // The identity is no turn.
+        expect(() => toLightProbeGrid({ ...sampleGrid([2, 2, 2]), rotation: [0, 0, 0, 1] })).not.toThrow();
+    });
+});
+
 describe('LightProbeGrid JSON', () => {
     it('round-trips exactly: every coefficient bit for bit, the placement and the atlas', () => {
         const grid = toLightProbeGrid(sampleGrid([4, 3, 5]), { intensity: 0.8, priority: 2 });

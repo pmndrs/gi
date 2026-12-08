@@ -101,9 +101,9 @@ fn ddgiStateColor(state: u32) -> vec3f {
     }
 }
 
-// The states of the 8 probes the field would blend at this point, mixed by
-// their trilinear weights (no direction or visibility weighting, so every
-// probe of the cage shows).
+// The states of the 8 probes the field would blend at this point (in the
+// volume's frame), mixed by their trilinear weights (no direction or
+// visibility weighting, so every probe of the cage shows).
 fn ddgiProbeStatesColor(volume: DdgiVolume, samplePoint: vec3f, probeData: texture_2d_array<f32>) -> vec3f {
     let cage = ddgiCage(volume, samplePoint);
     var color = vec3f(0.0);
@@ -167,6 +167,7 @@ fn ddgiPointProbe(volumeTable: texture_2d<f32>, point: u32) -> DdgiPointProbe {
 // it, and a dark, stale or leaking probe stands out. With light groups the
 // tile is the composed one, the light the picture is lit by. 'point' is the
 // probe's index in the points debug view; one past the last gives black.
+// 'direction' is in world space; a turned volume's tile is in its own frame (DV-09).
 fn ddgiShadingProbeIrradiance(
     point: u32,
     direction: vec3f,
@@ -182,8 +183,10 @@ fn ddgiShadingProbeIrradiance(
         return vec3f(0.0);
     }
     let atlas = ddgiAtlasScale(probe.volume, probe.volume.irradianceTexels);
-    let uv = ddgiTileUv(ddgiTileTexel(normalize(direction), probe.volume.irradianceTexels), probe.slot, atlas);
-    return textureSampleLevel(ddgiIrradiance, ddgiIrradianceSampler, uv, ddgiAtlasLayer(probe.volume, probe.slot), 0.0).rgb;
+    let tile = ddgiProbeTile(probe.volume, probe.slot);
+    let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(probe.volume, normalize(direction)), probe.volume.irradianceTexels), tile, atlas);
+    // Read as sampling reads a tile (DV-05's 10-bit atlas decoded before filtering).
+    return ddgiReadIrradiance(ddgiIrradiance, ddgiIrradianceSampler, uv, tile.layer, probe.volume.irradianceRange);
 }
 
 // Irradiance E at a surface point (the renderer applies albedo / pi), every
@@ -261,7 +264,9 @@ fn ddgiShadingDebugColor(
         }
         case DDGI_DEBUG_VIEW_PROBE_STATES: {
             let volume = ddgiShownVolume(ddgiVolumeTable, position);
-            return ddgiProbeStatesColor(volume, ddgiBiasedPoint(volume, position, normal, viewDirection), ddgiProbeData);
+            // In the volume's own frame, as sampling reads it (DV-09).
+            let surface = ddgiSurfaceInVolume(volume, position, normal, viewDirection);
+            return ddgiProbeStatesColor(volume, ddgiBiasedPoint(volume, surface.position, surface.normal, surface.viewDirection), ddgiProbeData);
         }
         default: {
             return DDGI_COLOR_UNKNOWN_VIEW;

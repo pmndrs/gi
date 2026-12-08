@@ -1,5 +1,5 @@
 /**
- * Motions for the native RTXGI harness (T2.7, docs/design/m2-lights.md §7):
+ * Motions for the native RTXGI harness (T2.7, docs/internal/design/m2-lights.md §7):
  * writes the harness's motion file from a manifest motion or a time-of-day
  * sun path, and checks a played motion's per-frame log against the manifest.
  *
