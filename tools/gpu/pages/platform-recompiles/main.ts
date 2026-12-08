@@ -1,5 +1,5 @@
 /**
- * T2.M1 item 2 and T3.1 item 3 (docs/design/m3-moving.md §1, T3.1 check 4):
+ * T2.M1 item 2 and T3.1 item 3 (docs/internal/design/m3-moving.md §1, T3.1 check 4):
  * a recompile counter is in `gi.stats` (`recompiles`: compute pipelines the
  * platform and its techniques made while ready), and creating and destroying
  * 1,000 instances and 100 meshes in random order leaves it at 0.
@@ -16,7 +16,7 @@
  * counter must still read 0, and as a control it must count a pipeline the
  * page makes through the platform's kernel builder after that.
  *
- * T2.1 check 1 (docs/design/m2-lights.md §1, light buffer v2): then LIGHTS
+ * T2.1 check 1 (docs/internal/design/m2-lights.md §1, light buffer v2): then LIGHTS
  * lights of every type are created over LIGHT_FRAMES frames and destroyed
  * again in random order, with some edited on the way, still with DDGI
  * updating. The light table starts with room for 64 and doubles to 4,096 on

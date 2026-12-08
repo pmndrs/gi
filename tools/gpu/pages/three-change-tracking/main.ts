@@ -1,5 +1,5 @@
 /**
- * T3.7 checks 1, 2 and 5 (docs/design/m3-moving.md "Draft done-whens"; TASKS
+ * T3.7 checks 1, 2 and 5 (docs/internal/design/m3-moving.md "Draft done-whens"; TASKS
  * M3, prototype level): the three adapter's change tracking v2 on a real
  * scene, three rendering every frame in the documented order (`update`, then
  * `render`). Default scene: Bistro interior (2,622 objects, where the walk

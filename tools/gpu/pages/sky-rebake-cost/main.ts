@@ -1,5 +1,5 @@
 /**
- * T2.6a check 2 (docs/design/m2-lights.md §6.2, "Estimated GPU cost under
+ * T2.6a check 2 (docs/internal/design/m2-lights.md §6.2, "Estimated GPU cost under
  * 0.1 ms per re-bake; CPU under 0.05 ms"): what re-baking a procedural sky
  * costs, as time of day re-bakes it.
  *

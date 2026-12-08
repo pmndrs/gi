@@ -1,5 +1,5 @@
 /**
- * T2.4b, the GPU scheduler at the calibrated batch (docs/design/m2-lights.md
+ * T2.4b, the GPU scheduler at the calibrated batch (docs/internal/design/m2-lights.md
  * "Draft done-whens" T2.4b, and TASKS "M2 done-when changes" → T2.4b), GI
  * only (the engine-free test view's indirect image at a bookmark, its mean
  * as the region of interest). Response times are counted in frames: 0.5 s is

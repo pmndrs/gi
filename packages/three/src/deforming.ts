@@ -1,5 +1,5 @@
 /**
- * Deforming meshes in the three adapter (T3.7; docs/design/m3-moving.md §6
+ * Deforming meshes in the three adapter (T3.7; docs/internal/design/m3-moving.md §6
  * and §7): which meshes deform, the box their poses stay in, and where each
  * frame's pose comes from.
  *

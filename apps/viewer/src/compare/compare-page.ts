@@ -1,5 +1,5 @@
 /**
- * The native compare page (T2.8 check 3; docs/design/m2-lights.md §7,
+ * The native compare page (T2.8 check 3; docs/internal/design/m2-lights.md §7,
  * "Native side by side"): our DDGI's recording of a light motion and the
  * native RTXGI harness's recording of the same motion, played together on
  * the motion's clock, with both brightness curves on one plot.

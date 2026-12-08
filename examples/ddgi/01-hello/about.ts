@@ -53,5 +53,5 @@ showExplainer({
         ],
     },
     api: API_PAGES.three,
-    more: [docsLink('design/ddgi.md#in-one-paragraph', 'DDGI in one paragraph')],
+    more: [docsLink('internal/design/ddgi.md#in-one-paragraph', 'DDGI in one paragraph')],
 });

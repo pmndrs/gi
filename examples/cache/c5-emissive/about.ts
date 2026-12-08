@@ -3,7 +3,7 @@
 import { API_PAGES, docsLink, showExplainer } from '../../shared/explainer.ts';
 
 const API = 'https://github.com/pmndrs/gi/blob/main/docs/api/radiance-cache.md';
-const VARIANTS = docsLink('design/radiance-cache-variants.md#summary', 'radiance-cache-variants.md, "Summary"');
+const VARIANTS = docsLink('internal/design/radiance-cache-variants.md#summary', 'radiance-cache-variants.md, "Summary"');
 const KNOWN_LIMITS = docsLink('api/radiance-cache.md#known-limits', 'radiance-cache.md, "Known limits"');
 
 /** A room in section: a probe on the floor, one ray to the ceiling strip, one to the screen, one to a plain wall. */

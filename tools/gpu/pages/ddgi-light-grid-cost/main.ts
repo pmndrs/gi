@@ -1,5 +1,5 @@
 /**
- * T2.3 checks 2 and 3 (docs/design/m2-lights.md, "T2.3 Many-light
+ * T2.3 checks 2 and 3 (docs/internal/design/m2-lights.md, "T2.3 Many-light
  * sampling"), timed: what DDGI's update costs per updated probe, and what
  * the light grid's build costs, on a scene loaded the way the viewer loads
  * it (`startViewerScene`).

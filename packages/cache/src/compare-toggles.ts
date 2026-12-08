@@ -6,7 +6,7 @@
  * can see"). The viewer's "Radiance cache · compare" section is drawn from
  * this list, and its links store each toggle under its `urlName`.
  *
- * Adding one (a later branch's setting, docs/design/radiance-cache.md,
+ * Adding one (a later branch's setting, docs/internal/design/radiance-cache.md,
  * "Compare toggles"):
  *
  * 1. add the setting to `RadianceCacheSettings` and its default to
@@ -66,7 +66,7 @@ interface ToggleCommon<K extends CompareSetting, V extends CompareValue> {
     readonly urlName: string;
     /** One plain line: what it does, and which value is Capsaicin's (or that Capsaicin has none). */
     readonly help: string;
-    /** The divergence-register row it undoes (docs/design/radiance-cache.md), if any. */
+    /** The divergence-register row it undoes (docs/internal/design/radiance-cache.md), if any. */
     readonly register?: string;
     /** The decided value (`DEFAULT_RADIANCE_CACHE_SETTINGS`, or `DEFAULT_SHARC_SETTINGS`). */
     readonly defaultValue: V;
@@ -655,7 +655,7 @@ export interface RadianceCacheVariantPreset {
     readonly label: string;
     /** One plain line: what it is, and what it costs or needs. */
     readonly help: string;
-    /** The register rows it is built from (docs/design/radiance-cache.md). */
+    /** The register rows it is built from (docs/internal/design/radiance-cache.md). */
     readonly register: readonly string[];
     /** The compare values that differ from ours. */
     readonly values: CompareValues;
@@ -664,7 +664,7 @@ export interface RadianceCacheVariantPreset {
 
 /**
  * The world-cache variants P6.5 compares, in the comparison's order. DECISIONS 2026-11-23: they
- * stay variants until Dennis picks the default from the comparison (docs/design/radiance-cache-variants.md).
+ * stay variants until Dennis picks the default from the comparison (docs/internal/design/radiance-cache-variants.md).
  * The first two differ only in whether a DDGI volume runs under the cache; `gi12-ddgi` is what
  * ships today (all values ours).
  */

@@ -21,6 +21,10 @@
  * Under a quality preset (T5.1): `VITE_DDGI_PRESET=low|medium|high` runs it
  * with that preset's rays, tile sizes and texture store (ddgi-shared/page-preset.ts).
  *
+ * `VITE_DDGI_IRRADIANCE_STORAGE=rgb10a2unorm` runs it with the 10-bit
+ * irradiance atlas (DV-05, ddgi-shared/page-preset.ts): the check that its
+ * stochastic rounding doesn't stall, as rounding to the nearest step would.
+ *
  * `VITE_DDGI_PROBE_RULES=off` runs it with relocation and classification
  * both off (DV-07: then no rays are set aside as fixed rays, and every ray
  * of a probe is blended).
@@ -167,6 +171,7 @@ await runGpuTest(
             probesPerFrame: probeCount,
             probes: field.grid.counts,
             distanceFormat: field.layout.distanceFormat,
+            irradianceFormat: field.layout.irradianceFormat,
             points: points.length,
             meanEOverPi: meanValue,
             meanRelativeError: meanError,

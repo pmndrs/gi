@@ -1,6 +1,6 @@
 # GPU BVH construction and traversal: what to use for webgpu-ddgi
 
-Research only. Written 2026-11-04 against `docs/design/trace.md` (the `origin/m0` copy is identical to the working copy).
+Research only. Written 2026-11-04 against `docs/internal/design/trace.md` (the `origin/m0` copy is identical to the working copy).
 
 **How to read the numbers.** Every number is tagged:
 - **[P]** = published in the cited paper or page (I read the text myself unless the row says "secondary").

@@ -20,8 +20,10 @@
  * - **See-through materials** (glass, alpha cutouts, blended decals) are
  *   the platform's business: its rays honour `blocksLight`, `alphaMode` and
  *   single-sidedness triangle by triangle (M4), so every mesh is sent whole.
- * - **Lights:** directional, point and spot, with `userData.giLightGroup`.
- *   Hidden lights are sent with intensity 0.
+ * - **Lights:** directional, point and spot, with `userData.giLightGroup`,
+ *   `giCastsShadows` and `giRange`. Hidden lights are sent with intensity 0.
+ *   A change to any of them is found as a change to `distance` is: the
+ *   light's numbers (convert.ts, `readLightNumbers`) hold what GI gets.
  * - **Environment:** environment.ts, fed with the `SkyMesh` and the sun found.
  *
  * **How changes are found.** three keeps no version for world matrices or
@@ -73,7 +75,7 @@
  *   motion reaches GI every frame once it has been seen.
  * - **Moves go out in one batch:** every transform found changed in an
  *   `update` is collected and sent with one `setTransforms` call at its end
- *   (T2.M1; docs/design/m3-moving.md §6), so many movers cost the platform
+ *   (T2.M1; docs/internal/design/m3-moving.md §6), so many movers cost the platform
  *   one call, not one each.
  * - **`InstancedMesh` update ranges:** when only the instance matrices
  *   changed and three's `instanceMatrix.updateRanges` name the instances
@@ -120,7 +122,7 @@ import { hookMatrixWorld, matrixHookInPlace, StructureWatch, unhookMatrixWorld, 
 import { deformBoundsFor, deformKind, poseSourceFor, type DeformKind, type PoseSource } from './deforming.ts';
 import type { GpuPoseContext } from './gpu-skinning.ts';
 import type { WebGPURenderer } from 'three/webgpu';
-import { contributesFlag, contributesToGI } from './user-data.ts';
+import { contributesFlag, contributesToGI, giRangeIsUnusable } from './user-data.ts';
 
 /** Floats in a 4x4 matrix. */
 const MATRIX_FLOATS = 16;
@@ -1377,6 +1379,10 @@ export class SceneSync {
         }
         if ((flags.isPointLight || flags.isSpotLight) && (light as PointLight).decay !== PHYSICAL_DECAY) {
             this.warnOnce(`GI lights fall off with distance squared (three's decay = 2); "${light.name || light.type}" has decay ${(light as PointLight).decay}, so GI uses 2 for it.`);
+        }
+        // One message for all such lights (warnOnce keys on the text), so a thousand candles warn once.
+        if ((flags.isPointLight || flags.isSpotLight) && giRangeIsUnusable(light)) {
+            this.warnOnce("userData.giRange must be a positive number of metres, or Infinity for no limit; GI follows three's distance for a light where it is anything else.");
         }
         const existing = this.lights.get(light);
         if (existing) {

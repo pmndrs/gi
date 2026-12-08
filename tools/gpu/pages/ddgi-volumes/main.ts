@@ -1,5 +1,5 @@
 /**
- * T3.5 (docs/design/m3-moving.md §4.1, "Draft done-whens"): several DDGI
+ * T3.5 (docs/internal/design/m3-moving.md §4.1, "Draft done-whens"): several DDGI
  * volumes in one technique, on a real GPU.
  *
  * The scene is two-room with two volumes: the manifest's coarse one (0.5 m,

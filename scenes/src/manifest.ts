@@ -18,7 +18,7 @@
  *   `tools/assets/convert/sponza-candles.ts`). How many are loaded is a scene
  *   setting (`settings`), and the first N of the set's own order are taken.
  *
- * `motions` (T2.1, docs/design/m2-lights.md §7) script a light over time:
+ * `motions` (T2.1, docs/internal/design/m2-lights.md §7) script a light over time:
  * keyframes of its position, intensity and colour. Two come built in for
  * each scene with a lamp: `light-sweep` (the lamp gliding along a path at
  * 1 m/s, and back) and `light-step` (the same lamp jumping between two
@@ -142,7 +142,7 @@ export interface MotionKeyframe {
 export type MotionTargetKind = 'light' | 'object' | 'camera';
 
 /**
- * A scripted change over time (docs/design/m2-lights.md §7 for lights,
+ * A scripted change over time (docs/internal/design/m2-lights.md §7 for lights,
  * m3-moving.md §8 for objects and the camera).
  */
 export interface ManifestMotion {

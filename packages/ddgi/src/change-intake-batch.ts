@@ -1,5 +1,5 @@
 /**
- * The batch while a change is taken in (docs/design/m2-lights.md §4.5, "Its
+ * The batch while a change is taken in (docs/internal/design/m2-lights.md §4.5, "Its
  * cost"; T2.4d, extended to single steps in T2.18).
  *
  * Budget v2 calibrates DDGI's probes a frame on a still scene, where the

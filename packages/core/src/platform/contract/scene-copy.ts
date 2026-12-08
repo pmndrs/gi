@@ -111,7 +111,7 @@ export interface DirtyRegion {
      *
      * Why: a technique can then size a move's effect by how far the object
      * went, so a drag that moves a little every frame isn't a full change
-     * every frame (docs/design/m3-moving.md §1, §5.1).
+     * every frame (docs/internal/design/m3-moving.md §1, §5.1).
      */
     readonly moved?: number;
     /**
@@ -147,7 +147,7 @@ export interface DirtyRegion {
  * Why the light itself and not just a box: a technique can then work out how
  * much the light at a point changed from the light's own numbers (DDGI's
  * `ddgi/mark`), so noise in its own estimates can never fake a change
- * (docs/design/m2-lights.md §1, §4.2).
+ * (docs/internal/design/m2-lights.md §1, §4.2).
  */
 export interface LightChange {
     readonly light: LightHandle;
@@ -192,7 +192,7 @@ export interface SceneChanges {
      * props) and was moved, created, shown or deformed. Rays never see these
      * objects, so nothing about the lighting changed; but they need GI where
      * they are, and a technique may have to wake probes there (DDGI's probes
-     * in empty space, docs/design/m3-moving.md §5.3). Only the new place is
+     * in empty space, docs/internal/design/m3-moving.md §5.3). Only the new place is
      * listed: where a receiver left needs nothing.
      *
      * Up to `MAX_RECEIVER_BOXES` (platform/scene/change-log.ts) a frame are

@@ -1,5 +1,5 @@
 /**
- * T5.1 (docs/design/m5-coverage.md §1): what each quality preset costs and
+ * T5.1 (docs/internal/design/m5-coverage.md §1): what each quality preset costs and
  * what it looks like, on Cornell and two-room. Numbers are recorded, not
  * gated (DECISIONS 2026-11-10, "Feature coverage before tuning"); the
  * presets' correctness checks are `ddgi-furnace`, `ddgi-leak` and

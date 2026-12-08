@@ -1,6 +1,6 @@
 /**
  * T3.3 item 3 (TASKS M3, prototype level): the wind tree's sway reaches GI.
- * docs/design/m3-moving.md "Draft done-whens", T3.3.
+ * docs/internal/design/m3-moving.md "Draft done-whens", T3.3.
  *
  * The scene is `courtyard-wind-tree` as the viewer loads it, through the
  * three adapter. The tree's three meshes (trunk, branches, leaves) are

@@ -98,7 +98,7 @@ export const GPU_BUILD_LOADED_RUNS = { min: 10, max: 400 } as const;
  * How big a run is.
  *
  * - `full`: what the decision uses. 256 rays per probe, about 2M rays per dispatch,
- *   median of 20 timed dispatches after 5 warm-ups (docs/design/trace.md, "Benchmark").
+ *   median of 20 timed dispatches after 5 warm-ups (docs/internal/design/trace.md, "Benchmark").
  * - `quick`: a few seconds, for checking that the page and the tracers work.
  */
 export interface BenchProfile {
@@ -138,7 +138,7 @@ export const FALLBACK_TOWARD_SUN: readonly [number, number, number] = [0.4, 0.8,
 
 /**
  * The agreement check: two closest hits are the same when both miss, or both
- * hit with t within this relative tolerance (docs/design/trace.md).
+ * hit with t within this relative tolerance (docs/internal/design/trace.md).
  */
 export const AGREEMENT_RELATIVE_T = 1e-3;
 /** Absolute slack (metres) so two very short hits are not failed by float noise. */
@@ -193,7 +193,7 @@ export type RaySetMode = (typeof RAY_SET_MODES)[number];
  * 1280x720, one screen probe per 16x16-pixel tile (80 x 45 = 3,600 tiles),
  * 64 rays per probe (Capsaicin's 8x8 hemi-octahedral cells), and multi-bounce
  * rays about 0.3x the probe rays. These match the design doc's native
- * yardstick (docs/design/radiance-cache.md), measured at 1280x720.
+ * yardstick (docs/internal/design/radiance-cache.md), measured at 1280x720.
  */
 export const RC_VIEW = { width: 1280, height: 720 } as const;
 export const RC_TILE_SIZE = 16;

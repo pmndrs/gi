@@ -1,4 +1,4 @@
-import { DepthTexture, PerspectiveCamera, Scene, Texture } from 'three';
+import { DepthTexture, FloatType, PerspectiveCamera, Scene, Texture } from 'three';
 import { describe, expect, it } from 'vitest';
 import { context, mrt, normalView, output, packNormalToRGB, pass, vec3 } from 'three/tsl';
 import type { Node } from 'three/webgpu';
@@ -60,5 +60,35 @@ describe('ddgi() on textures a host drew itself (issue #95)', () => {
         expect(blendModes[GI_NORMAL_OUTPUT]).toBeDefined();
         expect((outputs.get(GI_NORMAL_OUTPUT) as unknown as { isGINormalOutputNode?: boolean }).isGINormalOutputNode).toBe(true);
         expect(() => prepareGICompositeOutputs(mrt({ output: output as unknown as Node }))).toThrow(/giAlbedo/);
+    });
+});
+
+describe('GI behind glass (giBehindGlass, issue #12)', () => {
+    function compositePass(options?: { samples: number }) {
+        const scenePass = pass(new Scene(), new PerspectiveCamera(), options);
+        scenePass.setMRT(mrt({ output, [GI_ALBEDO_OUTPUT]: giAlbedo, [GI_NORMAL_OUTPUT]: packNormalToRGB(normalView) }));
+        return scenePass;
+    }
+
+    it("defaults to 'split-pass' on a scene pass, and leaves the pass's depth as three made it", () => {
+        const scenePass = compositePass();
+        const depthType = scenePass.renderTarget.depthTexture!.type;
+        expect(ddgi(scenePass, fakeSource()).giBehindGlass).toBe('split-pass');
+        expect(scenePass.renderTarget.depthTexture!.type).toBe(depthType);
+        // The pass keeps drawing its transparent objects until glass shows up in it.
+        expect(scenePass.transparent).toBe(true);
+    });
+
+    it("takes only 'off' on textures a host drew itself, and defaults to it", () => {
+        expect(ddgi(hostTextures(), fakeSource()).giBehindGlass).toBe('off');
+        expect(() => ddgi(hostTextures(), fakeSource(), { giBehindGlass: 'split-pass' })).toThrow(/giBehindGlass: 'off' only/);
+        expect(() => ddgi(hostTextures(), fakeSource(), { giBehindGlass: 'same-pass' })).toThrow(/giBehindGlass: 'off' only/);
+    });
+
+    it("'same-pass' makes the pass's depth 32-bit float, so it can be copied, and refuses MSAA", () => {
+        const scenePass = compositePass();
+        expect(ddgi(scenePass, fakeSource(), { giBehindGlass: 'same-pass' }).giBehindGlass).toBe('same-pass');
+        expect(scenePass.renderTarget.depthTexture!.type).toBe(FloatType);
+        expect(() => ddgi(compositePass({ samples: 4 }), fakeSource(), { giBehindGlass: 'same-pass' })).toThrow(/without MSAA/);
     });
 });

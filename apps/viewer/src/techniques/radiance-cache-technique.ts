@@ -17,10 +17,13 @@
  * surfaces the composite doesn't take, such as transparent ones) lives on its
  * own layer, so the other techniques in a wipe don't see it.
  *
- * The debug views are the technique's own (`debugViews`: probe atlas, probe
- * mask, probe SH), drawn by its shading module's `giDebugColor` by screen
- * position, as the pass's override material. The pass draws before this
- * frame's screen stage, so a debug view shows the previous frame's probes.
+ * The debug views are the technique's own (`debugViews`). The probe views
+ * (probe atlas, probe mask, probe SH; `kind: 'screen'`) are drawn by its
+ * shading module's `giDebugColor` by screen position, as the pass's override
+ * material. The world-cache cells (EX.1; `kind: 'image'`) are an image the
+ * technique draws itself, shown full screen in place of the picture
+ * (rc-debug-image.ts). Both draw before this frame's screen stage, so a debug
+ * view shows the previous frame's probes or cells.
  *
  * What ships (RC4.6): a DDGI volume (the scene's own) is stacked under the
  * radiance cache on the same platform (`setFallback`, before `prepare`), so
@@ -56,6 +59,7 @@ import {
     GI_NORMAL_OUTPUT,
     screenInputs,
     ThreeGI,
+    type DebugView,
     type EnvironmentDescriptor,
     type GIPlatform,
     type ScreenInputsNode,
@@ -71,6 +75,7 @@ import {
     type RadianceCacheSettings,
 } from '../../../../packages/gi/src/radiance-cache';
 import { RcChangeMeter } from './rc-change-meter';
+import { RcDebugImage } from './rc-debug-image';
 import { applyViewLayers, LAYER_RADIANCE_CACHE, type GiMode } from '../scene/layers';
 import type { GiTechnique, TechniqueContext, TechniqueId, UpscaleSettings } from './types';
 import { copyViewerCamera, createViewCamera } from './view-camera';
@@ -83,6 +88,7 @@ export const RADIANCE_CACHE_SCREEN_VIEWS = {
     'probe-atlas': RADIANCE_CACHE_DEBUG_VIEW.probeAtlas,
     'probe-mask': RADIANCE_CACHE_DEBUG_VIEW.probeMask,
     'probe-sh': RADIANCE_CACHE_DEBUG_VIEW.sphericalHarmonics,
+    'world-cache-cells': RADIANCE_CACHE_DEBUG_VIEW.worldCacheCells,
 } as const;
 
 export type RadianceCacheScreenView = keyof typeof RADIANCE_CACHE_SCREEN_VIEWS;
@@ -136,6 +142,10 @@ export class RadianceCacheViewerTechnique implements GiTechnique {
     private readonly plainPass: PassNode;
     private giGraph: GiGraph | null = null;
     private debugMaterial: DdgiDebugMaterial | null = null;
+    /** The `image` debug views' picture (made when the technique is ready). */
+    private debugImage: RcDebugImage | null = null;
+    /** The pipeline's output while an `image` view shows: the screen stage, then the view's picture. */
+    private debugImageOutput: Node | null = null;
     private readonly warnings = new Set<string>();
     /** The GI's change per frame, for the compare readout (made when the technique is ready). */
     private changeMeter: RcChangeMeter | null = null;
@@ -194,6 +204,9 @@ export class RadianceCacheViewerTechnique implements GiTechnique {
         if (this.disposed) return;
         this.giGraph = this.buildGiGraph(threeGI);
         this.debugMaterial = new DdgiDebugMaterial(platform.shading);
+        this.debugImage = new RcDebugImage(device);
+        // The stage still runs ahead of the image, so the cache keeps updating while it shows.
+        this.debugImageOutput = this.giGraph.stage.encodeBefore(this.debugImage.node);
         this.applyDebugView();
         this.changeMeter = new RcChangeMeter(device);
         // With DDGI under the cache, its own warm-up first (encodePrepareStep), as the ddgi entry's
@@ -316,6 +329,28 @@ export class RadianceCacheViewerTechnique implements GiTechnique {
         this.framesSinceCompareChange++;
         threeGI.update(this.camera);
         if (this.settings.screenView !== null) this.debugMaterial?.refresh();
+        const imageView = this.shownImageView;
+        const layout = this.technique?.probes?.layout;
+        // Before the cache's first screen stage there is nothing to draw yet.
+        if (imageView && layout) this.debugImage?.draw(imageView, layout.width, layout.height);
+    }
+
+    /** The core technique's `image` debug view the settings pick, or null (none, a `screen` view, or not ready). */
+    private get shownImageView(): Extract<DebugView, { kind: 'image' }> | null {
+        const name = this.settings.screenView;
+        if (name === null || !this.technique || this.phase !== 'ready' || this.giMode === 'off') return null;
+        const id = RADIANCE_CACHE_SCREEN_VIEWS[name];
+        return this.technique.debugViews.find((view): view is Extract<DebugView, { kind: 'image' }> => view.kind === 'image' && view.id === id) ?? null;
+    }
+
+    /** Which picture `overlay` returns: the viewer rebuilds its output when this changes. */
+    get overlayKey(): string {
+        return this.shownImageView ? `image ${this.shownImageView.id}` : 'picture';
+    }
+
+    /** An `image` debug view replaces the picture (in display colours already); otherwise the picture as it is. */
+    overlay(display: Node): Node {
+        return this.shownImageView && this.debugImageOutput ? this.debugImageOutput : display;
     }
 
     describe(): string {
@@ -332,9 +367,23 @@ export class RadianceCacheViewerTechnique implements GiTechnique {
                 const bounce = under
                     ? `later bounces from a DDGI volume under it (${(under.field?.grid.probeCount ?? 0).toLocaleString('en')} probes, ${STACKED_DDGI_PROBES_PER_FRAME} updated a frame)`
                     : "alone: GI-1.2's own second-bounce rays";
-                return `Screen probes: up to ${tiles.toLocaleString('en')} a frame (one per 16 × 16 pixels), 64 rays each, kept from frame to frame, lit through the world cache; ${bounce}`;
+                return `Screen probes: up to ${tiles.toLocaleString('en')} a frame (one per 16 × 16 pixels), 64 rays each, kept from frame to frame, lit through the world cache; ${bounce}${this.describeCellsInUse()}`;
             }
         }
+    }
+
+    /**
+     * EX.2: the world cache's cells in use against its room, read back from the GPU a few
+     * frames late (`world cache cells in use`); empty until the first count lands.
+     */
+    private describeCellsInUse(): string {
+        const counters = this.technique?.counters;
+        const inUse = counters?.['world cache cells in use'];
+        if (!counters || inUse === undefined) return '';
+        // The hash grid's room is its cells; SHaRC's is its slots, one cell each.
+        const room = counters['world cache cells'] ?? counters['world cache slots'] ?? 0;
+        const share = room > 0 ? ` (${((inUse / room) * 100).toFixed(1)}%)` : '';
+        return `. World cache: ${inUse.toLocaleString('en')} of ${room.toLocaleString('en')} cells in use${share}`;
     }
 
     /**
@@ -369,6 +418,7 @@ export class RadianceCacheViewerTechnique implements GiTechnique {
         this.disposed = true;
         this.changeMeter?.dispose();
         this.debugMaterial?.dispose();
+        this.debugImage?.dispose();
         this.giGraph?.stage.dispose();
         this.giGraph?.scenePass.dispose();
         this.plainPass.dispose();
@@ -382,7 +432,8 @@ export class RadianceCacheViewerTechnique implements GiTechnique {
         const material = this.debugMaterial;
         if (!graph || !material) return;
         const view = this.settings.screenView;
-        if (view === null) {
+        // No view, or an `image` view (drawn by the technique, shown through `overlay`): the pass's own materials.
+        if (view === null || this.shownImageView) {
             graph.scenePass.overrideMaterial = null;
             return;
         }

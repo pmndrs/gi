@@ -2,7 +2,7 @@
 
 **Why this note.** Dennis (2026-11-06): "im less concerned with startup at the speed we have at the moment and more about updating. Things like objects moving through the scene or the time of day changing for example. … ive seen partial updates based on position or subdividing probe grids and giving priority to 'key probes' that then feed into sub groups etc."
 
-This note collects what others do. The design that picks an approach is in [m2-lights.md](../docs/design/m2-lights.md) sections 4.1–4.8 (lights, sky, scheduling, key probes) and [m3-moving.md](../docs/design/m3-moving.md) sections 3.1 and 5.1 (moving objects, the BVH). It builds on [ddgi-landscape.md](ddgi-landscape.md) and [probe-density.md](probe-density.md) and doesn't repeat them.
+This note collects what others do. The design that picks an approach is in [m2-lights.md](../docs/internal/design/m2-lights.md) sections 4.1–4.8 (lights, sky, scheduling, key probes) and [m3-moving.md](../docs/internal/design/m3-moving.md) sections 3.1 and 5.1 (moving objects, the BVH). It builds on [ddgi-landscape.md](ddgi-landscape.md) and [probe-density.md](probe-density.md) and doesn't repeat them.
 
 **Our anchors** (estimates use these; no new timing was done for this note):
 

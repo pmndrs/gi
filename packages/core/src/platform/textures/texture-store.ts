@@ -1,5 +1,5 @@
 /**
- * The platform's texture store (docs/design/m4-materials.md §2): one
+ * The platform's texture store (docs/internal/design/m4-materials.md §2): one
  * `texture_2d_array` of 256 × 256 layers (smaller with
  * `GIPlatformOptions.textureLayerSize`), each with a full mip chain, that
  * hit shading samples where rays hit (`giSurfaceAtCone`, shade/wgsl.ts).

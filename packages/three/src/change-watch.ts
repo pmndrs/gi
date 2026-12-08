@@ -1,7 +1,7 @@
 /**
  * How the scene sync hears about changes the moment three makes them, rather
  * than when its budgeted walk gets round to the object (T3.7;
- * docs/design/m3-moving.md §6). Two mechanisms, both plain three r187 API:
+ * docs/internal/design/m3-moving.md §6). Two mechanisms, both plain three r187 API:
  *
  * - **Structure:** three dispatches `childadded` and `childremoved` on the
  *   parent whenever `add`, `remove`, `attach`, `clear` or `removeFromParent`

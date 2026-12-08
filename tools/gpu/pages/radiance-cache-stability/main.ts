@@ -28,7 +28,11 @@
  * max(E_t−1, 5% of the frame's mean E), as the mean and the 95th percentile
  * over every pixel and frame, and the mean E itself. Moving, the previous
  * frame's E is read at the pixel the velocity points back to; a pixel whose
- * previous pixel shows another surface (a disocclusion) is left out. Still, a pixel whose
+ * previous pixel shows another surface (a disocclusion) is left out, and so, since issue #194,
+ * is one whose previous pixel faces another way (normals' dot under 0.95, the GI denoiser's own
+ * test): on a crease the nearest previous pixel is often the other face, and the change between
+ * two surfaces made 85% of Cornell's moving number. Their share is reported (`otherSurfaceShare`)
+ * with the numbers that keep them (`meanChangeAll`, `p95ChangeAll`). Still, a pixel whose
  * depth differs from the previous frame's is left out too (issue #109): this page's screen is
  * drawn by primary rays, which pass a blended surface at random, a new pick each frame
  * (NOTES, T4.5; on Sponza its dirt decals, 8% of the pixels), while three draws those surfaces
@@ -174,16 +178,31 @@ interface FrameImage {
     readonly e: Float32Array;
     readonly depth: Float32Array;
     readonly velocity: Float32Array | null;
+    /** Moving only: the screen's normal (rgba16float as floats, 4 a pixel), to tell whether a pixel's previous pixel is the same surface. */
+    readonly normal: Float32Array | null;
     readonly camera: PageCamera;
 }
+
+/**
+ * Moving, a pixel whose previous pixel (the nearest to where the velocity points) shows a
+ * surface facing another way is the page's own correspondence crossing a crease, not one
+ * surface's change over time (issue #194): this dot of the two normals, the GI denoiser's own
+ * test (`ReprojectGI`), is the limit.
+ */
+const SAME_SURFACE_NORMAL_DOT = 0.95;
 
 interface Measurement {
     readonly meanChange: number;
     readonly p95Change: number;
-    /** Still only: the same with the pixels whose primary hit changed kept, and their share of the pixels compared. */
-    readonly meanChangeAll: number | null;
-    readonly p95ChangeAll: number | null;
+    /**
+     * The same with the left-out pixels kept, and their share of the pixels compared. Still: the
+     * pixels whose primary hit changed (#109). Moving: the pixels whose previous pixel shows a
+     * surface facing another way (#194).
+     */
+    readonly meanChangeAll: number;
+    readonly p95ChangeAll: number;
     readonly primaryChangedShare: number | null;
+    readonly otherSurfaceShare: number | null;
     readonly meanE: number;
     /** Still only: mean |E − ref| / max(ref, 5% of its mean) against the converged reference. */
     readonly referenceError: number | null;
@@ -236,11 +255,13 @@ function worldOf(depth: Float32Array, camera: PageCamera): (x: number, y: number
 /**
  * Relative changes of E between two frames, at the pixel the velocity points back to (still: the
  * same pixel). Still, a pixel whose depth changed since the previous frame (its primary ray passed a
- * blended surface differently) goes into `tallyAll` only.
+ * blended surface differently) goes into `tallyAll` only. Moving, so does a pixel whose previous
+ * pixel shows a surface facing another way (`SAME_SURFACE_NORMAL_DOT`, #194).
  */
-function changes(previous: FrameImage, current: FrameImage, tally: ChangeTally, tallyAll: ChangeTally): { leftOut: number; primaryChanged: number } {
+function changes(previous: FrameImage, current: FrameImage, tally: ChangeTally, tallyAll: ChangeTally): { leftOut: number; primaryChanged: number; otherSurface: number } {
     let leftOut = 0;
     let primaryChanged = 0;
+    let otherSurface = 0;
     let previousSum = 0;
     let previousCount = 0;
     for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel++) {
@@ -257,6 +278,7 @@ function changes(previous: FrameImage, current: FrameImage, tally: ChangeTally, 
             const pixel = y * WIDTH + x;
             if (current.depth[pixel] === 1) continue;
             let source = pixel;
+            let sameSurface = true;
             if (current.velocity && worldNow && worldBefore) {
                 const vx = current.velocity[pixel * 4];
                 const vy = current.velocity[pixel * 4 + 1];
@@ -274,15 +296,23 @@ function changes(previous: FrameImage, current: FrameImage, tally: ChangeTally, 
                     continue;
                 }
                 source = py * WIDTH + px;
+                if (current.normal && previous.normal) {
+                    // A pixel on a crease reads, a frame later, the nearest pixel to where it was, which
+                    // may show the other face: the change measured is then between two surfaces.
+                    let normalDot = 0;
+                    for (let axis = 0; axis < 3; axis++) normalDot += current.normal[pixel * 4 + axis] * previous.normal[source * 4 + axis];
+                    sameSurface = normalDot >= SAME_SURFACE_NORMAL_DOT;
+                }
             }
             const before = previous.e[source];
             const change = Math.abs(current.e[pixel] - before) / Math.max(before, floor);
             tallyAll.add(change);
             if (!current.velocity && previous.depth[pixel] !== current.depth[pixel]) primaryChanged++;
+            else if (!sameSurface) otherSurface++;
             else tally.add(change);
         }
     }
-    return { leftOut, primaryChanged };
+    return { leftOut, primaryChanged, otherSurface };
 }
 
 async function measureScene(
@@ -328,7 +358,8 @@ async function measureScene(
         const depth = new Float32Array((await readTexture(device, screen.screen.depth, 4, WIDTH, HEIGHT)).buffer);
         const velocityTexture = screen.screen.velocity;
         const velocity = withVelocity && velocityTexture ? halvesFast(await readTexture(device, velocityTexture, 8, WIDTH, HEIGHT)) : null;
-        return { e, depth, velocity, camera };
+        const normal = withVelocity ? halvesFast(await readTexture(device, screen.screen.normal, 8, WIDTH, HEIGHT)) : null;
+        return { e, depth, velocity, normal, camera };
     };
     try {
         frame();
@@ -386,6 +417,7 @@ async function measureScene(
                 const tally = new ChangeTally();
                 const tallyAll = new ChangeTally();
                 let primaryChanged = 0;
+                let otherSurface = 0;
                 let leftOut = 0;
                 let eSum = 0;
                 let eCount = 0;
@@ -410,6 +442,7 @@ async function measureScene(
                     const compared = changes(previous, current, tally, tallyAll);
                     leftOut += compared.leftOut;
                     primaryChanged += compared.primaryChanged;
+                    otherSurface += compared.otherSurface;
                     if (motion === 'still') {
                         for (let pixel = 0; pixel < current.e.length; pixel++) {
                             if (current.depth[pixel] === 1) continue;
@@ -427,9 +460,10 @@ async function measureScene(
                 results[`${denoised ? `${term}, ` : ''}${motion}, history ${history}, jitter ${jitter ? 'on' : 'off'}`] = {
                     meanChange: Number((tally.sum / Math.max(tally.count, 1)).toFixed(5)),
                     p95Change: Number(tally.percentile(0.95).toFixed(4)),
-                    meanChangeAll: motion === 'still' ? Number((tallyAll.sum / Math.max(tallyAll.count, 1)).toFixed(5)) : null,
-                    p95ChangeAll: motion === 'still' ? Number(tallyAll.percentile(0.95).toFixed(4)) : null,
+                    meanChangeAll: Number((tallyAll.sum / Math.max(tallyAll.count, 1)).toFixed(5)),
+                    p95ChangeAll: Number(tallyAll.percentile(0.95).toFixed(4)),
                     primaryChangedShare: motion === 'still' ? Number((primaryChanged / Math.max(tallyAll.count, 1)).toFixed(4)) : null,
+                    otherSurfaceShare: motion === 'moving' ? Number((otherSurface / Math.max(tallyAll.count, 1)).toFixed(4)) : null,
                     meanE: Number((eSum / Math.max(eCount, 1)).toPrecision(5)),
                     referenceError: referenceErrorCount > 0 ? Number((referenceErrorSum / referenceErrorCount).toFixed(5)) : null,
                     pixels: tally.count,

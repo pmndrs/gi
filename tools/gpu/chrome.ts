@@ -65,6 +65,17 @@ export interface ChromeLaunchOptions {
     luid: AdapterLuid | null;
     /** Disables the GPU entirely, so WebGPU has no adapter. Used to test the failure path. */
     withoutGpu: boolean;
+    /**
+     * Turns off Dawn's blob cache, which keeps compiled shaders and D3D12
+     * pipeline blobs (`CachedPSO`) from one page for the next pages in the
+     * same browser. On the Intel UHD (driver 31.0.101.5333, Chrome 158) a page
+     * run after another DDGI page then hung the GPU on its first DDGI frame
+     * (`DXGI_ERROR_DEVICE_HUNG`, a TDR); with the cache off, every page builds
+     * its own pipelines, as when it runs alone, and the hang is gone
+     * (pmndrs/gi#7, docs/notes/2026-12-07-webgpu-intel-hang-blob-cache.md).
+     * Default false: the cache stays on.
+     */
+    withoutBlobCache?: boolean;
 }
 
 export function buildChromeArgs(options: ChromeLaunchOptions): string[] {
@@ -89,6 +100,7 @@ export function buildChromeArgs(options: ChromeLaunchOptions): string[] {
     }
     if (options.luid) args.push(`--use-adapter-luid=${options.luid.high},${options.luid.low}`);
     if (options.withoutGpu) args.push('--disable-gpu');
+    if (options.withoutBlobCache) args.push('--enable-dawn-features=disable_blob_cache');
     args.push('about:blank');
     return args;
 }

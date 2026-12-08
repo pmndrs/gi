@@ -1,5 +1,5 @@
 /**
- * `gi/triangle-flags` (T4.2; docs/design/m4-materials.md §3): keeps the
+ * `gi/triangle-flags` (T4.2; docs/internal/design/m4-materials.md §3): keeps the
  * tracer's triangle flag bit 0, "consult the material", right without
  * rebuilding any tree.
  *

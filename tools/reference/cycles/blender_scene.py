@@ -268,7 +268,7 @@ def make_materials_diffuse_only():
 def apply_textured_material_model():
     """
     Makes every imported material what the platform's GI sees in M4
-    (docs/design/m4-materials.md, sections 2 and 3) while keeping the glTF's
+    (docs/internal/design/m4-materials.md, sections 2 and 3) while keeping the glTF's
     own textures. Run BEFORE make_materials_diffuse_only, which unlinks
     Metallic and Transmission and would lose what they said.
 

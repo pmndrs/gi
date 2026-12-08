@@ -1,6 +1,6 @@
 /**
  * The SHaRC-style spatial hash cache's WGSL (phase 6 experiment P6.1,
- * docs/design/radiance-cache.md register E1-E7): an alternative backend for
+ * docs/internal/design/radiance-cache.md register E1-E7): an alternative backend for
  * the radiance cache's world-cache slot, beside Capsaicin's hash grid.
  *
  * Ported from the pmndrs/pathtracer project's hash-grid radiance cache
@@ -78,8 +78,8 @@ export const SHARC_MAX_BOUNCE_RAYS = 2;
  * bind 10 with the platform's 5 (register D6, pmndrs/gi#49).
  */
 export const SHARC_SLOT_WORDS = 9;
-/** Words before the first slot in the accumulator buffer: the counters. */
-export const SHARC_COUNTER_WORDS = 16;
+/** Words before the first slot in the accumulator buffer: the counters (`SHARC_COUNTER`), with room for more. */
+export const SHARC_COUNTER_WORDS = 32;
 /** Bytes of `SharcParams`. */
 export const SHARC_PARAMS_BYTES = 608;
 /** Changed boxes the params carry (the radiance cache's `MAX_HISTORY_CHANGE_BOXES`; more count as everything). */
@@ -137,6 +137,12 @@ export const SHARC_COUNTER = {
     uncachedPaths: 14,
     /** Probe rays that read nothing (their path was refused and their cell is empty). */
     emptyReads: 15,
+    /**
+     * EX.2 (pmndrs/gi#107): slots holding a cell after `SharcResolve`'s
+     * evictions, the cells in use at the end of the frame (`SharcLookup`
+     * after it only reads). Counted by the resolve, which visits every slot.
+     */
+    liveSlots: 16,
 } as const;
 
 /** `w` of a probe ray's kept sample (`SharcRaySample.sample`): what the lookup does with the ray. */
@@ -900,6 +906,9 @@ ${perItemEntry(SHARC_ENTRY_POINT.combine)}
  * `SharcResolve`: one thread per slot. A slot with new samples moves its
  * running mean (weight `w_old · decay + n`), stamps its age and clears its
  * accumulators; one with none for more than `staleFrames` frames is evicted.
+ * The slots still holding a cell afterwards are counted
+ * (`SHARC_COUNTER.liveSlots`, EX.2), per workgroup first so the counter word
+ * takes one atomic add per 256 slots.
  */
 export function sharcResolveWgsl(options: SharcCompileOptions): string {
     return /* wgsl */ `
@@ -932,19 +941,11 @@ fn sharcSlotChanged(word: u32) -> bool {
     return false;
 }
 
-@compute @workgroup_size(${SHARC_RESOLVE_WORKGROUP_SIZE})
-fn ${SHARC_ENTRY_POINT.resolve}(
-    @builtin(workgroup_id) workgroup: vec3u,
-    @builtin(num_workgroups) workgroups: vec3u,
-    @builtin(local_invocation_index) localIndex: u32,
-) {
-    let slot = (workgroup.y * workgroups.x + workgroup.x) * ${SHARC_RESOLVE_WORKGROUP_SIZE}u + localIndex;
-    if (slot > g_Sharc.mask) {
-        return;
-    }
-    if (atomicLoad(&g_SharcAccum[sharcKeyWord(slot)]) == 0u) {
-        return;
-    }
+// The slots of this workgroup still holding a cell after the resolve (EX.2).
+var<workgroup> wg_SharcLiveSlots: atomic<u32>;
+
+// Resolves one occupied slot: true while it still holds its cell afterwards, false when evicted.
+fn sharcResolveSlot(slot: u32) -> bool {
     let word = sharcSlotWord(slot);
     let count = atomicLoad(&g_SharcAccum[word + 3u]);
     // A cell the scene changed in (a moved object's or a light's box, or everything for the sun or the
@@ -968,6 +969,32 @@ fn ${SHARC_ENTRY_POINT.resolve}(
     } else if (g_Sharc.frame - atomicLoad(&g_SharcAccum[word + 4u]) > g_Sharc.staleFrames) {
         atomicStore(&g_SharcAccum[sharcKeyWord(slot)], 0u);
         g_SharcResolved[slot] = vec4f(0.0);
+        return false;
+    }
+    return true;
+}
+
+@compute @workgroup_size(${SHARC_RESOLVE_WORKGROUP_SIZE})
+fn ${SHARC_ENTRY_POINT.resolve}(
+    @builtin(workgroup_id) workgroup: vec3u,
+    @builtin(num_workgroups) workgroups: vec3u,
+    @builtin(local_invocation_index) localIndex: u32,
+) {
+    if (localIndex == 0u) {
+        atomicStore(&wg_SharcLiveSlots, 0u);
+    }
+    workgroupBarrier();
+    // No early return: every thread must reach the barrier below. Past the table's end (the last
+    // row of a split dispatch) and empty slots have nothing to resolve.
+    let slot = (workgroup.y * workgroups.x + workgroup.x) * ${SHARC_RESOLVE_WORKGROUP_SIZE}u + localIndex;
+    if (slot <= g_Sharc.mask && atomicLoad(&g_SharcAccum[sharcKeyWord(slot)]) != 0u) {
+        if (sharcResolveSlot(slot)) {
+            atomicAdd(&wg_SharcLiveSlots, 1u);
+        }
+    }
+    workgroupBarrier();
+    if (localIndex == 0u) {
+        sharcCount(${SHARC_COUNTER.liveSlots}u, atomicLoad(&wg_SharcLiveSlots));
     }
 }
 `;

@@ -1,5 +1,5 @@
 /**
- * T2.5 light groups, the correctness checks (docs/design/m2-lights.md §5;
+ * T2.5 light groups, the correctness checks (docs/internal/design/m2-lights.md §5;
  * TASKS T2.5 done-when 1). Two-room with 2 light groups: its lamp in room A
  * (group 0) and a second lamp added in room B (group 1), every probe updated
  * every frame, GI only (the engine-free test view's indirect image) at the
@@ -40,7 +40,8 @@ import { assert, runGpuTest } from '../../client.ts';
 import type { LightDescriptor } from '../../../../packages/core/src/platform/contract/scene.ts';
 import type { DDGIField } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import { defaultLightGroups } from '../../../../packages/ddgi/src/light-groups.ts';
-import { createDdgiScene, halfToFloat, imageMean, readBuffer, readTextureBytes, releaseDeviceOnPageHide, runFrame, runFrames, TestView, type DdgiScene } from '../ddgi-shared/harness.ts';
+import { createDdgiScene, imageMean, readBuffer, readIrradianceTexels, readTextureBytes, releaseDeviceOnPageHide, runFrame, runFrames, TestView, type DdgiScene } from '../ddgi-shared/harness.ts';
+import { IRRADIANCE_BYTES_PER_TEXEL, type IrradianceFormat } from '../../../../packages/ddgi/src/layout.ts';
 
 const env = import.meta.env as Record<string, unknown>;
 
@@ -62,15 +63,15 @@ const REGROUP_FRAMES = 30;
 
 /** Mean of rgb per irradiance layer of the layered atlas (layer L is the L-th block of nx tiles across). */
 async function layerMeans(device: GPUDevice, field: DDGIField): Promise<number[]> {
-    const halves = new Uint16Array((await readTextureBytes(device, field.layeredIrradiance, 8)).buffer);
+    const rgb = await readIrradianceTexels(device, field.layeredIrradiance, field.layout.irradianceFormat);
     const layers = field.layers.layers.length;
     const width = field.layout.layeredIrradiance.width;
     const blockWidth = width / layers;
     const sums = new Array<number>(layers).fill(0);
     const counts = new Array<number>(layers).fill(0);
-    for (let texel = 0; texel < halves.length / 4; texel++) {
+    for (let texel = 0; texel < rgb.length / 3; texel++) {
         const layer = Math.floor((texel % width) / blockWidth);
-        sums[layer] += halfToFloat(halves[texel * 4]) + halfToFloat(halves[texel * 4 + 1]) + halfToFloat(halves[texel * 4 + 2]);
+        sums[layer] += rgb[texel * 3] + rgb[texel * 3 + 1] + rgb[texel * 3 + 2];
         counts[layer] += 3;
     }
     return sums.map((sum, layer) => sum / counts[layer]);
@@ -96,12 +97,10 @@ async function views(device: GPUDevice, scene: DdgiScene, field: DDGIField): Pro
     return means;
 }
 
-/** Mean of rgb over every texel of an rgba16float atlas. */
-async function atlasMean(device: GPUDevice, texture: GPUTexture): Promise<number> {
-    const halves = new Uint16Array((await readTextureBytes(device, texture, 8)).buffer);
-    let sum = 0;
-    for (let texel = 0; texel < halves.length; texel += 4) sum += halfToFloat(halves[texel]) + halfToFloat(halves[texel + 1]) + halfToFloat(halves[texel + 2]);
-    return sum / ((halves.length / 4) * 3);
+/** Mean of rgb (E) over every texel of an irradiance atlas, in the field's storage (DV-05). */
+async function atlasMean(device: GPUDevice, texture: GPUTexture, format: IrradianceFormat): Promise<number> {
+    const rgb = await readIrradianceTexels(device, texture, format);
+    return rgb.reduce((sum, value) => sum + value, 0) / rgb.length;
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -125,13 +124,13 @@ await runGpuTest(
         const probes = groups.ddgi.field!.grid.probeCount;
         await runFrames(device, groups.platform, FALLBACK_FRAMES, probes);
         const groupsField = groups.ddgi.field!;
-        const layeredAt300 = await atlasMean(device, groupsField.layeredIrradiance);
+        const layeredAt300 = await atlasMean(device, groupsField.layeredIrradiance, groupsField.layout.irradianceFormat);
         await runFrames(device, groups.platform, FRAMES - FALLBACK_FRAMES, probes);
         assert(groups.ddgi.counters['irradiance layers'] === 3, `expected 3 layers, got ${groups.ddgi.counters['irradiance layers']}`);
         const beforeChange = await views(device, groups, groupsField);
         const historyBefore = new Uint8Array(await readBuffer(device, groupsField.probeHistory, groupsField.probeHistory.size));
-        const layeredBefore = await readTextureBytes(device, groupsField.layeredIrradiance, 8);
-        const composedBefore = await readTextureBytes(device, groupsField.irradiance, 8);
+        const layeredBefore = await readTextureBytes(device, groupsField.layeredIrradiance, IRRADIANCE_BYTES_PER_TEXEL[groupsField.layout.irradianceFormat]);
+        const composedBefore = await readTextureBytes(device, groupsField.irradiance, IRRADIANCE_BYTES_PER_TEXEL[groupsField.layout.irradianceFormat]);
         const markedFramesBefore = groups.ddgi.counters['frames with changes marked'];
         const fullComposesBefore = groups.ddgi.counters['frames composed in full'];
 
@@ -142,8 +141,8 @@ await runGpuTest(
         await device.queue.onSubmittedWorkDone();
         const afterChange = await views(device, groups, groupsField);
         const historyAfter = new Uint8Array(await readBuffer(device, groupsField.probeHistory, groupsField.probeHistory.size));
-        const layeredAfter = await readTextureBytes(device, groupsField.layeredIrradiance, 8);
-        const composedAfter = await readTextureBytes(device, groupsField.irradiance, 8);
+        const layeredAfter = await readTextureBytes(device, groupsField.layeredIrradiance, IRRADIANCE_BYTES_PER_TEXEL[groupsField.layout.irradianceFormat]);
+        const composedAfter = await readTextureBytes(device, groupsField.irradiance, IRRADIANCE_BYTES_PER_TEXEL[groupsField.layout.irradianceFormat]);
         const changeCounters = { ...groups.ddgi.counters };
         // Frames after it, with probes updated at the new weights: the GPU's own mark count.
         const markedTotalBefore = groups.ddgi.counters['probes marked (total)'];
@@ -214,7 +213,7 @@ await runGpuTest(
         const fallback = await createDdgiScene(device, 'two-room', { lightGroups: defaultLightGroups(2) }, { technique: { reduction: 'workgroup', directWorkList: 'atomics' } });
         fallback.platform.scene.createLight(LAMP_B);
         await runFrames(device, fallback.platform, FALLBACK_FRAMES, probes);
-        const fallbackAt300 = await atlasMean(device, fallback.ddgi.field!.layeredIrradiance);
+        const fallbackAt300 = await atlasMean(device, fallback.ddgi.field!.layeredIrradiance, fallback.ddgi.field!.layout.irradianceFormat);
         fallback.platform.dispose();
         const reductionDifference = relative(fallbackAt300, layeredAt300);
         log(`layered atlas after ${FALLBACK_FRAMES} frames: default ${layeredAt300.toPrecision(7)}, fallbacks ${fallbackAt300.toPrecision(7)} (${percent(reductionDifference)}; bar ${percent(REDUCTION_TOLERANCE)})`);
