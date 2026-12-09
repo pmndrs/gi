@@ -20,7 +20,8 @@
  *
  * The host owns the device. The platform watches `device.lost`; afterwards
  * `isReady` is false and calls throw `GINotReadyError('device-lost')`, and the
- * host makes a new platform on its new device.
+ * host makes a new platform on its new device. It stops watching when
+ * disposed, so the device keeps nothing of a disposed platform (pmndrs/gi#252).
  */
 
 import { GpuMeshRefit } from '@pmndrs/bvh';
@@ -54,6 +55,7 @@ import { PlatformKernelBuilder } from './kernel-builder.ts';
 import { mergeSceneChanges } from './scene/change-log.ts';
 import { PlatformScene } from './scene/platform-scene.ts';
 import { mergeScreenNeeds, missingScreenChannels, screenNeedsOf } from './screen/screen-needs.ts';
+import { onDeviceLost } from './device-loss.ts';
 import { checkComputeLimits, checkLimitNeeds, mergeLimitNeeds } from './device-requirements.ts';
 import { PlatformHitShading } from './shade/hit-shading.ts';
 import { PlatformTextureStore } from './textures/texture-store.ts';
@@ -176,6 +178,11 @@ export class GIPlatformImpl implements GIPlatform {
     private readonly warnedMessages = new Set<string>();
     /** The `uncapturederror` listener, kept so `dispose` can remove it. */
     private readonly onUncapturedError: (event: Event) => void;
+    /**
+     * Stops listening for the device's loss. Called by `dispose`: until then the
+     * device holds the listener, and through it the whole platform (pmndrs/gi#252).
+     */
+    private readonly stopWatchingLoss: () => void;
 
     constructor(device: GPUDevice, options: GIPlatformImplOptions = {}) {
         this.device = device;
@@ -216,7 +223,10 @@ export class GIPlatformImpl implements GIPlatform {
             warn: (message) => this.warnOnce(message),
         });
 
-        void device.lost.then(() => {
+        // Not `device.lost.then(...)` with a callback that captures the platform: a promise
+        // can't drop a reaction, so the device would keep a disposed platform, and every
+        // array it holds, alive until the device is lost (pmndrs/gi#252, device-loss.ts).
+        this.stopWatchingLoss = onDeviceLost(device, () => {
             this.lost = true;
             this.prepared = false;
         });
@@ -522,7 +532,11 @@ export class GIPlatformImpl implements GIPlatform {
         if (this.disposed) return;
         this.disposed = true;
         this.prepared = false;
+        // Nothing the host's device holds may lead back here, or a host that switches
+        // scenes on one device keeps every disposed platform (pmndrs/gi#252). After this,
+        // a lost device leaves the platform as it is: it stays disposed.
         this.device.removeEventListener('uncapturederror', this.onUncapturedError);
+        this.stopWatchingLoss();
         for (const { technique } of this.attached.splice(0)) technique.dispose();
         this.output = undefined;
         this.shade.dispose();
