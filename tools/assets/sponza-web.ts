@@ -14,7 +14,7 @@
  * Each part goes through these steps, in this order. All are
  * `@gltf-transform/cli` commands (pinned below, run with npx), except the
  * third and the choice of textures in the first, which use the same
- * version's library.
+ * version's library, and the seventh, which uses meshoptimizer's.
  *
  * 1. `resize` the textures of the materials in HALF_RESOLUTION_MATERIALS to
  *    512 × 512 (issue #192): at every view X3's camera can reach, their full
@@ -49,6 +49,12 @@
  *      type.
  *    - `join` the nodes at the identity. It moves none of their vertices,
  *      so the source's tangents arrive as they were.
+ *    - Store the texture coordinates still left as floats as signed 16-bit
+ *      where they fit [−1, 1], moved by whole texture repeats where every
+ *      texture they read repeats (./quantize-wide-texcoords.ts; issue #192).
+ *      Three sets take it (the curtains' `curtain_03`, the doors' metal), 0.5
+ *      MB less; renders don't change. The biggest float set, `curtain_01`,
+ *      runs from −0.027 to 1.003 and can't fit without a texture transform.
  * 4. `webp` on the normal maps only, near-lossless. Lossy WebP turns the
  *    fabric's weave into smears at any quality: it always stores colour at
  *    half resolution (4:2:0), and a normal map keeps its X and Y in colour.
@@ -58,6 +64,12 @@
  *    decoded by three's `MeshoptDecoder`, no wasm to host). Its 8-bit
  *    octahedral normals and tangents are off by 0.3° on average and 0.65°
  *    at the 95th percentile, too little to see.
+ * 7. Re-encode `meshopt`'s vertex streams with meshoptimizer's codec version
+ *    1 under `KHR_meshopt_compression` (./meshopt-codec-v1.ts; issue #192):
+ *    the CLI writes only the older EXT extension, which allows version 0.
+ *    Lossless (every stream decodes to the same bytes) and 3.4 MB smaller on
+ *    disk. Not a smaller download from GitHub Pages, which gzips `.glb`
+ *    files: gzip had already been taking that redundancy out.
  *
  * The textures are 1024 × 1024 in the 1k conversion, and all but step 1's
  * keep that. The output is deterministic for one CLI version. The
@@ -91,7 +103,7 @@ const WEBP = {
      * 0.2-0.4 of 255 levels on average, with under 0.05% of pixels off by
      * more than 8, and the copy is 7.6 MB smaller.
      */
-    normalMapNearLosslessLevel: process.env.SPONZA_NL ?? '60',
+    normalMapNearLosslessLevel: '60',
 };
 
 /**
@@ -134,8 +146,12 @@ const HALF_RESOLUTION_MATERIALS = [
     'wood_door_01',
 ];
 const HALF_RESOLUTION = '512';
-/** Step 3's signed texture coordinates: 13 bits with the sign, the same step as the other coordinates' 12 unsigned bits. */
-const WIDE_TEXCOORD_BITS = Number(process.env.SPONZA_WIDE_TEXCOORD_BITS ?? 13);
+/**
+ * Step 3's signed texture coordinates: all 16 bits, a step of 1/32,767 (0.03
+ * of a texel on a 1024 texture). 13 bits would match the other coordinates'
+ * step, but saves only 19 KB more.
+ */
+const WIDE_TEXCOORD_BITS = 16;
 
 const downloads = resolve(process.argv[2] ?? 'assets/downloads');
 const outFolder = resolve(process.argv[3] ?? 'examples/public/assets/sponza');
@@ -203,7 +219,7 @@ try {
         await joinKeepingTangents(geometry, joined);
         gltfTransform(['webp', joined, normalMaps, '--slots', 'normalTexture', '--near-lossless', 'true', '--quality', WEBP.normalMapNearLosslessLevel]);
         // The normal maps are WebP by now, so `--formats png` picks up every other texture.
-        gltfTransform([process.env.SPONZA_COLOR_FORMAT ?? 'webp', normalMaps, allTextures, '--formats', 'png', ...(process.env.SPONZA_COLOR_QUALITY ? ['--quality', process.env.SPONZA_COLOR_QUALITY] : [])]);
+        gltfTransform(['webp', normalMaps, allTextures, '--formats', 'png']);
         gltfTransform(['meshopt', allTextures, output]);
         await reencodeWithCodecV1(output);
 

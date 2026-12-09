@@ -5,10 +5,8 @@
  * `quantize` stores texture coordinates as unsigned normalized integers, so
  * it can only take a set whose values all lie in [0, 1]; any other set stays
  * 32-bit float. In X3's Sponza copy that is a quarter of the texture
- * coordinates, among them all of the curtains' (575,932 vertices, of which
- * 1,232 lie a little outside [0, 1], down to −0.027 and up to 1.003). Float
- * coordinates take about 5 bytes a vertex after `meshopt`, quantized ones
- * about 2.8.
+ * coordinates. Float coordinates take about 5 bytes a vertex after `meshopt`,
+ * quantized ones about 2.8.
  *
  * glTF's `KHR_mesh_quantization` also allows *signed* normalized 16-bit
  * texture coordinates, which cover [−1, 1]. So:
@@ -18,14 +16,17 @@
  *    this set repeats on that axis (`REPEAT` wrap): a repeating texture reads
  *    the same at u and u + 1, and derivatives (so mip levels) don't change.
  *    `MIRRORED_REPEAT` repeats only every 2, so it takes only even moves.
- * 3. A set that still doesn't fit (a tiled wall spans 20 repeats) stays float.
+ * 3. A set that still doesn't fit stays float: a tiled wall spans 20
+ *    repeats, and Sponza's biggest float set, the curtains' `curtain_01`
+ *    (575,932 vertices), runs from −0.027 to 1.003, a little over one
+ *    repeat wide but touching both ends, so no whole move fits it. Only a
+ *    texture transform (`KHR_texture_transform`) could take that one.
  *
  * Precision: `bits` counts the sign, as gltf-transform's `quantize` does.
- * At 13 the step is 1/4095 of the unit interval, the same as the copy's other
- * texture coordinates at 12 unsigned bits: a quarter of a texel on a 1024
- * texture. Values are rounded to that grid and stored with gltf-transform's
- * own bit layout (the grid's bits repeated into the unused low bits), so a
- * decoder reads them as it reads the rest of the copy.
+ * At 16 the step is 1/32,767 (0.03 of a texel on a 1024 texture); at 13 it
+ * is 1/4095, the copy's other coordinates' step. Values are rounded to that
+ * grid and stored with gltf-transform's own bit layout (the grid's bits
+ * repeated into the unused low bits).
  */
 
 import { Accessor, type Document, type Primitive, TextureInfo } from '@gltf-transform/core';

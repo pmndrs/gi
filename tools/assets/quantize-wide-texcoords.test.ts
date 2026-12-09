@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { quantizeWideTexcoords } from './quantize-wide-texcoords.ts';
 
 /** One triangle with these texture coordinates (u, v per vertex), and a material whose one texture wraps as given. */
-function triangle(uvs: number[], wrap: { s: number; t: number } = { s: TextureInfo.WrapMode.REPEAT, t: TextureInfo.WrapMode.REPEAT }) {
+type WrapMode = (typeof TextureInfo.WrapMode)[keyof typeof TextureInfo.WrapMode];
+
+function triangle(uvs: number[], wrap: { s: WrapMode; t: WrapMode } ={ s: TextureInfo.WrapMode.REPEAT, t: TextureInfo.WrapMode.REPEAT }) {
     const document = new Document();
     const buffer = document.createBuffer();
     const material = document.createMaterial().setBaseColorTexture(document.createTexture().setMimeType('image/png').setImage(new Uint8Array(4)));

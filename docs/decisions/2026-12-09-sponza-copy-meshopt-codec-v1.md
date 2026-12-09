@@ -1,0 +1,8 @@
+## 2026-12-09
+
+- **X3's Sponza copy moves its geometry to meshopt's codec version 1 (`KHR_meshopt_compression`) and stores three more texture-coordinate sets as 16-bit, so it drops from 61.29 to 57.63 MiB and `MAX_SPONZA_BYTES` goes from 62 to 58 MiB** (#192, implementer, for Dennis to confirm in review). Both changes are lossless for rendering: positions, normals, tangents and indices decode byte-identical to the 61.29 MiB copy, and the three texture-coordinate sets (the doors' metal, `stone_trims_02`, the curtains' `curtain_03`) move by whole texture repeats and by at most 0.016 of a texel. Renders of six views against the uncompressed 1k conversion match the old copy's differences to 0.01 of 255 (Intel UHD).
+  - *Measured:* 64,262,632 → 60,424,876 B (`sponza-main.glb` 47,141,672 → 44,510,708, `sponza-curtains.glb` 17,120,960 → 15,914,168). Codec version 1 gives 3.35 MB of it, the texture coordinates 0.5 MB. Draws unchanged (77).
+  - *What it doesn't change:* the download from the published site. GitHub Pages already serves `.glb` files gzipped (`content-encoding: gzip`), and gzip had been taking out most of what codec version 1 saves: gzipped, the copy goes from 49.27 to 48.91 MB.
+  - *Not taken, for Dennis to choose by eye* (PR for #192 has the numbers and crops): near-lossless WebP at level 40 or 20 on the normal maps (56.1 or 52.8 MB), AVIF colour and metal/roughness maps (57.0 MB), and both of the last two (49.4 MB, the only way found under 50 MB). The default copy keeps today's texture quality.
+  - This replaces the 62 MiB cap of docs/decisions/2026-12-06-sponza-copy-halves-unseen-textures.md.
+  - *Revisit when:* Dennis picks one of the texture options, or three's MeshoptDecoder stops reading `KHR_meshopt_compression` (r187 reads it).

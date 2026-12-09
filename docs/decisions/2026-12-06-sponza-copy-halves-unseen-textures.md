@@ -5,3 +5,4 @@
   - *Measured:* 80,760,100 → 64,262,632 B (16.5 MB less, all of it texture data; the geometry is byte-identical). The normal maps of the listed materials went from 16.8 to 3.8 MB.
   - This replaces the 78 MiB cap of docs/decisions/2026-12-06-sponza-copy-joins-every-node.md.
   - *Revisit when:* X3's camera can go somewhere new (panning, a free camera, another place in the palace), or X3 draws more than 1280 × 720 pixels. Either could bring level 0 of a listed material on screen; rerun the mip-level count (progress/2026-12-06-issue-192-texture-resolution.md says how).
+  - The 62 MiB cap is replaced by docs/decisions/2026-12-09-sponza-copy-meshopt-codec-v1.md (58 MiB); the halving itself stands.

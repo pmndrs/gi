@@ -72,6 +72,14 @@ interface FrameSample {
     readonly cpuMs: number;
     readonly threeGpuMs: number;
     readonly frameGpuMs: number;
+    /** What three counted in this frame (its counters reset at every loop tick, so they are read right after the render). */
+    readonly drawCalls: number;
+    readonly triangles: number;
+}
+
+/** three's per-frame counters (`renderer.info`, r187). */
+interface RenderInfo {
+    info: { render: { drawCalls: number; triangles: number } };
 }
 
 /** Draws `count` frames through three's animation loop, each after the GPU finished the last; returns each frame's times. */
@@ -86,9 +94,10 @@ function drawFrames(renderer: THREE.WebGPURenderer, device: GPUDevice, scene: TH
             const start = performance.now();
             renderer.render(scene, camera);
             const submitted = performance.now();
+            const { drawCalls, triangles } = (renderer as unknown as RenderInfo).info.render;
             Promise.all([device.queue.onSubmittedWorkDone().then(() => performance.now()), renderer.resolveTimestampsAsync('render')])
                 .then(([done, threeGpuMs]) => {
-                    samples.push({ cpuMs: submitted - start, threeGpuMs: Number(threeGpuMs ?? Number.NaN), frameGpuMs: done - submitted });
+                    samples.push({ cpuMs: submitted - start, threeGpuMs: Number(threeGpuMs ?? Number.NaN), frameGpuMs: done - submitted, drawCalls, triangles });
                     busy = false;
                     if (samples.length === count) {
                         renderer.setAnimationLoop(null);
@@ -139,7 +148,6 @@ await runThreePage(
         await volume.start(renderer, scene, { camera, budget: { units: BUDGET_UNITS }, warmUp: false });
         data.gi_start_s = round((performance.now() - startBegin) / 1000, 2);
 
-        const info = (renderer as unknown as { info: { render: { drawCalls: number; triangles: number } } }).info;
         for (const view of place.views) {
             camera.position.set(...view.position);
             camera.lookAt(...view.target);
@@ -153,10 +161,11 @@ await runThreePage(
                 data[`${key}/${name}`] = round(median(values));
                 data[`${key}/${name}_p95`] = round(percentile(values, 0.95));
             }
-            data[`${key}/draw_calls`] = info.render.drawCalls;
-            data[`${key}/triangles`] = info.render.triangles;
+            const last = samples[samples.length - 1];
+            data[`${key}/draw_calls`] = last.drawCalls;
+            data[`${key}/triangles`] = last.triangles;
             data[`${key}/timed_frames`] = samples.length;
-            log(`${key}: frame GPU ${data[`${key}/frame_gpu_ms`]} ms, three ${data[`${key}/three_gpu_ms`]} ms, CPU ${data[`${key}/cpu_ms`]} ms, ${info.render.drawCalls} draws`);
+            log(`${key}: frame GPU ${data[`${key}/frame_gpu_ms`]} ms, three ${data[`${key}/three_gpu_ms`]} ms, CPU ${data[`${key}/cpu_ms`]} ms, ${last.drawCalls} draws`);
         }
         volume.dispose();
     },
