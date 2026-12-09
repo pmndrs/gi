@@ -1741,3 +1741,1191 @@ date,commit,device,browser,scene,metric,value
 2026-12-09,9ddaca42,Apple M5 Pro,Chrome 158.0.8127.108 headless,two-room,148/low-memory-preset/budget/preset/round2/passes/trace-deposit_ms,2.283
 2026-12-09,9ddaca42,Apple M5 Pro,Chrome 158.0.8127.108 headless,two-room,148/low-memory-preset/budget/preset/round2/passes/merge_ms,0.297
 2026-12-09,9ddaca42,Apple M5 Pro,Chrome 158.0.8127.108 headless,two-room,148/low-memory-preset/budget/preset/round2/passes/shading_ms,0.989
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/spacing,0.125
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/maxProbes,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/levelDistance,4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/levels,16
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/rayStride,4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/secondBounce,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/reactToChanges,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/changeKeptRays,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/decay,0.97
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/heldRays,2
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/skipRepeatedRequests,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/hitSamples,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/hitGridCellSize,0.25
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/hitGridMaxSamples,64
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/secondaryLevelsCoarser,2
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/settings/hitGridChangeKeptSamples,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/width,1280
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/height,720
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/maxStorageBufferBindingSize,2147483644
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/maxStorageBuffersPerShaderStage,16
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/loadMs,25
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/splitRcStartMs,4042
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/ddgiStartMs,8956
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/frame,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/irradiance/meanRgb,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/irradiance/litShare,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/0/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/1/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/2/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/3/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/0/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/frame,30
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/irradiance/meanRgb,0.15928
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/0/alive,684
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/1/alive,164
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/2/alive,34
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/3/alive,14
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/1/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/frame,60
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/irradiance/meanRgb,0.16677
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/0/alive,685
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/1/alive,165
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/2/alive,35
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/3/alive,15
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/2/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/frame,120
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/irradiance/meanRgb,0.17227
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/0/alive,684
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/1/alive,164
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/2/alive,34
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/3/alive,14
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/scans/3/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/counters/rays a frame at most,115200
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/counters/cascade 0 probes at most,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/counters/cascade 1 probes at most,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/counters/cascade 2 probes at most,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/counters/cascade 3 probes at most,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/counters/screen width,1280
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/counters/screen height,720
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/memoryBytes,76869124
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/memory/probes,1423200
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/memory/rays,4074308
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/memory/hitGrid,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/memory/history,41200640
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/memory/merged,5692928
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/memory/irradiance,2359296
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/memory/total,54750372
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/splitRcCost/onMs,37.9
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/splitRcCost/offMs,4.9
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/splitRcCost/giMs,33.175
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/splitRcCost/perRound/0,33.1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/splitRcCost/perRound/1,32.9
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/splitRcCost/perRound/2,33.55
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/splitRcCost/perRound/3,33.15
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/gpuPasses/passes/positions,0.39
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/gpuPasses/passes/probes,1.065
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/gpuPasses/passes/history,2.042
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/gpuPasses/passes/rays,1.263
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/gpuPasses/passes/trace-deposit,3.214
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/gpuPasses/passes/merge,2.919
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/gpuPasses/passes/shading,21.133
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/gpuPasses/totalMs,32.026
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/gpuPasses/framesTimed,40
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/ddgiCost/onMs,14.5
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/ddgiCost/offMs,5.2
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/ddgiCost/giMs,9.188
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/ddgiCost/perRound/0,9.2
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/ddgiCost/perRound/1,9.25
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/ddgiCost/perRound/2,9.35
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/ddgiCost/perRound/3,8.95
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/cornell-box/gpuErrors,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/loadMs,6
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/splitRcStartMs,3720
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/ddgiStartMs,11517
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/frame,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/irradiance/meanRgb,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/irradiance/litShare,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/0/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/1/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/2/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/3/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/0/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/frame,30
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/irradiance/meanRgb,2.47184
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/irradiance/litShare,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/0/alive,3346
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/0/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/1/alive,832
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/1/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/2/alive,207
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/2/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/3/alive,51
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/3/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/1/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/frame,60
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/irradiance/meanRgb,2.69321
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/irradiance/litShare,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/0/alive,3345
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/1/alive,831
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/2/alive,206
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/3/alive,50
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/2/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/frame,120
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/irradiance/meanRgb,2.88075
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/irradiance/litShare,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/0/alive,3346
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/1/alive,832
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/2/alive,207
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/3/alive,51
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/scans/3/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/counters/rays a frame at most,115200
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/counters/cascade 0 probes at most,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/counters/cascade 1 probes at most,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/counters/cascade 2 probes at most,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/counters/cascade 3 probes at most,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/counters/screen width,1280
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/counters/screen height,720
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/memoryBytes,76869124
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/memory/probes,1423200
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/memory/rays,4074308
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/memory/hitGrid,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/memory/history,41200640
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/memory/merged,5692928
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/memory/irradiance,2359296
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/memory/total,54750372
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/splitRcCost/onMs,84.35
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/splitRcCost/offMs,26.25
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/splitRcCost/giMs,57.825
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/splitRcCost/perRound/0,57.3
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/splitRcCost/perRound/1,58.85
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/splitRcCost/perRound/2,56.8
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/splitRcCost/perRound/3,58.35
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/gpuPasses/passes/positions,0.709
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/gpuPasses/passes/probes,1.675
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/gpuPasses/passes/history,3.059
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/gpuPasses/passes/rays,1.893
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/gpuPasses/passes/trace-deposit,9.187
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/gpuPasses/passes/merge,8.126
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/gpuPasses/passes/shading,32.876
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/gpuPasses/totalMs,57.525
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/gpuPasses/framesTimed,40
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/ddgiCost/onMs,50.025
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/ddgiCost/offMs,39.125
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/ddgiCost/giMs,11.45
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/ddgiCost/perRound/0,7.35
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/ddgiCost/perRound/1,-3
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/ddgiCost/perRound/2,25.85
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/ddgiCost/perRound/3,15.6
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory/two-room/gpuErrors,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/spacing,0.125
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/maxProbes,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/levelDistance,4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/levels,16
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/rayStride,4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/secondBounce,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/reactToChanges,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/changeKeptRays,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/decay,0.97
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/heldRays,2
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/skipRepeatedRequests,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/hitSamples,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/hitGridCellSize,0.25
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/hitGridMaxSamples,64
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/secondaryLevelsCoarser,2
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/settings/hitGridChangeKeptSamples,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/width,1280
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/height,720
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/maxStorageBufferBindingSize,2147483644
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/maxStorageBuffersPerShaderStage,8
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/loadMs,22
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/splitRcStartMs,3285
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/ddgiStartMs,11699
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/frame,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/irradiance/meanRgb,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/irradiance/litShare,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/0/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/1/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/2/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/3/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/0/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/frame,30
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/irradiance/meanRgb,0.16123
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/0/alive,684
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/1/alive,164
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/2/alive,34
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/3/alive,14
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/1/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/frame,60
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/irradiance/meanRgb,0.16716
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/0/alive,685
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/1/alive,165
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/2/alive,35
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/3/alive,15
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/2/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/frame,120
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/irradiance/meanRgb,0.17297
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/0/alive,684
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/1/alive,164
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/2/alive,34
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/3/alive,14
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/scans/3/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/counters/rays a frame at most,115200
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/counters/cascade 0 probes at most,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/counters/cascade 1 probes at most,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/counters/cascade 2 probes at most,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/counters/cascade 3 probes at most,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/counters/screen width,1280
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/counters/screen height,720
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/memoryBytes,76868852
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/memory/probes,1423200
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/memory/rays,4074308
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/memory/hitGrid,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/memory/history,41200640
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/memory/merged,5692928
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/memory/irradiance,2359296
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/memory/total,54750372
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/splitRcCost/onMs,41.875
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/splitRcCost/offMs,4.975
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/splitRcCost/giMs,36.362
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/splitRcCost/perRound/0,34.15
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/splitRcCost/perRound/1,33.4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/splitRcCost/perRound/2,41.1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/splitRcCost/perRound/3,36.8
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuPasses/passes/positions,0.563
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuPasses/passes/probes,1.331
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuPasses/passes/history,2.076
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuPasses/passes/rays,1.293
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuPasses/passes/trace,1.878
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuPasses/passes/bounce-light,0.599
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuPasses/passes/deposit,0.963
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuPasses/passes/merge,3.299
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuPasses/passes/shading,24.589
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuPasses/totalMs,36.591
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuPasses/framesTimed,40
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/ddgiCost/onMs,15.7
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/ddgiCost/offMs,5.75
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/ddgiCost/giMs,10.375
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/ddgiCost/perRound/0,11.65
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/ddgiCost/perRound/1,9.6
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/ddgiCost/perRound/2,10.15
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/ddgiCost/perRound/3,10.1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/cornell-box/gpuErrors,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/loadMs,7
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/splitRcStartMs,3239
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/ddgiStartMs,16781
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/frame,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/irradiance/meanRgb,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/irradiance/litShare,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/0/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/1/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/2/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/3/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/0/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/frame,30
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/irradiance/meanRgb,2.46224
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/irradiance/litShare,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/0/alive,3346
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/0/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/1/alive,832
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/1/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/2/alive,207
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/2/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/3/alive,51
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/3/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/1/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/frame,60
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/irradiance/meanRgb,2.68676
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/irradiance/litShare,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/0/alive,3345
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/1/alive,831
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/2/alive,206
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/3/alive,50
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/2/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/frame,120
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/irradiance/meanRgb,2.88051
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/irradiance/litShare,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/0/alive,3346
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/0/capacity,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/1/alive,832
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/1/capacity,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/2/alive,207
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/2/capacity,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/3/alive,51
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/3/capacity,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/scans/3/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/counters/rays a frame at most,115200
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/counters/cascade 0 probes at most,8192
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/counters/cascade 1 probes at most,3414
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/counters/cascade 2 probes at most,1138
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/counters/cascade 3 probes at most,380
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/counters/screen width,1280
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/counters/screen height,720
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/memoryBytes,76868852
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/memory/probes,1423200
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/memory/rays,4074308
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/memory/hitGrid,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/memory/history,41200640
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/memory/merged,5692928
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/memory/irradiance,2359296
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/memory/total,54750372
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/splitRcCost/onMs,95.2
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/splitRcCost/offMs,31.575
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/splitRcCost/giMs,63.925
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/splitRcCost/perRound/0,64.1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/splitRcCost/perRound/1,64.3
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/splitRcCost/perRound/2,60.25
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/splitRcCost/perRound/3,67.05
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuPasses/passes/positions,0.757
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuPasses/passes/probes,1.642
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuPasses/passes/history,3.143
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuPasses/passes/rays,1.549
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuPasses/passes/trace,5.782
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuPasses/passes/bounce-light,1.703
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuPasses/passes/deposit,1.687
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuPasses/passes/merge,8.22
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuPasses/passes/shading,33.767
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuPasses/totalMs,58.251
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuPasses/framesTimed,40
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/ddgiCost/onMs,53.075
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/ddgiCost/offMs,39.2
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/ddgiCost/giMs,13.737
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/ddgiCost/perRound/0,17.9
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/ddgiCost/perRound/1,12.95
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/ddgiCost/perRound/2,8.1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/ddgiCost/perRound/3,16
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/low-memory-8-storage-buffers/two-room/gpuErrors,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/spacing,0.0625
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/maxProbes,32768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/levelDistance,4
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/levels,16
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/rayStride,4
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/secondBounce,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/reactToChanges,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/changeKeptRays,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/decay,0.97
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/heldRays,2
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/skipRepeatedRequests,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/hitSamples,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/hitGridCellSize,0.25
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/hitGridMaxSamples,64
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/secondaryLevelsCoarser,2
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/hitGridChangeKeptSamples,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/width,1280
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/height,720
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/maxStorageBufferBindingSize,2147483644
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/maxStorageBuffersPerShaderStage,16
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/loadMs,38
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcStartMs,3326
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiStartMs,3768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/frame,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/irradiance/nonFinite,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/irradiance/negative,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/irradiance/meanRgb,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/irradiance/litShare,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/0/alive,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/0/capacity,32768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/0/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/0/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/1/alive,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/1/capacity,13654
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/1/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/1/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/2/alive,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/2/capacity,4552
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/2/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/2/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/3/alive,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/3/capacity,1518
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/3/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/3/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/cacheStacked,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/cacheFeedback,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/frame,30
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/irradiance/nonFinite,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/irradiance/negative,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/irradiance/meanRgb,0.14672
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/0/alive,2660
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/0/capacity,32768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/0/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/0/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/1/alive,690
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/1/capacity,13654
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/1/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/1/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/2/alive,161
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/2/capacity,4552
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/2/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/2/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/3/alive,34
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/3/capacity,1518
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/3/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/3/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/cacheStacked,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/cacheFeedback,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/frame,60
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/irradiance/nonFinite,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/irradiance/negative,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/irradiance/meanRgb,0.15301
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/0/alive,2660
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/0/capacity,32768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/0/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/0/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/1/alive,690
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/1/capacity,13654
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/1/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/1/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/2/alive,161
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/2/capacity,4552
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/2/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/2/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/3/alive,34
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/3/capacity,1518
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/3/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/3/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/cacheStacked,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/cacheFeedback,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/frame,120
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/irradiance/nonFinite,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/irradiance/negative,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/irradiance/meanRgb,0.15625
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/0/alive,2660
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/0/capacity,32768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/0/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/0/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/1/alive,690
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/1/capacity,13654
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/1/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/1/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/2/alive,161
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/2/capacity,4552
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/2/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/2/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/3/alive,34
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/3/capacity,1518
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/3/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/3/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/cacheStacked,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/cacheFeedback,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/rays a frame at most,115200
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/cascade 0 probes at most,32768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/cascade 1 probes at most,13654
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/cascade 2 probes at most,4552
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/cascade 3 probes at most,1518
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/screen width,1280
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/screen height,720
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memoryBytes,229272452
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/probes,5691264
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/rays,4546724
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/hitGrid,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/history,164715520
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/merged,22763008
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/irradiance,9437184
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/total,207153700
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/onMs,5.975
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/offMs,3.925
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/giMs,1.875
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/perRound/0,1.5
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/perRound/1,2
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/perRound/2,1.5
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/perRound/3,2.5
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/positions,0.055
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/probes,0.183
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/history,0.388
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/rays,0.175
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/trace-deposit,0.616
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/merge,0.42
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/shading,0.634
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/totalMs,2.472
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/framesTimed,40
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/onMs,5.675
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/offMs,4.575
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/giMs,1.275
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/perRound/0,0.35
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/perRound/1,1.3
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/perRound/2,2.55
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/perRound/3,0.9
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuErrors,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/loadMs,16
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcStartMs,512
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiStartMs,2319
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/frame,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/irradiance/nonFinite,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/irradiance/negative,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/irradiance/meanRgb,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/irradiance/litShare,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/0/alive,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/0/capacity,32768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/0/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/0/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/1/alive,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/1/capacity,13654
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/1/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/1/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/2/alive,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/2/capacity,4552
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/2/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/2/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/3/alive,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/3/capacity,1518
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/3/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/3/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/cacheStacked,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/cacheFeedback,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/frame,30
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/irradiance/nonFinite,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/irradiance/negative,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/irradiance/meanRgb,2.47787
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/irradiance/litShare,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/0/alive,13205
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/0/capacity,32768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/0/born,6
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/0/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/1/alive,3325
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/1/capacity,13654
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/1/born,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/1/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/2/alive,833
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/2/capacity,4552
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/2/born,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/2/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/3/alive,208
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/3/capacity,1518
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/3/born,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/3/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/cacheStacked,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/cacheFeedback,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/frame,60
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/irradiance/nonFinite,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/irradiance/negative,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/irradiance/meanRgb,2.70955
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/irradiance/litShare,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/0/alive,13195
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/0/capacity,32768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/0/born,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/0/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/1/alive,3324
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/1/capacity,13654
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/1/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/1/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/2/alive,832
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/2/capacity,4552
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/2/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/2/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/3/alive,207
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/3/capacity,1518
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/3/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/3/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/cacheStacked,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/cacheFeedback,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/frame,120
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/irradiance/nonFinite,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/irradiance/negative,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/irradiance/meanRgb,2.91145
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/irradiance/litShare,1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/0/alive,13195
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/0/capacity,32768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/0/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/0/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/1/alive,3326
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/1/capacity,13654
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/1/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/1/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/2/alive,834
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/2/capacity,4552
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/2/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/2/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/3/alive,209
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/3/capacity,1518
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/3/born,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/3/unassigned,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/cacheStacked,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/cacheFeedback,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/rays a frame at most,115200
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/cascade 0 probes at most,32768
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/cascade 1 probes at most,13654
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/cascade 2 probes at most,4552
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/cascade 3 probes at most,1518
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/screen width,1280
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/screen height,720
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memoryBytes,229272452
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/probes,5691264
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/rays,4546724
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/hitGrid,0
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/history,164715520
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/merged,22763008
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/irradiance,9437184
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/total,207153700
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/onMs,11.725
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/offMs,5.2
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/giMs,6.25
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/perRound/0,5.85
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/perRound/1,5.1
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/perRound/2,7.2
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/perRound/3,6.85
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/positions,0.058
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/probes,0.261
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/history,1.17
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/rays,0.293
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/trace-deposit,1.183
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/merge,1.466
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/shading,1.605
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/totalMs,6.038
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/framesTimed,40
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/onMs,9.375
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/offMs,7.9
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/giMs,1.587
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/perRound/0,0.9
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/perRound/1,0.45
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/perRound/2,2.5
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/perRound/3,2.5
+2026-12-09,4417a4a7,RTX 3060 Laptop,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuErrors,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/spacing,0.0625
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/maxProbes,32768
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/levelDistance,4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/levels,16
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/rayStride,4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/secondBounce,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/reactToChanges,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/changeKeptRays,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/decay,0.97
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/heldRays,2
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/skipRepeatedRequests,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/hitSamples,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/hitGridCellSize,0.25
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/hitGridMaxSamples,64
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/secondaryLevelsCoarser,2
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/settings/hitGridChangeKeptSamples,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/width,1280
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/height,720
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/maxStorageBufferBindingSize,2147483644
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/maxStorageBuffersPerShaderStage,16
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/loadMs,27
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcStartMs,5622
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiStartMs,9102
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/frame,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/irradiance/meanRgb,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/irradiance/litShare,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/0/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/0/capacity,32768
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/1/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/1/capacity,13654
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/2/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/2/capacity,4552
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/3/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/3/capacity,1518
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/0/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/frame,30
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/irradiance/meanRgb,0.14709
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/0/alive,2660
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/0/capacity,32768
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/1/alive,690
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/1/capacity,13654
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/2/alive,161
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/2/capacity,4552
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/3/alive,34
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/3/capacity,1518
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/1/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/frame,60
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/irradiance/meanRgb,0.1534
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/0/alive,2661
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/0/capacity,32768
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/1/alive,691
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/1/capacity,13654
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/2/alive,162
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/2/capacity,4552
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/3/alive,35
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/3/capacity,1518
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/2/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/frame,120
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/irradiance/meanRgb,0.15796
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/irradiance/litShare,0.5633
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/0/alive,2660
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/0/capacity,32768
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/1/alive,690
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/1/capacity,13654
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/2/alive,161
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/2/capacity,4552
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/3/alive,34
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/3/capacity,1518
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/scans/3/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/rays a frame at most,115200
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/cascade 0 probes at most,32768
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/cascade 1 probes at most,13654
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/cascade 2 probes at most,4552
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/cascade 3 probes at most,1518
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/screen width,1280
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/counters/screen height,720
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memoryBytes,229272452
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/probes,5691264
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/rays,4546724
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/hitGrid,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/history,164715520
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/merged,22763008
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/irradiance,9437184
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/memory/total,207153700
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/onMs,52.475
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/offMs,4.225
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/giMs,48.237
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/perRound/0,48.25
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/perRound/1,48.15
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/perRound/2,48.3
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/splitRcCost/perRound/3,48.25
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/positions,0.391
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/probes,1.667
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/history,8.5
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/rays,1.482
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/trace-deposit,3.349
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/merge,11.374
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/passes/shading,19.615
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/totalMs,46.377
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuPasses/framesTimed,40
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/onMs,14.475
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/offMs,4.875
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/giMs,9.838
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/perRound/0,9.35
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/perRound/1,9.35
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/perRound/2,10.25
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/ddgiCost/perRound/3,10.4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/cornell-box/gpuErrors,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/loadMs,10
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcStartMs,4989
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiStartMs,13252
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/frame,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/irradiance/meanRgb,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/irradiance/litShare,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/0/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/0/capacity,32768
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/0/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/1/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/1/capacity,13654
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/2/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/2/capacity,4552
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/3/alive,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/3/capacity,1518
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/0/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/frame,30
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/irradiance/meanRgb,2.46358
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/irradiance/litShare,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/0/alive,13201
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/0/capacity,32768
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/0/born,2
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/1/alive,3324
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/1/capacity,13654
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/1/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/2/alive,832
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/2/capacity,4552
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/2/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/3/alive,207
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/3/capacity,1518
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/3/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/1/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/frame,60
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/irradiance/meanRgb,2.70317
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/irradiance/litShare,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/0/alive,13191
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/0/capacity,32768
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/0/born,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/1/alive,3323
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/1/capacity,13654
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/2/alive,831
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/2/capacity,4552
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/3/alive,206
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/3/capacity,1518
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/2/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/frame,120
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/deviceErrorsSoFar,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/irradiance/nonFinite,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/irradiance/negative,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/irradiance/meanRgb,2.90755
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/irradiance/litShare,1
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/0/alive,13188
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/0/capacity,32768
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/0/born,4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/0/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/1/alive,3324
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/1/capacity,13654
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/1/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/1/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/2/alive,832
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/2/capacity,4552
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/2/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/2/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/3/alive,207
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/3/capacity,1518
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/3/born,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/probes/3/unassigned,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/cacheStacked,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/scans/3/cacheFeedback,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/rays a frame at most,115200
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/cascade 0 probes at most,32768
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/cascade 1 probes at most,13654
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/cascade 2 probes at most,4552
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/cascade 3 probes at most,1518
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/screen width,1280
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/counters/screen height,720
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memoryBytes,229272452
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/probes,5691264
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/rays,4546724
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/hitGrid,0
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/history,164715520
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/merged,22763008
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/irradiance,9437184
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/memory/total,207153700
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/onMs,122.4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/offMs,27.275
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/giMs,95.575
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/perRound/0,96.8
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/perRound/1,96.25
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/perRound/2,93.3
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/splitRcCost/perRound/3,95.95
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/positions,0.732
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/probes,2.537
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/history,13.098
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/rays,2.367
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/trace-deposit,9.803
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/merge,33.51
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/passes/shading,30.545
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/totalMs,92.591
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuPasses/framesTimed,40
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/onMs,43.025
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/offMs,28.4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/giMs,15.025
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/perRound/0,13.4
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/perRound/1,15.55
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/perRound/2,15.85
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/ddgiCost/perRound/3,15.3
+2026-12-09,4417a4a7,Intel UHD,Chrome headless,all,windows-2026-12-10/viewer/float16/two-room/gpuErrors,0
