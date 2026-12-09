@@ -7,8 +7,9 @@
  * directions (a Fibonacci sphere with equal solid-angle weights, uploaded by
  * the CPU so the CPU twin in irradiance-sh.ts uses exactly the same points),
  * through the same octahedral and atlas functions renderers use
- * (`DDGI_SAMPLE_WGSL`), so the function projected is the one live GI reads
- * from that probe: bilinear between texels, borders included.
+ * (`ddgiSampleWgsl`, for the field's packing), so the function projected is
+ * the one live GI reads from that probe: bilinear between texels, borders
+ * included.
  *
  * What it writes per probe, {@link EXPORT_RESULT_FLOATS} floats:
  * - 27 floats, the 9 coefficients' r, g, b in three's order (constant, y, z,
@@ -30,7 +31,8 @@
  * read) and the results (storage, read-write).
  */
 
-import { DDGI_SAMPLE_WGSL } from './sample.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiSampleWgsl } from './sample.ts';
 
 /** Threads per workgroup: one probe each. */
 export const EXPORT_SH_WORKGROUP_SIZE = 64;
@@ -56,8 +58,10 @@ export const EXPORT_SH_BINDING = {
     results: 6,
 } as const;
 
-export const EXPORT_SH_WGSL = /* wgsl */ `
-${DDGI_SAMPLE_WGSL}
+/** The export kernel, built for the field's atlas packing as the technique's kernels are (`ddgiAtlasTileWgsl`). */
+export function exportShWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
+${ddgiSampleWgsl(atlasPacking)}
 
 // ---- ddgi/export-sh: L2 SH per probe (wgsl/irradiance-sh.ts) ----
 
@@ -146,3 +150,4 @@ fn ${EXPORT_SH_ENTRY_POINT}(@builtin(global_invocation_id) invocation: vec3u) {
     results[base + EXPORT_RESULT_STATE_FLOAT] = f32(state);
 }
 `;
+}

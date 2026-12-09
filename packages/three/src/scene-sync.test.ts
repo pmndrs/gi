@@ -574,6 +574,21 @@ describe('the walk', () => {
         expect([...api.instances.values()].map((instance) => instance.contributesToGI)).toEqual([true]);
     });
 
+    it('hands userData.giStatic to the platform as the instance static hint (#53), only when true', () => {
+        const scene = new Scene();
+        const pillar = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+        pillar.name = 'pillar';
+        pillar.userData.giStatic = true;
+        const crate = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+        crate.name = 'crate';
+        crate.userData.giStatic = 'yes';
+        scene.add(pillar, crate);
+        frame(scene);
+        const hints: Record<string, boolean | undefined> = {};
+        for (const instance of api.instances.values()) hints[instance.label ?? '?'] = instance.static;
+        expect(hints).toEqual({ pillar: true, crate: false });
+    });
+
     it('rejects budgets below one', () => {
         expect(() => new SceneSync(api, { device: NO_DEVICE, objectsPerFrame: 0 })).toThrow(RangeError);
         expect(() => new SceneSync(api, { device: NO_DEVICE, editChecksPerFrame: 0 })).toThrow(RangeError);
