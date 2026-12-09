@@ -51,7 +51,7 @@
 
 import { intervalEnds, keyOf, levelsOf } from '../../../../packages/radiance-cascades/src/cells.ts';
 import { binSumsBytes, SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
-import type { Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import { binDirection, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
 import type { SplitRcHistorySettings } from '../../../../packages/radiance-cascades/src/history.ts';
 import { splitRcLayout } from '../../../../packages/radiance-cascades/src/layout.ts';
 import { MAX_HALF, type SplitRcLightStorage } from '../../../../packages/radiance-cascades/src/light-storage.ts';
@@ -60,6 +60,7 @@ import { mergeCascades, MIN_FAR_WEIGHT, surroundingCells, type MergeProbe } from
 import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
 import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
 import { probeSpacing, resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { pageSettingsSummary, withPageSettings } from '../rc-split-shared/page-settings.ts';
 import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/merge.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
 import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
@@ -67,6 +68,7 @@ import { HalfErrors, MOST_SHARE_OFF_TWIN, readMergeProbes, storedMergedAt } from
 import { nearestRoundingChecks } from '../rc-split-shared/nearest-rounding.ts';
 import { asFloats, readState, roomSurfaces, seenFrom, TestScreen, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
 import { Mismatches, readBuffer } from '../rc-split-shared/util.ts';
+import { cutBySurface } from '../rc-split-shared/bins.ts';
 
 // ---------------------------------------------------------------------------
 // A solver up to the merge, and a frame of it read back
@@ -87,7 +89,7 @@ async function createRig(
     history: Partial<SplitRcHistorySettings> = {},
     lightStorage: SplitRcLightStorage = 'float32',
 ): Promise<Rig> {
-    const store = await SplitRcProbes.create(device, settings);
+    const store = await SplitRcProbes.create(device, withPageSettings(settings));
     const rays = await SplitRcRays.create(device, store);
     const deposits = await SplitRcDeposits.create(device, store, rays, history);
     const merge = await SplitRcMerge.create(device, store, deposits, { lightStorage });
@@ -287,7 +289,12 @@ async function roomChecks(device: GPUDevice) {
 /** Frames of rays before the rule is checked, so nearly every direction of every cascade has light. */
 const RULE_FRAMES = 8;
 
-/** The least share of first-cascade directions with light that must show exactly what the rule says. The rest lack a ray somewhere along the way. */
+/**
+ * The least share of first-cascade directions with light that must show exactly what the rule says. The rest lack a
+ * ray somewhere along the way. Counted over the directions the surface does not cut (`cutBySurface()`): a direction
+ * the surface's plane cuts gets rays from part of its patch only, and lacks one more often. In the world frame there
+ * are none on these axis-facing planes; in the diagonal frame a few.
+ */
 const LEAST_EXACT_SHARE = 0.98;
 
 async function ruleChecks(device: GPUDevice) {
@@ -331,8 +338,13 @@ async function ruleChecks(device: GPUDevice) {
                 const used = levelsOf(settings, pixel!.position, camera).filter(({ weight }) => weight > 0);
                 assert(used.length === 1 && used[0].level === 0, 'the plane should lie in the first level alone');
             }
-            return { pixels, camera, across, along };
+            return { pixels, camera, across, along, normal: normal as unknown as Vec3 };
         };
+        /** Whether a first-cascade direction is cut by a plane's surface (see LEAST_EXACT_SHARE). */
+        const cut = (bin: number, scene: ReturnType<typeof plane>) => cutBySurface(bin, first.theta, settings.directionFrame, scene.normal);
+        /** How many first-cascade directions lie wholly on a plane's side. */
+        const wholeInFront = (scene: ReturnType<typeof plane>) =>
+            Array.from({ length: first.mergedValues }, (_, bin) => bin).filter((bin) => !cut(bin, scene) && binDirection(bin, first.theta, settings.directionFrame).reduce((sum, value, axis) => sum + value * scene.normal[axis], 0) > 0).length;
         const floor = plane(1);
         const ends = intervalEnds(settings, 0);
         /** A radiance as the transport's 32-bit result holds it. */
@@ -379,9 +391,12 @@ async function ruleChecks(device: GPUDevice) {
             // 144 probes with 16 directions on the floor's side.
             assert(light.length >= 144 * 14, `${what}: only ${light.length} first-cascade directions have light`);
             let exact = 0;
+            let uncut = 0;
             for (const { cell, bin, value } of light) {
+                const counted = !cut(bin, floor);
+                if (counted) uncut += 1;
                 if (value.every((channel, index) => isClose(channel, expected[index]))) {
-                    exact += 1;
+                    if (counted) exact += 1;
                     continue;
                 }
                 // A direction that is not exact lacks light somewhere beyond it: darker, in proportion, never brighter or another colour.
@@ -391,11 +406,11 @@ async function ruleChecks(device: GPUDevice) {
                     `${what}: cell [${cell}], direction ${bin} shows [${value}], expected [${expected}] or a share of it`,
                 );
             }
-            exactShares[what] = exact / light.length;
+            exactShares[what] = exact / uncut;
             assert(exactShares[what] >= LEAST_EXACT_SHARE, `${what}: only ${(exactShares[what] * 100).toFixed(1)}% of the first cascade's directions show the result exactly`);
             if (result[3] > 0 && result[3] <= ends[0]) {
                 // Nothing reached the cascades beyond the occluder, and nothing is missing for it.
-                assert(exact === light.length, `${what}: ${light.length - exact} directions don't show the occluder`);
+                assert(exact === uncut, `${what}: ${uncut - exact} directions don't show the occluder`);
                 for (let cascade = 1; cascade <= last; cascade++) {
                     const { mergedOffset, mergedValues, capacity } = layout.cascades[cascade];
                     for (let slot = 0; slot < capacity; slot++) {
@@ -435,13 +450,15 @@ async function ruleChecks(device: GPUDevice) {
                 // The surface's probes are one layer thick, so four of the eight surrounding probes can exist.
                 const around = surroundingCells(cell).filter((neighbour) => probes[1].has(keyOf(neighbour.cell, 0)));
                 if (around.length !== 4) continue;
-                interior += 1;
+                // A direction the surface cuts is checked for its bounds but not counted (LEAST_EXACT_SHARE).
+                const counted = !cut(bin, scene);
+                if (counted) interior += 1;
                 const expected = valueAt(cell, 0);
                 // The value its nearest surrounding probe holds: what a merge that reads one parent would show.
                 const nearest = around.reduce((best, neighbour) => (neighbour.weight > best.weight ? neighbour : best));
-                if (Math.abs(valueAt(nearest.cell, 1) - expected) > 0.01) oneParentWouldDiffer += 1;
+                if (counted && Math.abs(valueAt(nearest.cell, 1) - expected) > 0.01) oneParentWouldDiffer += 1;
                 if (value.every((channel) => Math.abs(channel - expected) < 2e-4)) {
-                    exact += 1;
+                    if (counted) exact += 1;
                     continue;
                 }
                 // A direction that is not exact has a surrounding probe without light in it, and shows a
@@ -452,8 +469,9 @@ async function ruleChecks(device: GPUDevice) {
                     `${what}: cell [${cell}], direction ${bin} shows ${value[0]}, outside what its surrounding probes hold (${held})`,
                 );
             }
-            // 10 x 10 of the 12 x 12 probes have all four in-plane neighbours.
-            assert(interior >= 100 * 14, `${what}: only ${interior} directions of probes with all their surrounding probes have light`);
+            // 10 x 10 of the 12 x 12 probes have all four in-plane neighbours, each with its directions wholly on the
+            // surface's side: 16 in the world frame, 9 in the diagonal one. Most of them must have light.
+            assert(interior >= 100 * (wholeInFront(scene) - 2), `${what}: only ${interior} directions of probes with all their surrounding probes have light`);
             exactShares[what] = exact / interior;
             assert(exact / interior >= LEAST_EXACT_SHARE, `${what}: only ${((exact / interior) * 100).toFixed(1)}% of interior directions show the value at their own probe's position`);
             assert(oneParentWouldDiffer === interior, `${what}: every interior probe should sit away from its nearest surrounding probe`);
@@ -746,5 +764,5 @@ await runGpuTest(async ({ device }) => {
     const defaultSize = await defaultSizeChecks();
     const halfFloat = await halfFloatChecks(device);
     const nearestRounding = await nearestRoundingChecks(device);
-    return { room, rule, fullPools, fading, defaultSize, halfFloat, nearestRounding, floatTolerance: FLOAT_TOLERANCE };
+    return { ranUnder: pageSettingsSummary(), room, rule, fullPools, fading, defaultSize, halfFloat, nearestRounding, floatTolerance: FLOAT_TOLERANCE };
 });

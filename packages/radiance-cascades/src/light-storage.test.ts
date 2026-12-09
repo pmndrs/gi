@@ -24,6 +24,7 @@ import {
 } from './light-storage.ts';
 import { mergeCascades, type Merged, type MergeProbe } from './merge-rule.ts';
 import { irradianceMap } from './shading-rule.ts';
+import { DIRECTION_FRAMES } from './directions.ts';
 import { keyOf } from './cells.ts';
 import { directionCount, polarResolution, resolveSplitRcSettings } from './settings.ts';
 import { splitRcLayout } from './layout.ts';
@@ -256,22 +257,29 @@ describe('the merge and the maps with 16-bit light', () => {
         expect(roundToHalf(2e-8)).toBe(0);
     });
 
-    it('make maps within two half steps of the 32-bit maps', () => {
+    it('make maps within two half steps of the 32-bit maps, with the directions in either frame', () => {
         const { settings, cascades } = randomCascades(33, 1);
         const merged = mergeCascades(settings, cascades);
         const theta = polarResolution(settings, 0);
-        for (const values of merged[0].values()) {
-            const exact = irradianceMap(values, theta);
-            const rounded = irradianceMap(values, theta, 'float16');
-            exact.forEach((texel, index) => {
-                const other = rounded[index];
-                if (!(texel.weight > 0)) {
-                    expect(other).toEqual({ light: [0, 0, 0], weight: 0 });
-                    return;
-                }
-                texel.light.forEach((channel, at) => expect(Math.abs(other.light[at] - channel)).toBeLessThanOrEqual(2.0001 * HALF_STEP * channel + SUBNORMAL_STEP * texel.weight));
-            });
+        // The frame moves the directions the sums are made of, the storage rounds the finished sums: the
+        // diagonal frame with 16-bit light must round its own sums, not the world frame's.
+        for (const frame of DIRECTION_FRAMES) {
+            for (const values of merged[0].values()) {
+                const exact = irradianceMap(values, theta, frame);
+                const rounded = irradianceMap(values, theta, frame, 'float16');
+                exact.forEach((texel, index) => {
+                    const other = rounded[index];
+                    if (!(texel.weight > 0)) {
+                        expect(other).toEqual({ light: [0, 0, 0], weight: 0 });
+                        return;
+                    }
+                    texel.light.forEach((channel, at) => expect(Math.abs(other.light[at] - channel)).toBeLessThanOrEqual(2.0001 * HALF_STEP * channel + SUBNORMAL_STEP * texel.weight));
+                });
+            }
         }
+        // And the frame does change the sums (a check that the test can tell the frames apart).
+        const [first] = merged[0].values();
+        expect(irradianceMap(first, theta, 'diagonal', 'float16')).not.toEqual(irradianceMap(first, theta, 'world', 'float16'));
     });
 });
 

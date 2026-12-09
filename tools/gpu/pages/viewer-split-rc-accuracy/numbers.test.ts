@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { againstReference, badValues, blockPixels, materialRows, matchShares, SAMPLE_STATUS, sampleAtGrid, samplePixel, weightByAlbedo, type SampleGrid } from './numbers.ts';
+import { againstReference, badValues, blockPixels, distanceRings, materialRows, matchShares, normalAxisGroups, NORMAL_AXIS_NAMES, SAMPLE_STATUS, sampleAtGrid, samplePixel, weightByAlbedo, type SampleGrid } from './numbers.ts';
 
 /** A 16 × 8 sample grid: two 8 × 8 blocks side by side. */
 const GRID: SampleGrid = { columns: 16, rows: 8, stride: 4 };
@@ -68,16 +68,30 @@ describe('viewer-split-rc-accuracy numbers', () => {
     });
 
     it('counts the match outcomes as shares of all samples and of surface samples', () => {
-        const status = new Uint32Array([SAMPLE_STATUS.sky, SAMPLE_STATUS.matched, SAMPLE_STATUS.matched, SAMPLE_STATUS.giNearer, SAMPLE_STATUS.giFarther]);
+        const status = new Uint32Array([SAMPLE_STATUS.sky, SAMPLE_STATUS.matched, SAMPLE_STATUS.matched, SAMPLE_STATUS.giNearer, SAMPLE_STATUS.giFarther, SAMPLE_STATUS.inGap]);
         const shares = matchShares(status);
-        expect(shares.sky).toBeCloseTo(0.2, 6);
-        expect(shares.matched).toBeCloseTo(0.5, 6);
-        expect(shares.giNearer).toBeCloseTo(0.25, 6);
-        expect(shares.giFarther).toBeCloseTo(0.25, 6);
+        expect(shares.sky).toBeCloseTo(1 / 6, 6);
+        expect(shares.matched).toBeCloseTo(0.4, 6);
+        expect(shares.giNearer).toBeCloseTo(0.2, 6);
+        expect(shares.giFarther).toBeCloseTo(0.2, 6);
+        // A sample in a gap narrower than Split RC's ray lift is a surface sample, not compared.
+        expect(shares.inGap).toBeCloseTo(0.2, 6);
     });
 
     it('finds values irradiance cannot have', () => {
         expect(badValues(new Float32Array([0, 1, Number.NaN, -0.5, Number.POSITIVE_INFINITY]))).toEqual({ nonFinite: 2, negative: 1 });
+    });
+
+    it('groups samples by the axis their normal is nearest, with its sign', () => {
+        const normals = new Float32Array([0.1, 0.9, 0.2, -0.8, 0.1, 0.3, 0, 0, -1, 0.6, -0.7, 0, 0.5, 0.2, 0.55]);
+        const groups = Array.from(normalAxisGroups(normals), (group) => NORMAL_AXIS_NAMES[group]);
+        expect(groups).toEqual(['+y', '-x', '-z', '-y', '+z']);
+    });
+
+    it('puts samples in rings of a width by their distance from a point', () => {
+        const positions = new Float32Array([1, 0, 0, 0, 2.5, 0, 0, 0, 0.99, 3, 4, 0]);
+        expect(Array.from(distanceRings(positions, [0, 0, 0], 1))).toEqual([1, 2, 0, 5]);
+        expect(Array.from(distanceRings(positions, [0, 0, 0], 2))).toEqual([0, 1, 0, 2]);
     });
 });
 

@@ -33,6 +33,8 @@ import {
     describeSkyScene,
     errors,
     FLAT_TOLERANCE,
+    FLOOR_GREY,
+    FLOOR_THE_SKYS_LIGHT,
     halfCoveredAnswer,
     IDENTITY,
     readIrradiance,
@@ -110,7 +112,7 @@ export async function lifeChecks(device: GPUDevice, storage: ScreenStorage) {
     });
     try {
         assert(handles, 'the scene should be described');
-        const { ceilingMaterial } = handles;
+        const { ceilingMaterial, floorMaterial } = handles;
         const { platform, technique } = run;
 
         // 1. Three sizes, no reset between.
@@ -129,10 +131,12 @@ export async function lifeChecks(device: GPUDevice, storage: ScreenStorage) {
         assert(memoryBySide[1] - memoryBySide[0] >= textureBytes(SIDES[1]) - textureBytes(SIDES[0]), `the memory should grow with the screen: ${memoryBySide}`);
         assert(memoryBySide[0] - memoryBySide[2] >= textureBytes(SIDES[0]) - textureBytes(SIDES[2]), `the memory should shrink with the screen: ${memoryBySide}`);
 
-        // 2. The ceiling turns the sky's colour. Without a reset the probes still hold its orange.
+        // 2. The ceiling turns the sky's colour. Without a reset the probes still hold its orange. The floor
+        // takes the sky's light too, so rays that 0..1 normals send below its plane find it (FLOOR_THE_SKYS_LIGHT).
         const side = SIDES[2];
         const view = skyView(side);
         platform.scene.updateMaterial(ceilingMaterial, { emissive: SKY });
+        platform.scene.updateMaterial(floorMaterial, FLOOR_THE_SKYS_LIGHT);
         await run.settle(view);
         await run.frames(view, 1);
         const kept = await readIrradiance(device, run, side);
@@ -156,8 +160,9 @@ export async function lifeChecks(device: GPUDevice, storage: ScreenStorage) {
         assert(allSky.largest < FLAT_TOLERANCE, `${storage.name}: a ceiling the sky's colour: a pixel is ${(allSky.largest * 100).toFixed(2)}% off the sky`);
         const reset = { pixelsKeepingOldLightWithoutReset: keptOrange, pixelsLitAfterReset: lit, settled: allSky };
 
-        // 3. The ceiling orange again, and fewer probes: a second prepare.
+        // 3. The ceiling orange again, the floor grey again, and fewer probes: a second prepare.
         platform.scene.updateMaterial(ceilingMaterial, { emissive: CEILING });
+        platform.scene.updateMaterial(floorMaterial, FLOOR_GREY);
         const oldSolver = technique.solver;
         const oldMemory = technique.memoryBytes;
         const firstCapacity = technique.counters['cascade 0 probes at most'];
@@ -233,7 +238,10 @@ export async function treesBuildingChecks(device: GPUDevice, storage: ScreenStor
     // The furnace's view: 0.75 m of floor in the middle of the box, the camera 0.4 m up.
     const view: DownView = { centre: [0.03, 0, 0.02], height: 0.4, pitch: 0.0156, side };
     const run = await startRun(device, storage, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 1024 }, side, (scene) => {
-        const floor = scene.createMaterial({ albedo: [0, 0, 0], doubleSided: true, label: 'black floor' });
+        // The floor glows as the box will, and reflects nothing: rays that 0..1 normals send below its plane
+        // then bring the box's light too (FLOOR_THE_SKYS_LIGHT in run.ts explains the lean). A black floor read
+        // 0.22% dark at a pixel in the diagonal frame, over the 0.2% limit, in 2 of 5 runs (Apple M5 Pro).
+        const floor = scene.createMaterial({ albedo: [0, 0, 0], emissive: LATE_BOX_GLOW, emissiveIntensity: 1, doubleSided: true, label: 'floor glowing as the box' });
         scene.createInstance({ mesh: soupMesh(scene, rectangle([-50, 0, -50], [0, 0, 100], [100, 0, 0]), 'floor'), materials: [floor], transform: IDENTITY, label: 'floor' });
         scene.setEnvironment({ type: 'color', color: SKY, intensity: 1 });
     });
