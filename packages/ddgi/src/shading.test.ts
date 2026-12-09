@@ -16,7 +16,7 @@ function fakeSource(packing: AtlasPacking = 'layer-per-row'): DDGIShadingSource 
     return source;
 }
 
-/** The contract's rule for now (docs/api/platform.md, walk-through gap 1). */
+/** The contract's rule for now (docs/api/platform.md, "Known limits": shading modules use at most 6 textures). */
 const MAX_TEXTURES = 6;
 
 describe('the DDGI shading module', () => {
