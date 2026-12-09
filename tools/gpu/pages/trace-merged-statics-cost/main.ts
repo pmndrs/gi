@@ -122,7 +122,7 @@ const UNITS = 64;
 /** Probes a frame for timing DDGI's passes: one round of the deferred trace's 1,024-probe rounds. */
 const TIMED_UNITS = 1024;
 const DDGI_WARM_FRAMES = 10;
-const DDGI_TIMED_FRAMES = 160;
+const DDGI_TIMED_FRAMES = 80;
 /**
  * Frames recorded before waiting for the GPU, as `volume.start` does. Waiting on every frame left the
  * RTX idle between frames, so nvidia-smi saw too few loaded samples for the clock rule to judge a hold;
