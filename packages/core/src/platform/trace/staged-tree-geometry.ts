@@ -37,7 +37,7 @@ import { isGpuMeshBuffers, type FirstTreeBuilder, type GpuMeshBuffers, type GpuT
 import type { StagedGeometry } from '../scene/gpu-mesh-packing.ts';
 import type { MeshLayout } from '../scene/mesh-packing.ts';
 
-/** Geometry bytes the GPU tree builder was given, by where it read them from, since the tracer was made. */
+/** Geometry bytes of the GPU builds the builder started (not its notBuilt), by where it read them from, since the tracer was made. */
 export interface TreeBuildGeometryBytes {
     /** Indices and positions copied on the GPU from the scene copy's staging buffers: no second upload. */
     readonly fromStaging: number;
@@ -52,6 +52,14 @@ type BuildOptions = Parameters<FirstTreeBuilder['build']>[1];
 interface ArrayGeometry {
     readonly positions: Float32Array;
     readonly indices?: Uint16Array | Uint32Array | null;
+}
+
+/** One request's geometry: where the builder reads it from, and how many bytes. */
+interface GeometryRead {
+    readonly slot: number;
+    readonly generation: number;
+    readonly fromStaging: boolean;
+    readonly bytes: number;
 }
 
 /** Bytes the builder uploads for these arrays: whole words, so an odd count of 16-bit indices takes one more. */
@@ -100,11 +108,24 @@ export class StagedTreeGeometry {
     wrap(builder: FirstTreeBuilder): FirstTreeBuilder {
         return {
             prepare: () => builder.prepare(),
-            build: (requests, options) => builder.build(this.swapStaged(requests, options), options),
+            build: (requests, options) => {
+                const reads: GeometryRead[] = [];
+                const builds = builder.build(this.swapStaged(requests, options, reads), options);
+                // Counted once the builds have started: a mesh the builder didn't start (notBuilt) read
+                // nothing, nor did a build that threw (it never gets here).
+                const notBuilt = new Set(builds.notBuilt.map(({ slot, generation }) => `${slot}/${generation}`));
+                for (const read of reads) {
+                    if (notBuilt.has(`${read.slot}/${read.generation}`)) continue;
+                    if (read.fromStaging) this.fromStaging += read.bytes;
+                    else this.uploadedFromArrays += read.bytes;
+                }
+                return builds;
+            },
         };
     }
 
-    private swapStaged(requests: readonly GpuTreeRequest[], options: BuildOptions): readonly GpuTreeRequest[] {
+    /** Swaps offered requests' arrays for their staging buffers, and lists where each request's geometry is read from in `reads`. */
+    private swapStaged(requests: readonly GpuTreeRequest[], options: BuildOptions, reads: GeometryRead[]): readonly GpuTreeRequest[] {
         // A capped build may read a batch's geometry in a later frame, after the staging buffer is gone.
         const uncapped = options?.maxBatchBytes === undefined || options.maxBatchBytes === Infinity;
         return requests.map((request) => {
@@ -112,11 +133,12 @@ export class StagedTreeGeometry {
             // A drift rebuild's pose: already on the GPU, uploaded by nobody.
             if (isGpuMeshBuffers(geometry)) return request;
             const offer = uncapped ? this.offered.get(geometry) : undefined;
+            const { slot, generation } = request;
             if (!offer) {
-                this.uploadedFromArrays += arrayBytes(geometry);
+                reads.push({ slot, generation, fromStaging: false, bytes: arrayBytes(geometry) });
                 return request;
             }
-            this.fromStaging += offer.bytes;
+            reads.push({ slot, generation, fromStaging: true, bytes: offer.bytes });
             return { ...request, geometry: offer.buffers };
         });
     }
