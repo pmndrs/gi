@@ -1,0 +1,5 @@
+{
+    "description": "Issue #244: what merged static trees (the mergedStatics trace lever) cost before they can be the default, against instanced trees, interleaved, on Sponza and Bistro interior loaded as the viewer loads them: load time from the handover to the trees being ready (and main-thread time), the JS heap and the arrays merged-away meshes and merged groups keep, the frames after a static object moves (CPU, submit-to-done wall and the GPU's stamped span, until its group's tree is rebuilt without it), and DDGI's own trace and hit-shading passes. Needs the scene downloads; for hand use under the bench lock, with GPU_TEST_EXPOSE_GC=1 for the heap numbers.",
+    "timeoutMs": 900000,
+    "manual": true
+}

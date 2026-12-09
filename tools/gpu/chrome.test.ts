@@ -51,6 +51,12 @@ describe('buildChromeArgs', () => {
         expect(buildChromeArgs(base)).not.toContain(toggle);
         expect(buildChromeArgs({ ...base, withoutBlobCache: true })).toContain(toggle);
     });
+
+    it('exposes gc() and exact heap numbers only when asked (pmndrs/gi#244)', () => {
+        const flags = ['--js-flags=--expose-gc', '--enable-precise-memory-info'];
+        for (const flag of flags) expect(buildChromeArgs(base)).not.toContain(flag);
+        for (const flag of flags) expect(buildChromeArgs({ ...base, exposeGc: true })).toContain(flag);
+    });
 });
 
 describe('browserCandidates', () => {
