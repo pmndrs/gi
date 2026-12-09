@@ -81,6 +81,11 @@ interface Arm {
     readonly hitSamples: number;
 }
 
+/**
+ * The hit grid arm takes the grid's own settings, the grid a host gets: since DECISIONS 2026-12-09 it
+ * responds to scene changes (one sample kept). Nothing in these rooms changes, so it only keeps each
+ * cell's place.
+ */
 const ARMS: readonly Arm[] = [
     { name: 'cascades', bounceSource: 'cascades', hitSamples: 0 },
     { name: 'network + hits', bounceSource: 'network', hitSamples: HIT_SAMPLES },
