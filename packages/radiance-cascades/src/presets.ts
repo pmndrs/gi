@@ -37,6 +37,16 @@ export type SplitRcLowMemoryPreset = Readonly<Required<Pick<SplitRcTechniqueSett
  *   corners and small shadows, while its overall mean stays within +0.4% and
  *   +1.2%. On Sponza the first cascade is full at that view (8,190 of 8,192
  *   probes, 371 cells without one), so a busier view can lose pixels.
+ *   Measured again on 2026-12-09 (rows `148/low-memory-preset/`): Bistro's
+ *   street needs more than the preset holds (8,192 probes alive, about 1,100
+ *   cells without one; the defaults are full there too) and reads 7% darker
+ *   than the defaults. Against the path tracer the preset's bias is within
+ *   1.5 points of the defaults' on 8 of 15 views, 2 to 3.5 points off on
+ *   four, and 6 to 7 points off on Bistro's two street views (darker) and
+ *   Cornell's panel-lit front (closer to the answer); its worst 8 × 8 blocks
+ *   are worse (p95 block error up by up to 0.46 of the light). Split RC's
+ *   GPU time falls by 13 to 22% (Sponza 8.9 to 7.7 ms): the history, merge
+ *   and shading passes shrink with the probes; the trace does not.
  * - `lightStorage: 'float16'`: the merged light and the irradiance maps in
  *   16-bit floats, 15 to 8 MiB at this probe count. As accurate as 32 bits on
  *   nine views (DECISIONS 2026-12-08); light above 65,504 clamps there, which
