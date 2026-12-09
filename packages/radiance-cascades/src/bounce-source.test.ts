@@ -25,7 +25,7 @@ import { SplitRadianceCascades, splitRcLargestBindingBytes, splitRcLargestBuffer
 import { DEFAULT_SPLIT_RC_HIT_GRID, hitGridBytes, hitGridCellWords } from './hit-grid-rule.ts';
 import { GPU_BUFFER_USAGE } from './gpu-constants.ts';
 import { SplitRcTechnique } from './technique.ts';
-import { SPLIT_RC_BOUNCE_LIGHT_WGSL, SPLIT_RC_HIT_WGSL } from './wgsl/bounce.ts';
+import { splitRcBounceLightWgsl, SPLIT_RC_HIT_WGSL } from './wgsl/bounce.ts';
 import { probeStorageLayout, SURFACE_LIGHT_COUNT_WORDS } from './wgsl/probes.ts';
 import { splitRcLayout } from './layout.ts';
 import { resolveSplitRcSettings } from './settings.ts';
@@ -229,8 +229,8 @@ describe('Split RC bounce source', () => {
     });
 
     it('shares the hit WGSL between the two sources, the cascades\' as it was', () => {
-        expect(SPLIT_RC_BOUNCE_LIGHT_WGSL).toContain(SPLIT_RC_HIT_WGSL);
-        expect(SPLIT_RC_BOUNCE_LIGHT_WGSL).toContain('fn bounceLightOf');
+        expect(splitRcBounceLightWgsl()).toContain(SPLIT_RC_HIT_WGSL);
+        expect(splitRcBounceLightWgsl()).toContain('fn bounceLightOf');
     });
 
     it("traces last frame's hits with the cascades' bounce, and their passes run before the frame's own", async () => {
@@ -707,6 +707,32 @@ describe("Split RC's hit grid without the response to changes: as before the res
         // Line ends as \n whatever the checkout's: the code is read from source files.
         const found = createHash('sha256').update(JSON.stringify(made).replaceAll('\\r\\n', '\\n')).digest('hex');
         expect(found).toBe(HIT_GRID_WITHOUT_RESPONSE_FINGERPRINT);
+    });
+});
+
+describe('Split RC with the 16-bit light storage (pmndrs/gi#148)', () => {
+    it('makes the same buffers, the merged light and the maps at half the bytes, on both paths', async () => {
+        for (const fusedTrace of [true, false]) {
+            const shapes = async (lightStorage: 'float32' | 'float16') => {
+                const prepared = await preparedTechnique({ fusedTrace, lightStorage }, { current: null });
+                for (let frame = 0; frame < 3; frame++) prepared.runFrame();
+                // Each shape is the label, the size and the usage, split by spaces; labels hold spaces too.
+                return prepared.device.bufferShapes.map((shape) => {
+                    const words = shape.split(' ');
+                    const usage = Number(words.pop());
+                    const size = Number(words.pop());
+                    return { label: words.join(' '), size, usage };
+                });
+            };
+            const full = await shapes('float32');
+            const half = await shapes('float16');
+            expect(half.map(({ label, usage }) => `${label} ${usage}`)).toEqual(full.map(({ label, usage }) => `${label} ${usage}`));
+            half.forEach(({ label, size }, index) => {
+                const halved = label === 'Split RC merged light' || label === 'Split RC irradiance maps';
+                expect(size, label).toBe(halved ? full[index].size / 2 : full[index].size);
+            });
+            expect(half.some(({ label }) => label === 'Split RC merged light')).toBe(true);
+        }
     });
 });
 

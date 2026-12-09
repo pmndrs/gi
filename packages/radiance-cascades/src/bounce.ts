@@ -66,7 +66,7 @@ export class SplitRcBounce {
         groupLayouts[BOUNCE_GROUP.probes] = probes.probeGroupLayout;
         groupLayouts[BOUNCE_GROUP.rays] = groupLayout;
         const layout = device.createPipelineLayout({ label: 'Split RC bounce', bindGroupLayouts: groupLayouts });
-        const module = device.createShaderModule({ label: 'Split RC bounce passes', code: probes.shaderHead + splitRcBouncePassesWgsl(rays.placement) });
+        const module = device.createShaderModule({ label: 'Split RC bounce passes', code: probes.shaderHead + splitRcBouncePassesWgsl(rays.placement, merge.lightStorage) });
         const pipeline = (entryPoint: keyof BouncePipelines) =>
             device.createComputePipelineAsync({ label: `Split RC ${entryPoint}`, layout, compute: { module, entryPoint } });
         const [requestHitProbes, generateHitRays, addBounceLight] = await Promise.all([

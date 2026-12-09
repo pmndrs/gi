@@ -431,6 +431,7 @@ export class SplitRcViewerTechnique implements GiTechnique {
             hit_grid_max_samples: this.settings.hitGridMaxSamples,
             // 'off' for none, as the link writes it.
             hit_grid_change_kept_samples: this.settings.hitGridChangeKeptSamples ?? 'off',
+            light_storage: this.settings.lightStorage,
         };
     }
 
@@ -538,5 +539,6 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
             maxSamples: settings.hitGridMaxSamples,
             changeKeptSamples: settings.reactToChanges ? settings.hitGridChangeKeptSamples : null,
         },
+        lightStorage: settings.lightStorage,
     };
 }

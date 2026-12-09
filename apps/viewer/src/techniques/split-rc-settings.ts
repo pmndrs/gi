@@ -14,6 +14,7 @@ import { DEFAULT_SPLIT_RC_SETTINGS, MAX_LEVEL_SPAN_CELLS, MAX_LEVELS } from '../
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history.ts';
 import type { SplitRcBounceSource } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { DEFAULT_SPLIT_RC_HIT_GRID } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
+import { SPLIT_RC_LIGHT_STORAGES, type SplitRcLightStorage } from '../../../../packages/radiance-cascades/src/light-storage.ts';
 
 /**
  * Where the viewer can take Split RC's second bounce from: the solver's
@@ -110,6 +111,12 @@ export interface SplitRcViewerSettings {
      * for measuring.
      */
     hitGridChangeKeptSamples: number | null;
+    /**
+     * How the merged light and the irradiance maps are stored (the solver's
+     * `lightStorage`, pmndrs/gi#148): `'float16'` halves both buffers. Set by
+     * a link alone (`splitlight=float16`), for measuring.
+     */
+    lightStorage: SplitRcLightStorage;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -143,6 +150,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     // The solver's own: a cell a change touches keeps one sample (DECISIONS 2026-12-09). The link's
     // `splitgridkept=off` turns the grid's response off; the default writes nothing.
     hitGridChangeKeptSamples: DEFAULT_SPLIT_RC_HIT_GRID.changeKeptSamples,
+    // The solver's own: 32-bit floats until the low-end device work picks.
+    lightStorage: 'float32',
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -195,7 +204,8 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.hitSamples === b.hitSamples &&
         a.hitGridCellSize === b.hitGridCellSize &&
         a.hitGridMaxSamples === b.hitGridMaxSamples &&
-        a.hitGridChangeKeptSamples === b.hitGridChangeKeptSamples
+        a.hitGridChangeKeptSamples === b.hitGridChangeKeptSamples &&
+        a.lightStorage === b.lightStorage
     );
 }
 
@@ -213,7 +223,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept', 'splitlight'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -250,6 +260,8 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     // 'off' turns the grid's response off; a number outside the choices leaves the default.
     const kept = params.get('splitgridkept');
     settings.hitGridChangeKeptSamples = kept === OFF ? null : (pick('splitgridkept', SPLIT_RC_HIT_GRID_CHANGE_KEPT_CHOICES) ?? settings.hitGridChangeKeptSamples);
+    const light = params.get('splitlight');
+    settings.lightStorage = SPLIT_RC_LIGHT_STORAGES.find((choice) => choice === light) ?? settings.lightStorage;
     return settings;
 }
 
@@ -272,6 +284,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.hitGridCellSize !== defaults.hitGridCellSize) params.set('splitgridcell', String(settings.hitGridCellSize));
     if (settings.hitGridMaxSamples !== defaults.hitGridMaxSamples) params.set('splitgridcap', String(settings.hitGridMaxSamples));
     if (settings.hitGridChangeKeptSamples !== defaults.hitGridChangeKeptSamples) params.set('splitgridkept', String(settings.hitGridChangeKeptSamples ?? OFF));
+    if (settings.lightStorage !== defaults.lightStorage) params.set('splitlight', settings.lightStorage);
 }
 
 /**
