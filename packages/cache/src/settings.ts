@@ -185,6 +185,18 @@ export interface RadianceCacheSettings {
      */
     cutDetection: boolean;
     /**
+     * EX.2 (pmndrs/gi#107): reads the world cache's cells in use back from the GPU, a few
+     * frames late and never waited on, into `counters` ('world cache cells in use') and
+     * `worldCacheBackend.cellsInUse`. On, each frame copies one count word into a small pool
+     * of mappable buffers and maps the last frame's copy: one 4-byte readback a frame, which
+     * SPEC's "no CPU readback, frame after frame" allows an opt-in setting but not a default
+     * (DECISIONS 2026-11-30, as `cutDetection`; pmndrs/gi#169 found it on by default).
+     * Default false: no copy and no map, and the count is absent. For readouts (the viewer's
+     * status line, C6); it changes no picture. Read every frame; turned off, the last count
+     * read stays, with its frame number.
+     */
+    countCellsInUse: boolean;
+    /**
      * Camera motion from depth for a host that gives no velocity (`@pmndrs/motion-vectors`'
      * `MotionFromDepth`, depth-motion.ts; sibling migration step F, pmndrs/gi#100; DECISIONS
      * 2026-12-01). On, the cache asks for `FrameScreen.velocity` as `'preferred'`, not needed: a
@@ -466,6 +478,7 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     denoiserHistoryClip: 2,
     denoiserChangeReset: true,
     cutDetection: false,
+    countCellsInUse: false,
     motionFromDepth: false,
     motionFromDepthAlways: false,
     probeFilter: true,

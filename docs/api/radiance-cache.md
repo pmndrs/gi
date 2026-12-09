@@ -233,6 +233,7 @@ The screen probes' size, rays and spawn rate are fixed: `PROBE_SIZE` (8 × 8 cel
 | `useResampling` | `false` | Capsaicin's world-space ReSTIR of light samples. Not built: nothing reads it. |
 | `reservoirCacheCellSize` | `16` | ReSTIR's cell size, with `useResampling`. Nothing reads it. |
 | `disableAlphaTesting` | `false` | Capsaicin's option. Nothing reads it: the platform's tracer always honours cut-outs. |
+| `countCellsInUse` | `false` | Reads the world cache's cells in use back from the GPU into `cache.counters` (`world cache cells in use`), a few frames late and never waited on: one 4-byte copy and one map a frame. Off, nothing is read back, as the platform promises by default. Changes no picture; for readouts. Read every frame. |
 
 ### Denoiser
 
@@ -290,7 +291,7 @@ P6.5 compared ten variants on ten views against Cycles ([docs/internal/design/ra
 | `cache.debugViews` | The technique's debug views. Three `screen` views: the probe atlas, the probe mask and the probes' SH; a host draws them through the shading module's debug colour (`shading.entryPoints.debugColor`) by id (`RADIANCE_CACHE_DEBUG_VIEW`). One `image` view, `World-cache cells` (`worldCacheCells`): the running world cache's cells (the hash grid's or SHaRC's) where they sit on the surfaces, coloured by their samples (blue few, red full, grey no cell) with their edges; the cells are in storage buffers, so it has no debug colour: its entry's `encode(encoder, target)` draws it, and the host shows the texture full screen. |
 | `cache.encodeDebugView(encoder, view, target, exposure?)` | Draws any of the debug views into your own `rgba8unorm` storage texture (at least the screen's size), engine-free, in display colours. |
 | `cache.probes` | The latest screen's GPU resources (`RadianceCacheProbes`): the layout, the probe atlas and mask, the SH, the irradiance and `denoisedIrradiance`, and more. Null before the first screen stage. For tests, debug views and your own composites. |
-| `cache.counters` | What the CPU knows without a readback: the spawn tiles, the most probe rays, the world cache's capacity and memory. Plus `world cache cells in use` (and the hash grid's `world cache tiles in use`), read back from the GPU a few frames late without waiting; absent until the first count lands. |
+| `cache.counters` | What the CPU knows without a readback: the spawn tiles, the most probe rays, the world cache's capacity and memory. With `countCellsInUse` on, also `world cache cells in use` (and the hash grid's `world cache tiles in use`), read back from the GPU a few frames late without waiting; absent until the first count lands. |
 | `cache.memoryBytes` | GPU bytes the technique holds. |
 | `cache.resetHistory()` | Forgets the world cache and the probes' history at the next frame (a scene swap). |
 | `cache.resetScreenHistory()` | Forgets the probes' history only (a camera cut). The world cache keeps its cells. |

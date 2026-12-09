@@ -174,6 +174,58 @@ export function makeVariantProbeRays(options: ProbeRayOptions): Float32Array {
     return rays;
 }
 
+/** What {@link makeSunShadowRays} needs: the probes' origins and normals, and the sun. */
+export interface SunShadowRayOptions {
+    /** Per probe `x, y, z`. */
+    origins: Float64Array;
+    /** Per probe, the unit normal on the lit side. */
+    normals: Float64Array;
+    count: number;
+    raysPerProbe: number;
+    /** Unit direction towards the sun. */
+    sun: Vec3;
+    /** Half-angle of the sun's cone, in radians: each ray goes to a random point of the disc, as soft shadows sample it. */
+    coneHalfAngle: number;
+    random: Random;
+}
+
+/**
+ * Shadow rays towards a sun from the probes that face it (#53: the any-hit
+ * rays hit shading casts, where merging was seen to add steps on Sponza).
+ * A probe whose normal faces away from the sun casts none, as shading skips
+ * a light behind the surface. Directions are uniform in the sun's cone; the
+ * rays have no end (a sun is far). Probe-major, `raysPerProbe` per lit probe.
+ */
+export function makeSunShadowRays(options: SunShadowRayOptions): Float32Array {
+    const { origins, normals, count, raysPerProbe, sun, coneHalfAngle, random } = options;
+    const frame = tangentFrame(sun);
+    const cosMax = Math.cos(coneHalfAngle);
+    const lit: number[] = [];
+    for (let probe = 0; probe < count; probe++) {
+        const facing = normals[probe * 3] * sun[0] + normals[probe * 3 + 1] * sun[1] + normals[probe * 3 + 2] * sun[2];
+        if (facing > 0) lit.push(probe);
+    }
+    const rays = new Float32Array(lit.length * raysPerProbe * RAY_FLOATS);
+    lit.forEach((probe, position) => {
+        const origin = origins.subarray(probe * 3, probe * 3 + 3);
+        for (let ray = 0; ray < raysPerProbe; ray++) {
+            // Uniform over the cone's solid angle: cos(theta) uniform in [cosMax, 1].
+            const cosTheta = 1 - random() * (1 - cosMax);
+            const sinTheta = Math.sqrt(Math.max(0, 1 - cosTheta * cosTheta));
+            const angle = 2 * Math.PI * random();
+            const x = sinTheta * Math.cos(angle);
+            const y = sinTheta * Math.sin(angle);
+            const direction: Vec3 = [
+                frame.tangent[0] * x + frame.bitangent[0] * y + sun[0] * cosTheta,
+                frame.tangent[1] * x + frame.bitangent[1] * y + sun[1] * cosTheta,
+                frame.tangent[2] * x + frame.bitangent[2] * y + sun[2] * cosTheta,
+            ];
+            writeRay(rays, position * raysPerProbe + ray, origin, direction, 0, RAY_FAR);
+        }
+    });
+    return rays;
+}
+
 /** Per ray, the instance and triangle it leaves from, for probe-major rays of `raysPerProbe` per probe. */
 export function rayOriginIds(probeOriginIds: Uint32Array | null, probeCount: number, raysPerProbe: number): Uint32Array {
     const ids = new Uint32Array(probeCount * raysPerProbe * 2).fill(NO_ORIGIN);

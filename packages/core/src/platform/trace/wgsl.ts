@@ -81,6 +81,17 @@ export interface TraceLevers {
      * skipped: this measures what the feature costs before anyone uses it.
      */
     readonly rayMasks?: boolean;
+    /**
+     * Merged static instances (#53; `@pmndrs/bvh`'s `mergeStaticInstances`):
+     * instances marked static (`InstanceDescriptor.static`) whose mesh has no
+     * other instance are merged into world-space groups, one tree each, so a
+     * ray leaving a surface walks one tree instead of entering every
+     * overlapping instance box. A merged hit names its source instance and
+     * its triangle in that instance's mesh, so the hits are the same. The
+     * walk's text doesn't change (it always reads merged records); only the
+     * trees do.
+     */
+    readonly mergedStatics?: boolean;
 }
 
 /** The walk's options for these levers: {@link TRACE_WALK_OPTIONS} with each lever that is on applied. */

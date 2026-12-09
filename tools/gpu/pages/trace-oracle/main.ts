@@ -41,6 +41,10 @@
  * Step E's levers (pmndrs/gi#99): `VITE_GI_TRACE_LEVERS` (../trace-bench/trace-levers-env.ts)
  * turns levers on for the `platform*` variants, which then check the trees and walk
  * the levers make; the other variants trace gi's own f32 scenes and don't change.
+ * With `merged-statics` (#53) the platform variants give every instance its own
+ * copy of its mesh and mark it static, so every visible GI instance merges into a
+ * world-space group (mirrored and instanced ones included); the page then also
+ * requires that some case merged.
  */
 
 import { createMeshBvhBuilder, type MeshBvhBuilder } from '@pmndrs/bvh/worker';
@@ -58,8 +62,9 @@ import {
 import { type TracedHit } from '../../../../packages/core/src/platform/trace/oracle-compare.ts';
 import { createMeshLayoutBuilder, createTinyBvhBuilder, type MeshLayoutBuilder } from '@pmndrs/bvh';
 import type { FrameInput } from '../../../../packages/core/src/platform/contract/frame.ts';
+import type { MeshHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
-import type { MeshTreeCounts } from '../../../../packages/core/src/platform/trace/ray-queries.ts';
+import type { MergedStaticCounts, MeshTreeCounts } from '../../../../packages/core/src/platform/trace/ray-queries.ts';
 import { buildMeshBvhWithTinyBvh } from '../../../../packages/core/src/platform/trace/mesh-bvh-topology.ts';
 import { assert, runGpuTest } from '../../client.ts';
 import {
@@ -117,6 +122,9 @@ const TRACE_LEVERS = pageTraceLevers();
 
 /** Each platform variant's mesh tree counts per case, for the report. */
 const platformTreeLog: Record<string, Record<string, MeshTreeCounts>> = {};
+
+/** Each platform variant's merged static counts per case (#53; all 0 without the `merged-statics` lever), for the report. */
+const platformMergedLog: Record<string, Record<string, MergedStaticCounts>> = {};
 
 /** Each platform variant's GPU build geometry bytes, summed over the cases (#23), for the report. */
 const platformGeometryLog: Record<string, { fromStaging: number; uploadedFromArrays: number }> = {};
@@ -271,6 +279,7 @@ async function traceThroughPlatform(
     oracleCase: OracleCase,
     trees: PlatformTrees,
     treeLog: Record<string, MeshTreeCounts>,
+    mergedLog: Record<string, MergedStaticCounts>,
     geometryLog: { fromStaging: number; uploadedFromArrays: number },
 ): Promise<GpuAnswers> {
     const platform = new GIPlatformImpl(device, {
@@ -283,20 +292,28 @@ async function traceThroughPlatform(
     const preparing = trees === 'host' ? platform.prepare() : null;
     try {
         const material = platform.scene.createMaterial({ albedo: [1, 1, 1] });
-        const meshes = oracleCase.meshes.map((mesh) =>
-            platform.scene.createMesh({
+        const createMesh = (meshIndex: number): MeshHandle => {
+            const mesh = oracleCase.meshes[meshIndex];
+            return platform.scene.createMesh({
                 positions: mesh.positions,
                 indices: mesh.indices ?? Uint32Array.from({ length: mesh.positions.length / 3 }, (_, index) => index),
-            }),
-        );
+            });
+        };
+        // With the merged-statics lever (#53) every instance gets a mesh of its own (the same geometry, so the
+        // same reference) and is marked static, so every one the trees can merge does: the trees merge only
+        // single-use meshes, and the cases' shared meshes (instancing, the mirrored box) are the ones to check.
+        // Hidden and non-GI instances stay instanced (the package's rule).
+        const merging = TRACE_LEVERS.mergedStatics === true;
+        const shared = merging ? [] : oracleCase.meshes.map((_, meshIndex) => createMesh(meshIndex));
         const caseIndexBySlot = new Map<number, number>();
         for (const instance of oracleCase.instances) {
             const handle = platform.scene.createInstance({
-                mesh: meshes[instance.meshIndex],
+                mesh: merging ? createMesh(instance.meshIndex) : shared[instance.meshIndex],
                 materials: [material],
                 transform: instance.objectToWorld,
                 visible: instance.visible,
                 contributesToGI: instance.contributesToGi,
+                static: merging,
             });
             caseIndexBySlot.set(platform.sceneCopy.instanceSlot(handle), instance.instanceIndex);
         }
@@ -314,7 +331,10 @@ async function traceThroughPlatform(
         assert(!platform.rays.building, 'the platform still reports trees building');
         const counts = platform.rays.meshTreeCounts;
         treeLog[oracleCase.name] = counts;
-        const meshCount = oracleCase.meshes.length;
+        // A merged-away mesh has no tree of its own; each merged group has one, built as any mesh's (#53).
+        const merged = platform.rays.mergedStaticCounts;
+        mergedLog[oracleCase.name] = merged;
+        const meshCount = (merging ? oracleCase.instances.length : oracleCase.meshes.length) - merged.meshesMergedAway + merged.groups;
         assert(counts.onGpuTrees + counts.onTinybvhTrees === meshCount, `${oracleCase.name}: ${counts.onGpuTrees} + ${counts.onTinybvhTrees} meshes have trees, not ${meshCount}`);
         const hostOnGpu = trees === 'host' && device.features.has('subgroups');
         if (hostOnGpu) assert(counts.onGpuTrees === meshCount, `${oracleCase.name}: only ${counts.onGpuTrees} of ${meshCount} meshes are on GPU trees`);
@@ -328,7 +348,8 @@ async function traceThroughPlatform(
         const geometry = platform.rays.treeBuildGeometryBytes;
         geometryLog.fromStaging += geometry.fromStaging;
         geometryLog.uploadedFromArrays += geometry.uploadedFromArrays;
-        if (hostOnGpu) {
+        // A merged group's world-space geometry is the trees' own, never staged: it is uploaded from arrays.
+        if (hostOnGpu && merged.groups === 0) {
             assert(geometry.uploadedFromArrays === 0 && geometry.fromStaging > 0, `${oracleCase.name}: H-PLOC read ${geometry.fromStaging} bytes from staging and was given ${geometry.uploadedFromArrays} bytes of arrays`);
         }
 
@@ -362,8 +383,9 @@ async function traceCase(
     const built = await buildScene(builder, oracleCase, variant);
     if (variant.treeSource === 'platform') {
         const treeLog = (platformTreeLog[variant.name] ??= {});
+        const mergedLog = (platformMergedLog[variant.name] ??= {});
         const geometryLog = (platformGeometryLog[variant.name] ??= { fromStaging: 0, uploadedFromArrays: 0 });
-        return { answers: await traceThroughPlatform(device, oracleCase, variant.platformTrees ?? 'host', treeLog, geometryLog), built };
+        return { answers: await traceThroughPlatform(device, oracleCase, variant.platformTrees ?? 'host', treeLog, mergedLog, geometryLog), built };
     }
     const buffers = uploadTraceScene(device, built.data, oracleCase.name);
     try {
@@ -502,10 +524,18 @@ await runGpuTest(async ({ device, log }) => {
         assert(counts.some((count) => count.gpuTreesRefused > 0), 'platform-refused: no GPU tree was refused');
         assert(counts.some((count) => count.onGpuTrees > 0), 'platform-refused: every GPU tree was refused');
     }
+    // merged-statics (#53): every platform variant that ran must have merged somewhere, or the lever checked nothing.
+    if (TRACE_LEVERS.mergedStatics === true) {
+        for (const [variant, log] of Object.entries(platformMergedLog)) {
+            const groups = Object.values(log).reduce((sum, merged) => sum + merged.groups, 0);
+            assert(groups > 0, `${variant}: the merged-statics lever is on, but no case merged an instance`);
+        }
+    }
     return {
         traceLevers: traceLeverNames(TRACE_LEVERS),
         skipped,
         platformMeshTrees: platformTreeLog,
+        platformMergedStatics: platformMergedLog,
         platformGpuBuildGeometryBytes: platformGeometryLog,
         sharedEdgeRaysPerTest: byTest[VARIANTS[0].name].sharedEdges.reduce((sum, report) => sum + report.rays, 0),
         slippedTotals,

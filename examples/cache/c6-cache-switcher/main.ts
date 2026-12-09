@@ -71,8 +71,9 @@ const { renderer, device } = await createRendererAndDevice({ antialias: false })
 const { scene, camera, controls, probes } = loadScene(place.manifest, renderer);
 keepCamera(camera, controls, place.id);
 
-// The variant: every compare toggle at its value, the rest at the defaults.
-const settings: RadianceCacheSettings = { ...DEFAULT_RADIANCE_CACHE_SETTINGS };
+// The variant: every compare toggle at its value, the rest at the defaults, except the readout of
+// the world cache's cells in use (EX.2), an opt-in readback of one word a frame.
+const settings: RadianceCacheSettings = { ...DEFAULT_RADIANCE_CACHE_SETTINGS, countCellsInUse: true };
 applyCompareValues(settings, preset.values);
 
 const gi = createGI(device, { gpuTiming: device.features.has('timestamp-query') });
