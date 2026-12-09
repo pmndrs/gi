@@ -3,16 +3,19 @@
  * `ddgi/census`, `ddgi/mark`, `ddgi/schedule-*`): the sampling function and
  * its constants, the uniform block, probe indexing, the camera weight, ray
  * directions and random numbers. Every kernel
- * includes it once; none of it binds anything.
+ * includes it once; none of it binds anything. Built for one atlas packing,
+ * as the sampling code is (`ddgiSampleWgsl`).
  */
 
 import { IRRADIANCE_10BIT_STEPS, IRRADIANCE_ENCODING_GAMMA, PROBE_HISTORY_FLAG, UPDATE_LIST_NO_PROBE } from '../layout.ts';
 import { FIXED_RAYS, MAX_RAYS_PER_PROBE, OUT_OF_VIEW_WEIGHT, RESTING_QUIET_UPDATES } from '../settings.ts';
-import { DDGI_SAMPLE_WGSL } from './sample.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiSampleWgsl } from './sample.ts';
 
 /** `DdgiUniforms`; its byte layout is `UNIFORM_WORD` in layout.ts (checked by a unit test). */
-export const DDGI_COMMON_WGSL = /* wgsl */ `
-${DDGI_SAMPLE_WGSL}
+export function ddgiCommonWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
+${ddgiSampleWgsl(atlasPacking)}
 // ---- DDGI common (techniques/ddgi) -----------------------------------------------------
 
 struct DdgiUniforms {
@@ -94,9 +97,6 @@ struct DdgiUniforms {
     // rays hit back faces at least this share of the time isn't blended.
     // Negative: the rule is off and back-face rays are black samples.
     backFaceRayThreshold: f32,
-    // 1: the shared atlases are a tile pool (settings.atlasPacking 'tile-pool',
-    // volumes.ts), as the volume table's packing texel says; 0: a layer per row.
-    atlasTilePool: u32,
     // The camera-following volume (m3-moving.md §4.2, scroll.ts): xyz the
     // lattice coordinates of its window's first probe, whose world position
     // is volumeOrigin (whole numbers; 0 for a fixed volume); w the irradiance
@@ -164,7 +164,6 @@ fn ddgiUniformVolume() -> DdgiVolume {
     var placed = ddgiVolumeInWindow(volume, window, vec3f(window), vec3f(window + volume.counts - 1), volume.fade);
     placed.irradianceRange = ddgiIrradianceRange();
     placed.rotation = ddgi.volumeRotation;
-    placed.tilePool = ddgi.atlasTilePool != 0u;
     placed.probeBase = i32(ddgi.probeBase);
     return placed;
 }
@@ -403,3 +402,4 @@ fn ddgiRandom(a: u32, b: u32, c: u32) -> f32 {
     return f32(bits >> 8u) * (1.0 / 16777216.0);
 }
 `;
+}
