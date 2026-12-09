@@ -2,7 +2,8 @@
  * EX.2 (pmndrs/gi#107): the world cache's cells in use, as `cache.counters`
  * reports them (read back from the GPU a few frames late, never waited on),
  * against a count of the cache's own table on the CPU, for both backends: the
- * GI-1.2 hash grid and SHaRC.
+ * GI-1.2 hash grid and SHaRC. The readback is opt-in (`countCellsInUse`, off
+ * by default: pmndrs/gi#169), so the page turns it on.
  *
  * The scene is `two-room` (procedural, no downloads) at 640 × 360. From an
  * empty cache the camera stays `STILL_FRAMES` frames in the lit room (its
@@ -155,7 +156,8 @@ async function runBackend(device: GPUDevice, backend: WorldCacheKind, fail: (mes
     const manifest = loadManifest(SCENE);
     const views = [camera(manifest.cameras[0]), camera(manifest.cameras[2])];
     const platform = new GIPlatformImpl(device, { label: `cells-in-use ${backend}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: backend }));
+    // The count is an opt-in readback (off by default: SPEC's no readback frame after frame).
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: backend, countCellsInUse: true }));
     platform.setOutput(technique);
     await platform.prepare();
     describeScene(platform, manifest);

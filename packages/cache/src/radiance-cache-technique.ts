@@ -74,7 +74,7 @@ import { SharcCache } from './world-cache/sharc/sharc-cache.ts';
 import { beginTimedPass, POPULATE_TRACE_SECTION, SSGI_SECTION, timedPassName } from './timed-pass.ts';
 import { loadMlp } from './neural-cache/mlp-loader.ts';
 import { NeuralTail } from './neural-cache/neural-tail.ts';
-import type { WorldCache, WorldCacheChanges, WorldCacheProbeRays } from './world-cache/world-cache.ts';
+import type { WorldCache, WorldCacheChanges, WorldCacheFrame, WorldCacheProbeRays } from './world-cache/world-cache.ts';
 import type { WorldCacheTemporalFeedback } from './world-cache/temporal-feedback.ts';
 import { WorldCacheCellsView } from './world-cache-cells-view.ts';
 import { DEBUG_ENTRY_POINT, DEBUG_GROUP, DEBUG_UNIFORM_BYTES, DEBUG_UNIFORM_OFFSETS, DEBUG_WGSL, RADIANCE_CACHE_DEBUG_VIEW, type RadianceCacheDebugViewId } from './wgsl/debug.ts';
@@ -859,8 +859,9 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     get counters(): Readonly<Record<string, number>> {
         const layout = this.screenResources?.layout;
         // What the CPU knows without a readback: the spawned count stays on the GPU. The world
-        // cache adds its capacity and memory, and its cells in use read back a few frames late
-        // (EX.2: 'world cache cells in use', absent until the first count lands).
+        // cache adds its capacity and memory, and with `countCellsInUse` its cells in use read
+        // back a few frames late (EX.2: 'world cache cells in use', absent until the first count
+        // lands).
         const screen: Record<string, number> = layout ? { 'spawn tiles': layout.maxProbeSpawnCount, 'probe rays at most': layout.maxRayCount } : {};
         const tail: Record<string, number> = {};
         for (const [name, value] of Object.entries(this.tail?.stats ?? {})) tail[`neural tail ${name}`] = value;
@@ -1003,7 +1004,17 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             radiance: resources.rayScratch.rayResults,
         };
         const temporalFeedback = this.temporalFeedbackFor(resources);
-        cache.encodeFrame(encoder, { frame: frame.frame, camera: frame.camera, width: resources.layout.width, height: resources.layout.height, changes, ...(temporalFeedback ? { temporalFeedback } : {}) }, rays);
+        const worldCacheFrame: WorldCacheFrame = {
+            frame: frame.frame,
+            camera: frame.camera,
+            width: resources.layout.width,
+            height: resources.layout.height,
+            changes,
+            ...(temporalFeedback ? { temporalFeedback } : {}),
+            // EX.2: the cells-in-use readback only when asked for (off by default: SPEC's no readback).
+            countCellsInUse: this.settings.countCellsInUse,
+        };
+        cache.encodeFrame(encoder, worldCacheFrame, rays);
     }
 
     /**

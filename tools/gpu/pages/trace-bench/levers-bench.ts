@@ -21,12 +21,14 @@
  *   this is what a `hitNormal: false` on the trace module would be worth;
  *   `@pmndrs/bvh` 0.1.2 has `hitNormal` on its batch kernel's records only
  *   (DECISIONS 2026-12-01). Shadow rays (any hit) never compute either.
- * - `merged-statics` (bench only, the package directly): `SceneTrees` without
- *   gi's platform, once as gi makes it (f32 nodes, no merge) and once with
- *   `mergeStaticInstances` and every instance whose mesh no other instance
- *   uses marked `static: true` (#53: non-instanced geometry in one merged
- *   tree, instancing kept for what repeats). gi can't turn this on: the
- *   package refuses to merge with an `instanceSource` (DECISIONS 2026-12-01).
+ * - `merged-statics` (#53): the platform made twice, like the levers above:
+ *   every lever off, and the `mergedStatics` lever with every instance whose
+ *   mesh no other instance uses marked `static: true` (non-instanced geometry
+ *   in merged world-space trees, instancing kept for what repeats). Traced
+ *   through `rays.encodeBatch`, gi's production closest-hit and any-hit
+ *   kernels (with the material test, as techniques' rays are). Until
+ *   `@pmndrs/bvh` 0.1.3 this was bench only, on the package's `SceneTrees`
+ *   without gi's instance source, which 0.1.2 refused to merge with.
  *
  * Every side's answers are compared with its partner's (the same hits are
  * expected: quantized boxes only grow, masks are all ones, a merged
@@ -36,7 +38,7 @@
  * comparison.
  */
 
-import { SceneTrees, TraceBatchKernel as BvhTraceBatchKernel, WALK_COUNTS_BYTES, WALK_COUNTS_WORD, type TraceSceneBuffers as BvhTraceSceneBuffers } from '@pmndrs/bvh';
+import { TraceBatchKernel as BvhTraceBatchKernel, WALK_COUNTS_BYTES, WALK_COUNTS_WORD, type TraceSceneBuffers as BvhTraceSceneBuffers } from '@pmndrs/bvh';
 import type { FrameInput } from '../../../../packages/core/src/platform/contract/frame.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import { NO_MATERIALS_WGSL } from '../../../../packages/core/src/platform/trace/material-test-wgsl.ts';
@@ -48,29 +50,57 @@ import { RAY_DIRECTION_SEED, RC_HALTON_FIRST_INDEX, RC_LOADED_DISPATCHES, RC_RAY
 import { createDispatchTimer, measureDispatches, type DispatchTimer } from './dispatch-timer.ts';
 import { readBuffer, timePassesBackToBack, uploadRays, yieldToBrowser } from './ours-bench.ts';
 import { makePlacementRays, rayProblems, tileGrid } from './rc-rays.ts';
-import { makeProbeGrid, makeProbeRays as makeGridRays, makeSphereDirections } from './rays.ts';
+import { makeProbeGrid, makeProbeRays as makeGridRays, makeSphereDirections, type Vec3 } from './rays.ts';
 import { fullBrowserVersion, requestBenchDevice } from './run.ts';
 import { findManifest, loadBenchScene, type BenchScene } from './scene-source.ts';
 import { median } from './statistics.ts';
-import { makeVariantProbeRays, probeOrigins, surfaceProbes } from './surface-ray-variants.ts';
+import { singleUseStatic } from './trace-levers-env.ts';
+import { makeSunShadowRays, makeVariantProbeRays, probeOrigins, surfaceProbes } from './surface-ray-variants.ts';
 
 /** The comparisons this page can run, in the order it runs them. */
 export const LEVER_COMPARISONS = ['quantized-nodes', 'ray-masks', 'finish-skipped', 'merged-statics'] as const;
 export type LeverComparison = (typeof LEVER_COMPARISONS)[number];
 
-/** Rounds of the interleaved A/B: each round times every set on both sides, adjacent; the order flips every round. */
-const ROUNDS = 8;
+/**
+ * Rounds of the interleaved A/B: each round times every set on both sides,
+ * adjacent; the order flips every round. `VITE_TRACE_LEVERS_ROUNDS` lowers it
+ * for short runs: the RTX 3060 Laptop in its high clock state throttles
+ * within a few seconds of load, so a VALID run there keeps to two rounds
+ * (both orders) of one scene and one ray mode.
+ */
+const ROUNDS = roundsFromEnv(import.meta.env.VITE_TRACE_LEVERS_ROUNDS as string | undefined, 8);
+
+function roundsFromEnv(text: string | undefined, fallback: number): number {
+    if (text === undefined || text.trim() === '') return fallback;
+    const rounds = Number(text);
+    if (!Number.isInteger(rounds) || rounds < 1) throw new Error(`VITE_TRACE_LEVERS_ROUNDS: "${text}" is not a whole number of rounds`);
+    return rounds;
+}
 /** Per side, set and round: warm-ups, single dispatches waited for one by one, then back to back for about `loadedMs`. */
 const TIMING = { warmups: 2, timed: 5, loadedMs: 250 } as const;
 /** A broken comparison, not a lever's error: the oracles are the correctness check (see the file comment). */
 const MIN_AGREEMENT = 0.999;
+
+/**
+ * The `surface-shadow` set (#53): any-hit rays from the surface probes that
+ * face a high sun, towards it, as hit shading's shadow rays go. The sun's
+ * cone is wider than the real sun's (about 0.27 degrees) so each probe's rays
+ * spread a little, as soft shadows sample it.
+ */
+const SHADOW_SUN: Vec3 = normalized([0.3, 1, 0.2]);
+const SHADOW_CONE_HALF_ANGLE = 0.05;
+
+function normalized(vector: Vec3): Vec3 {
+    const length = Math.hypot(vector[0], vector[1], vector[2]);
+    return [vector[0] / length, vector[1] / length, vector[2] / length];
+}
 
 /** The text the `finish-skipped` walk takes out of the package's closest-hit walk (twice: the loop's exit and the end). */
 const FINISH_CALL = 'bvhFinishClosest(result, hitRecord, hitSlot)';
 const FINISH_CALLS = 2;
 
 interface RaySet {
-    readonly name: 'surface' | 'surface-any' | 'air-grid' | 'air-grid-any';
+    readonly name: 'surface' | 'surface-any' | 'air-grid' | 'air-grid-any' | 'surface-shadow';
     readonly mode: 'closest' | 'any';
     readonly rays: GPUBuffer;
     readonly count: number;
@@ -119,8 +149,8 @@ export interface LeverComparisonResult {
     readonly sets: LeverSetResult[];
     /** Node bytes (allocated and in use) each side holds, where the comparison changes them. */
     readonly memory: { readonly off: { nodes: number; nodesInUse: number }; readonly on: { nodes: number; nodesInUse: number } } | null;
-    /** `merged-statics`: instances marked static and merged, and the groups the package made. */
-    readonly merged?: { readonly staticInstances: number; readonly instances: number; readonly groups: number };
+    /** `merged-statics`: instances marked static, those merged, the groups the trees made, and the meshes merged away. */
+    readonly merged?: { readonly staticInstances: number; readonly instances: number; readonly groups: number; readonly mergedInstances?: number; readonly meshesMergedAway?: number };
 }
 
 export interface LeversSceneResult {
@@ -153,15 +183,21 @@ interface OpenPlatform {
     readonly platform: GIPlatformImpl;
     readonly buffers: BvhTraceSceneBuffers;
     readonly levers: TraceLevers;
+    /** Instances created with `static: true` (the `mergedStatics` lever only). */
+    readonly staticInstances: number;
 }
 
-/** Describes the scene through the platform with these levers, waits until every tree and the top level are placed. */
+/**
+ * Describes the scene through the platform with these levers, waits until every tree and the top level are placed.
+ * With `mergedStatics`, every instance of a single-use mesh is marked static (#53), the only ones the trees merge.
+ */
 async function openPlatform(device: GPUDevice, scene: BenchScene, levers: TraceLevers, label: string): Promise<OpenPlatform> {
     const platform = new GIPlatformImpl(device, { label, rayBatches: true, traceLevers: levers });
     const material = platform.scene.createMaterial({ albedo: [0.8, 0.8, 0.8] });
     const meshes = scene.meshes.map((mesh) => platform.scene.createMesh({ positions: mesh.positions, indices: mesh.indices }));
+    const statics = singleUseStatic(scene.instances.map((instance) => instance.meshIndex), levers);
     scene.instances.forEach((instance, index) => {
-        const handle = platform.scene.createInstance({ mesh: meshes[instance.meshIndex], materials: [material], transform: instance.objectToWorld });
+        const handle = platform.scene.createInstance({ mesh: meshes[instance.meshIndex], materials: [material], transform: instance.objectToWorld, static: statics[index] });
         // The surface probes name instances by position; the hit records name scene-copy slots.
         if (platform.sceneCopy.instanceSlot(handle) !== index) throw new Error(`${label}: instance ${index} has slot ${platform.sceneCopy.instanceSlot(handle)}`);
     });
@@ -178,7 +214,10 @@ async function openPlatform(device: GPUDevice, scene: BenchScene, levers: TraceL
     frame(); // places a shape that came after the trees
     await device.queue.onSubmittedWorkDone();
     if (platform.rays.building) throw new Error(`${label}: trees still building`);
-    if (platform.rays.topLevelInstanceCount !== scene.instances.length) throw new Error(`${label}: the top level holds ${platform.rays.topLevelInstanceCount} of ${scene.instances.length} instances`);
+    // Merged instances leave the top level; each merged group is one record in it.
+    const merged = platform.rays.mergedStaticCounts;
+    if (merged.groups === 0 && platform.rays.topLevelInstanceCount !== scene.instances.length) throw new Error(`${label}: the top level holds ${platform.rays.topLevelInstanceCount} of ${scene.instances.length} instances`);
+    if (levers.mergedStatics === true && merged.groups === 0) throw new Error(`${label}: the mergedStatics lever is on, but nothing merged`);
     const [nodes, triangles, topLevel] = platform.rays.module.resources().map((resource) => (resource as GPUBufferBinding).buffer);
     const buffers: BvhTraceSceneBuffers = {
         nodes,
@@ -191,7 +230,7 @@ async function openPlatform(device: GPUDevice, scene: BenchScene, levers: TraceL
         byteLength: nodes.size + triangles.size + topLevel.size,
         destroy: () => {},
     };
-    return { platform, buffers, levers };
+    return { platform, buffers, levers, staticInstances: statics.filter(Boolean).length };
 }
 
 /** The platform's own batch kernel (`rays.encodeBatch`): gi's 24-byte closest records, one word per any-hit ray. */
@@ -236,15 +275,6 @@ async function finishSide(device: GPUDevice, name: string, buffers: BvhTraceScen
             });
             dispatch2d(device, encoder, name, pipeline, [sceneGroup, batchGroup], set.count, timestampWrites);
         },
-    };
-}
-
-/** The package's batch kernel over `SceneTrees` buffers: compact 24-byte records (`hitNormal: false`), gi's layout. */
-function packageSide(name: string, kernel: BvhTraceBatchKernel, buffers: BvhTraceSceneBuffers): Side {
-    return {
-        name,
-        resultBytes: (mode) => (mode === 'closest' ? HIT_RECORD_BYTES : 4),
-        encode: (encoder, set, results, timestampWrites) => kernel.encode(encoder, buffers, { mode: set.mode, rays: set.rays, results, count: set.count, ...(timestampWrites ? { timestampWrites } : {}) }),
     };
 }
 
@@ -409,48 +439,6 @@ async function interleaved(
     return results;
 }
 
-interface OpenTrees {
-    readonly trees: SceneTrees;
-    readonly buffers: BvhTraceSceneBuffers;
-    readonly staticInstances: number;
-    /** The package's instance handles, in the scene's order. */
-    readonly instances: number[];
-}
-
-/** `SceneTrees` straight from the package, as gi makes it (f32, records, no swap, one batch), merged or not (see the file comment). */
-async function openSceneTrees(device: GPUDevice, scene: BenchScene, merge: boolean): Promise<OpenTrees> {
-    const trees = await SceneTrees.create(device, {
-        label: merge ? 'levers merged statics' : 'levers unmerged',
-        nodeFormat: 'f32',
-        triangleLeaves: 'records',
-        refine: false,
-        mergeStaticInstances: merge,
-        gpuMaxBatchBytes: Infinity,
-    });
-    const meshes = scene.meshes.map((mesh) => trees.addMesh({ positions: mesh.positions, indices: mesh.indices }));
-    const uses = new Array<number>(scene.meshes.length).fill(0);
-    for (const instance of scene.instances) uses[instance.meshIndex]++;
-    let staticInstances = 0;
-    const instances = scene.instances.map((instance, index) => {
-        const isStatic = merge && uses[instance.meshIndex] === 1;
-        if (isStatic) staticInstances++;
-        return trees.addInstance({ mesh: meshes[instance.meshIndex], objectToWorld: instance.objectToWorld, instanceIndex: index, static: isStatic });
-    });
-    const frame = (): void => {
-        const encoder = device.createCommandEncoder({ label: 'levers trees frame' });
-        trees.update(encoder);
-        device.queue.submit([encoder.finish()]);
-    };
-    for (let pass = 0; pass < 3; pass++) {
-        frame();
-        await trees.whenBuilt();
-    }
-    frame();
-    await device.queue.onSubmittedWorkDone();
-    if (trees.building) throw new Error('the package trees are still building');
-    return { trees, buffers: trees.traceBuffers, staticInstances, instances };
-}
-
 /** Builds the four ray sets: RC1.5's screen-probe rays leaving surfaces, and a probe grid's rays from points in the air of the same size, closest and any. */
 async function makeRaySets(device: GPUDevice, scene: BenchScene, sceneId: string, off: OpenPlatform, owned: GPUBuffer[]): Promise<{ sets: RaySet[]; probes: number; camera: string }> {
     const manifest = findManifest(sceneId);
@@ -476,11 +464,21 @@ async function makeRaySets(device: GPUDevice, scene: BenchScene, sceneId: string
         random: createRandom(RC_SEED),
     });
     const airGrid = makeGridRays(makeProbeGrid(scene.probeBox, probes.count), makeSphereDirections(RC_RAYS_PER_PROBE, RAY_DIRECTION_SEED));
-    const problems = [...rayProblems('surface', surface), ...rayProblems('air-grid', airGrid)];
+    const shadow = makeSunShadowRays({
+        origins: probeOrigins(probes, 'platform'),
+        normals: probes.normals,
+        count: probes.count,
+        raysPerProbe: RC_RAYS_PER_PROBE,
+        sun: SHADOW_SUN,
+        coneHalfAngle: SHADOW_CONE_HALF_ANGLE,
+        random: createRandom(RC_SEED + 1),
+    });
+    const problems = [...rayProblems('surface', surface), ...rayProblems('air-grid', airGrid), ...rayProblems('surface-shadow', shadow)];
     if (problems.length > 0) throw new Error(`bad rays: ${problems.join('; ')}`);
     const surfaceBuffer = uploadRays(device, 'levers surface', surface);
     const airBuffer = uploadRays(device, 'levers air-grid', airGrid);
-    owned.push(surfaceBuffer, airBuffer);
+    const shadowBuffer = uploadRays(device, 'levers surface-shadow', shadow);
+    owned.push(surfaceBuffer, airBuffer, shadowBuffer);
     const surfaceCount = surface.length / RAY_FLOATS;
     const airCount = airGrid.length / RAY_FLOATS;
     return {
@@ -489,6 +487,7 @@ async function makeRaySets(device: GPUDevice, scene: BenchScene, sceneId: string
             { name: 'surface-any', mode: 'any', rays: surfaceBuffer, count: surfaceCount },
             { name: 'air-grid', mode: 'closest', rays: airBuffer, count: airCount },
             { name: 'air-grid-any', mode: 'any', rays: airBuffer, count: airCount },
+            { name: 'surface-shadow', mode: 'any', rays: shadowBuffer, count: shadow.length / RAY_FLOATS },
         ],
         probes: probes.count,
         camera: camera.name,
@@ -533,29 +532,26 @@ async function runScene(context: MeasureContext, comparisons: readonly LeverComp
                 const setResults = await interleaved(context, comparison, plain, skipped, sets.filter((set) => set.mode === 'closest'), null);
                 results.push({ comparison, off: 'gi batch kernel, the walk as compiled', on: 'the same with bvhFinishClosest taken out (bench only)', sets: setResults, memory: null });
             } else {
-                const unmerged = await openSceneTrees(device, scene, false);
-                let merged: OpenTrees | null = null;
-                const kernel = await BvhTraceBatchKernel.create(device, { label: 'levers package', nodeFormat: 'f32', rayMasks: false, triangleLeaves: 'records', hitNormal: false });
+                const on = await openPlatform(device, scene, { mergedStatics: true }, `levers ${sceneId} ${comparison}`);
                 try {
-                    merged = await openSceneTrees(device, scene, true);
-                    const groups = countMergedGroups(merged);
-                    progress(`${sceneId} merged-statics: ${merged.staticInstances} of ${scene.instances.length} instances static, ${groups} merged group(s); nodes ${unmerged.trees.memory.nodesInUse} bytes unmerged, ${merged.trees.memory.nodesInUse} merged`);
-                    const mergedTrees = merged;
-                    const setResults = await interleaved(context, comparison, packageSide('unmerged', kernel, unmerged.buffers), packageSide('merged', kernel, mergedTrees.buffers), sets, (side, set, production) =>
-                        countWalk(device, side === 'off' ? unmerged.buffers : mergedTrees.buffers, false, set, production),
+                    const merged = on.platform.rays.mergedStaticCounts;
+                    progress(
+                        `${sceneId} merged-statics: ${on.staticInstances} of ${scene.instances.length} instances static, ${merged.instances} merged into ${merged.groups} group(s), ` +
+                            `${merged.meshesMergedAway} meshes merged away; nodes ${off.platform.rays.memory.nodesInUse} bytes off, ${on.platform.rays.memory.nodesInUse} on`,
+                    );
+                    const setResults = await interleaved(context, comparison, platformSide('off', off), platformSide(comparison, on), sets, (side, set, production) =>
+                        side === 'off' ? offCount(production, set) : countWalk(device, on.buffers, false, set, production),
                     );
                     results.push({
                         comparison,
-                        off: 'SceneTrees as gi makes it (no merge), package batch kernel',
-                        on: 'mergeStaticInstances, instances of single-use meshes static (bench only)',
+                        off: 'every lever off',
+                        on: 'mergedStatics lever, instances of single-use meshes static',
                         sets: setResults,
-                        memory: { off: nodeMemory(unmerged.trees.memory), on: nodeMemory(merged.trees.memory) },
-                        merged: { staticInstances: merged.staticInstances, instances: scene.instances.length, groups },
+                        memory: { off: nodeMemory(off.platform.rays.memory), on: nodeMemory(on.platform.rays.memory) },
+                        merged: { staticInstances: on.staticInstances, instances: scene.instances.length, mergedInstances: merged.instances, groups: merged.groups, meshesMergedAway: merged.meshesMergedAway },
                     });
                 } finally {
-                    kernel.destroy();
-                    unmerged.trees.dispose();
-                    merged?.trees.dispose();
+                    on.platform.dispose();
                 }
             }
             for (const result of results[results.length - 1].sets) {
@@ -572,16 +568,6 @@ async function runScene(context: MeasureContext, comparisons: readonly LeverComp
         off.platform.dispose();
         for (const buffer of owned) buffer.destroy();
     }
-}
-
-/** Merged groups the package made: the groups its instances report being merged into. */
-function countMergedGroups(open: OpenTrees): number {
-    const groups = new Set<number>();
-    for (const instance of open.instances) {
-        const group = open.trees.instanceStatus(instance).mergedInto;
-        if (group !== null) groups.add(group);
-    }
-    return groups.size;
 }
 
 /**

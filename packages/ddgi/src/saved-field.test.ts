@@ -22,6 +22,7 @@ import {
     SAVED_FIELD_WRITER,
     savedFieldVersionFor,
     savedIrradianceFormat,
+    savedVolumeRotation,
     SavedFieldError,
     SECTION_ALIGNMENT,
     settleProbeHistory,
@@ -93,7 +94,7 @@ describe('the .ddgibake file', () => {
         const newer = sampleFile();
         new DataView(newer.buffer).setUint32(4, SAVED_FIELD_FORMAT_VERSION + 1, true);
         expect(() => decodeSavedField(newer)).toThrow(SavedFieldError);
-        expect(() => decodeSavedField(newer)).toThrow(/format 3, from a newer version of the library; this one reads formats 1 to 2/);
+        expect(() => decodeSavedField(newer)).toThrow(/format 4, from a newer version of the library; this one reads formats 1 to 3/);
         const older = sampleFile();
         new DataView(older.buffer).setUint32(4, 0, true);
         expect(() => decodeSavedField(older)).toThrow(/from an older version/);
@@ -111,6 +112,29 @@ describe('the .ddgibake file', () => {
         expect(savedIrradianceFormat(header.layout)).toBe('rgb10a2unorm');
         // A format-1 file says nothing of its irradiance format: half floats.
         expect(savedIrradianceFormat(decodeSavedField(sampleFile()).header.layout)).toBe('rgba16float');
+    });
+
+    it('writes a field with a turned volume (DV-09) as format 3 with its rotation, and reads older files as unturned', () => {
+        // 30° about +y.
+        const rotation = [0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12)] as const;
+        const turnedLayout: SavedFieldLayout = { ...LAYOUT, volumes: [{ ...LAYOUT.volumes[0], rotation }] };
+        expect(savedFieldVersionFor(turnedLayout)).toBe(3);
+        // 10-bit irradiance with a turned volume needs format 3 too (3 holds what 2 does).
+        expect(savedFieldVersionFor({ ...turnedLayout, irradianceFormat: 'rgb10a2unorm' })).toBe(3);
+        // An explicit identity is no turn: still the oldest format that holds the field.
+        expect(savedFieldVersionFor({ ...LAYOUT, volumes: [{ ...LAYOUT.volumes[0], rotation: [0, 0, 0, 1] }] })).toBe(1);
+        const file = encodeSavedField({ ...HEADER, layout: turnedLayout }, [{ name: 'irradiance', format: 'rgba16float', width: 2, height: 1, layers: 1, bytes: new Uint8Array(16) }]);
+        expect(new DataView(file.buffer).getUint32(4, true)).toBe(3);
+        const { header } = decodeSavedField(file);
+        expect(header.formatVersion).toBe(3);
+        expect(savedVolumeRotation(header.layout.volumes[0])).toEqual(rotation);
+        expect(layoutMismatch(header.layout, turnedLayout)).toBeNull();
+        // A format-1 file (written before rotations) loads, as an unturned volume: it matches an axis-aligned volume and no turned one.
+        const old = decodeSavedField(sampleFile()).header;
+        expect(old.formatVersion).toBe(1);
+        expect(savedVolumeRotation(old.layout.volumes[0])).toEqual([0, 0, 0, 1]);
+        expect(layoutMismatch(old.layout, LAYOUT)).toBeNull();
+        expect(layoutMismatch(old.layout, turnedLayout)).toMatch(/the volume is turned differently: its rotation is \(0, 0, 0, 1\) in the saved field, \(0, 0.2588, 0, 0.9659\) here \(rotation\)/);
     });
 
     it('refuses a file that is not a saved field, or is cut short', () => {
@@ -149,6 +173,10 @@ describe('the layout check', () => {
         expect(layoutMismatch(LAYOUT, { ...LAYOUT, irradianceFormat: 'rgb10a2unorm' })).toBeNull();
         // JSON and f32 noise in a position is not a mismatch.
         expect(layoutMismatch(LAYOUT, withVolume({ origin: [-1.375000001, 0.125, -1.375] }))).toBeNull();
+        // Nor is the other sign of the same turn's quaternion, or f32 noise in it.
+        const turn = [0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12)] as const;
+        expect(layoutMismatch(withVolume({ rotation: turn }), withVolume({ rotation: [0, -turn[1], 0, -turn[3]] }))).toBeNull();
+        expect(layoutMismatch(withVolume({ rotation: turn }), withVolume({ rotation: [0, Math.fround(turn[1]), 0, Math.fround(turn[3])] }))).toBeNull();
     });
 
     it('names the field that differs', () => {
@@ -159,8 +187,14 @@ describe('the layout check', () => {
         expect(layoutMismatch(LAYOUT, withVolume({ spacing: [0.3, 0.25, 0.25] }))).toMatch(/another spacing/);
         expect(layoutMismatch(LAYOUT, withVolume({ origin: [0, 0.125, -1.375] }))).toMatch(/sits elsewhere: its first probe is at \(-1.375, 0.125, -1.375\) in the saved field/);
         expect(layoutMismatch(LAYOUT, withVolume({ priority: 2 }))).toMatch(/another priority/);
+        // A turn moves the first probe too; the message names the turn.
+        expect(layoutMismatch(LAYOUT, withVolume({ origin: [0, 0.125, -1.375], rotation: [0, 0.5, 0, Math.sqrt(0.75)] }))).toMatch(/turned differently/);
         expect(layoutMismatch(LAYOUT, withVolume({ follow: 'camera' }))).toMatch(/is fixed in the saved field and follows the camera here/);
         expect(layoutMismatch(LAYOUT, { ...LAYOUT, volumes: [volume, volume] })).toMatch(/the saved field has 1 volume\(s\), this one 2/);
+        // The tile pool, recorded only where it moves tiles (atlasPacking); absent is a layer per row, as in every older file.
+        expect(layoutMismatch(LAYOUT, { ...LAYOUT, atlasPacking: 'tile-pool' })).toMatch(/the atlases are packed differently: 'layer-per-row' in the saved field, 'tile-pool' here \(atlasPacking\)/);
+        expect(layoutMismatch({ ...LAYOUT, atlasPacking: 'tile-pool' }, { ...LAYOUT, atlasPacking: 'tile-pool' })).toBeNull();
+        expect(layoutMismatch({ ...LAYOUT, atlasPacking: 'layer-per-row' }, LAYOUT)).toBeNull();
     });
 });
 

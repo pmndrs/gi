@@ -161,6 +161,11 @@ export interface ToLightProbeGridOptions {
  * are, the atlas filled, no bake needed. Copies the coefficients.
  */
 export function toLightProbeGrid(data: IrradianceSHGrid, options: ToLightProbeGridOptions = {}): ExportedLightProbeGrid {
+    // three's LightProbeGrid is an axis-aligned box (r187 places and samples it by its world bounding box), so a turned volume's probes have nowhere to go.
+    const rotation = data.rotation;
+    if (rotation && (rotation[0] !== 0 || rotation[1] !== 0 || rotation[2] !== 0)) {
+        throw new Error("@pmndrs/gi/three: a rotated DDGI volume can't be exported as a LightProbeGrid: three's LightProbeGrid is axis-aligned. Export an unrotated volume.");
+    }
     const [nx, ny, nz] = data.counts;
     const [sx, sy, sz] = data.spacing;
     const grid = new ExportedLightProbeGrid(nx * sx, ny * sy, nz * sz, [nx, ny, nz], Float32Array.from(data.coefficients));

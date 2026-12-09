@@ -1,4 +1,4 @@
 {
-    "description": "Issue #25: light.userData.giRange changes GI's reach and nothing else. A corridor lit by a point light with three's distance 3 m: Infinity brightens GI on the far wall (at least 1.25x), 2 m darkens it (at most 0.9x), unset again returns; each change is sent in the next update; three's direct-only picture stays the same.",
-    "timeoutMs": 180000
+    "description": "Issue #25: light.userData.giRange changes GI's reach and nothing else. A corridor lit by a point light with three's distance 3 m: Infinity brightens GI on the far wall (at least 1.25x), 2 m darkens it (at most 0.9x), unset again returns; each change is sent in the next update; three's direct-only picture stays the same. Issue #218: with DDGI's history kept, a range dip (3 m to 1 m and back), an intensity dip and the same dip on a light with no range each take the far wall (beyond the 3 m range) to at most 10% of settled after 200 frames dimmed, and back within 5% of settled from 30 frames after restoring on.",
+    "timeoutMs": 300000
 }

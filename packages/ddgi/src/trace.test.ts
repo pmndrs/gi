@@ -3,11 +3,11 @@ import { rayScratchTraceWgsl, RAY_RESULT_BYTES, WORK_ITEM_BYTES } from '@pmndrs/
 import { RAY_RECORD_BYTES } from './layout.ts';
 import { DEFAULT_DDGI_SETTINGS, FIXED_RAYS } from './settings.ts';
 import { defaultLightGroups, layerPlan } from './light-groups.ts';
-import { DDGI_LIGHT_GROUP_MASK, DDGI_TRACE_WGSL, deferredTraceKernelWgsl, DIRECT_ROUND_PROBES } from './wgsl/trace.ts';
+import { DDGI_LIGHT_GROUP_MASK, deferredTraceKernelWgsl, DIRECT_ROUND_PROBES, traceKernelWgsl } from './wgsl/trace.ts';
 
 describe('ddgi/trace with direct light deferred', () => {
-    const deferred = deferredTraceKernelWgsl(rayScratchTraceWgsl('ddgiRayScratch', 'subgroups'), layerPlan(null));
-    const layered = deferredTraceKernelWgsl(rayScratchTraceWgsl('ddgiRayScratch', 'subgroups'), layerPlan(defaultLightGroups(2)));
+    const deferred = deferredTraceKernelWgsl(rayScratchTraceWgsl('ddgiRayScratch', 'subgroups'), layerPlan(null), 'layer-per-row');
+    const layered = deferredTraceKernelWgsl(rayScratchTraceWgsl('ddgiRayScratch', 'subgroups'), layerPlan(defaultLightGroups(2)), 'layer-per-row');
 
     it("stores its rays in the platform's ray results, which the blend reads as its own records", () => {
         expect(RAY_RECORD_BYTES).toBe(RAY_RESULT_BYTES);
@@ -15,7 +15,7 @@ describe('ddgi/trace with direct light deferred', () => {
 
     it('takes its light groups from the one constant, in both versions', () => {
         const constant = `const DDGI_ALL_LIGHT_GROUPS: u32 = ${DDGI_LIGHT_GROUP_MASK}u;`;
-        expect(DDGI_TRACE_WGSL).toContain(constant);
+        expect(traceKernelWgsl('layer-per-row')).toContain(constant);
         expect(deferred).toContain(constant);
         // The deferred kernel hands its groups to gi/direct and never names a mask of its own.
         expect(deferred).not.toMatch(/giDirectIrradiance\(/);
@@ -23,7 +23,7 @@ describe('ddgi/trace with direct light deferred', () => {
     });
 
     it('lights a ray inline with the random numbers gi/direct would use for it', () => {
-        expect(DDGI_TRACE_WGSL).toContain('ddgiShadeRay(ray, hit, giDirectRandom(rayRecord, ddgi.frame))');
+        expect(traceKernelWgsl('layer-per-row')).toContain('ddgiShadeRay(ray, hit, giDirectRandom(rayRecord, ddgi.frame))');
     });
 
     it('reaches the append from every thread: no return after the round check', () => {
@@ -51,12 +51,12 @@ describe('ddgi/trace with direct light deferred', () => {
     });
 
     it('multiplies the bounce by the capped albedo and the direct light by the full one, in every version (DV-08)', () => {
-        for (const code of [DDGI_TRACE_WGSL, deferred, layered]) {
+        for (const code of [traceKernelWgsl('layer-per-row'), deferred, layered]) {
             expect(code).toContain('giBounceAlbedo(surface) * (1.0 / DDGI_PI)');
             expect(code).not.toMatch(/surface\.albedo \* \(1\.0 \/ DDGI_PI\) \* \(?ddgi\.bounceEnergy/);
         }
         // The inline kernel adds the direct light itself, with the surface's own albedo.
-        expect(DDGI_TRACE_WGSL).toContain('surface.albedo * (1.0 / DDGI_PI) * direct');
+        expect(traceKernelWgsl('layer-per-row')).toContain('surface.albedo * (1.0 / DDGI_PI) * direct');
     });
 
     it("sizes one round's work list at about 7.3 MB with the default rays per probe", () => {

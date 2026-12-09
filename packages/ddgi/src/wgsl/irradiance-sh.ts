@@ -7,8 +7,9 @@
  * directions (a Fibonacci sphere with equal solid-angle weights, uploaded by
  * the CPU so the CPU twin in irradiance-sh.ts uses exactly the same points),
  * through the same octahedral and atlas functions renderers use
- * (`DDGI_SAMPLE_WGSL`), so the function projected is the one live GI reads
- * from that probe: bilinear between texels, borders included.
+ * (`ddgiSampleWgsl`, for the field's packing), so the function projected is
+ * the one live GI reads from that probe: bilinear between texels, borders
+ * included.
  *
  * What it writes per probe, {@link EXPORT_RESULT_FLOATS} floats:
  * - 27 floats, the 9 coefficients' r, g, b in three's order (constant, y, z,
@@ -30,7 +31,8 @@
  * read) and the results (storage, read-write).
  */
 
-import { DDGI_SAMPLE_WGSL } from './sample.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiSampleWgsl } from './sample.ts';
 
 /** Threads per workgroup: one probe each. */
 export const EXPORT_SH_WORKGROUP_SIZE = 64;
@@ -56,8 +58,10 @@ export const EXPORT_SH_BINDING = {
     results: 6,
 } as const;
 
-export const EXPORT_SH_WGSL = /* wgsl */ `
-${DDGI_SAMPLE_WGSL}
+/** The export kernel, built for the field's atlas packing as the technique's kernels are (`ddgiAtlasTileWgsl`). */
+export function exportShWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
+${ddgiSampleWgsl(atlasPacking)}
 
 // ---- ddgi/export-sh: L2 SH per probe (wgsl/irradiance-sh.ts) ----
 
@@ -119,16 +123,17 @@ fn ${EXPORT_SH_ENTRY_POINT}(@builtin(global_invocation_id) invocation: vec3u) {
     let index = i32(probe);
     let windowProbe = vec3i(index % counts.x, (index / counts.x) % counts.y, index / (counts.x * counts.y));
     let slot = ddgiProbeSlot(volume, windowProbe);
-    let state = ddgiReadProbeData(probeData, volume, slot).state;
+    let tile = ddgiProbeTile(volume, slot);
+    let state = ddgiReadTileProbeData(probeData, tile).state;
     let atlasScale = ddgiAtlasScale(volume, volume.irradianceTexels);
-    let layer = ddgiAtlasLayer(volume, slot);
 
     var sums: array<vec3f, 9>;
     for (var sampleIndex = 0u; sampleIndex < job.directionCount; sampleIndex++) {
         let direction = directions[sampleIndex];
-        // The same lookup ddgiAccumulateVolume makes for a surface facing this direction (decoded as it decodes).
-        let uv = ddgiTileUv(ddgiTileTexel(direction.xyz, volume.irradianceTexels), slot, atlasScale);
-        let irradiance = ddgiReadIrradiance(irradianceAtlas, irradianceSampler, uv, layer, volume.irradianceRange);
+        // The same lookup ddgiAccumulateVolume makes for a surface facing this world direction (decoded as it
+        // decodes): a turned volume's tile is in its own frame (DV-09), so the SH come out in world space.
+        let uv = ddgiTileUv(ddgiTileTexel(ddgiDirectionToVolume(volume, direction.xyz), volume.irradianceTexels), tile, atlasScale);
+        let irradiance = ddgiReadIrradiance(irradianceAtlas, irradianceSampler, uv, tile.layer, volume.irradianceRange);
         var basis = exportShBasis(direction.xyz);
         for (var coefficient = 0u; coefficient < 9u; coefficient++) {
             sums[coefficient] += irradiance * (basis[coefficient] * direction.w);
@@ -145,3 +150,4 @@ fn ${EXPORT_SH_ENTRY_POINT}(@builtin(global_invocation_id) invocation: vec3u) {
     results[base + EXPORT_RESULT_STATE_FLOAT] = f32(state);
 }
 `;
+}

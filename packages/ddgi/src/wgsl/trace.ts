@@ -25,7 +25,7 @@
  *   (docs/internal/design/m2-lights.md §2). It traces one round of at most
  *   {@link DIRECT_ROUND_PROBES} probes per dispatch, so the work list needs
  *   room for one round only.
- * - **inline** (M1's, {@link DDGI_TRACE_WGSL}): the kernel traces the shadow
+ * - **inline** (M1's, {@link traceKernelWgsl}): the kernel traces the shadow
  *   rays itself with `giDirectIrradiance`. Kept for comparison. Since T2.2 it
  *   draws a ray's light-choice and soft-shadow numbers with `giDirectRandom`
  *   (the ray's index and the frame), as `gi/direct` does, so the two paths'
@@ -47,10 +47,14 @@
  * group 1. Storage buffers: tracer 3 + scene copy 2 + update list + the ray
  * scratch (deferred) or its ray results (inline) = 7, with or without layers
  * (the layers are in the one ray scratch).
+ *
+ * Both are built for the technique's atlas packing, as all its kernels are
+ * (`ddgiAtlasTileWgsl` says why).
  */
 
 import type { LayerPlan } from '../light-groups.ts';
-import { DDGI_COMMON_WGSL } from './common.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiCommonWgsl } from './common.ts';
 
 export const TRACE_WORKGROUP_SIZE = 64;
 
@@ -98,8 +102,10 @@ fn ddgiRayConeSpread() -> f32 {
 }
 `;
 
-export const DDGI_TRACE_WGSL = /* wgsl */ `
-${DDGI_COMMON_WGSL}
+/** The inline trace kernel (the file comment). */
+export function traceKernelWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
+${ddgiCommonWgsl(atlasPacking)}
 
 // ---- DDGI trace kernel, direct light inline (techniques/ddgi) ---------------------------
 ${TRACE_CONSTANTS_WGSL}
@@ -165,7 +171,8 @@ fn ddgiTrace(
     let rayRecord = slot * ddgi.raysPerProbe + rayIndex;
 
     let isFixed = rayIndex < ddgiSetAsideRays();
-    let direction = ddgiRayDirection(rayIndex);
+    // Traced in world space: the probe's ray turned with the volume (DV-09).
+    let direction = ddgiRayWorldDirection(rayIndex);
     let ray = GiRay(ddgiProbePosition(probe, probeData.offset), 0.0, direction, ddgi.maxRayDistance);
     let hit = giTraceClosest(ray);
 
@@ -190,6 +197,7 @@ fn ddgiTrace(
     ddgiRays[rayRecord] = vec2u(pack2x16float(radiance.rg), pack2x16float(vec2f(radiance.b, signedDistance)));
 }
 `;
+}
 
 /** A ray's shading and its results, with one irradiance layer (groups off): M1's sums. */
 const ONE_LAYER_RESULTS_WGSL = /* wgsl */ `
@@ -265,8 +273,12 @@ struct DdgiLayeredField {
     weight: f32,
 }
 
-fn ddgiLayeredVolume(volume: DdgiVolume, position: vec3f, normal: vec3f, viewDirection: vec3f) -> DdgiLayeredField {
-    let samplePoint = ddgiBiasedPoint(volume, position, normal, viewDirection);
+fn ddgiLayeredVolume(volume: DdgiVolume, worldPosition: vec3f, worldNormal: vec3f, worldViewDirection: vec3f) -> DdgiLayeredField {
+    // Read in the volume's own frame, as ddgiAccumulateVolume reads it (DV-09).
+    let surface = ddgiSurfaceInVolume(volume, worldPosition, worldNormal, worldViewDirection);
+    let position = surface.position;
+    let normal = surface.normal;
+    let samplePoint = ddgiBiasedPoint(volume, position, normal, surface.viewDirection);
     let cage = ddgiCage(volume, samplePoint);
     let blockScale = ddgiAtlasScale(volume, volume.irradianceTexels);
     // The layered atlas is 'layers' blocks wide.
@@ -280,8 +292,8 @@ fn ddgiLayeredVolume(volume: DdgiVolume, position: vec3f, normal: vec3f, viewDir
         if (!weighted.counts) {
             continue;
         }
-        let uv = ddgiTileUv(normalInTile, weighted.slot, irradianceScale);
-        let atlasLayer = ddgiAtlasLayer(volume, weighted.slot);
+        let uv = ddgiTileUv(normalInTile, weighted.tile, irradianceScale);
+        let atlasLayer = weighted.tile.layer;
         // Each layer read as sampling reads a tile (DV-05's 10-bit atlas decoded before filtering).
 ${perLayer(plan, (layer) => `        sums.layer${layer} += weighted.weight * ddgiReadIrradiance(ddgiIrradianceAtlas, ddgiAtlasSampler, uv + vec2f(${layer}.0 / DDGI_IRRADIANCE_LAYERS, 0.0), atlasLayer, volume.irradianceRange);`)}
         weightSum += weighted.weight;
@@ -416,10 +428,10 @@ ${plan.layers
  * early return left (a workgroup past its round) depends only on the
  * workgroup and uniforms, so it is uniform for the whole workgroup.
  */
-export function deferredTraceKernelWgsl(directScratchWgsl: string, plan: LayerPlan): string {
+export function deferredTraceKernelWgsl(directScratchWgsl: string, plan: LayerPlan, atlasPacking: AtlasPacking): string {
     const layered = plan.layers.length > 1;
     return /* wgsl */ `
-${DDGI_COMMON_WGSL}
+${ddgiCommonWgsl(atlasPacking)}
 
 // ---- DDGI trace kernel, direct light deferred to gi/direct (techniques/ddgi) ------------
 ${TRACE_CONSTANTS_WGSL}
@@ -473,7 +485,8 @@ fn ddgiTrace(
     var record = GiSurfaceRecord();
     if (rayIndex < ddgiTracedRays(probeData.state)) {
         let isFixed = rayIndex < ddgiSetAsideRays();
-        let direction = ddgiRayDirection(rayIndex);
+        // Traced in world space: the probe's ray turned with the volume (DV-09).
+        let direction = ddgiRayWorldDirection(rayIndex);
         let ray = GiRay(ddgiProbePosition(probe, probeData.offset), 0.0, direction, ddgi.maxRayDistance);
         let hit = giTraceClosest(ray);
 ${layered ? layeredResultsWgsl(plan) : ONE_LAYER_RESULTS_WGSL}

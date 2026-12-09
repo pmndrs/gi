@@ -4,7 +4,7 @@ import type { GpuTimerScope } from '@pmndrs/gi-core/platform/contract/timing';
 import { DDGITechnique } from './ddgi-technique.ts';
 import { PROBE_STATE } from './layout.ts';
 import { PendingProbeReset, probeResetFlags, ProbeResetPass, resetProbeDataTexel, type ProbeResetVolume } from './probe-reset.ts';
-import { DDGI_PROBE_RESET_WGSL, PROBE_RESET_UNIFORM_BYTES, PROBE_RESET_UNIFORM_WORD, PROBE_RESET_WORKGROUP_SIZE } from './wgsl/probe-reset.ts';
+import { probeResetKernelWgsl, PROBE_RESET_UNIFORM_BYTES, PROBE_RESET_UNIFORM_WORD, PROBE_RESET_WORKGROUP_SIZE } from './wgsl/probe-reset.ts';
 import { wgslNameProblems } from '@pmndrs/gi-core/platform/testing/wgsl-names';
 
 describe('what resetProbes asks for (DV-12)', () => {
@@ -72,15 +72,15 @@ describe("a probe-data texel after a reset (the kernel's CPU twin)", () => {
     });
 
     it('the WGSL uses the same states', () => {
-        expect(DDGI_PROBE_RESET_WGSL).toContain(`DDGI_RESET_STATE_OFF_INSIDE_GEOMETRY: u32 = ${PROBE_STATE.offInsideGeometry}u`);
-        expect(DDGI_PROBE_RESET_WGSL).toContain(`DDGI_RESET_STATE_OFF_NO_SURFACE_NEARBY: u32 = ${PROBE_STATE.offNoSurfaceNearby}u`);
-        expect(DDGI_PROBE_RESET_WGSL).toContain(`DDGI_RESET_STATE_NOT_UPDATED_YET: u32 = ${PROBE_STATE.notUpdatedYet}u`);
+        expect(probeResetKernelWgsl('layer-per-row')).toContain(`DDGI_RESET_STATE_OFF_INSIDE_GEOMETRY: u32 = ${PROBE_STATE.offInsideGeometry}u`);
+        expect(probeResetKernelWgsl('layer-per-row')).toContain(`DDGI_RESET_STATE_OFF_NO_SURFACE_NEARBY: u32 = ${PROBE_STATE.offNoSurfaceNearby}u`);
+        expect(probeResetKernelWgsl('layer-per-row')).toContain(`DDGI_RESET_STATE_NOT_UPDATED_YET: u32 = ${PROBE_STATE.notUpdatedYet}u`);
     });
 });
 
 describe("ddgi/reset-probes' WGSL", () => {
     it('declares no reserved word and no name twice', () => {
-        expect(wgslNameProblems(DDGI_PROBE_RESET_WGSL)).toEqual([]);
+        expect(wgslNameProblems(probeResetKernelWgsl('layer-per-row'))).toEqual([]);
     });
 
     it('has every uniform field where PROBE_RESET_UNIFORM_WORD says, under WGSL layout rules', () => {
@@ -88,9 +88,10 @@ describe("ddgi/reset-probes' WGSL", () => {
             u32: { size: 4, align: 4 },
             i32: { size: 4, align: 4 },
             vec4f: { size: 16, align: 16 },
+            vec2i: { size: 8, align: 8 },
             vec4i: { size: 16, align: 16 },
         };
-        const body = /struct DdgiProbeReset \{([\s\S]*?)\n\}/.exec(DDGI_PROBE_RESET_WGSL)?.[1];
+        const body = /struct DdgiProbeReset \{([\s\S]*?)\n\}/.exec(probeResetKernelWgsl('layer-per-row'))?.[1];
         expect(body).toBeDefined();
         const members = [...(body ?? '').matchAll(/^\s*(\w+): (\w+),/gm)].map((match) => ({ name: match[1], type: match[2] }));
         let offset = 0;

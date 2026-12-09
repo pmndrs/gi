@@ -64,6 +64,14 @@ describe("a world cache's late count readback (EX.2)", () => {
         expect(readback.latest).toEqual({ value: 1234, frame: 7 });
     });
 
+    it('maps nothing on frames that took no copy (the count not asked for: no readback)', () => {
+        const buffers = Array.from({ length: LATE_COUNT_POOL_SIZE }, fakeBuffer);
+        const readback = new LateCountReadback(buffers);
+        for (let frame = 0; frame < 8; frame++) readback.poll();
+        expect(buffers.map((buffer) => buffer.maps)).toEqual(buffers.map(() => 0));
+        expect(readback.latest).toBeNull();
+    });
+
     it('takes no copy while every buffer is in flight, and never waits for one', () => {
         const buffers = Array.from({ length: LATE_COUNT_POOL_SIZE }, fakeBuffer);
         const readback = new LateCountReadback(buffers);

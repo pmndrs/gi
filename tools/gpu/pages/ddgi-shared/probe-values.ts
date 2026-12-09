@@ -12,8 +12,9 @@
 
 import type { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import type { DDGIField } from '../../../../packages/ddgi/src/ddgi-technique.ts';
-import { DDGI_SAMPLE_WGSL } from '../../../../packages/ddgi/src/wgsl/sample.ts';
-import { FIELD_GROUP, fieldBindGroup, IO_GROUP, readBuffer } from './harness.ts';
+import type { AtlasPacking } from '../../../../packages/ddgi/src/volumes.ts';
+import { ddgiSampleWgsl } from '../../../../packages/ddgi/src/wgsl/sample.ts';
+import { FIELD_GROUP, fieldBindGroup, IO_GROUP, platformAtlasPacking, readBuffer } from './harness.ts';
 
 export interface ProbeDirection {
     /** Probe index, p = x + nx × (z + nz × y). */
@@ -22,8 +23,10 @@ export interface ProbeDirection {
     readonly direction: readonly [number, number, number];
 }
 
-const PROBE_VALUES_WGSL = /* wgsl */ `
-${DDGI_SAMPLE_WGSL}
+/** The kernel, built for the platform's atlas packing as DDGI's own kernels are. */
+function probeValuesWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
+${ddgiSampleWgsl(atlasPacking)}
 
 struct ProbeValueParameters {
     volumeOrigin: vec4f,
@@ -52,15 +55,17 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let counts = volume.counts;
     let probe = vec3i(index % counts.x, index / (counts.x * counts.z), (index / counts.x) % counts.z);
     let scale = ddgiAtlasScale(volume, volume.irradianceTexels);
-    let uv = ddgiTileUv(ddgiTileTexel(normalize(query.xyz), volume.irradianceTexels), probe, scale);
+    let tile = ddgiProbeTile(volume, probe);
+    let uv = ddgiTileUv(ddgiTileTexel(normalize(query.xyz), volume.irradianceTexels), tile, scale);
     // The four parameters don't say how the atlas stores E; the table does (a 10-bit atlas, DV-05).
     let irradianceRange = ddgiTableVolume(probeVolumeTable, 0u).irradianceRange;
-    let irradiance = ddgiReadIrradiance(probeIrradiance, probeSampler, uv, ddgiAtlasLayer(volume, probe), irradianceRange);
+    let irradiance = ddgiReadIrradiance(probeIrradiance, probeSampler, uv, tile.layer, irradianceRange);
     let data = ddgiReadProbeData(probeDataAtlas, volume, probe);
     // w: the probe's state, for checking the selection.
     probeResults[id.x] = vec4f(irradiance, f32(data.state));
 }
 `;
+}
 
 type ComputeKernel = Awaited<ReturnType<GIPlatformImpl['kernels']['computeKernel']>>;
 
@@ -71,7 +76,7 @@ export class ProbeValues {
     ) {}
 
     static async create(device: GPUDevice, platform: GIPlatformImpl): Promise<ProbeValues> {
-        const kernel = await platform.kernels.computeKernel({ label: 'ddgi probe values', modules: [], code: PROBE_VALUES_WGSL, entryPoint: 'main', ownGroups: [FIELD_GROUP, IO_GROUP] });
+        const kernel = await platform.kernels.computeKernel({ label: 'ddgi probe values', modules: [], code: probeValuesWgsl(platformAtlasPacking(platform)), entryPoint: 'main', ownGroups: [FIELD_GROUP, IO_GROUP] });
         return new ProbeValues(device, kernel);
     }
 

@@ -74,6 +74,14 @@ export const TRIANGLE_WORD = {
     padding: 11,
 } as const;
 
+/**
+ * The `padding` word's meaning in a merged static group's records
+ * (`@pmndrs/bvh`'s `TRIANGLE_WORD_SOURCE_INSTANCE`, which its index doesn't
+ * export): the triangle's source instance, the scene copy's instance slot in
+ * gi (#53). 0 in every other mesh's records.
+ */
+export const TRIANGLE_WORD_SOURCE_INSTANCE = TRIANGLE_WORD.padding;
+
 /** Triangle `flags` bit 0: the material needs an alpha test (used from M4). */
 export const TRIANGLE_FLAG_ALPHA_TEST = 1;
 

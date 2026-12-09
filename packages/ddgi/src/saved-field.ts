@@ -50,6 +50,8 @@ import {
     type DistanceFormat,
     type IrradianceFormat,
 } from './layout.ts';
+import { IDENTITY_ROTATION, isIdentityRotation, sameRotation, type Quaternion } from './volume-frame.ts';
+import type { AtlasPacking } from './volumes.ts';
 
 /** The first four bytes of every saved field. */
 export const SAVED_FIELD_MAGIC = 'DDGB';
@@ -62,13 +64,17 @@ export const SAVED_FIELD_MAGIC = 'DDGB';
  * - 2 (DV-05, issue #17): the layout's `irradianceFormat` names the
  *   irradiance section's format, and `rgb10a2unorm` holds the 10-bit
  *   encoding (layout.ts, `encodeIrradiance10Bit`).
+ * - 3 (DV-09, issue #18): a volume may carry a `rotation` (a unit
+ *   quaternion, volume-frame.ts), and its probe data and tiles are in its
+ *   turned frame. A volume without one is axis-aligned, as in every format-1
+ *   and format-2 file, so older files load as unturned volumes.
  *
  * A field is written in the oldest format that holds it
- * ({@link savedFieldVersionFor}): one with half-float irradiance is still
- * format 1, byte for byte as before, so older versions of the library keep
- * loading it. This code reads both.
+ * ({@link savedFieldVersionFor}): one with half-float irradiance and no
+ * turned volume is still format 1, byte for byte as before, so older
+ * versions of the library keep loading it. This code reads all three.
  */
-export const SAVED_FIELD_FORMAT_VERSION = 2;
+export const SAVED_FIELD_FORMAT_VERSION = 3;
 /** The oldest format this code still reads. */
 export const SAVED_FIELD_OLDEST_FORMAT_VERSION = 1;
 /** Sections start on this boundary, so a reader can map them straight into GPU buffers (WebGPU's copy-offset and row-pitch alignment). */
@@ -92,13 +98,18 @@ export interface SavedVolumeLayout {
     readonly origin: readonly [number, number, number];
     readonly priority: number;
     readonly follow: 'fixed' | 'camera';
+    /**
+     * Its turn into world space about `origin` (DV-09, format 3 on): a unit
+     * quaternion (x, y, z, w). Absent for an axis-aligned volume, as in every
+     * format-1 and format-2 file ({@link savedVolumeRotation}).
+     */
+    readonly rotation?: Quaternion;
 }
 
 /**
  * What has to match between the saved field and the technique loading it
  * ({@link layoutMismatch}). Volumes in priority order, as the volume table
- * lists them. Volumes have no rotation (they are axis-aligned boxes), so
- * none is recorded; a future rotation is a format change.
+ * lists them.
  */
 export interface SavedFieldLayout {
     /** Interior texels per side of a probe's irradiance tile. */
@@ -116,6 +127,16 @@ export interface SavedFieldLayout {
      */
     readonly irradianceFormat?: IrradianceFormat;
     readonly volumes: readonly SavedVolumeLayout[];
+    /**
+     * How the atlases' tiles were packed (`DDGISettings.atlasPacking`,
+     * volumes.ts): `tile-pool` only when that put tiles elsewhere than a
+     * layer per row would, that is with volumes of different footprints.
+     * Absent otherwise, as in every file from before the pool, because then
+     * the two packings are the same bytes. Part of the match. No new format
+     * version: a library from before the pool ignores it, and its section
+     * size check refuses such a file (its atlases have fewer layers).
+     */
+    readonly atlasPacking?: AtlasPacking;
 }
 
 /** Where one section is and how to read it. */
@@ -194,7 +215,13 @@ export function fileBytes(bytes: Uint8Array | ArrayBuffer): FileBytes {
 
 /** The format a field with this layout is written in: the oldest that holds it (see {@link SAVED_FIELD_FORMAT_VERSION}). */
 export function savedFieldVersionFor(layout: SavedFieldLayout): number {
+    if (layout.volumes.some((volume) => !isIdentityRotation(savedVolumeRotation(volume)))) return 3;
     return savedIrradianceFormat(layout) === 'rgba16float' ? 1 : 2;
+}
+
+/** A saved volume's rotation: the identity when it doesn't say, as formats 1 and 2 never do. */
+export function savedVolumeRotation(volume: SavedVolumeLayout): Quaternion {
+    return volume.rotation ?? IDENTITY_ROTATION;
 }
 
 /** A saved layout's irradiance format (`rgba16float` when it doesn't say, as format 1 never does). */
@@ -319,10 +346,17 @@ export function layoutMismatch(saved: SavedFieldLayout, current: SavedFieldLayou
         const which = saved.volumes.length > 1 ? `volume ${index} (by priority)` : 'the volume';
         if (was.counts.join() !== now.counts.join()) return `${which} has other probe counts: the saved field ${was.counts.join(' x ')}, this one ${now.counts.join(' x ')} (its size and spacing)`;
         if (!closeVectors(was.spacing, now.spacing)) return `${which} has another spacing: the saved field ${formatVector(was.spacing)} m, this one ${formatVector(now.spacing)} m`;
+        // The turn before the place: turning a box about its centre moves its first probe too, and the turn is what differs then.
+        if (!sameRotation(savedVolumeRotation(was), savedVolumeRotation(now))) {
+            return `${which} is turned differently: its rotation is ${formatVector(savedVolumeRotation(was))} in the saved field, ${formatVector(savedVolumeRotation(now))} here (rotation)`;
+        }
         if (!closeVectors(was.origin, now.origin)) return `${which} sits elsewhere: its first probe is at ${formatVector(was.origin)} in the saved field, at ${formatVector(now.origin)} here (its center)`;
         if (was.priority !== now.priority) return `${which} has another priority: ${was.priority} in the saved field, ${now.priority} here`;
         if (was.follow !== now.follow) return `${which} ${was.follow === 'camera' ? 'follows the camera in the saved field and is fixed here' : 'is fixed in the saved field and follows the camera here'} (follow)`;
     }
+    const savedPacking = saved.atlasPacking ?? 'layer-per-row';
+    const currentPacking = current.atlasPacking ?? 'layer-per-row';
+    if (savedPacking !== currentPacking) return `the atlases are packed differently: '${savedPacking}' in the saved field, '${currentPacking}' here (atlasPacking)`;
     return null;
 }
 

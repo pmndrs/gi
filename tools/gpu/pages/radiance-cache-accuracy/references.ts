@@ -98,7 +98,17 @@ export async function findReferenceView(files: SceneReferenceFiles, scene: strin
 
 /** One part of a reference render as RGB floats, top row first; throws when the file is missing. */
 export async function loadReferencePart(view: ReferenceView, part: ReferencePart): Promise<RgbImage> {
-    const url = `${view.folderUrl}/${view.prefix}-${REFERENCE_PARTS[part]}.exr`;
+    return loadReferenceImage(view, REFERENCE_PARTS[part]);
+}
+
+/**
+ * Any image of the render, `<prefix>-<suffix>.exr` (e.g. `albedo`, or `gi-part0`
+ * for one seed part of a combined render), as RGB floats, top row first, at the
+ * shot's size; throws when the file is missing. A caller that treats the file
+ * as optional checks the listing (`SceneReferenceFiles.paths`) first.
+ */
+export async function loadReferenceImage(view: ReferenceView, suffix: string): Promise<RgbImage> {
+    const url = `${view.folderUrl}/${view.prefix}-${suffix}.exr`;
     const loader = new EXRLoader();
     loader.setDataType(FloatType);
     const texture = await loader.loadAsync(url);

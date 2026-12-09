@@ -163,7 +163,9 @@ import {
 } from './settings.ts';
 import { cameraFalloffDistance, frustumPlanes, inViewMargin } from './camera.ts';
 import {
+    ATLAS_PACKINGS,
     planVolumes,
+    probeDataTexelIndex,
     UnitSharer,
     volumeFloorUnits,
     volumeSettingsList,
@@ -176,14 +178,16 @@ import {
     VOLUME_TABLE_TEXELS,
     FIXED_VOLUME_FADE,
     wholeGridExtent,
+    writeVolumeAtlas,
     writeVolumeParameters,
     writeVolumeWindow,
+    type AtlasPacking,
     type PlacedVolume,
     type VolumePlan,
 } from './volumes.ts';
 import { CameraWindow, windowProbeOf, type WindowMove } from './scroll.ts';
 import {
-    DDGI_SCROLL_WGSL,
+    scrollKernelWgsl,
     SCROLL_ENTRY_POINTS,
     SCROLL_EXTENT_BYTES,
     SCROLL_EXTENT_SIDES,
@@ -193,7 +197,7 @@ import {
     SCROLL_WORKGROUP_SIZE,
 } from './wgsl/scroll.ts';
 import { PendingProbeReset, PROBE_RESET_GROUP, ProbeResetPass, type ProbeResetRequest, type ProbeResetVolume } from './probe-reset.ts';
-import { DDGI_PROBE_RESET_WGSL, PROBE_RESET_ENTRY_POINT } from './wgsl/probe-reset.ts';
+import { PROBE_RESET_ENTRY_POINT, probeResetKernelWgsl } from './wgsl/probe-reset.ts';
 import { buildMarkTable, type MarkTable, type SunLayerMarks } from './mark-table.ts';
 import { layerPlan, MAX_IRRADIANCE_LAYERS, MAX_LIGHT_GROUPS, sunLayerWeight, sunLightOf, writeLayerWeights, type LayerPlan } from './light-groups.ts';
 import { COMPOSE_ENTRY_POINTS, COMPOSE_WEIGHTS_BYTES, composeKernelWgsl } from './wgsl/compose.ts';
@@ -203,8 +207,8 @@ import { changesRestartQuietRuns, restingUniforms } from './resting.ts';
 import { priorityCount, scrambleStride } from './schedule.ts';
 import { DDGIShadingModule } from './shading.ts';
 import { blendKernelWgsl, type PhaseBReduction } from './wgsl/blend.ts';
-import { CENSUS_WORKGROUP_SIZE, DDGI_CENSUS_WGSL } from './wgsl/census.ts';
-import { DDGI_LIGHT_GROUP_MASK, DDGI_TRACE_WGSL, deferredTraceKernelWgsl, DIRECT_ROUND_PROBES, TRACE_ROUND_BYTES, TRACE_WORKGROUP_SIZE } from './wgsl/trace.ts';
+import { CENSUS_WORKGROUP_SIZE, censusKernelWgsl } from './wgsl/census.ts';
+import { DDGI_LIGHT_GROUP_MASK, deferredTraceKernelWgsl, DIRECT_ROUND_PROBES, TRACE_ROUND_BYTES, TRACE_WORKGROUP_SIZE, traceKernelWgsl } from './wgsl/trace.ts';
 import { MARK_ENTRY_POINTS, MARK_WORKGROUP_SIZE, markKernelWgsl } from './wgsl/mark.ts';
 import { PROPAGATE_ENTRY_POINTS, PROPAGATE_FIND_WORKGROUP_SIZE, propagateKernelWgsl } from './wgsl/propagate.ts';
 import { SCHEDULE_ENTRY_POINTS, SCHEDULE_WORKGROUP_SIZE, scheduleKernelWgsl } from './wgsl/schedule.ts';
@@ -231,6 +235,7 @@ import {
     type SavedFieldLayout,
     type SectionData,
 } from './saved-field.ts';
+import { isIdentityRotation, latticeToWorld } from './volume-frame.ts';
 
 /** A frame's changes when there are none to mark (the frame after `loadField`). */
 const NO_CHANGES: SceneChanges = { regions: [], global: [], receivers: [], lights: [], lightsOverflowed: false };
@@ -315,9 +320,9 @@ export interface DDGIFieldVolume {
     readonly grid: ProbeGrid;
     /** Its priority (volumes.ts); the volumes are listed highest first, as the volume table's rows. */
     readonly priority: number;
-    /** The atlas layer of its probe row y = 0. */
+    /** The atlas layer of its probe row y = 0 (with the tile pool, the layer of its first tile: volumes.ts, `PlacedVolume`). */
     readonly layerBase: number;
-    /** Its first probe in the `points` debug view. */
+    /** Its first probe in the `points` debug view (and its first tile slot with the tile pool). */
     readonly probeBase: number;
     /**
      * Its four `vec4f` parameters of `ddgiSampleIrradiance` (the start of its
@@ -350,6 +355,12 @@ export interface DDGIField {
     readonly volumes: readonly DDGIFieldVolume[];
     /** The volume table renderers read (`ddgiSampleVolumes`): a row per volume, in the order of `volumes`. */
     readonly volumeTable: GPUTexture;
+    /**
+     * How the atlases' tiles are packed (`DDGISettings.atlasPacking` at the
+     * last `prepare`). Code that reads the textures is built for it:
+     * `ddgiSampleWgsl(field.atlasPacking)`.
+     */
+    readonly atlasPacking: AtlasPacking;
     readonly layout: FieldLayout;
     /**
      * The irradiance renderers sample: the composed atlas with light groups
@@ -895,6 +906,9 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 // With light groups, renderers read the composed atlas: one block, as without them.
                 return { irradiance: first.composed ?? first.irradiance, distance: first.distance, probeData: first.probeData, volumeTable: first.volumeTable };
             },
+            // The packing the textures are in (the last prepare's). Before the first prepare, the setting's, so a host that
+            // reads the code early doesn't rebuild at prepare for nothing; a setting prepare would refuse reads as the default.
+            atlasPacking: () => this.firstVolume?.volumePlan.atlasPacking ?? (ATLAS_PACKINGS.includes(this.settings.atlasPacking) ? this.settings.atlasPacking : DEFAULT_DDGI_SETTINGS.atlasPacking),
         });
     }
 
@@ -938,8 +952,11 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         if (this.disposed) throw new Error('@pmndrs/gi: this DDGI technique was disposed');
         const device = context.device;
 
-        // The volumes in priority order, each with its layers in the shared atlases (volumes.ts).
-        const volumePlan = planVolumes(volumeSettingsList(this.settings), device.limits.maxTextureArrayLayers);
+        // The volumes in priority order, each with its place in the shared atlases (volumes.ts).
+        const volumePlan = planVolumes(volumeSettingsList(this.settings), device.limits.maxTextureArrayLayers, atlasPackingSetting(this.settings.atlasPacking));
+        // Every kernel below, and the shading module, is built for this packing: the tile lookup has no branch on it
+        // (ddgiAtlasTileWgsl). A changed setting takes effect here, at the next prepare, which builds them all again.
+        const atlasPacking = volumePlan.atlasPacking;
         const irradianceTexels = positiveInteger(this.settings.irradianceTexels, 'irradianceTexels');
         const distanceTexels = positiveInteger(this.settings.distanceTexels, 'distanceTexels');
         // Light groups (T2.5): one irradiance layer per group and one for the environment, or one layer with groups off;
@@ -969,16 +986,17 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         // The inline trace (kept for comparison) adds every light's direct light into one result.
         if (!directWorkList && layerCount > 1) throw new Error("@pmndrs/gi: light groups and the sun layer need direct light deferred to gi/direct (directLight: 'deferred', the default)");
         // Throws for a 'subgroups' work list on a device without them.
-        const traceCode = directWorkList ? deferredTraceKernelWgsl(context.shade.direct.traceWgsl('ddgiRayScratch', directWorkList), plan) : DDGI_TRACE_WGSL;
+        const traceCode = directWorkList ? deferredTraceKernelWgsl(context.shade.direct.traceWgsl('ddgiRayScratch', directWorkList), plan, atlasPacking) : traceKernelWgsl(atlasPacking);
 
         // Compile first: if a kernel fails, the old resources stay usable.
-        const scheduleCode = scheduleKernelWgsl(reduction);
-        const markCode = markKernelWgsl(reduction);
-        const writeCode = writeKernelWgsl({ irradianceTexels, distanceTexels, scratch, distanceFormat: layout.distanceFormat, irradianceFormat: layout.irradianceFormat });
+        const scheduleCode = scheduleKernelWgsl(reduction, atlasPacking);
+        const markCode = markKernelWgsl(reduction, atlasPacking);
+        const writeCode = writeKernelWgsl({ irradianceTexels, distanceTexels, scratch, distanceFormat: layout.distanceFormat, irradianceFormat: layout.irradianceFormat, atlasPacking });
         // The kernels take one list size: the largest volume's, which every volume's list is made to hold.
         const propagationCapacity = Math.max(...volumePlan.volumes.map((volume) => propagationListCapacity(volume.grid.counts, maxProbesPerFrame(volume.grid))));
-        const propagateCode = propagateKernelWgsl({ irradianceTexels, irradianceLayers: layerCount, reduction, listCapacity: propagationCapacity, sunLayer: plan.sunLayer });
-        const composeCode = plan.composed ? composeKernelWgsl({ irradianceTexels, irradianceLayers: layerCount, irradianceFormat: layout.irradianceFormat }) : null;
+        const propagateCode = propagateKernelWgsl({ irradianceTexels, irradianceLayers: layerCount, reduction, listCapacity: propagationCapacity, sunLayer: plan.sunLayer, atlasPacking });
+        const composeCode = plan.composed ? composeKernelWgsl({ irradianceTexels, irradianceLayers: layerCount, irradianceFormat: layout.irradianceFormat, atlasPacking }) : null;
+        const scrollCode = scrollKernelWgsl(atlasPacking);
         const composeGroup = composeGroupLayout(layout.irradianceFormat);
         const composeKernel = (entryPoint: string, name: string): Promise<ComputeKernel | null> =>
             composeCode ? context.kernels.computeKernel({ label: `ddgi/compose-${name}`, modules: [], code: composeCode, entryPoint, ownGroups: [composeGroup] }) : Promise.resolve(null);
@@ -989,8 +1007,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         // ddgi/scroll only when a volume follows the camera, so fixed volumes compile what they did before.
         const scrollKernelsReady = volumePlan.volumes.some((volume) => volume.followsCamera)
             ? Promise.all([
-                  context.kernels.computeKernel({ label: 'ddgi/scroll-reset', modules: [], code: DDGI_SCROLL_WGSL, entryPoint: SCROLL_ENTRY_POINTS.reset, ownGroups: [SCROLL_RESET_GROUP] }),
-                  context.kernels.computeKernel({ label: 'ddgi/scroll-extent', modules: [], code: DDGI_SCROLL_WGSL, entryPoint: SCROLL_ENTRY_POINTS.extent, ownGroups: [SCROLL_EXTENT_GROUP] }),
+                  context.kernels.computeKernel({ label: 'ddgi/scroll-reset', modules: [], code: scrollCode, entryPoint: SCROLL_ENTRY_POINTS.reset, ownGroups: [SCROLL_RESET_GROUP] }),
+                  context.kernels.computeKernel({ label: 'ddgi/scroll-extent', modules: [], code: scrollCode, entryPoint: SCROLL_ENTRY_POINTS.extent, ownGroups: [SCROLL_EXTENT_GROUP] }),
               ]).then(([reset, extent]) => ({ reset, extent }))
             : Promise.resolve(null);
         const [
@@ -1024,7 +1042,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
             context.kernels.computeKernel({
                 label: `ddgi/blend (${reduction})`,
                 modules: [],
-                code: blendKernelWgsl({ irradianceTexels, distanceTexels, scratch, reduction, sunLayer: plan.sunLayer }),
+                code: blendKernelWgsl({ irradianceTexels, distanceTexels, scratch, reduction, sunLayer: plan.sunLayer, atlasPacking }),
                 entryPoint: 'ddgiBlend',
                 ownGroups: [BLEND_GROUP],
             }),
@@ -1038,7 +1056,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
             context.kernels.computeKernel({
                 label: 'ddgi/census',
                 modules: [],
-                code: DDGI_CENSUS_WGSL,
+                code: censusKernelWgsl(atlasPacking),
                 entryPoint: 'ddgiCountStates',
                 ownGroups: [CENSUS_GROUP],
             }),
@@ -1075,7 +1093,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
             composeKernel(COMPOSE_ENTRY_POINTS.listed, 'listed'),
             composeKernel(COMPOSE_ENTRY_POINTS.all, 'all'),
             // resetProbes (DV-12): small, and compiled here so a reset lands in the next frame.
-            context.kernels.computeKernel({ label: 'ddgi/reset-probes', modules: [], code: DDGI_PROBE_RESET_WGSL, entryPoint: PROBE_RESET_ENTRY_POINT, ownGroups: [PROBE_RESET_GROUP] }),
+            context.kernels.computeKernel({ label: 'ddgi/reset-probes', modules: [], code: probeResetKernelWgsl(atlasPacking), entryPoint: PROBE_RESET_ENTRY_POINT, ownGroups: [PROBE_RESET_GROUP] }),
             // gi/direct (also for the inline path: its ray scratch comes from the same place). Last, so it sits past the named kernels.
             context.shade.direct.prepare(),
         ]);
@@ -1510,6 +1528,8 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         words[SCROLL_UNIFORM_WORD.probeBase] = resources.volume.probeBase;
         words[SCROLL_UNIFORM_WORD.everySlotEnters] = everySlot ? 1 : 0;
         words[SCROLL_UNIFORM_WORD.extentToTarget] = scroll.extentToTarget ? 1 : 0;
+        const atlas = atlasPlacement(resources.volumePlan);
+        words.set([atlas.tilesAcross, atlas.tilesDown], SCROLL_UNIFORM_WORD.atlasTiles);
         context.device.queue.writeBuffer(scroll.uniforms, 0, data);
         scroll.resetEverySlot = false;
         scroll.extentToTarget = false;
@@ -1994,6 +2014,7 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
             grid: first.grid,
             volumes,
             volumeTable: first.volumeTable,
+            atlasPacking: first.volumePlan.atlasPacking,
             layout: first.layout,
             irradiance: first.composed ?? first.irradiance,
             layeredIrradiance: first.irradiance,
@@ -2481,7 +2502,12 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 origin: volume.grid.origin,
                 priority: volume.volume.priority,
                 follow: volume.scroll ? 'camera' : 'fixed',
+                // Only when turned: an axis-aligned volume is saved exactly as before rotations (saved-field.ts, format 3).
+                ...(isIdentityRotation(volume.grid.rotation) ? {} : { rotation: volume.grid.rotation }),
             })),
+            // Only when the tile pool lays the atlas out differently from a layer per row (volumes of different
+            // footprints); otherwise the two are the same bytes, saved exactly as before the pool (saved-field.ts).
+            ...(packingChangesLayout(first.volumePlan) ? { atlasPacking: first.volumePlan.atlasPacking } : {}),
         };
     }
 
@@ -2718,19 +2744,20 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         const context = this.context;
         if (!first || !context) return;
         const points = first.points;
-        const { width, height } = first.layout.probeData;
         const pointData = new Float32Array(points.width * points.height * 4);
         for (const resources of this.volumes) {
             const { grid, volume } = resources;
             const [nx, , nz] = grid.counts;
             // A camera-following volume's slots hold its window's probes (scroll.ts); a fixed volume's window is at 0.
             const window = resources.scroll?.window.window ?? [0, 0, 0];
-            const origin = windowGrid(resources).origin;
+            const placed = windowGrid(resources);
             for (let probe = 0; probe < grid.probeCount; probe++) {
-                const slot = [probe % nx, Math.floor(probe / (nx * nz)), Math.floor(probe / nx) % nz];
-                // A probe's texel: (x, z) in the layer of its row (volumes.ts).
-                const texel = probeData ? readProbeDataTexel(probeData, ((volume.layerBase + slot[1]) * height + slot[2]) * width + slot[0]) : null;
-                const at = slot.map((index, axis) => origin[axis] + (windowProbeOf(index, window[axis], grid.counts[axis]) + (texel?.offset[axis] ?? 0)) * grid.spacing[axis]);
+                const slot: [number, number, number] = [probe % nx, Math.floor(probe / (nx * nz)), Math.floor(probe / nx) % nz];
+                // A probe's texel: one per tile, where the plan packs its tiles (volumes.ts, probeTile).
+                const texel = probeData ? readProbeDataTexel(probeData, probeDataTexelIndex(resources.volumePlan, volume, slot)) : null;
+                const lattice = slot.map((index, axis) => windowProbeOf(index, window[axis], grid.counts[axis]) + (texel?.offset[axis] ?? 0));
+                // Its grid point plus its offset, turned into world space with the volume (DV-09).
+                const at = latticeToWorld(placed, [lattice[0], lattice[1], lattice[2]]);
                 pointData.set([...at, texel?.state ?? PROBE_STATE.notUpdatedYet], (volume.probeBase + probe) * 4);
             }
         }
@@ -2782,7 +2809,9 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
                 window ? window.initialExtent() : wholeGridExtent(volume.grid),
                 this.settings.samplingWeightFloors === true,
                 irradianceRangeOf(first.layout.irradianceFormat),
+                volume.grid.rotation,
             );
+            writeVolumeAtlas(rows, offset, volume.volume, volume.volumePlan);
         });
         // Compare the CPU texels only: the extents in `rows` are the starting ones, not what the GPU holds.
         const cpuFloats = VOLUME_TABLE_CPU_TEXELS * 4;
@@ -2812,7 +2841,10 @@ export class DDGITechnique implements GITechnique<DDGISettings> {
         // with how the irradiance atlas stores E, as the table's window texel has them.
         data.set(this.volumeParameters(resources), UNIFORM_WORD.volumeOrigin);
         data.set([...(resources.scroll?.window.window ?? [0, 0, 0]), irradianceRangeOf(resources.layout.irradianceFormat)], UNIFORM_WORD.volumeWindow);
-        // Its probes' points from here on in the points debug view (volumes.ts).
+        // The volume's turn into world space (DV-09), as the table's rotation texel has it.
+        data.set(grid.rotation, UNIFORM_WORD.volumeRotation);
+        // Its probes' points from here on in the points debug view, and with the tile pool its first tile slot (volumes.ts).
+        // The packing itself is in the kernels' code, built for it at prepare (ddgiAtlasTileWgsl).
         words[UNIFORM_WORD.probeBase] = resources.volume.probeBase;
         const rotation = frameRayRotation(frame.frame);
         for (let column = 0; column < 3; column++) {
@@ -2928,7 +2960,25 @@ function probeResetVolume(resources: PreparedResources): ProbeResetVolume {
         window: resources.scroll?.window.window ?? [0, 0, 0],
         layerBase: volume.layerBase,
         probeBase: volume.probeBase,
+        rotation: grid.rotation,
+        atlas: atlasPlacement(resources.volumePlan),
     };
+}
+
+/** Whether the plan's packing puts any tile elsewhere than a layer per row would: a tile pool of volumes whose footprints (nx, nz) differ. */
+function packingChangesLayout(plan: VolumePlan): boolean {
+    if (plan.atlasPacking === 'layer-per-row') return false;
+    const [tilesAcross, , tilesDown] = plan.atlasCounts;
+    return plan.volumes.some((volume) => volume.grid.counts[0] !== tilesAcross || volume.grid.counts[2] !== tilesDown);
+}
+
+/**
+ * A layer's tiles across and down: what kernels outside the field's own
+ * uniforms need to find a tile in a tile pool (`ddgiAtlasTile`). The packing
+ * itself is in their code, built for it at `prepare`.
+ */
+function atlasPlacement(plan: VolumePlan): { tilesAcross: number; tilesDown: number } {
+    return { tilesAcross: plan.atlasCounts[0], tilesDown: plan.atlasCounts[2] };
 }
 
 function windowGrid(resources: Pick<PreparedResources, 'grid' | 'scroll'>): ProbeGrid {
@@ -2979,4 +3029,12 @@ export function irradianceStorageSetting(value: unknown): IrradianceFormat {
     if (value === undefined) return DEFAULT_DDGI_SETTINGS.irradianceStorage;
     if (value === 'rgba16float' || value === 'rgb10a2unorm') return value;
     throw new Error(`@pmndrs/gi: irradianceStorage must be 'rgba16float' or 'rgb10a2unorm', got ${JSON.stringify(value)}`);
+}
+
+/** The `atlasPacking` setting, checked (a host in plain JavaScript can pass anything). */
+export function atlasPackingSetting(value: unknown): AtlasPacking {
+    if (value === undefined) return DEFAULT_DDGI_SETTINGS.atlasPacking;
+    const packing = ATLAS_PACKINGS.find((known) => known === value);
+    if (packing) return packing;
+    throw new Error(`@pmndrs/gi: atlasPacking must be ${ATLAS_PACKINGS.map((known) => `'${known}'`).join(' or ')}, got ${JSON.stringify(value)}`);
 }

@@ -37,6 +37,8 @@
  */
 
 import { PROBE_STATE } from '../layout.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiAtlasTileWgsl, DDGI_ROTATE_WGSL } from './sample.ts';
 
 export const PROBE_RESET_ENTRY_POINT = 'ddgiResetProbes';
 
@@ -56,11 +58,16 @@ export const PROBE_RESET_UNIFORM_WORD = {
     probeBase: 17,
     resetOffsets: 18,
     resetStates: 19,
+    rotation: 20,
+    atlasTiles: 24,
 } as const;
-export const PROBE_RESET_UNIFORM_WORDS = 20;
+/** 26 words, rounded up to a whole vec4 (WGSL's struct size rule). */
+export const PROBE_RESET_UNIFORM_WORDS = 28;
 export const PROBE_RESET_UNIFORM_BYTES = PROBE_RESET_UNIFORM_WORDS * 4;
 
-export const DDGI_PROBE_RESET_WGSL = /* wgsl */ `
+/** The kernel, built for the technique's atlas packing (`ddgiAtlasTileWgsl` says why). */
+export function probeResetKernelWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
 // ---- ddgi/reset-probes (packages/ddgi/src/wgsl/probe-reset.ts) -------------------------------------
 
 struct DdgiProbeReset {
@@ -68,11 +75,15 @@ struct DdgiProbeReset {
     spacing: vec4f,        // xyz: metres between probes
     counts: vec4i,         // xyz: probes per axis
     window: vec4i,         // xyz: lattice coordinates of the window's first probe (0 for a fixed volume; scroll.ts)
-    layerBase: i32,        // the volume's first layer in the shared atlases
-    probeBase: u32,        // its first point in the points debug view
+    layerBase: i32,        // the volume's first layer in the shared atlases (a layer per row)
+    probeBase: u32,        // its first point in the points debug view, and its first tile slot in a tile pool
     resetOffsets: u32,     // 1: every offset goes back to 0
     resetStates: u32,      // 1: every probe classification switched off comes back on, through state 3
+    rotation: vec4f,       // the volume's turn into world space about origin, a unit quaternion (DV-09); (0, 0, 0, 1) axis-aligned
+    atlasTiles: vec2i,     // tiles across and down one atlas layer (read by a tile pool's lookup)
 }
+${DDGI_ROTATE_WGSL}
+${ddgiAtlasTileWgsl(atlasPacking)}
 
 const DDGI_PROBE_RESET_WORKGROUP_SIZE: u32 = ${PROBE_RESET_WORKGROUP_SIZE}u;
 const DDGI_RESET_STATE_OFF_INSIDE_GEOMETRY: u32 = ${PROBE_STATE.offInsideGeometry}u;
@@ -102,11 +113,11 @@ fn ${PROBE_RESET_ENTRY_POINT}(
     if (probeIndex >= u32(counts.x * counts.y * counts.z)) {
         return;
     }
-    // Slot (x, y, z) of index x + nx * (z + nz * y): its texel is (x, z) in the layer of its row y (volumes.ts).
+    // Slot (x, y, z) of index x + nx * (z + nz * y), and where its probe-data texel is (volumes.ts, the same lookup every pass makes).
     let index = i32(probeIndex);
     let slot = vec3i(index % counts.x, index / (counts.x * counts.z), (index / counts.x) % counts.z);
-    let layer = ddgiProbeReset.layerBase + slot.y;
-    let before = textureLoad(ddgiProbeDataBefore, slot.xz, layer, 0);
+    let tile = ddgiAtlasTile(slot, counts, ddgiProbeReset.layerBase, i32(ddgiProbeReset.probeBase), ddgiProbeReset.atlasTiles);
+    let before = textureLoad(ddgiProbeDataBefore, tile.xz, tile.layer, 0);
 
     let offset = select(before.xyz, vec3f(0.0), ddgiProbeReset.resetOffsets != 0u);
     var state = u32(round(before.w));
@@ -114,13 +125,15 @@ fn ${PROBE_RESET_ENTRY_POINT}(
     if (ddgiProbeReset.resetStates != 0u && off) {
         state = DDGI_RESET_STATE_NOT_UPDATED_YET;
     }
-    textureStore(ddgiProbeDataOut, slot.xz, layer, vec4f(offset, f32(state)));
+    textureStore(ddgiProbeDataOut, tile.xz, tile.layer, vec4f(offset, f32(state)));
 
-    // The points debug view: the window probe this slot holds, at its grid point plus its offset.
+    // The points debug view: the window probe this slot holds, at its grid point plus its offset,
+    // turned into world space with the volume (ddgiProbePosition in wgsl/common.ts).
     let windowProbe = ddgiProbeResetModulo(slot - ddgiProbeReset.window.xyz, counts);
-    let position = ddgiProbeReset.origin.xyz + (vec3f(windowProbe) + offset) * ddgiProbeReset.spacing.xyz;
+    let position = ddgiProbeReset.origin.xyz + ddgiRotate(ddgiProbeReset.rotation, (vec3f(windowProbe) + offset) * ddgiProbeReset.spacing.xyz);
     let pointIndex = ddgiProbeReset.probeBase + probeIndex;
     let pointsWidth = textureDimensions(ddgiPointsOut).x;
     textureStore(ddgiPointsOut, vec2u(pointIndex % pointsWidth, pointIndex / pointsWidth), vec4f(position, f32(state)));
 }
 `;
+}

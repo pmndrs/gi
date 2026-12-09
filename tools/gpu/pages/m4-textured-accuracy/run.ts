@@ -6,7 +6,7 @@
  *   node tools/gpu/pages/m4-textured-accuracy/run.ts [--scenes a,b,...] [--gpu nvidia|intel]
  *        [--references <dir>] [--out <dir>] [--compare-only] [--occlusion] [--material-variant cutout|opaque]
  *        [--gi-term everything|composite] [--diagnose] [--irradiance-storage rgba16float|rgb10a2unorm]
- *        [--curtain-volume] [--probe-spacing <m>] [--timeout-minutes 30]
+ *        [--curtain-volume] [--probe-spacing <m>] [--diffuse-only] [--timeout-minutes 30]
  *
  * For each scene, every camera folder under `<references>/<scene>/` with a
  * `cycles-textured-gi.exr` is a view: its json's stored shot gives the
@@ -54,6 +54,13 @@
  * manifest volume's bounds instead of the manifest's spacing (files and summary
  * get `-spacing<m>`): if an error shrinks with the spacing, it comes from where
  * the probes sit, not from the field's light or the reference.
+ *
+ * `--diffuse-only` (issue #11) measures GI's diffuse light only, like for like
+ * with the reference (Cycles' diffuse-indirect pass times the diffuse colour,
+ * which holds no specular light): the GI light doesn't feed three's
+ * multi-scatter specular (main.ts, `diffuseOnly`). Files and summary get
+ * `-diffuse-only`. The default counts that specular share, as the shipping
+ * look has it since issue #96; run both to tell the share from the rest.
  *
  * A scene id can also be an end state of tools/reference/cycles/end-states.json
  * (TU.4: door-shut, door-open, cabinet-moved; Cycles renders them with
@@ -293,6 +300,7 @@ async function main(): Promise<void> {
             'curtain-volume': { type: 'boolean', default: false },
             'irradiance-storage': { type: 'string', default: 'rgba16float' },
             'probe-spacing': { type: 'string' },
+            'diffuse-only': { type: 'boolean', default: false },
         },
     });
     if (values.gpu !== 'nvidia' && values.gpu !== 'intel') throw new Error('--gpu must be nvidia or intel');
@@ -311,7 +319,8 @@ async function main(): Promise<void> {
     if (!['rgba16float', 'rgb10a2unorm'].includes(irradianceStorage)) throw new Error('--irradiance-storage must be rgba16float or rgb10a2unorm');
     const probeSpacing = values['probe-spacing'] === undefined ? null : Number(values['probe-spacing']);
     if (probeSpacing !== null && !(probeSpacing > 0)) throw new Error('--probe-spacing must be a positive number of metres');
-    const variant = `${values.occlusion ? '' : '-no-ao'}${materialVariant === 'default' ? '' : `-${materialVariant}`}${giTerm === 'composite' ? '-composite-term' : ''}${irradianceStorage === 'rgb10a2unorm' ? '-10bit' : ''}${curtainVolume ? '-curtain-volume' : ''}${probeSpacing === null ? '' : `-spacing${probeSpacing}`}`;
+    const diffuseOnly = values['diffuse-only'] === true;
+    const variant = `${values.occlusion ? '' : '-no-ao'}${materialVariant === 'default' ? '' : `-${materialVariant}`}${giTerm === 'composite' ? '-composite-term' : ''}${irradianceStorage === 'rgb10a2unorm' ? '-10bit' : ''}${curtainVolume ? '-curtain-volume' : ''}${probeSpacing === null ? '' : `-spacing${probeSpacing}`}${diffuseOnly ? '-diffuse-only' : ''}`;
     const testImage = `ddgi-textured-gi${variant}.exr`;
     const summaryPath = join(outRoot, `m4-textured-accuracy-${gpu}${variant}.json`);
     const earlier = existsSync(summaryPath) ? (JSON.parse(await readFile(summaryPath, 'utf8')) as { rows: Row[]; scenes: Record<string, unknown> }) : { rows: [], scenes: {} };
@@ -345,8 +354,8 @@ async function main(): Promise<void> {
             });
             const maxTextureSize = TEXTURE_CAPS[scene] ?? null;
             const endState = !scene.startsWith('$') && typeof END_STATES[scene] === 'object' ? (END_STATES[scene] as { scene: string }) : null;
-            const job: Partial<TexturedAccuracyJob> = { scene: endState ? endState.scene : scene, endState: endState ? scene : null, views: accuracyViews, width, height, maxTextureSize, occlusion: values.occlusion === true, materialVariant, giTerm, diagnose: values.diagnose === true, irradianceStorage, extraVolumes: curtainVolume ? [CURTAIN_VOLUME] : [], probeSpacing };
-            console.log(`${scene}: ${views.map((view) => view.camera).join(', ')} on ${gpu}${maxTextureSize ? `, three's textures capped at ${maxTextureSize}` : ''}${probeSpacing === null ? '' : `, probes ${probeSpacing} m apart`}`);
+            const job: Partial<TexturedAccuracyJob> = { scene: endState ? endState.scene : scene, endState: endState ? scene : null, views: accuracyViews, width, height, maxTextureSize, occlusion: values.occlusion === true, materialVariant, giTerm, diagnose: values.diagnose === true, irradianceStorage, extraVolumes: curtainVolume ? [CURTAIN_VOLUME] : [], probeSpacing, diffuseOnly };
+            console.log(`${scene}: ${views.map((view) => view.camera).join(', ')} on ${gpu}${maxTextureSize ? `, three's textures capped at ${maxTextureSize}` : ''}${probeSpacing === null ? '' : `, probes ${probeSpacing} m apart`}${diffuseOnly ? ', diffuse only' : ''}`);
             const { data, images } = await withBenchLock(() => runPage(job, gpu, timeoutMs, join(outRoot, 'logs')), { what: `m4-textured-accuracy ${scene} on ${gpu}` });
             for (const view of views) {
                 const posted = images.get(view.camera);
@@ -421,7 +430,7 @@ async function main(): Promise<void> {
     }
 
     const percent = (value: number, digits = 2) => `${value >= 0 ? '+' : ''}${(value * 100).toFixed(digits)}%`;
-    console.log(`\nGI term${values.occlusion ? ' with GTAO' : ' without occlusion'}${materialVariant === 'default' ? '' : `, material variant ${materialVariant}`} against ${REFERENCE_IMAGE} on ${gpu} (mean error bar ±${MEAN_TOLERANCE * 100}%, FLIP 8x8 bar ${FLIP_LIMIT})`);
+    console.log(`\nGI term${values.occlusion ? ' with GTAO' : ' without occlusion'}${materialVariant === 'default' ? '' : `, material variant ${materialVariant}`}${diffuseOnly ? ', diffuse only (no GI in the multi-scatter specular)' : ''} against ${REFERENCE_IMAGE} on ${gpu} (mean error bar ±${MEAN_TOLERANCE * 100}%, FLIP 8x8 bar ${FLIP_LIMIT})`);
     console.log('scene              camera                         mean error  FLIP 8x8  block err  p95 block  ref noise (px / 8x8)  store MB  probes');
     for (const row of rows) {
         const noise = row.referenceNoise ? `${(row.referenceNoise.pixel * 100).toFixed(1)}% / ${(row.referenceNoise.block8 * 100).toFixed(2)}%` : 'not measured';

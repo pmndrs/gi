@@ -34,7 +34,8 @@
 import type { DistanceFormat, IrradianceFormat, ScratchLayout } from '../layout.ts';
 import { PROPAGATION_STATE_WORD, propagationScratchStrideWords, SCRATCH_PROBE_DATA_WORD, SCRATCH_TILES_WRITTEN } from '../layout.ts';
 import { DDGI_BORDER_SOURCE_WGSL } from './border.ts';
-import { DDGI_COMMON_WGSL } from './common.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiCommonWgsl } from './common.ts';
 
 export const WRITE_WORKGROUP_SIZE = 64;
 
@@ -48,6 +49,8 @@ export interface WriteKernelShape {
     readonly distanceFormat: DistanceFormat;
     /** The irradiance atlas's format (layout.ts); `rgb10a2unorm` stores the 10-bit encoding. Default `rgba16float`. */
     readonly irradianceFormat?: IrradianceFormat;
+    /** How the atlases are packed (`DDGISettings.atlasPacking`): the tile lookup is built for it (`ddgiAtlasTileWgsl`). */
+    readonly atlasPacking: AtlasPacking;
 }
 
 /**
@@ -67,7 +70,7 @@ export function writeKernelWgsl(shape: WriteKernelShape): string {
     const { irradianceTexels, distanceTexels, scratch, distanceFormat } = shape;
     const irradianceFormat = shape.irradianceFormat ?? 'rgba16float';
     return /* wgsl */ `
-${DDGI_COMMON_WGSL}
+${ddgiCommonWgsl(shape.atlasPacking)}
 
 // ---- DDGI write kernel (techniques/ddgi) -----------------------------------------------
 
@@ -117,10 +120,13 @@ fn ddgiTexelRandom(probeIndex: u32, layer: u32, source: vec2u) -> vec3f {
 // One probe's irradiance tiles, borders included, one per layer, from their
 // interior texels in the scratch from word 'base' on (two words a texel: rg,
 // then b and alpha; each layer after the one before). Layer L's tile is L
-// probe grids to the right in the layered atlas.
+// probe grids to the right in the layered atlas. The border is inside the
+// tile (ddgiBorderSource copies interior texels), so only the tile's corner
+// depends on where the probe's tile is (ddgiSlotTile, found once).
 fn ddgiStoreIrradianceTile(probe: vec3i, probeIndex: u32, base: u32, thread: u32) {
     let irradianceTile = DDGI_IRRADIANCE_TEXELS + 2u * u32(DDGI_TILE_BORDER);
     let tileTexels = irradianceTile * irradianceTile;
+    let probeTile = ddgiSlotTile(probe);
     for (var index = thread; index < tileTexels * DDGI_IRRADIANCE_LAYERS; index += DDGI_WRITE_WORKGROUP_SIZE) {
         let layer = index / tileTexels;
         let inTile = index % tileTexels;
@@ -130,8 +136,8 @@ fn ddgiStoreIrradianceTile(probe: vec3i, probeIndex: u32, base: u32, thread: u32
         let rg = unpack2x16float(ddgiScratch[word]);
         // b, and in alpha the blend's big-change verdict for the probe's next update.
         let blueAndChange = unpack2x16float(ddgiScratch[word + 1u]);
-        let tile = vec2i(probe.x + i32(layer) * ddgiAtlasTilesAcross(), probe.z);
-        textureStore(ddgiIrradianceOut, tile * i32(irradianceTile) + vec2i(tileTexel), ddgiProbeLayer(probe), ${irradianceStoreWgsl(irradianceFormat)});
+        let tile = probeTile.xz + vec2i(i32(layer) * ddgiAtlasTilesAcross(), 0);
+        textureStore(ddgiIrradianceOut, tile * i32(irradianceTile) + vec2i(tileTexel), probeTile.layer, ${irradianceStoreWgsl(irradianceFormat)});
     }
 }
 
@@ -152,6 +158,7 @@ fn ${WRITE_ENTRY_POINTS.all}(
         return;
     }
     let probe = ddgiProbeCoordinates(probeIndex, ddgiProbeCount());
+    let probeTile = ddgiSlotTile(probe);
     let slotBase = slot * DDGI_SCRATCH_STRIDE;
 
     let offsetXy = unpack2x16float(ddgiScratch[slotBase + DDGI_SCRATCH_PROBE_DATA + DDGI_SCRATCH_OFFSET_XY]);
@@ -159,7 +166,7 @@ fn ${WRITE_ENTRY_POINTS.all}(
     let offset = vec3f(offsetXy, offsetZAndState.x);
     let state = u32(round(offsetZAndState.y));
     if (thread == 0u) {
-        textureStore(ddgiProbeDataOut, probe.xz, ddgiProbeLayer(probe), vec4f(offset, f32(state)));
+        textureStore(ddgiProbeDataOut, probeTile.xz, probeTile.layer, vec4f(offset, f32(state)));
         // The points view lists every volume's probes one after another, this volume's from probeBase on.
         let pointIndex = ddgi.probeBase + probeIndex;
         let pointsWidth = textureDimensions(ddgiPointsOut).x;
@@ -185,7 +192,7 @@ fn ${WRITE_ENTRY_POINTS.all}(
         let source = ddgiBorderSource(tileTexel, DDGI_DISTANCE_TEXELS);
         let moments = unpack2x16float(ddgiScratch[slotBase + DDGI_SCRATCH_DISTANCE + source.y * DDGI_DISTANCE_TEXELS + source.x]);
         // rg16float keeps xy; the rgba16float fallback ignores zw.
-        textureStore(ddgiDistanceOut, probe.xz * i32(distanceTile) + vec2i(tileTexel), ddgiProbeLayer(probe), vec4f(moments, 0.0, 0.0));
+        textureStore(ddgiDistanceOut, probeTile.xz * i32(distanceTile) + vec2i(tileTexel), probeTile.layer, vec4f(moments, 0.0, 0.0));
     }
 }
 

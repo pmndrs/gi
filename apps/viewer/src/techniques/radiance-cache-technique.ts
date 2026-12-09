@@ -174,7 +174,8 @@ export class RadianceCacheViewerTechnique implements GiTechnique {
         // screen channels the technique asks for (albedo and the lit picture) in its constructor, and the
         // world cache and the neural tail are read at prepare (PREPARE_SETTINGS; ViewerCore makes the
         // technique again when one changes). The rest are read every frame (`configure`).
-        const settings: RadianceCacheSettings = { ...DEFAULT_RADIANCE_CACHE_SETTINGS };
+        // EX.2: the status line shows the world cache's cells in use, an opt-in readback (off by default).
+        const settings: RadianceCacheSettings = { ...DEFAULT_RADIANCE_CACHE_SETTINGS, countCellsInUse: true };
         applyCompareValues(settings, this.settings.compare);
         const technique = new RadianceCacheTechnique(settings);
         platform.addTechnique(technique);
@@ -374,7 +375,8 @@ export class RadianceCacheViewerTechnique implements GiTechnique {
 
     /**
      * EX.2: the world cache's cells in use against its room, read back from the GPU a few
-     * frames late (`world cache cells in use`); empty until the first count lands.
+     * frames late (`world cache cells in use`, with `countCellsInUse` on in `start`); empty
+     * until the first count lands.
      */
     private describeCellsInUse(): string {
         const counters = this.technique?.counters;

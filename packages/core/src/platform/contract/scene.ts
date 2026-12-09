@@ -321,6 +321,15 @@ export interface InstanceDescriptor {
     readonly contributesToGI?: boolean;
     /** Hidden instances are left out of rays but keep their data. Defaults to true. */
     readonly visible?: boolean;
+    /**
+     * A hint that this instance never moves, so the tracer may merge it with
+     * other static instances into one tree (pmndrs/gi#53; only while the
+     * merged-statics trace lever is on). Moving, hiding, showing or destroying
+     * the instance takes the hint away for good: it is then traced on its own
+     * (rays see it where it merged until its group is rebuilt without it).
+     * Defaults to false.
+     */
+    readonly static?: boolean;
     readonly label?: string;
 }
 

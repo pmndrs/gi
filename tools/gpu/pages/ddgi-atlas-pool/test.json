@@ -1,0 +1,4 @@
+{
+    "description": "DDGI's shared atlas as a tile pool (DDGISettings.atlasPacking 'tile-pool', an experiment; docs/internal/design/ddgi-atlas-packing.md option 2) against the default layer per row, on two-room with two volumes of different footprints (fixed, and a camera-following window that moves). Checks that the pool's tiles read through the GPU lookup give the same GI, coverage and per-probe irradiance, distances and states as the same texels repacked a layer per row (float tolerance); that a field updated as a pool matches one updated a layer per row as closely as two layer-per-row runs match each other; and that DDGI's memory drops by exactly the padding's bytes on the proposal's setups (X3 with and without the curtains, X2, Bistro's camera volume, ddgi-volumes).",
+    "timeoutMs": 600000
+}

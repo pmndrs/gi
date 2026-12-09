@@ -38,6 +38,10 @@
  * its window is saved and put back, so the fresh platform's first frame
  * doesn't move it (no teleport, no warm-up) and its mean is within 1%.
  *
+ * And a turned volume (DV-09, issue #18: two-room's volume turned 30° about
+ * +y): checks 1-3 as above, the file is format version 3, and the same
+ * volume unturned refuses it, naming the rotation.
+ *
  * Every frame has the bookmark's camera (the scheduler and the window
  * follow it) and a 60 Hz `deltaTime`. Diagnostics are logged beside the
  * checks: each page's mean history sample count, the saved page's own next
@@ -54,13 +58,13 @@ import { assert, runGpuTest } from '../../client.ts';
 import type { InstanceHandle, LightHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import { DDGITechnique } from '../../../../packages/ddgi/src/ddgi-technique.ts';
-import { SavedFieldError } from '../../../../packages/ddgi/src/saved-field.ts';
+import { decodeSavedField, fileBytes, SavedFieldError } from '../../../../packages/ddgi/src/saved-field.ts';
 import type { DDGISettingsInput, DDGIVolumeSettings } from '../../../../packages/ddgi/src/settings.ts';
 import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import type { ProceduralScene } from '../../../../scenes/src/scene-data.ts';
 import { describeScene, imageMean, loadManifest, releaseDeviceOnPageHide, TestView } from '../ddgi-shared/harness.ts';
 import { bookmarkCamera, readHistory, runCameraFrame } from '../ddgi-shared/response.ts';
-import { pageIrradianceStorage } from '../ddgi-shared/page-preset.ts';
+import { pageAtlasPacking, pageIrradianceStorage } from '../ddgi-shared/page-preset.ts';
 
 const WIDTH = 320;
 const HEIGHT = 180;
@@ -125,7 +129,23 @@ const CASES: readonly Case[] = [
     { id: 'cornell-box', scene: 'cornell-box', units: 1574, change: { label: 'a point light added', part: 'lights', apply: addCornellLight } },
     { id: 'two-room', scene: 'two-room', units: 707, change: { label: 'the lamp at half intensity', part: 'lights', apply: halveLamp } },
     { id: 'two-room camera volume', scene: 'two-room', units: 707, settings: { volumes: cameraVolumes(loadManifest('two-room')) } },
+    { id: 'two-room turned volume', scene: 'two-room', units: 707, settings: { volumes: [turnedVolume(loadManifest('two-room'))] } },
 ];
+
+/** The quaternion of a turn of `degrees` about +y. */
+function aboutY(degrees: number): readonly [number, number, number, number] {
+    const half = (degrees * Math.PI) / 360;
+    return [0, Math.sin(half), 0, Math.cos(half)];
+}
+
+/**
+ * The manifest's volume turned 30° about +y (DV-09, issue #18): its file is
+ * format version 3, which records the turn. The scene stays as it is; the
+ * turned lattice still covers both rooms' middles.
+ */
+function turnedVolume(manifest: SceneManifest): DDGIVolumeSettings {
+    return { center: manifest.volume.center, size: manifest.volume.size, spacing: manifest.volume.probeSpacing, rotation: aboutY(30) };
+}
 
 /** A platform with the scene and DDGI at its defaults (the warm-up on), prepared; no frame yet. */
 async function buildScene(device: GPUDevice, testCase: Case, settings: Partial<DDGISettingsInput> = {}, change?: SceneChange): Promise<BuiltScene> {
@@ -135,7 +155,7 @@ async function buildScene(device: GPUDevice, testCase: Case, settings: Partial<D
     const instances = new Map<string, InstanceHandle>();
     const data = describeScene(platform, manifest, {}, lights, [], instances);
     const volume = { center: manifest.volume.center, size: manifest.volume.size, spacing: manifest.volume.probeSpacing };
-    const ddgi = platform.addTechnique(new DDGITechnique({ volume, ...pageIrradianceStorage(), ...testCase.settings, ...settings }));
+    const ddgi = platform.addTechnique(new DDGITechnique({ volume, ...pageIrradianceStorage(), ...pageAtlasPacking(), ...testCase.settings, ...settings }));
     platform.setOutput(ddgi);
     const scene = { platform, ddgi, manifest, data, lights, instances };
     change?.(scene);
@@ -284,6 +304,25 @@ await runGpuTest(
             other.platform.dispose();
             log(`  8 x 8 irradiance texels: ${refusal || 'loaded (it should have been refused)'}`);
             if (!refusal.includes('irradianceTexels')) fail(`a layout mismatch was not refused by name (${refusal || 'it loaded'})`);
+
+            // 3a. A turned volume's file records its turn (format 3), and a volume turned otherwise refuses it by name.
+            const savedVolumes = testCase.settings?.volumes;
+            const turnedVolumes = savedVolumes?.filter((volume) => volume.rotation !== undefined) ?? [];
+            if (savedVolumes && turnedVolumes.length > 0) {
+                const formatVersion = decodeSavedField(fileBytes(bytes)).header.formatVersion;
+                log(`  turned volume: the file is format version ${formatVersion}`);
+                if (formatVersion !== 3) fail(`a turned volume's file is format version ${formatVersion}, not 3`);
+                const unturned = await buildScene(device, testCase, { volumes: savedVolumes.map(({ rotation: _rotation, ...volume }) => volume) });
+                let turnRefusal = '';
+                try {
+                    unturned.ddgi.loadField(bytes);
+                } catch (error) {
+                    turnRefusal = error instanceof SavedFieldError && error.problem === 'layout' ? error.message : `the wrong error: ${String(error)}`;
+                }
+                unturned.platform.dispose();
+                log(`  the same volume unturned: ${turnRefusal || 'loaded (it should have been refused)'}`);
+                if (!turnRefusal.includes('rotation')) fail(`the file of a turned volume loaded into an unturned one (${turnRefusal || 'it loaded'})`);
+            }
 
             // 3b. The other irradiance storage converts on load (DV-05): not stale, the first frame within 1%.
             const savedFormat = saved.ddgi.field?.layout.irradianceFormat;

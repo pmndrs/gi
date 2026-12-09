@@ -150,6 +150,8 @@ function uniformData(cursorStride: number, scenario: Scenario): ArrayBuffer {
     floats.set([...grid.origin, 0], UNIFORM_WORD.volumeOrigin);
     floats.set([...grid.spacing, 0], UNIFORM_WORD.volumeSpacing);
     floats.set([...grid.counts, 0], UNIFORM_WORD.volumeCounts);
+    // Axis-aligned (DV-09).
+    floats.set(grid.rotation, UNIFORM_WORD.volumeRotation);
     words[UNIFORM_WORD.updateCount] = UPDATE_COUNT;
     words[UNIFORM_WORD.frame] = FRAME;
     words[UNIFORM_WORD.priorityCount] = priorityCount(UPDATE_COUNT, DEFAULT_PRIORITY_SHARE);
@@ -172,7 +174,8 @@ interface Run {
 }
 
 async function runScheduler(device: GPUDevice, platform: GIPlatformImpl, reduction: ScheduleReduction, scenario: Scenario, cursorProbe: number, timing: boolean) {
-    const code = scheduleKernelWgsl(reduction);
+    // The scheduler alone, on buffers this page fills: no atlas, so the default packing.
+    const code = scheduleKernelWgsl(reduction, 'layer-per-row');
     const kernels = await Promise.all(
         Object.values(SCHEDULE_ENTRY_POINTS).map((entryPoint) => platform.kernels.computeKernel({ label: `test ${entryPoint} (${reduction})`, modules: [], code, entryPoint, ownGroups: [SCHEDULE_GROUP] })),
     );

@@ -773,7 +773,8 @@ export class HashGridCache implements WorldCache {
      */
     encodeFrame(encoder: GPUCommandEncoder, frame: WorldCacheFrame, rays: WorldCacheProbeRays): void {
         const prepared = this.require();
-        // EX.2: last frame was submitted by now, so its count's copy can be mapped.
+        // EX.2: last frame was submitted by now, so its count's copy can be mapped. Maps
+        // nothing when no copy was taken (countCellsInUse off: no readback, as SPEC asks).
         prepared.liveTilesReadback.poll();
         // The multibounce runs if the option is on and the cache was prepared with it (register D67).
         const multibounce = this.multibounceThisFrame(prepared);
@@ -860,8 +861,9 @@ export class HashGridCache implements WorldCache {
 
         // EX.2: this frame's packed tile count is final here (PurgeTiles' survivors plus the tiles
         // the passes added; nothing frees or adds a tile until the next frame's purge), so it is the
-        // live tile count. Copied for a late readback when a buffer of the pool is free.
-        const liveTiles = prepared.liveTilesReadback.claim(frame.frame);
+        // live tile count. Copied for a late readback when the frame asks for it and a buffer of
+        // the pool is free.
+        const liveTiles = frame.countCellsInUse ? prepared.liveTilesReadback.claim(frame.frame) : null;
         if (liveTiles) {
             const countWord = this.bufferPingPong === 0 ? HASH_GRID_COUNTER.packedTileCount0 : HASH_GRID_COUNTER.packedTileCount1;
             encoder.copyBufferToBuffer(prepared.buffers.tileWords, countWord * WORD_BYTES, liveTiles, 0, WORD_BYTES);

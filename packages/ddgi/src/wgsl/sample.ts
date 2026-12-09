@@ -36,7 +36,18 @@
  *   `ddgiAccumulateField`) describe a fixed volume; read a camera-following
  *   one through the table. They also have no live `samplingWeightFloors`
  *   (DV-06) or `irradianceStorage` (DV-05): they use their defaults, where
- *   the table has the settings. A 10-bit atlas is read through the table.
+ *   the table has the settings. A 10-bit atlas is read through the table;
+ * - a turned volume (DV-09, volume-frame.ts) is read in its own frame: the
+ *   surface point and its directions are turned into it first
+ *   (`ddgiSurfaceInVolume`), and from there sampling is as for an
+ *   axis-aligned volume. The four-`vec4f` entry points describe an
+ *   axis-aligned volume; read a turned one through the table;
+ * - every read finds its probe's tiles through `ddgiProbeTile`, the one
+ *   lookup every pass makes in the shared atlases. The code is built for
+ *   one packing (`DDGISettings.atlasPacking`, volumes.ts; `ddgiSampleWgsl`),
+ *   so the lookup has no branch on it. The four-`vec4f` entry points read
+ *   the first volume, whose tiles are in the same places in either packing;
+ *   read several volumes in a tile pool through the table.
  *
  * ```wgsl
  * fn ddgiSampleIrradiance(
@@ -54,10 +65,119 @@
  */
 
 import { IRRADIANCE_ENCODING_GAMMA, PROBE_STATE, TILE_BORDER } from '../layout.ts';
-import { BLEND_COMPLETE_WEIGHT, COVERAGE_FADE_SPACINGS, COVERAGE_FULL_MARGIN_SPACINGS, COVERAGE_FULL_WEIGHT, MAX_BLENDED_VOLUMES, VOLUME_TABLE_TEXEL } from '../volumes.ts';
+import { BLEND_COMPLETE_WEIGHT, COVERAGE_FADE_SPACINGS, COVERAGE_FULL_MARGIN_SPACINGS, COVERAGE_FULL_WEIGHT, MAX_BLENDED_VOLUMES, VOLUME_TABLE_TEXEL, type AtlasPacking } from '../volumes.ts';
 import { DEFAULT_DDGI_SETTINGS } from '../settings.ts';
 
-export const DDGI_SAMPLE_WGSL = /* wgsl */ `
+/**
+ * `ddgiRotate`, a vector turned by a unit quaternion (volume-frame.ts,
+ * `rotateVector`): on its own so kernels that don't sample the field
+ * (`ddgi/reset-probes`) place turned probes with the same code.
+ */
+export const DDGI_ROTATE_WGSL = /* wgsl */ `
+// 'vector' turned by the unit quaternion 'rotation' (x, y, z, w):
+// v + w t + q x t, with t = 2 q x v. With no turn both cross products are 0,
+// so the vector comes back exactly.
+fn ddgiRotate(rotation: vec4f, vector: vec3f) -> vec3f {
+    let t = 2.0 * cross(rotation.xyz, vector);
+    return vector + rotation.w * t + cross(rotation.xyz, t);
+}
+`;
+
+/**
+ * `ddgiAtlasTile`, where a probe keeps its tiles in the shared atlases
+ * (volumes.ts, `probeTile` is its CPU twin): the one lookup every pass that
+ * reads or writes a probe's tiles goes through. On its own so the kernels
+ * that don't sample the field (`ddgi/scroll`, `ddgi/reset-probes`) find
+ * tiles with the same code.
+ *
+ * Built for one packing (`DDGISettings.atlasPacking`), chosen when the
+ * technique builds its shaders at `prepare`, not looked up per probe. The
+ * default compiles to the layer-per-row arithmetic alone, with no branch
+ * and no extra table read, as before the tile pool existed: a uniform
+ * branch here, and the table's packing texel, cost a renderer's per-pixel
+ * lookup about 7% at 1440p (PR #235's timing of #233). Both versions take
+ * the same arguments, so their callers are one piece of code.
+ */
+export function ddgiAtlasTileWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
+// Where a probe's tiles are in the shared atlases: tile xz (across, down) of
+// array layer 'layer'. Light-group layer L's irradiance tile is L atlas
+// widths to the right of it (light-groups.ts).
+struct DdgiTile {
+    xz: vec2i,
+    layer: i32,
+}
+${ATLAS_TILE_LOOKUP_WGSL[atlasPacking]}`;
+}
+
+/** `ddgiAtlasTile` for each packing, with one signature. */
+const ATLAS_TILE_LOOKUP_WGSL: Readonly<Record<AtlasPacking, string>> = {
+    'layer-per-row': /* wgsl */ `
+// The tiles of the probe in 'slot', a layer per row (the default): slot
+// (x, z) owns tile (x, z) of the layer layerBase + y. counts, probeBase and
+// atlasTiles are for the tile pool's version; this one needs none of them.
+fn ddgiAtlasTile(slot: vec3i, counts: vec3i, layerBase: i32, probeBase: i32, atlasTiles: vec2i) -> DdgiTile {
+    return DdgiTile(slot.xz, layerBase + slot.y);
+}
+`,
+    'tile-pool': /* wgsl */ `
+// value / divisor rounded down, for 0 <= value < 2^20 (MAX_TILE_POOL_PROBES
+// in volumes.ts) and divisor >= 1. In floats because GPUs generally have no
+// 32-bit integer divider: WGSL's integer / compiles to a sequence of about a
+// dozen instructions. (value + 0.5) / divisor is at least 0.5 / divisor away from
+// a whole number, and WGSL's float division is off by at most 2.5 units in
+// the last place, so below about 1.6 million the truncation is exact.
+fn ddgiExactQuotient(value: i32, divisor: i32) -> i32 {
+    return i32((f32(value) + 0.5) / f32(divisor));
+}
+
+// The tiles of the probe in 'slot' of a volume with 'counts' probes per
+// axis, in the tile pool: probe i = probeBase + x + nx (z + nz y) takes tile
+// slot i, filling each layer (atlasTiles: its tiles across and down, the
+// largest footprint) row by row, so there is no padding but in the last
+// layer. One volume, or volumes of one footprint, land exactly where a
+// layer per row puts them. layerBase is for the layer-per-row version.
+fn ddgiAtlasTile(slot: vec3i, counts: vec3i, layerBase: i32, probeBase: i32, atlasTiles: vec2i) -> DdgiTile {
+    let index = probeBase + slot.x + counts.x * (slot.z + counts.z * slot.y);
+    let layerTiles = atlasTiles.x * atlasTiles.y;
+    let layer = ddgiExactQuotient(index, layerTiles);
+    let inLayer = index - layer * layerTiles;
+    let down = ddgiExactQuotient(inLayer, atlasTiles.x);
+    return DdgiTile(vec2i(inLayer - down * atlasTiles.x, down), layer);
+}
+`,
+};
+
+/**
+ * `ddgiTableProbeBase`, where a volume-table row says the volume's first
+ * tile slot is (`DdgiVolume.probeBase`), for each packing. Only the tile
+ * pool needs it, so a layer-per-row build doesn't read the row's packing
+ * texel at all: one texture load less for every volume a pixel reads.
+ */
+const TABLE_PROBE_BASE_WGSL: Readonly<Record<AtlasPacking, string>> = {
+    'layer-per-row': /* wgsl */ `
+// A layer per row places tiles by the layer base alone: probeBase stays 0.
+fn ddgiTableProbeBase(volumeTable: texture_2d<f32>, row: i32) -> i32 {
+    return 0;
+}
+`,
+    'tile-pool': /* wgsl */ `
+// The packing texel's y: the volume's first probe in the technique-wide
+// numbering, its first tile slot in the pool (a whole number stored as a float).
+fn ddgiTableProbeBase(volumeTable: texture_2d<f32>, row: i32) -> i32 {
+    return i32(round(textureLoad(volumeTable, vec2i(DDGI_TABLE_ATLAS_TEXEL, row), 0).y));
+}
+`,
+};
+
+/**
+ * The field sampling code, built for one atlas packing
+ * (`DDGISettings.atlasPacking`; `ddgiAtlasTileWgsl` says why it is chosen
+ * here and not per lookup). The technique builds every kernel and its
+ * shading module for the packing of its last `prepare`.
+ */
+export function ddgiSampleWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
 // ---- DDGI field sampling (techniques/ddgi) ---------------------------------------------
 
 const DDGI_PI: f32 = 3.14159265358979;
@@ -180,11 +300,14 @@ fn ddgiOctDecode(coordinates: vec2f) -> vec3f {
 // One volume, unpacked from its four vec4f parameters (engines bind small
 // uniforms as vec4s; the fields get names here).
 //
-// Every volume shares one set of atlases (m3-moving.md §4.1): volume v owns
-// the array layers [layerBase, layerBase + ny), slot (x, z) owning tile
-// (x, z) in them. A layer is as large as the largest volume's footprint,
-// atlasTiles tiles across and down, so a smaller volume leaves part of its
-// layers unused. With one volume, layerBase is 0 and atlasTiles is (nx, nz).
+// Every volume shares one set of atlases (m3-moving.md §4.1). By default
+// volume v owns the array layers [layerBase, layerBase + ny), slot (x, z)
+// owning tile (x, z) in them. A layer is as large as the largest volume's
+// footprint, atlasTiles tiles across and down, so a smaller volume leaves
+// part of its layers unused. With the tile pool (the setting atlasPacking,
+// which this code is built for) its probes take the tile slots from
+// probeBase on instead. ddgiProbeTile finds a probe's tiles. With one volume,
+// layerBase and probeBase are 0 and atlasTiles is (nx, nz).
 //
 // A camera-following volume (m3-moving.md §4.2, scroll.ts) is a window of
 // probes over a lattice fixed in world space. origin is its window's first
@@ -195,6 +318,10 @@ fn ddgiOctDecode(coordinates: vec2f) -> vec3f {
 // units, and fade how wide its fade band is on each axis, in spacings. A
 // fixed volume has window 0, slotShift 0, the valid extent of all its probes
 // and a fade of half a spacing.
+//
+// A fixed volume may be turned (DV-09): rotation turns its own frame, in
+// which the grid is axis-aligned, into world space about origin (the frame
+// section below).
 struct DdgiVolume {
     origin: vec3f,           // world position of window probe (0, 0, 0)
     normalBias: f32,         // metres along the surface normal
@@ -212,6 +339,8 @@ struct DdgiVolume {
     fade: vec3f,             // the fade band's width per axis, spacings
     weightFloors: bool,      // RTXGI's floors on the sampling weights (DDGI_TRILINEAR_AXIS_FLOOR, DDGI_WEIGHT_FLOOR)
     irradianceRange: f32,    // 0: the irradiance atlas holds E; else its 10-bit encoding's range (ddgiDecodeIrradiance)
+    rotation: vec4f,         // unit quaternion (x, y, z, w): the volume's frame into world space, about origin; (0, 0, 0, 1) axis-aligned
+    probeBase: i32,          // the volume's first probe in the technique-wide numbering: its first tile slot in a tile pool (unused a layer per row)
 }
 
 // value mod divisor in 0..divisor - 1, also for negative values (WGSL's % keeps the dividend's sign).
@@ -220,8 +349,9 @@ fn ddgiPositiveModulo(value: vec3i, divisor: vec3i) -> vec3i {
 }
 
 // A fixed volume from its four vec4f parameters: window 0, every probe valid,
-// the usual fade, and the sampling weights as the settings' default
-// (samplingWeightFloors); the volume table carries the live setting.
+// the usual fade, axis-aligned, its tiles from slot 0 on, and the sampling
+// weights as the settings' default (samplingWeightFloors); the volume table
+// carries the live setting, the rotation and the first tile slot.
 fn ddgiVolume(volumeOrigin: vec4f, volumeSpacing: vec4f, volumeCounts: vec4f, volumeTexels: vec4f) -> DdgiVolume {
     let counts = vec3i(volumeCounts.xyz);
     return DdgiVolume(
@@ -232,7 +362,78 @@ fn ddgiVolume(volumeOrigin: vec4f, volumeSpacing: vec4f, volumeCounts: vec4f, vo
         vec3i(0), vec3i(0), vec3f(0.0), vec3f(counts - 1), vec3f(DDGI_COVERAGE_FADE),
         DDGI_DEFAULT_WEIGHT_FLOORS,
         DDGI_DEFAULT_IRRADIANCE_RANGE,
+        DDGI_NO_ROTATION,
+        0,
     );
+}
+
+// ---- A volume's own frame (DV-09, volume-frame.ts) ----
+// A turned volume's probes sit on an axis-aligned grid in its own frame, and
+// everything a probe stores is in that frame: its relocation offset and its
+// octahedral tiles. The frame is world space turned back about the volume's
+// first probe (origin), so in it the volume is an axis-aligned volume with
+// the same origin, and every function below that takes a frame point works
+// as it always did. Readers turn the surface into the frame first
+// (ddgiSurfaceInVolume); the update turns its rays out of it to trace them
+// (wgsl/common.ts, ddgiRayWorldDirection).
+
+// No turn: an axis-aligned volume.
+const DDGI_NO_ROTATION: vec4f = vec4f(0.0, 0.0, 0.0, 1.0);
+
+${DDGI_ROTATE_WGSL}
+fn ddgiIsRotated(volume: DdgiVolume) -> bool {
+    return any(volume.rotation.xyz != vec3f(0.0));
+}
+
+// A world direction in the volume's frame (turned by the conjugate).
+fn ddgiDirectionToVolume(volume: DdgiVolume, direction: vec3f) -> vec3f {
+    return ddgiRotate(vec4f(-volume.rotation.xyz, volume.rotation.w), direction);
+}
+
+// A direction in the volume's frame, in world space.
+fn ddgiDirectionToWorld(volume: DdgiVolume, direction: vec3f) -> vec3f {
+    return ddgiRotate(volume.rotation, direction);
+}
+
+// A world point in the volume's frame. An axis-aligned volume's frame is
+// world space, and its points come back as they are, not as
+// origin + (point - origin), which rounds: so an axis-aligned volume reads
+// bit for bit as it did before volumes could turn.
+fn ddgiPointToVolume(volume: DdgiVolume, point: vec3f) -> vec3f {
+    if (!ddgiIsRotated(volume)) {
+        return point;
+    }
+    return volume.origin + ddgiDirectionToVolume(volume, point - volume.origin);
+}
+
+// The world position of a point given in metres from origin along the
+// volume's own axes: a probe's grid point plus its offset, times spacing.
+fn ddgiVolumeOffsetToWorld(volume: DdgiVolume, offset: vec3f) -> vec3f {
+    return volume.origin + ddgiDirectionToWorld(volume, offset);
+}
+
+// How far one cell reaches along each world axis: the world box of a cell
+// turned with the volume (|R| x spacing). The spacing itself for an
+// axis-aligned volume. For margins kept in spacings around world boxes.
+fn ddgiWorldCellExtent(volume: DdgiVolume) -> vec3f {
+    return abs(ddgiDirectionToWorld(volume, vec3f(volume.spacing.x, 0.0, 0.0)))
+        + abs(ddgiDirectionToWorld(volume, vec3f(0.0, volume.spacing.y, 0.0)))
+        + abs(ddgiDirectionToWorld(volume, vec3f(0.0, 0.0, volume.spacing.z)));
+}
+
+// A surface point as the volume's field is read at it: position, normal and
+// view direction, in the volume's frame.
+struct DdgiVolumeSurface {
+    position: vec3f,
+    normal: vec3f,
+    viewDirection: vec3f,
+}
+
+fn ddgiSurfaceInVolume(volume: DdgiVolume, position: vec3f, normal: vec3f, viewDirection: vec3f) -> DdgiVolumeSurface {
+    if (!ddgiIsRotated(volume)) {
+        return DdgiVolumeSurface(position, normal, viewDirection);
+    }
+    return DdgiVolumeSurface(ddgiPointToVolume(volume, position), ddgiDirectionToVolume(volume, normal), ddgiDirectionToVolume(volume, viewDirection));
 }
 
 // The same volume with its window at lattice 'window', the given valid extent and fade.
@@ -260,9 +461,10 @@ fn ddgiWindowProbe(volume: DdgiVolume, slot: vec3i) -> vec3i {
     return select(windowProbe, windowProbe + volume.counts, windowProbe < vec3i(0));
 }
 
-// The atlas layer that holds a volume's slot row slot.y.
-fn ddgiAtlasLayer(volume: DdgiVolume, slot: vec3i) -> i32 {
-    return volume.layerBase + slot.y;
+${ddgiAtlasTileWgsl(atlasPacking)}
+// The tiles of the probe in 'slot' of 'volume' (its window probe for a fixed volume).
+fn ddgiProbeTile(volume: DdgiVolume, slot: vec3i) -> DdgiTile {
+    return ddgiAtlasTile(slot, volume.counts, volume.layerBase, volume.probeBase, vec2i(volume.atlasTiles));
 }
 
 // One probe's texel of the probe-data atlas: rgb the relocation offset in
@@ -272,16 +474,21 @@ struct DdgiProbeData {
     state: u32,
 }
 
-// The probe data of the probe in 'slot' (its window probe for a fixed volume).
-fn ddgiReadProbeData(probeData: texture_2d_array<f32>, volume: DdgiVolume, slot: vec3i) -> DdgiProbeData {
-    let texel = textureLoad(probeData, slot.xz, ddgiAtlasLayer(volume, slot), 0);
+// The probe data of the probe whose tiles are 'tile' (one texel a tile).
+fn ddgiReadTileProbeData(probeData: texture_2d_array<f32>, tile: DdgiTile) -> DdgiProbeData {
+    let texel = textureLoad(probeData, tile.xz, tile.layer, 0);
     return DdgiProbeData(texel.rgb, u32(round(texel.a)));
 }
 
-// Atlas coordinates. Tiles are interiorTexels + 2 border texels wide; slot
-// (x, z) owns tile (x, z) of its row's layer (ddgiAtlasLayer). Interior texel
-// centres map to the octahedral square's texel centres, so a bilinear lookup
-// near an edge blends into the border, which holds the octahedral neighbour.
+// The probe data of the probe in 'slot' (its window probe for a fixed volume).
+fn ddgiReadProbeData(probeData: texture_2d_array<f32>, volume: DdgiVolume, slot: vec3i) -> DdgiProbeData {
+    return ddgiReadTileProbeData(probeData, ddgiProbeTile(volume, slot));
+}
+
+// Atlas coordinates. Tiles are interiorTexels + 2 border texels wide; a
+// probe's tile is where ddgiProbeTile says. Interior texel centres map to
+// the octahedral square's texel centres, so a bilinear lookup near an edge
+// blends into the border, which holds the octahedral neighbour.
 //
 // The tile size and the atlas's reciprocal size are the same for every probe,
 // so they are worked out once per sample (ddgiAtlasScale), not once per probe.
@@ -300,9 +507,9 @@ fn ddgiTileTexel(direction: vec3f, interiorTexels: f32) -> vec2f {
     return (ddgiOctEncode(direction) * 0.5 + 0.5) * interiorTexels + DDGI_TILE_BORDER;
 }
 
-// That spot in the tile of the probe in 'slot', as normalized atlas coordinates.
-fn ddgiTileUv(inTile: vec2f, slot: vec3i, atlas: DdgiAtlasScale) -> vec2f {
-    return (vec2f(slot.xz) * atlas.tile + inTile) * atlas.inverseSize;
+// That spot in a probe's tile, as normalized atlas coordinates (the array layer is tile.layer).
+fn ddgiTileUv(inTile: vec2f, tile: DdgiTile, atlas: DdgiAtlasScale) -> vec2f {
+    return (vec2f(tile.xz) * atlas.tile + inTile) * atlas.inverseSize;
 }
 
 // The point the field is read at: off the surface along its normal and
@@ -361,9 +568,11 @@ struct DdgiFieldSum {
 // see the point (Chebyshev test on the distance moments). 'counts' is false
 // for a probe that isn't active, which adds nothing (no irradiance fetch):
 // so a probe still warming (state 3, a camera-following volume's entering
-// planes among them) is never used. 'slot' is where its tiles are.
+// planes among them) is never used. 'tile' is where its tiles are, found
+// once per corner (ddgiProbeTile) for the probe data, distance and
+// irradiance reads.
 struct DdgiCornerWeight {
-    slot: vec3i,
+    tile: DdgiTile,
     weight: f32,
     counts: bool,
 }
@@ -382,10 +591,10 @@ fn ddgiCornerWeight(
 ) -> DdgiCornerWeight {
     let step = ddgiCageStep(corner);
     let windowProbe = min(cage.baseProbe + step, volume.counts - 1);
-    let slot = ddgiProbeSlot(volume, windowProbe);
-    let data = ddgiReadProbeData(probeData, volume, slot);
+    let tile = ddgiProbeTile(volume, ddgiProbeSlot(volume, windowProbe));
+    let data = ddgiReadTileProbeData(probeData, tile);
     if (data.state != DDGI_STATE_ACTIVE) {
-        return DdgiCornerWeight(slot, 0.0, false);
+        return DdgiCornerWeight(tile, 0.0, false);
     }
     // The probe's relocated position (offsets are stored in spacings).
     let probePosition = volume.origin + (vec3f(windowProbe) + data.offset) * volume.spacing;
@@ -412,8 +621,8 @@ fn ddgiCornerWeight(
     // to the nearest surface in the point's direction. Farther than the
     // mean means probably occluded; Chebyshev's inequality bounds how
     // likely the point is visible anyway (variance shadow maps).
-    let distanceUv = ddgiTileUv(ddgiTileTexel(-directionToProbe, volume.distanceTexels), slot, distanceScale);
-    let moments = textureSampleLevel(distanceAtlas, distanceSampler, distanceUv, ddgiAtlasLayer(volume, slot), 0.0).xy;
+    let distanceUv = ddgiTileUv(ddgiTileTexel(-directionToProbe, volume.distanceTexels), tile, distanceScale);
+    let moments = textureSampleLevel(distanceAtlas, distanceSampler, distanceUv, tile.layer, 0.0).xy;
     if (probeDistance > moments.x) {
         let variance = abs(moments.y - moments.x * moments.x);
         let excess = probeDistance - moments.x;
@@ -429,11 +638,12 @@ fn ddgiCornerWeight(
     }
 
     weight *= ddgiSamplingTrilinearWeight(volume, cage, step);
-    return DdgiCornerWeight(slot, weight, true);
+    return DdgiCornerWeight(tile, weight, true);
 }
 
 // The 8 probes of one volume around the point, each weighted by
-// ddgiCornerWeight. Only active probes count.
+// ddgiCornerWeight. Only active probes count. Position, normal and view
+// direction are in world space; the volume is read in its own frame.
 fn ddgiAccumulateVolume(
     volume: DdgiVolume,
     position: vec3f,
@@ -445,7 +655,8 @@ fn ddgiAccumulateVolume(
     distanceSampler: sampler,
     probeData: texture_2d_array<f32>,
 ) -> DdgiFieldSum {
-    let samplePoint = ddgiBiasedPoint(volume, position, normal, viewDirection);
+    let surface = ddgiSurfaceInVolume(volume, position, normal, viewDirection);
+    let samplePoint = ddgiBiasedPoint(volume, surface.position, surface.normal, surface.viewDirection);
     let cage = ddgiCage(volume, samplePoint);
 
     // Worked out once, not per probe. Why this matters: sampling is
@@ -456,17 +667,17 @@ fn ddgiAccumulateVolume(
     let distanceScale = ddgiAtlasScale(volume, volume.distanceTexels);
     // Irradiance is read in the normal's direction from every probe, so its
     // place inside a tile is the same for all 8.
-    let normalInTile = ddgiTileTexel(normal, volume.irradianceTexels);
+    let normalInTile = ddgiTileTexel(surface.normal, volume.irradianceTexels);
 
     var irradianceSum = vec3f(0.0);
     var weightSum = 0.0;
     for (var corner = 0u; corner < 8u; corner++) {
-        let weighted = ddgiCornerWeight(corner, volume, cage, samplePoint, position, normal, distanceAtlas, distanceSampler, probeData, distanceScale);
+        let weighted = ddgiCornerWeight(corner, volume, cage, samplePoint, surface.position, surface.normal, distanceAtlas, distanceSampler, probeData, distanceScale);
         if (!weighted.counts) {
             continue;
         }
-        let uv = ddgiTileUv(normalInTile, weighted.slot, irradianceScale);
-        let irradiance = ddgiReadIrradiance(irradianceAtlas, irradianceSampler, uv, ddgiAtlasLayer(volume, weighted.slot), volume.irradianceRange);
+        let uv = ddgiTileUv(normalInTile, weighted.tile, irradianceScale);
+        let irradiance = ddgiReadIrradiance(irradianceAtlas, irradianceSampler, uv, weighted.tile.layer, volume.irradianceRange);
         irradianceSum += weighted.weight * irradiance;
         weightSum += weighted.weight;
     }
@@ -555,10 +766,11 @@ const DDGI_BLEND_COMPLETE: f32 = ${BLEND_COMPLETE_WEIGHT};
 // ...or once this many volumes have added weight: in a fade band two volumes' sampling, not more.
 const DDGI_MAX_BLENDED_VOLUMES: u32 = ${MAX_BLENDED_VOLUMES}u;
 
-// How far a point lies outside a volume's valid extent on each axis, in
-// metres (0 inside). The extent is in lattice units, and the window's first
-// probe (lattice 'window') sits at origin.
-fn ddgiVolumeOutside(volume: DdgiVolume, position: vec3f) -> vec3f {
+// How far a world point lies outside a volume's valid extent on each of the
+// volume's axes, in metres (0 inside). The extent is in lattice units, and
+// the window's first probe (lattice 'window') sits at origin.
+fn ddgiVolumeOutside(volume: DdgiVolume, worldPosition: vec3f) -> vec3f {
+    let position = ddgiPointToVolume(volume, worldPosition);
     let firstProbe = volume.origin + (volume.validMin - vec3f(volume.window)) * volume.spacing;
     let lastProbe = volume.origin + (volume.validMax - vec3f(volume.window)) * volume.spacing;
     return max(max(firstProbe - position, position - lastProbe), vec3f(0.0));
@@ -589,11 +801,13 @@ fn ddgiVolumeCount(volumeTable: texture_2d<f32>) -> u32 {
 // The texels of a table row (VOLUME_TABLE_TEXEL in volumes.ts).
 const DDGI_TABLE_WINDOW_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.window};
 const DDGI_TABLE_FADE_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.fade};
+const DDGI_TABLE_ROTATION_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.rotation};
+const DDGI_TABLE_ATLAS_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.atlas};
 const DDGI_TABLE_VALID_MIN_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.validMin};
 const DDGI_TABLE_VALID_MAX_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.validMax};
-
+${TABLE_PROBE_BASE_WGSL[atlasPacking]}
 // Volume 'index' of the table: its row holds the four vec4f parameters, then
-// its window and its valid extent.
+// its window, fade, rotation, packing and valid extent.
 fn ddgiTableVolume(volumeTable: texture_2d<f32>, index: u32) -> DdgiVolume {
     let row = i32(index);
     let volume = ddgiVolume(
@@ -611,6 +825,8 @@ fn ddgiTableVolume(volumeTable: texture_2d<f32>, index: u32) -> DdgiVolume {
     var placed = ddgiVolumeInWindow(volume, window, validMin, validMax, fadeAndFloors.xyz);
     placed.weightFloors = fadeAndFloors.w > 0.5;
     placed.irradianceRange = windowAndRange.w;
+    placed.rotation = textureLoad(volumeTable, vec2i(DDGI_TABLE_ROTATION_TEXEL, row), 0);
+    placed.probeBase = ddgiTableProbeBase(volumeTable, row);
     return placed;
 }
 
@@ -732,3 +948,11 @@ fn ddgiSampleVolumes(
     return DdgiVolumesSample(irradiance, gatheredWeight);
 }
 `;
+}
+
+/**
+ * The field sampling code for the default packing (a layer per row), for
+ * engine-free test views reading a field prepared with the defaults. Read a
+ * tile pool's field with `ddgiSampleWgsl('tile-pool')`.
+ */
+export const DDGI_SAMPLE_WGSL = ddgiSampleWgsl('layer-per-row');

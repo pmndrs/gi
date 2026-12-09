@@ -44,6 +44,20 @@ export function pageIrradianceStorage(): Pick<DDGISettings, 'irradianceStorage'>
     return { irradianceStorage: name };
 }
 
+/**
+ * The atlas packing a run asks for (issue #10's tile pool):
+ * `VITE_DDGI_ATLAS_PACKING=tile-pool pnpm test:gpu --filter ddgi-volumes`
+ * runs the page with its volumes' tiles packed as a pool. Unset: the default
+ * (`layer-per-row`). Pages that build DDGI through `createDdgiScene` take it;
+ * a page's own `atlasPacking` wins. An unknown name throws.
+ */
+export function pageAtlasPacking(): Pick<DDGISettings, 'atlasPacking'> | null {
+    const name = env.VITE_DDGI_ATLAS_PACKING;
+    if (name === undefined || name === '') return null;
+    if (name !== 'layer-per-row' && name !== 'tile-pool') throw new Error(`VITE_DDGI_ATLAS_PACKING is "${String(name)}"; use layer-per-row or tile-pool`);
+    return { atlasPacking: name };
+}
+
 /** What a page reports about the preset it ran with. */
 export function presetReport(preset: DDGIPreset | null): { readonly preset: string; readonly raysPerProbe: number; readonly irradianceTexels: number; readonly distanceTexels: number; readonly textureLayerSize: number } {
     const resolved = preset ?? ddgiPreset('high');

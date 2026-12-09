@@ -3,16 +3,19 @@
  * `ddgi/census`, `ddgi/mark`, `ddgi/schedule-*`): the sampling function and
  * its constants, the uniform block, probe indexing, the camera weight, ray
  * directions and random numbers. Every kernel
- * includes it once; none of it binds anything.
+ * includes it once; none of it binds anything. Built for one atlas packing,
+ * as the sampling code is (`ddgiSampleWgsl`).
  */
 
 import { IRRADIANCE_10BIT_STEPS, IRRADIANCE_ENCODING_GAMMA, PROBE_HISTORY_FLAG, UPDATE_LIST_NO_PROBE } from '../layout.ts';
 import { FIXED_RAYS, MAX_RAYS_PER_PROBE, OUT_OF_VIEW_WEIGHT, RESTING_QUIET_UPDATES } from '../settings.ts';
-import { DDGI_SAMPLE_WGSL } from './sample.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiSampleWgsl } from './sample.ts';
 
 /** `DdgiUniforms`; its byte layout is `UNIFORM_WORD` in layout.ts (checked by a unit test). */
-export const DDGI_COMMON_WGSL = /* wgsl */ `
-${DDGI_SAMPLE_WGSL}
+export function ddgiCommonWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
+${ddgiSampleWgsl(atlasPacking)}
 // ---- DDGI common (techniques/ddgi) -----------------------------------------------------
 
 struct DdgiUniforms {
@@ -86,7 +89,8 @@ struct DdgiUniforms {
     sunLight: vec4f,
     // Several volumes (m3-moving.md §4.1, volumes.ts): each is updated with
     // uniforms of its own, and its probes' points are listed from here on in
-    // the points debug view (the volumes' probes one after another).
+    // the points debug view (the volumes' probes one after another). With the
+    // tile pool it is also the volume's first tile slot (ddgiAtlasTile).
     probeBase: u32,
     // RTXGI's back-face rule (settings.backFaceRayThreshold, ddgi/blend): back-face
     // rays are left out of the irradiance average, and an update whose blended
@@ -104,6 +108,10 @@ struct DdgiUniforms {
     restQuietFrames: u32,     // a quiet run must span this many frames before its probe rests
     restartQuietRuns: u32,    // 1: the scene reported a change this frame, so ddgi/schedule-count starts every probe's quiet run again
     restWokenHoldFrames: u32, // a probe the feedback rule woke starts no quiet run for this many frames
+    // The volume's turn from its own frame into world space, a unit
+    // quaternion (x, y, z, w) about volumeOrigin (DV-09, volume-frame.ts);
+    // (0, 0, 0, 1) for an axis-aligned volume. As the table's rotation texel.
+    volumeRotation: vec4f,
 }
 
 const DDGI_MAX_RAYS: u32 = ${MAX_RAYS_PER_PROBE}u;
@@ -155,6 +163,8 @@ fn ddgiUniformVolume() -> DdgiVolume {
     let window = vec3i(round(ddgi.volumeWindow.xyz));
     var placed = ddgiVolumeInWindow(volume, window, vec3f(window), vec3f(window + volume.counts - 1), volume.fade);
     placed.irradianceRange = ddgiIrradianceRange();
+    placed.rotation = ddgi.volumeRotation;
+    placed.probeBase = i32(ddgi.probeBase);
     return placed;
 }
 
@@ -221,10 +231,10 @@ fn ddgiNeighbourSlot(slot: vec3i, offset: vec3i) -> vec3i {
     return select(select(neighbour, neighbour - counts, neighbour >= counts), neighbour + counts, neighbour < vec3i(0));
 }
 
-// The atlas layer of one of this volume's slots: every volume shares the
-// atlases, this one from its layer base on (volumes.ts).
-fn ddgiProbeLayer(slot: vec3i) -> i32 {
-    return ddgiAtlasLayer(ddgiUniformVolume(), slot);
+// The tiles of one of this volume's slots in the atlases every volume shares
+// (volumes.ts). Kernels that work on one probe per workgroup find it once.
+fn ddgiSlotTile(slot: vec3i) -> DdgiTile {
+    return ddgiProbeTile(ddgiUniformVolume(), slot);
 }
 
 // Tiles across one atlas layer, the same for every volume. Irradiance layer L
@@ -242,10 +252,11 @@ fn ddgiProbeCoordinates(index: u32, counts: vec3u) -> vec3i {
 }
 
 // The world position of the probe in 'slot': its grid point in the window
-// plus its relocation offset (stored in spacings).
+// plus its relocation offset (stored in spacings along the volume's own
+// axes), turned into world space with the volume (DV-09).
 fn ddgiProbePosition(slot: vec3i, offset: vec3f) -> vec3f {
     let volume = ddgiUniformVolume();
-    return volume.origin + (vec3f(ddgiWindowProbe(volume, slot)) + offset) * volume.spacing;
+    return ddgiVolumeOffsetToWorld(volume, (vec3f(ddgiWindowProbe(volume, slot)) + offset) * volume.spacing);
 }
 
 // Off probes trace only their fixed rays, so they can come back on when the scene changes.
@@ -359,15 +370,23 @@ fn ddgiSphericalFibonacci(index: u32, count: u32) -> vec3f {
     return vec3f(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
 }
 
-// Ray 'index' of a probe: the fixed rays (ddgiSetAsideRays) never rotate; the
-// blended ones turn with this frame's rotation, so successive updates sample
-// new directions.
+// Ray 'index' of a probe, in the volume's own frame (DV-09), where its tiles
+// and offset are: the fixed rays (ddgiSetAsideRays) never rotate; the blended
+// ones turn with this frame's rotation, so successive updates sample new
+// directions. The blend, classification and relocation work with these;
+// tracing needs ddgiRayWorldDirection.
 fn ddgiRayDirection(index: u32) -> vec3f {
     let setAside = ddgiSetAsideRays();
     if (index < setAside) {
         return ddgiSphericalFibonacci(index, DDGI_FIXED_RAYS);
     }
     return ddgi.rayRotation * ddgiSphericalFibonacci(index - setAside, ddgi.raysPerProbe - setAside);
+}
+
+// Ray 'index' of a probe in world space, as it is traced: ddgiRayDirection
+// turned with the volume. The same direction for an axis-aligned volume.
+fn ddgiRayWorldDirection(index: u32) -> vec3f {
+    return ddgiDirectionToWorld(ddgiUniformVolume(), ddgiRayDirection(index));
 }
 
 // PCG hash (Jarzynski and Olano 2020), for decorrelated random numbers.
@@ -383,3 +402,4 @@ fn ddgiRandom(a: u32, b: u32, c: u32) -> f32 {
     return f32(bits >> 8u) * (1.0 / 16777216.0);
 }
 `;
+}
