@@ -75,7 +75,7 @@ The reason is that light varies inside each of the 32 patches. A direction store
 
 ### What would change the answer
 
-- Finer first-cascade directions near the normal ([#149](https://github.com/pmndrs/gi/issues/149)). That would shrink the error the turned layout partly offsets, and the comparison should then be run again.
+- Finer first-cascade directions near the normal ([#158](https://github.com/pmndrs/gi/issues/158)). That would shrink the error the turned layout partly offsets, and the comparison should then be run again.
 - A Windows run (NVIDIA or Intel) whose numbers disagree with the Mac's.
 - Cycles references for the two `inside-from-red-wall` views. If the path tracer itself reads high there, the overshoot would be smaller than it looks.
 - A scene whose main surfaces are not axis-aligned, which today's layout does not favour.
