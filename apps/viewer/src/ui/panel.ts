@@ -317,6 +317,8 @@ export class Panel {
     private splitRcHitGridCellSize = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridCellSize;
     /** Split RC's `hitGrid.maxSamples`: set by a link alone (`splitgridcap`), with no control, and kept when a control changes. */
     private splitRcHitGridMaxSamples = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridMaxSamples;
+    /** Split RC's `hitGrid.changeKeptSamples` (1 by default, null for no response): set by a link alone (`splitgridkept`), with no control, and kept when a control changes. */
+    private splitRcHitGridChangeKeptSamples = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridChangeKeptSamples;
     /** Split RC's `lightStorage`: set by a link alone (`splitlight`), with no control, and kept when a control changes. */
     private splitRcLightStorage = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.lightStorage;
     private readonly vxgiBounces = h('select');
@@ -722,6 +724,7 @@ export class Panel {
                 hitSamples: this.splitRcHitSamples,
                 hitGridCellSize: this.splitRcHitGridCellSize,
                 hitGridMaxSamples: this.splitRcHitGridMaxSamples,
+                hitGridChangeKeptSamples: this.splitRcHitGridChangeKeptSamples,
                 lightStorage: this.splitRcLightStorage,
             });
         };
@@ -873,6 +876,7 @@ export class Panel {
         this.splitRcHitSamples = state.splitRc.hitSamples;
         this.splitRcHitGridCellSize = state.splitRc.hitGridCellSize;
         this.splitRcHitGridMaxSamples = state.splitRc.hitGridMaxSamples;
+        this.splitRcHitGridChangeKeptSamples = state.splitRc.hitGridChangeKeptSamples;
         this.splitRcLightStorage = state.splitRc.lightStorage;
         // The rays kept mean something only while Split RC reacts to changes.
         this.splitRcKept.disabled = !state.splitRc.reactToChanges;
