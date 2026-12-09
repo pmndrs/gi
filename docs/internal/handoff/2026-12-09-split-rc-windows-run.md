@@ -13,6 +13,7 @@ Read `CLAUDE.md` first. Use the `gpu-tester` agent's rules: measure, don't chang
 - Run each part on both adapters (`--gpu nvidia`, then `--gpu intel`) unless it says otherwise.
 - Intel runs start Chrome with Dawn's blob cache off (decision of 2026-12-07); the runner does this already.
 - The gallery pages (`rc-split-timing`, `rc-port-kernels`, `rc-rail-budget`, `rc-split-upscale`) are served from `examples/dist`. Build it first with the base path or they fail with "RC demo did not initialize": `PAGES_BASE=/gi/ pnpm examples:build` (PowerShell: `$env:PAGES_BASE='/gi/'; pnpm examples:build`). Rebuild after every checkout.
+- Every part runs on `main` at or after the merge of pull request 247. This branch only carries these instructions.
 - Run `pnpm install --frozen-lockfile` after every checkout; dependencies changed on main this week.
 
 ## Part 1, on `main`: the fused trace kernel on Intel (closes #146)
@@ -28,7 +29,7 @@ Wanted: a proper answer to "is the fused kernel slower on the Intel UHD, and by 
 
 ## Part 2, on `main`: what merged this week
 
-Pull requests 238, 239, 240, 241 and 242 are in main and have not run on Windows.
+Pull requests 238, 239, 240, 241, 242 and 247 are in main and have not run on Windows.
 
 1. All Split RC pages: `--filter rc-split` (13 pages) on both adapters. `rc-split-technique` has one known noisy check on the Mac (about 8.4% against an 8% limit after a resize, one run in four); if only that fails, rerun once and say so.
 2. The hash grid now reacts to scene changes by default (pull request 241): `rc-split-bounce-hit-grid` and `rc-split-bounce-energy` are in the 13 above. Then the lamp step with the hash grid as the bounce: `viewer-split-rc-response` with `VITE_SPLIT_RC_RESPONSE_LINK=splitsource=hit-grid&splithits=4096`, and the same with `&splitgridkept=off`. On the Mac, two-room reaches 90% of a lamp step in 129 frames reacting and 186 not.
@@ -36,11 +37,11 @@ Pull requests 238, 239, 240, 241 and 242 are in main and have not run on Windows
 4. The motion page (pull request 240 and 241): `viewer-split-rc-motion` with defaults, then with `VITE_SPLIT_RC_MOTION_FLICKER=1`, then `VITE_SPLIT_RC_MOTION_CASES=sponza:box-slide` if the Sponza assets are on the machine.
 5. The accuracy page against Cycles (pull request 238), only if `bench/references/` is on the machine: `viewer-split-rc-accuracy` with `VITE_SPLIT_RC_ACCURACY_VIEWS=all`. It takes a long time on the Intel; the RTX alone is enough. Mac numbers to compare with are under `bounce-res/accuracy/today/` in `bench/results/split-rc-bounce-source.csv` , and in pull request 238's description.
 
-## Part 3, on branch `split-rc-low-memory-preset` (pull request 247)
+## Part 3, on `main`: the low-memory preset (pull request 247, merged 2026-12-09)
 
 The low-memory preset: 12.5 cm probes, 8,192 probes, 16-bit light, one ray per 4 × 4 pixels, 52 MiB against 228 MiB on the Mac. It is meant for small devices, and the Intel UHD is the nearest thing we have to one. It has only been prepared on a simulated device with WebGPU's default limits.
 
-1. `--filter rc-split` with defaults on both adapters (nothing may change with defaults).
+1. The default run is Part 2's first step (nothing may change with defaults).
 2. The preset on a real device held to default limits: `viewer-split-rc` with `VITE_SPLIT_RC_VIEWER_LINK=splitpreset=low-memory`, on Intel, with and without `--max-storage-buffers 8`. Record whether it starts, the memory the viewer reports, and the frame time.
 3. `viewer-split-rc-accuracy` with `VITE_SPLIT_RC_ACCURACY_LINK=splitpreset=low-memory` against a default run in the same session, on the RTX, scenes `cornell-box,two-room,sponza` at least. On the Mac the preset is within 1.5 points of the defaults on 8 of 15 views and 7% darker on the Bistro street, where it runs out of probes.
 
