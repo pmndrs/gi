@@ -39,7 +39,9 @@ import type { SplitRcRays } from './rays.ts';
 import type { SplitRadianceCascades } from './solver.ts';
 import { beginPass } from './timing.ts';
 import { SPLIT_RC_RESULT_WGSL, type SplitRcFusedTrace, type SplitRcFusedTraceJob } from './transport.ts';
-import { SPLIT_RC_BOUNCE_LIGHT_WGSL } from './wgsl/bounce.ts';
+import { splitRcBounceLightWgsl } from './wgsl/bounce.ts';
+import type { SplitRcLightStorage } from './light-storage.ts';
+import { lightArrayType } from './wgsl/light-storage.ts';
 import { SPLIT_RC_DEPOSIT_WGSL, splitRcAtomicBinSumsWgsl } from './wgsl/deposits.ts';
 import { splitRcScreenWgsl } from './wgsl/probes.ts';
 import { splitRcLaneBindingsWgsl, SPLIT_RC_RAY_WGSL } from './wgsl/rays.ts';
@@ -117,16 +119,18 @@ export interface FusedTraceWgslOptions {
     secondBounce: boolean;
     /** Where the history's second range starts when it is bound as two, else null or left out. */
     historyCutBin?: number | null;
+    /** How the merged light the bounce reads is stored (`light-storage.ts`); 32-bit floats when left out. */
+    lightStorage?: SplitRcLightStorage;
 }
 
 /** The kernel's own WGSL, after the platform's modules (which the kernel builder puts first). */
-export function fusedTraceWgsl({ shaderHead, coneSpread, secondBounce, historyCutBin = null }: FusedTraceWgslOptions): string {
+export function fusedTraceWgsl({ shaderHead, coneSpread, secondBounce, historyCutBin = null, lightStorage = 'float32' }: FusedTraceWgslOptions): string {
     // Only with the second bounce: last frame's merged light, the uniform that tells the two kinds of
     // lane apart, and what a hit reflects of that light.
     const bounceBindings = secondBounce
         ? /* wgsl */ `
 // What the merge stored last frame: this frame's merge runs after the deposits.
-@group(${FUSED_GROUP.lanes}) @binding(${FUSED_LANES_BINDING.merged}) var<storage, read> merged: array<vec4f>;
+@group(${FUSED_GROUP.lanes}) @binding(${FUSED_LANES_BINDING.merged}) var<storage, read> merged: array<${lightArrayType(lightStorage)}>;
 
 // Which rays the lanes hold in this dispatch.
 struct SplitRcLaneKind {
@@ -135,7 +139,7 @@ struct SplitRcLaneKind {
     fromHits: u32,
 }
 @group(${FUSED_GROUP.lanes}) @binding(${FUSED_LANES_BINDING.laneKind}) var<uniform> splitRcLaneKind: SplitRcLaneKind;
-${SPLIT_RC_BOUNCE_LIGHT_WGSL}`
+${splitRcBounceLightWgsl(lightStorage)}`
         : '';
     const addBounceLight = secondBounce
         ? /* wgsl */ `
@@ -259,6 +263,7 @@ export class SplitRcPlatformFusedTrace implements SplitRcFusedTrace {
                 coneSpread: rayConeSpread(cascades[cascades.length - 1].bins),
                 secondBounce,
                 historyCutBin,
+                lightStorage: solver.merge.lightStorage,
             }),
             entryPoint: ENTRY_POINT,
             ownGroups: fusedTraceGroups(secondBounce, historyCutBin),
