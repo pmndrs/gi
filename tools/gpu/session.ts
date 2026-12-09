@@ -45,6 +45,8 @@ export interface SessionOptions {
     withoutGpu: boolean;
     /** Device limits to cap in every page (device-limit-caps.ts), or null for the GPU's own. */
     limitCaps?: Readonly<Record<string, number>> | null;
+    /** Give pages `gc()` (a page's test.json `exposeGc`; chrome.ts {@link ChromeLaunchOptions.exposeGc}). */
+    exposeGc?: boolean;
 }
 
 /**
@@ -120,8 +122,9 @@ export class BrowserSession {
         // On the Intel UHD, pages share no compiled pipelines: the cache that would carry them
         // from one page to the next made later pages hang the GPU (pmndrs/gi#7, chrome.ts).
         const withoutBlobCache = withoutBlobCacheFor(options.gpu);
-        // Pages that measure their heap ask for gc() and exact performance.memory (chrome.ts, exposeGc).
-        const exposeGc = process.env[EXPOSE_GC_ENV] === '1';
+        // Pages that check what the heap keeps ask for gc() (test.json `exposeGc`), and so do runs
+        // that measure the heap (GPU_TEST_EXPOSE_GC=1; chrome.ts, exposeGc).
+        const exposeGc = options.exposeGc === true || process.env[EXPOSE_GC_ENV] === '1';
         const chrome = startChrome(executable, { profileDir, luid, withoutGpu: options.withoutGpu, withoutBlobCache, exposeGc });
         let cdp: CdpClient | null = null;
         const closeResources = registerCleanup(async () => {

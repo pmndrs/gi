@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { GILimitError, GINotReadyError } from './contract/errors.ts';
 import type { FrameCamera, FrameInput } from './contract/frame.ts';
@@ -652,6 +654,51 @@ describe('the platform object', () => {
         expect(platform.isReady).toBe(false);
         expect(() => platform.encode(gpu.createEncoder(), FRAME)).toThrow(/disposed/);
         expect(() => platform.scene.createMaterial({})).toThrow(/disposed/);
+    });
+
+    it("doesn't react to its device's loss once disposed: it still says it was disposed (pmndrs/gi#252)", async () => {
+        const gpu = createPlatformGpu();
+        const platform = new GIPlatformImpl(gpu.device);
+        await platform.prepare();
+        platform.dispose();
+        await gpu.loseDevice();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(() => platform.scene.createMaterial({})).toThrow(/disposed/);
+        expect(() => platform.scene.createMaterial({})).not.toThrow(GINotReadyError);
+    });
+
+    it('can be collected once disposed while its device lives on, and lets go of its trees even if the host keeps it (pmndrs/gi#252)', async () => {
+        // V8's full collection, switched on at runtime for this test.
+        setFlagsFromString('--expose-gc');
+        const gc = runInNewContext('gc') as () => void;
+        const gpu = createPlatformGpu();
+        // Made, readied and disposed in a function of their own, so no local here holds them.
+        const makeAndDispose = async (): Promise<{ platform: WeakRef<GIPlatformImpl>; trees: WeakRef<object> }> => {
+            const platform = new GIPlatformImpl(gpu.device, { buildIn: 'main' });
+            const mesh = platform.scene.createMesh(quad());
+            platform.scene.createInstance({ mesh, materials: [platform.scene.createMaterial({})], transform: translation(0, 0, 0) });
+            await readyPlatform(gpu, platform);
+            const trees = (platform.rays as unknown as { trees: object | null }).trees;
+            expect(trees).not.toBeNull();
+            const refs = { platform: new WeakRef(platform), trees: new WeakRef(trees as object) };
+            platform.dispose();
+            return refs;
+        };
+        // A WeakRef's target is kept until the task that made it ends.
+        const nextTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+        const dropped = await makeAndDispose();
+        const keptByHost = await makeAndDispose();
+        const hostField = keptByHost.platform.deref();
+        await nextTask();
+        gc();
+        // The device (its `lost` promise, still pending) is alive: it must not hold a disposed platform.
+        expect(dropped.platform.deref()).toBeUndefined();
+        expect(dropped.trees.deref()).toBeUndefined();
+        // A host that never clears its field keeps the platform object, but not its trees.
+        expect(hostField).toBeDefined();
+        expect(keptByHost.trees.deref()).toBeUndefined();
+        expect(hostField?.isReady).toBe(false);
     });
 
     it('encodes fallbacks first, passes units, skips paused frames, and reports memory per technique', async () => {

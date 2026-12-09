@@ -82,6 +82,8 @@ try {
 { "description": "One line shown in the output.", "timeoutMs": 60000, "expectFailure": false, "expectMessage": "Error while parsing WGSL" }
 ```
 
+`"exposeGc": true` says the page calls `gc()` (a check that something can be garbage collected, as `platform-dispose-release` does). When any page in a run says so, that run's Chrome starts with `--js-flags=--expose-gc` (and `--enable-precise-memory-info`); `GPU_TEST_EXPOSE_GC=1` does the same for a whole run.
+
 `expectFailure: true` marks a self-test of the runner: in a full run it passes only if the runner catches a failure. `expectMessage` (required in practice, or any failure counts) is a substring that one failure reason must contain, or a regular expression written as `/pattern/flags`. Use self-tests sparingly; `wgsl-error` is the model.
 
 ## `--json <file>`: results for other tools

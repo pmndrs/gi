@@ -18,6 +18,8 @@ export interface TestPage {
     manual: boolean;
     /** Optional siblings it needs (none when absent). See {@link PageManifest.optionalSiblings}. */
     optionalSiblings?: string[];
+    /** The page calls `gc()`. See {@link PageManifest.exposeGc}. */
+    exposeGc?: boolean;
 }
 
 /**
@@ -64,6 +66,7 @@ export async function discoverPages(pagesDir: string): Promise<TestPage[]> {
             timeoutMs: manifest.timeoutMs ?? DEFAULT_PAGE_TIMEOUT_MS,
             manual: manifest.manual ?? false,
             optionalSiblings: manifest.optionalSiblings ?? [],
+            exposeGc: manifest.exposeGc ?? false,
         });
     }
     return pages;
