@@ -431,6 +431,8 @@ export class SplitRcViewerTechnique implements GiTechnique {
             hit_grid_max_samples: this.settings.hitGridMaxSamples,
             direction_frame: this.settings.directionFrame,
             secondary_levels_coarser: this.settings.secondaryLevelsCoarser,
+            // 'off' for none, as the link writes it.
+            hit_grid_change_kept_samples: this.settings.hitGridChangeKeptSamples ?? 'off',
             light_storage: this.settings.lightStorage,
         };
     }
@@ -532,8 +534,13 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
         heldRays: settings.heldRays,
         skipRepeatedRequests: settings.skipRepeatedRequests,
         hitSamples: settings.hitSamples,
-        // Read only with the bounce from the hit grid.
-        hitGrid: { cellSize: settings.hitGridCellSize, maxSamples: settings.hitGridMaxSamples },
+        // Read only with the bounce from the hit grid. Its response to changes goes with the history's:
+        // "react to changes" off turns both off.
+        hitGrid: {
+            cellSize: settings.hitGridCellSize,
+            maxSamples: settings.hitGridMaxSamples,
+            changeKeptSamples: settings.reactToChanges ? settings.hitGridChangeKeptSamples : null,
+        },
         directionFrame: settings.directionFrame,
         secondaryLevelsCoarser: settings.secondaryLevelsCoarser,
         lightStorage: settings.lightStorage,

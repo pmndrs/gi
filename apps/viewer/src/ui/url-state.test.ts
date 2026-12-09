@@ -34,7 +34,7 @@ describe('url state', () => {
         const state = parseUrlState('?technique=split-rc&wipe=split-rc,ddgi&splitspacing=0.125&splitprobes=8192&splitreach=8&splitlevels=12&splitstride=2&splitbounce=1&splitchanges=1&splitkept=2&splitdecay=0.94&splitheld=0');
         expect(state.technique).toBe('split-rc');
         expect(state.wipe).toEqual(['split-rc', 'ddgi']);
-        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true, hitSamples: 0, hitGridCellSize: 0.25, hitGridMaxSamples: 64, directionFrame: 'world', secondaryLevelsCoarser: 2, lightStorage: 'float32' });
+        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true, hitSamples: 0, hitGridCellSize: 0.25, hitGridMaxSamples: 64, hitGridChangeKeptSamples: 1, directionFrame: 'world', secondaryLevelsCoarser: 2, lightStorage: 'float32' });
         expect(state.sceneSettings).toEqual({});
         expect(parseUrlState(`?${serializeUrlState(state)}`)).toEqual(state);
         // The defaults write nothing; values outside the panel's choices fall back to them.
@@ -133,6 +133,20 @@ describe('url state', () => {
         expect(parseUrlState('?splitsource=hit-grid&splitgridcap=16').splitRc.hitGridMaxSamples).toBe(16);
         expect(serializeUrlState(parseUrlState('?technique=split-rc&splitsource=hit-grid&splitgridcap=16'))).toBe('technique=split-rc&splitsource=hit-grid&splitgridcap=16');
         expect(parseUrlState('?splitgridcap=20').splitRc.hitGridMaxSamples).toBe(64);
+        // Its response to changes: on by default keeping one sample, so the default writes nothing; another
+        // count or 'off' by a link alone, and 'off' writes off.
+        expect(DEFAULT_URL_STATE.splitRc.hitGridChangeKeptSamples).toBe(1);
+        const defaultReacting = parseUrlState('?technique=split-rc&splitsource=hit-grid&splitgridkept=1');
+        expect(defaultReacting.splitRc.hitGridChangeKeptSamples).toBe(1);
+        expect(serializeUrlState(defaultReacting)).toBe('technique=split-rc&splitsource=hit-grid');
+        const keepingTwo = parseUrlState('?technique=split-rc&splitsource=hit-grid&splitgridkept=2');
+        expect(keepingTwo.splitRc.hitGridChangeKeptSamples).toBe(2);
+        expect(serializeUrlState(keepingTwo)).toBe('technique=split-rc&splitsource=hit-grid&splitgridkept=2');
+        const notReacting = parseUrlState('?technique=split-rc&splitsource=hit-grid&splitgridkept=off');
+        expect(notReacting.splitRc.hitGridChangeKeptSamples).toBeNull();
+        expect(serializeUrlState(notReacting)).toBe('technique=split-rc&splitsource=hit-grid&splitgridkept=off');
+        expect(parseUrlState(`?${serializeUrlState(notReacting)}`).splitRc).toEqual(notReacting.splitRc);
+        expect(parseUrlState('?splitgridkept=3').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
         // The solver's own source, with no cache under it.
         expect(solverBounceSource('hit-grid')).toBe('hit-grid');
         expect(bounceCacheFeedback('hit-grid')).toBe(false);

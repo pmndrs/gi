@@ -63,7 +63,11 @@ export interface SplitRcViewerSettings {
      * ({@link SplitRcViewerBounceSource}). An experiment, off by default.
      */
     bounceSource: SplitRcViewerBounceSource;
-    /** Whether the history forgets old light where the scene changed (`changeKeptRays` in the solver's history); new, and off by default. */
+    /**
+     * Whether Split RC forgets old light where the scene changed: its history
+     * (`changeKeptRays` in the solver's history) and, with the bounce from the
+     * hit grid, the grid's cells (`hitGridChangeKeptSamples`). On by default.
+     */
     reactToChanges: boolean;
     /** With `reactToChanges`, the rays' worth of history a direction crossing a change keeps. */
     changeKeptRays: number;
@@ -116,6 +120,14 @@ export interface SplitRcViewerSettings {
      */
     secondaryLevelsCoarser: number;
     /**
+     * With the bounce from the hit grid and `reactToChanges`: the samples' worth
+     * of its running mean a cell a scene change touches keeps (the solver's
+     * `hitGrid.changeKeptSamples`, 1 by default), or null for no response in
+     * the grid. Set by a link alone (`splitgridkept=2`, `splitgridkept=off`),
+     * for measuring.
+     */
+    hitGridChangeKeptSamples: number | null;
+    /**
      * How the merged light and the irradiance maps are stored (the solver's
      * `lightStorage`, pmndrs/gi#148): `'float16'` halves both buffers. Set by
      * a link alone (`splitlight=float16`), for measuring.
@@ -136,8 +148,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     secondBounce: true,
     // The technique's own default: the hash grid is an experiment (docs/radiance-cascades/PLAN.md, "Another source for the bounce").
     bounceSource: 'cascades',
-    // Off until Dennis picks (DECISIONS 2026-11-30: a change to the history stays behind a setting that is off).
-    // On, as the technique's default is (DECISIONS 2026-11-30).
+    // On, as the technique's default is (Dennis's pick, DECISIONS 2026-11-30); with the bounce from the
+    // hit grid it turns the grid's response on too (DECISIONS 2026-12-09).
     reactToChanges: true,
     // The design's start (docs/radiance-cascades/PLAN.md, "Reacting to scene changes").
     changeKeptRays: 1,
@@ -154,6 +166,9 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     // The solver's own: the paper's layout and bounce probes until the measurements pick.
     directionFrame: DEFAULT_SPLIT_RC_SETTINGS.directionFrame,
     secondaryLevelsCoarser: DEFAULT_SPLIT_RC_SETTINGS.secondaryLevelsCoarser,
+    // The solver's own: a cell a change touches keeps one sample (DECISIONS 2026-12-09). The link's
+    // `splitgridkept=off` turns the grid's response off; the default writes nothing.
+    hitGridChangeKeptSamples: DEFAULT_SPLIT_RC_HIT_GRID.changeKeptSamples,
     // The solver's own: 32-bit floats until the low-end device work picks.
     lightStorage: 'float32',
 };
@@ -185,6 +200,10 @@ export const SPLIT_RC_HIT_SAMPLES_CHOICES = [0, 1024, 4096, 8192] as const;
 export const SPLIT_RC_HIT_GRID_CELL_CHOICES = [0.125, 0.25, 0.5, 1] as const;
 /** The hit grid's sample caps a link can ask for (`splitgridcap`): powers of two about the default 64. */
 export const SPLIT_RC_HIT_GRID_CAP_CHOICES = [8, 16, 32, 64, 128, 256] as const;
+/** The samples a hit grid cell a change touches keeps that a link can ask for (`splitgridkept`; `off` for none), as the history's rays kept. */
+export const SPLIT_RC_HIT_GRID_CHANGE_KEPT_CHOICES = [0, 1, 2, 4] as const;
+/** The word a link gives for a setting that can be off (`splitgridkept=off`). */
+const OFF = 'off';
 
 /** The direction frames a link can ask for (`splitframe`). */
 export const SPLIT_RC_DIRECTION_FRAME_CHOICES: readonly DirectionFrame[] = DIRECTION_FRAMES;
@@ -211,6 +230,7 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.hitGridMaxSamples === b.hitGridMaxSamples &&
         a.directionFrame === b.directionFrame &&
         a.secondaryLevelsCoarser === b.secondaryLevelsCoarser &&
+        a.hitGridChangeKeptSamples === b.hitGridChangeKeptSamples &&
         a.lightStorage === b.lightStorage
     );
 }
@@ -229,7 +249,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap', 'splitframe', 'splitbouncelevel', 'splitlight'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept', 'splitframe', 'splitbouncelevel', 'splitlight'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -266,6 +286,9 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     const frame = params.get('splitframe');
     settings.directionFrame = SPLIT_RC_DIRECTION_FRAME_CHOICES.find((choice) => choice === frame) ?? settings.directionFrame;
     settings.secondaryLevelsCoarser = pick('splitbouncelevel', SPLIT_RC_SECONDARY_LEVELS_COARSER_CHOICES) ?? settings.secondaryLevelsCoarser;
+    // 'off' turns the grid's response off; a number outside the choices leaves the default.
+    const kept = params.get('splitgridkept');
+    settings.hitGridChangeKeptSamples = kept === OFF ? null : (pick('splitgridkept', SPLIT_RC_HIT_GRID_CHANGE_KEPT_CHOICES) ?? settings.hitGridChangeKeptSamples);
     const light = params.get('splitlight');
     settings.lightStorage = SPLIT_RC_LIGHT_STORAGES.find((choice) => choice === light) ?? settings.lightStorage;
     return settings;
@@ -291,6 +314,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.hitGridMaxSamples !== defaults.hitGridMaxSamples) params.set('splitgridcap', String(settings.hitGridMaxSamples));
     if (settings.directionFrame !== defaults.directionFrame) params.set('splitframe', settings.directionFrame);
     if (settings.secondaryLevelsCoarser !== defaults.secondaryLevelsCoarser) params.set('splitbouncelevel', String(settings.secondaryLevelsCoarser));
+    if (settings.hitGridChangeKeptSamples !== defaults.hitGridChangeKeptSamples) params.set('splitgridkept', String(settings.hitGridChangeKeptSamples ?? OFF));
     if (settings.lightStorage !== defaults.lightStorage) params.set('splitlight', settings.lightStorage);
 }
 

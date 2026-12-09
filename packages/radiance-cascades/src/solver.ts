@@ -45,7 +45,7 @@
 
 import { SplitRcBounce } from './bounce.ts';
 import { SplitRcHitGrid } from './hit-grid.ts';
-import { hitGridBytes, resolveHitGridSettings, type SplitRcHitGridSettings } from './hit-grid-rule.ts';
+import { hitGridBytes, hitGridCellWords, resolveHitGridSettings, type SplitRcHitGridSettings } from './hit-grid-rule.ts';
 import type { Vec3 } from './directions.ts';
 import { binSumsBytes, binSumsRanges, binSumsSmallestBindingBytes, SplitRcDeposits } from './deposits.ts';
 import { NO_SPLIT_RC_CHANGES, type SplitRcChanges, type SplitRcHistorySettings } from './history.ts';
@@ -208,8 +208,10 @@ export type SplitRcFrameInput = SplitRcFrameTracer & {
      * box, or every direction with `everywhere`, keep at most that many rays
      * of their history. Up to `SPLIT_RC_MAX_CHANGE_BOXES` (8) boxes go to the
      * GPU as they are; more are merged into 8 on the CPU
-     * (`fitChangeBoxes()` in `probes.ts`), none dropped. Ignored by a solver
-     * made without `changeKeptRays`. None when left out.
+     * (`fitChangeBoxes()` in `probes.ts`), none dropped. With the hit grid's
+     * `changeKeptSamples` the grid's cells a box touches are cut the same way
+     * (`hit-grid-rule.ts`). Ignored by a solver that responds to neither
+     * ({@link SplitRadianceCascades.respondsToChanges}). None when left out.
      */
     changes?: SplitRcChanges;
 };
@@ -293,7 +295,9 @@ function countsSurfaceLight(source: SplitRcBounceSource | null): boolean {
 
 /** Bytes of the hit grid's buffer for these options, or 0 without the hit grid. */
 function hitGridBufferBytes(options: SplitRcOptions): number {
-    return bounceSourceOf(options) === 'hit-grid' ? hitGridBytes(resolveHitGridSettings(options.hitGrid).cells) : 0;
+    if (bounceSourceOf(options) !== 'hit-grid') return 0;
+    const grid = resolveHitGridSettings(options.hitGrid);
+    return hitGridBytes(grid.cells, hitGridCellWords(grid));
 }
 
 /**
@@ -415,6 +419,15 @@ export class SplitRadianceCascades {
         }
     }
 
+    /**
+     * Whether anything in the solver responds to scene changes: the history
+     * (`changeKeptRays`) or the hit grid (`hitGrid.changeKeptSamples`). Only
+     * then do a frame's changes reach the frame constants.
+     */
+    get respondsToChanges(): boolean {
+        return this.history.changeKeptRays !== null || (this.hitGrid?.settings.changeKeptSamples ?? null) !== null;
+    }
+
     /** The frame the last {@link encode} was for. Counts from 1; 0 before the first and after a reset. */
     get frame(): number {
         return this.probes.frame;
@@ -456,8 +469,9 @@ export class SplitRadianceCascades {
         // a new size replaces the buffers, and a first frame or a reset leaves nothing to bounce off.
         const hasLastHits = bounce !== null && this.tracedScreen?.width === screen.width && this.tracedScreen.height === screen.height;
 
-        // Without the response to changes the frame's constants say none, so the ageing does what it always did.
-        const changes = this.history.changeKeptRays !== null ? (input.changes ?? NO_SPLIT_RC_CHANGES) : NO_SPLIT_RC_CHANGES;
+        // Without a response to changes the frame's constants say none, so the ageing (and the grid's
+        // resolve) do what they always did.
+        const changes = this.respondsToChanges ? (input.changes ?? NO_SPLIT_RC_CHANGES) : NO_SPLIT_RC_CHANGES;
         this.probes.rebuild(encoder, screen, camera, hasLastHits ? (pass) => bounce.requestProbes(pass) : undefined, timer, changes);
         this.deposits.startFrame(encoder, timer);
         ('fused' in tracer ? tracer.fused : tracer.transport).beginFrame();
