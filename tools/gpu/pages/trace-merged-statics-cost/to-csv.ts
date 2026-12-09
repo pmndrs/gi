@@ -50,6 +50,13 @@ export function modeRunRows(run: ModeRun, prefix: string): MetricRow[] {
     add('load/meshes_merged_away', load.merged.meshesMergedAway);
     add('load/top_level_instances', load.topLevelInstances);
     add('load/gpu_trees_mb', load.gpuMemoryMb.total);
+    if (run.cold) {
+        add('load_cold/ready_ms', run.cold.load.readyMs);
+        add('load_cold/update_ms_total', run.cold.load.updateMsTotal);
+        add('load_cold/long_task_ms', run.cold.load.longTasks?.ms);
+        if (run.cold.platformCollected !== null) add('memory/disposed_platform_collected', run.cold.platformCollected ? 1 : 0);
+        if (run.cold.treesCollected !== null) add('memory/disposed_trees_collected', run.cold.treesCollected ? 1 : 0);
+    }
     add('memory/heap_delta_mb', run.heap?.deltaMb);
     add('memory/merged_away_meshes', run.treeArrays?.mergedAwayMeshes);
     add('memory/merged_away_arrays_mb', run.treeArrays?.mergedAway.bufferMb);

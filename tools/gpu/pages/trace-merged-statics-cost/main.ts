@@ -23,7 +23,10 @@
  *    shape placed; the loop waits on `rays.whenBuilt()` between updates, the
  *    earliest a host could see them). Main-thread time: each update's own ms
  *    (the adapter's sync, the merge, the platform's encode), and the long
- *    tasks (50 ms or more) Chrome saw in that window.
+ *    tasks (50 ms or more) Chrome saw in that window. This is timed twice: a
+ *    cold first handover in the page (what a host's first load sees; then
+ *    disposed, with a WeakRef check of whether the platform could be
+ *    collected), and the measured run's own handover after it.
  * 2. **Settle:** frames at a small fixed batch (UNITS probes) until nothing
  *    has built for `BUFFER_TRIM.settledFrames` frames and a few more, so the
  *    load's buffer trims are behind us.
@@ -106,6 +109,8 @@ function wholeNumber(text: unknown, fallback: number, name: string): number {
 const SCENES = list(env.VITE_MERGED_COST_SCENES, ['sponza', 'bistro-interior']);
 const ROUNDS = wholeNumber(env.VITE_MERGED_COST_ROUNDS, 2, 'VITE_MERGED_COST_ROUNDS');
 const MEASURE_DDGI_PASSES = env.VITE_MERGED_COST_DDGI !== 'off';
+/** A first handover in the run's mode before the measured one (ColdHandover); `VITE_MERGED_COST_COLD=off` skips it. */
+const COLD_HANDOVER = env.VITE_MERGED_COST_COLD !== 'off';
 const MODES = list(env.VITE_MERGED_COST_MODES, ['instanced', 'merged']).map((name) => {
     if (name !== 'instanced' && name !== 'merged') throw new Error(`VITE_MERGED_COST_MODES: unknown mode "${name}" (instanced, merged)`);
     return name;
@@ -678,11 +683,45 @@ export interface ModeRun {
     readonly moves: MoveResult[];
     readonly ddgiPasses: DdgiPasses | null;
     readonly runMs: number;
+    /** The first handover in the page, same mode (see {@link coldHandover}); null when not run. */
+    readonly cold: ColdHandover | null;
+}
+
+/**
+ * The page's first handover, in the run's own mode: the load a host sees (cold: first compile of the
+ * adapter's code paths, the textures' first upload). Then disposed, so the measured run's heap starts
+ * after what the file load left behind was freed (the first handover frees some of it, which made the
+ * heap's before-and-after meaningless on the first run). Whether the disposed platform and its trees
+ * could be collected is checked with WeakRefs after two full collections.
+ */
+export interface ColdHandover {
+    readonly load: LoadResult;
+    /** After dispose and gc: false means something still holds it. Null without gc(). */
+    readonly platformCollected: boolean | null;
+    readonly treesCollected: boolean | null;
+}
+
+async function coldHandover(device: GPUDevice, manifest: SceneManifest, loaded: LoadedScene, camera: PerspectiveCamera, mode: Mode): Promise<ColdHandover> {
+    const { session, load } = await openSession(device, manifest, loaded, camera, mode, false);
+    const trees = (session.platform.rays as unknown as { trees: object | null }).trees;
+    const platformRef = new WeakRef(session.platform);
+    const treesRef = trees ? new WeakRef(trees) : null;
+    session.dispose();
+    await device.queue.onSubmittedWorkDone();
+    // The session's own closures go out of scope here; only what the platform left behind can hold them.
+    const heap = await heapBytes();
+    return {
+        load,
+        platformCollected: heap === null ? null : platformRef.deref() === undefined,
+        treesCollected: heap === null || !treesRef ? null : treesRef.deref() === undefined,
+    };
 }
 
 async function runMode(device: GPUDevice, probe: FrameProbe, manifest: SceneManifest, loaded: LoadedScene, marks: StaticMarks, camera: PerspectiveCamera, mode: Mode, roundIndex: number, orderInRound: number, log: (line: string) => void): Promise<ModeRun> {
     const runStarted = performance.now();
     resetTargets(marks);
+    const cold = COLD_HANDOVER ? await coldHandover(device, manifest, loaded, camera, mode) : null;
+    if (cold) log(`${manifest.id} ${mode}: cold handover ready in ${cold.load.readyMs} ms (${cold.load.updateMsTotal} ms in updates); after dispose and gc, platform collected: ${cold.platformCollected}, trees collected: ${cold.treesCollected}`);
     const heapBefore = await heapBytes();
     const { session, load } = await openSession(device, manifest, loaded, camera, mode, false);
     let settled: ModeRun['settle'];
@@ -724,7 +763,7 @@ async function runMode(device: GPUDevice, probe: FrameProbe, manifest: SceneMani
     resetTargets(marks);
     const ddgiPasses = MEASURE_DDGI_PASSES ? await measureDdgiPasses(device, manifest, loaded, camera, mode) : null;
     if (ddgiPasses) log(`  DDGI passes (${ddgiPasses.probesPerFrameMedian} probes a frame, ${ddgiPasses.frames} frames): ${TRACE_PASS} ${ddgiPasses.traceMs.median} ms, ${DIRECT_PASS} ${ddgiPasses.directMs?.median ?? 'n/a'} ms (medians)`);
-    return { scene: manifest.id, round: roundIndex, mode, orderInRound, load, settle: settled, heap, treeArrays: arrays, moves, ddgiPasses, runMs: round(performance.now() - runStarted) };
+    return { scene: manifest.id, round: roundIndex, mode, orderInRound, load, settle: settled, heap, treeArrays: arrays, moves, ddgiPasses, runMs: round(performance.now() - runStarted), cold };
 }
 
 
