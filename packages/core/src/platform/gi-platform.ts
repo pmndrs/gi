@@ -404,7 +404,7 @@ export class GIPlatformImpl implements GIPlatform {
                     continue;
                 }
                 const budget = this.budgetFor(technique);
-                const units = budget.unitsFor({ frame: this.frame, deltaTime: frame.deltaTime, budget: frame.budget, shareMs, timed, sceneSettling });
+                const units = budget.unitsFor({ frame: this.frame, deltaTime: frame.deltaTime, budget: frame.budget, shareMs, timed, sceneSettling, timeMs: performance.now() });
                 // The burst and its confirming frames measure cost per unit: the technique uses every unit then.
                 const report = budget.report;
                 const techniqueFrame: TechniqueFrame = {
@@ -724,6 +724,7 @@ function budgetCounters(report: BudgetReport): Record<string, number> {
         // from, and the filler batches it ran to keep the GPU loaded. The GPU's clock itself
         // can't be read from WebGPU.
         counters['calibration frames'] = calibration.frames;
+        counters['calibration ramp frames'] = calibration.rampFrames;
         counters['calibration spread'] = calibration.spread;
         counters['calibration filler frames'] = calibration.fillerFrames;
         counters['calibration filler ms'] = calibration.fillerMs;

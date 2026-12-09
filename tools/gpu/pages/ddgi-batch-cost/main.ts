@@ -203,9 +203,28 @@ function updatePasses(direct: DirectLightPath | undefined): readonly string[] {
     return direct === 'inline' ? ['ddgi/trace', 'ddgi/blend', 'ddgi/write'] : ['ddgi/trace', DIRECT_PASS, 'ddgi/blend', 'ddgi/write'];
 }
 const CENSUS_PASS = 'ddgi/census';
+/** Every pass whose name starts with this is DDGI's, and the platform's budget counts it (work-budget.ts `UnitCostMeter`). */
+const TECHNIQUE_PASS_PREFIX = 'ddgi/';
 /** DDGI's counter of the hits gi/direct lit in a frame (from the census, a few frames late). */
 const DIRECT_HITS = 'hits lit by gi/direct';
 const PROBES_UPDATED = 'probes updated';
+/**
+ * The census counters that say what a frame's list held (a few frames late),
+ * sampled once a frame in the confirmation and the budget section: a cost
+ * that moves between them can be read as more or fewer rays, lit hits or
+ * probes at priority (issue #22).
+ */
+const LIST_COUNTERS = ['rays traced', DIRECT_HITS, 'probes updated at priority', 'probes owed updates', 'feedback requests'] as const;
+
+/** Each list counter's median over the samples, keyed `<prefix><counter>`. */
+function listCounterMedians(prefix: string, samples: ReadonlyArray<Readonly<Record<string, number>>>): Record<string, number> {
+    const medians: Record<string, number> = {};
+    for (const name of LIST_COUNTERS) {
+        const values = samples.map((counters) => counters[name]).filter((value): value is number => value !== undefined && value >= 0);
+        if (values.length > 0) medians[`${prefix}${name}`] = median(values);
+    }
+    return medians;
+}
 
 function median(values: readonly number[]): number {
     if (values.length === 0) return NaN;
@@ -329,6 +348,20 @@ class FrameTimings {
 
     pass(frame: number, name: string): number | undefined {
         return this.byFrame.get(frame)?.get(name);
+    }
+
+    /**
+     * Every `ddgi/...` pass of a frame added up, or undefined while the
+     * update's own passes are not all in: what the platform's budget counts
+     * as the technique's GPU time (`UnitCostMeter` in work-budget.ts), so the
+     * scheduler, the census and propagation too, not only the update.
+     */
+    techniqueMs(frame: number): number | undefined {
+        const passes = this.byFrame.get(frame);
+        if (this.updateMs(frame) === undefined || !passes) return undefined;
+        let sum = 0;
+        for (const [name, ms] of passes) if (name.startsWith(TECHNIQUE_PASS_PREFIX)) sum += ms;
+        return sum;
     }
 }
 
@@ -491,18 +524,46 @@ async function startScene(
     // The calibration (budget v2), as the viewer ends its warm-up: frames with the
     // millisecond budget, GPU-bound (two in flight, deltaTime 0), until the burst is done.
     let calibrationSteps = 0;
+    // Wall-clock stamps (epoch ms) of the calibration, to line it up with a GPU clock log taken outside the page.
+    const calibrationStartedEpochMs = Date.now();
     const calibrationPacing = new GpuBoundPacing(device);
+    // The confirmation's frames (after the burst), to report how far their cost was from the curve.
+    const calibrationTimings = new FrameTimings();
+    const confirmationFrames: number[] = [];
+    const confirmationCounters: Array<Readonly<Record<string, number>>> = [];
     for (;;) {
         frame(scene, { gpuMs: BUDGET_MS }, 0);
         calibrationSteps++;
+        calibrationTimings.note(platform, ddgi);
+        if (platform.budgetReport(ddgi)?.confirming) {
+            confirmationFrames.push(platform.stats.frame);
+            confirmationCounters.push(ddgi.counters);
+        }
         if (!stillCalibrating(scene) || calibrationSteps >= CALIBRATION_MAX_STEPS) break;
         await calibrationPacing.after();
     }
     await calibrationPacing.drain();
     await device.queue.onSubmittedWorkDone();
     const calibratedAt = performance.now();
+    const calibrationEndedEpochMs = Date.now();
+    for (let extra = 0; extra < 6; extra++) {
+        frame(scene, { paused: true }, 0);
+        calibrationTimings.note(platform, ddgi);
+        await device.queue.onSubmittedWorkDone();
+        await yieldToCallbacks();
+    }
     const calibration = platform.budgetReport(ddgi)?.calibration;
     assert(calibration?.measured, `${manifest.id}: the platform did not calibrate within ${calibrationSteps} steps`);
+    // The confirmation's last 100 timed frames against the curve the burst measured (before any scaling).
+    const confirmationOverCurve = confirmationFrames
+        .map((platformFrame) => {
+            const ms = calibrationTimings.techniqueMs(platformFrame);
+            const units = calibrationTimings.unitsByFrame.get(platformFrame);
+            const onCurve = units === undefined ? undefined : costOnCurve(calibration.curve, units);
+            return ms === undefined || onCurve === undefined || !(onCurve > 0) ? undefined : ms / (onCurve / (calibration.confirmFactor ?? 1));
+        })
+        .filter((ratio): ratio is number => ratio !== undefined)
+        .slice(-100);
 
     const threeGiCompileEndedAt = threeGiCompiled ? await threeGiCompiled : NaN;
     const fromLoad = (at: number) => round(at - loadStartedAt, 1);
@@ -570,6 +631,12 @@ async function startScene(
         calibration_sizes: calibration.curve.length,
         calibration_filler_frames: calibration.fillerFrames,
         calibration_confirm_factor: round(calibration.confirmFactor ?? NaN),
+        // What the confirmation measured, whether or not it was within the tolerance and scaled the curve.
+        calibration_confirm_measured: round(median(confirmationOverCurve)),
+        calibration_confirm_frames_timed: confirmationOverCurve.length,
+        calibration_started_epoch_ms: calibrationStartedEpochMs,
+        calibration_ended_epoch_ms: calibrationEndedEpochMs,
+        ...listCounterMedians('confirmation_list/', confirmationCounters.slice(-100)),
     };
     // The slowest pipelines this scene's start-up compiled, and every sky bake kernel (T2.6a's check 3).
     const sorted = [...pipelineCompileMs].sort((a, b) => b[1] - a[1]);
@@ -612,8 +679,12 @@ async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (lin
     // Every frame of the section, judged or not: a re-calibration anywhere in it is a failure.
     let calibrating = 0;
     let rateLearningFrames = 0;
+    // The platform frames run before the rate was known: not judged, their cost reported.
+    const rateLearningPlatformFrames: number[] = [];
+    const judgedCounters: Array<Readonly<Record<string, number>>> = [];
     let sectionFrames = 0;
     const startedAt = performance.now();
+    const startedEpochMs = Date.now();
     let previousAt = startedAt;
     const pacing = new GpuBoundPacing(device);
     while (judgedFrames.length < BUDGET_FRAMES) {
@@ -626,12 +697,14 @@ async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (lin
         // assumed 60 Hz), so a frame is judged only when it ran at the host's real rate.
         if (thisFrame?.framesPerSecond === undefined) {
             rateLearningFrames++;
+            rateLearningPlatformFrames.push(scene.platform.stats.frame);
             assert(
                 now - startedAt < RATE_LEARNING_MAX_SECONDS * 1000,
                 `${scene.manifest.id}: the platform did not learn the frame rate in ${RATE_LEARNING_MAX_SECONDS} s of GPU-bound frames (${rateLearningFrames} frames)`,
             );
         } else {
             judgedFrames.push(scene.platform.stats.frame);
+            judgedCounters.push(scene.ddgi.counters);
             judgedFloors.push(thisFrame.floorUnits);
             // The interval that led into a judged frame; the section's first frame has none.
             if (sectionFrames > 1) intervals.push(now - previousAt);
@@ -641,6 +714,7 @@ async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (lin
         await pacing.after();
     }
     await pacing.drain();
+    const endedEpochMs = Date.now();
     for (let extra = 0; extra < 6; extra++) {
         frame(scene, { paused: true });
         timings.note(scene.platform, scene.ddgi);
@@ -661,6 +735,24 @@ async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (lin
         const ms = timings.updateMs(platformFrame);
         if (ms !== undefined && timings.unitsByFrame.get(platformFrame) === ran) atBatch.push(ms);
     }
+    // What the platform's budget counts (every ddgi/ pass) at the batch, against what its
+    // calibration curve says the batch costs: the calibration's own error, with no pass left out.
+    const techniqueAtBatch: number[] = [];
+    const passesAtBatch = new Map<string, number[]>();
+    for (const platformFrame of judgedFrames) {
+        const ms = timings.techniqueMs(platformFrame);
+        if (ms === undefined || timings.unitsByFrame.get(platformFrame) !== ran) continue;
+        techniqueAtBatch.push(ms);
+        for (const [name, passMs] of timings.byFrame.get(platformFrame) ?? []) {
+            if (!name.startsWith(TECHNIQUE_PASS_PREFIX)) continue;
+            const list = passesAtBatch.get(name) ?? [];
+            list.push(passMs);
+            passesAtBatch.set(name, list);
+        }
+    }
+    const half = Math.floor(techniqueAtBatch.length / 2);
+    const rateLearningMs = rateLearningPlatformFrames.filter((platformFrame) => timings.unitsByFrame.get(platformFrame) === ran).map((platformFrame) => timings.techniqueMs(platformFrame)).filter((ms): ms is number => ms !== undefined);
+    const curveMs = report?.calibration ? costOnCurve(report.calibration.curve, ran) : undefined;
     const steppedDown = units.filter((used) => used < ran).length;
     assert(atBatch.length >= BUDGET_FRAMES / 2, `${scene.manifest.id}: only ${atBatch.length} timed frames at the batch of ${ran}`);
     // gi/direct at the batch, and the hits it lit (the census's latest frame, which ran the same batch).
@@ -709,6 +801,19 @@ async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (lin
         sweep_s_at_60hz: round(Math.ceil(scene.probeCount / probesAt60) / 60, 2),
         calibration_fixed_ms: round(report?.calibration?.model?.fixedMs ?? NaN),
         calibration_us_per_probe: round((report?.calibration?.model?.msPerUnit ?? NaN) * 1000, 3),
+        // Every ddgi/ pass, as the budget counts it (see techniqueMs), and its parts.
+        started_epoch_ms: startedEpochMs,
+        ended_epoch_ms: endedEpochMs,
+        technique_ms_median: round(median(techniqueAtBatch)),
+        technique_ms_p05: round(percentile(techniqueAtBatch, 0.05)),
+        technique_ms_p95: round(percentile(techniqueAtBatch, 0.95)),
+        technique_ms_median_first_half: round(median(techniqueAtBatch.slice(0, half))),
+        technique_ms_median_second_half: round(median(techniqueAtBatch.slice(half))),
+        technique_ms_median_rate_unknown: round(median(rateLearningMs)),
+        technique_ms_on_curve: round(curveMs ?? NaN),
+        technique_over_curve: round(curveMs ? median(techniqueAtBatch) / curveMs : NaN),
+        ...Object.fromEntries([...passesAtBatch].map(([name, values]) => [`pass_ms_median/${name}`, round(median(values))])),
+        ...listCounterMedians('list/', judgedCounters),
         gi_direct_ms_median: round(directMedianMs),
         gi_direct_hits_per_probe: directHits === undefined ? NaN : round(directHits / ran, 2),
         // Hits lit per second inside gi/direct (one shadow ray each under a single shadow-casting sun).
@@ -719,6 +824,8 @@ async function measureBudget(device: GPUDevice, scene: SceneUnderTest, log: (lin
             `(p05 ${result.update_ms_p05}, p95 ${result.update_ms_p95}; ${Math.round(result.update_over_budget_share * 1000) / 10}% against the budget); ` +
             `probes per frame ${result.probes_median} (p05 ${result.probes_p05}, p95 ${result.probes_p95}), ${steppedDown} frames stepped down; ` +
             `${judgedFrames.length} frames judged at ${result.frames_per_second_known} Hz after ${rateLearningFrames} before the rate was known; ` +
+            `every ddgi/ pass ${result.technique_ms_median} ms (halves ${result.technique_ms_median_first_half} / ${result.technique_ms_median_second_half}, before the rate ${result.technique_ms_median_rate_unknown}; the curve says ${result.technique_ms_on_curve}); ` +
+            `passes ${[...passesAtBatch].map(([name, values]) => `${name} ${round(median(values))}`).join(', ')}; ` +
             `at 60 Hz ${probesAt60} probes a frame (floor ${result.floor_probes_at_60hz}), a sweep every ${result.sweep_s_at_60hz} s` +
             (Number.isFinite(directMedianMs) ? `; gi/direct ${result.gi_direct_ms_median} ms, ${result.gi_direct_hits_per_probe} hits a probe, ${result.gi_direct_mhits_per_s} M hits/s` : ''),
     );
