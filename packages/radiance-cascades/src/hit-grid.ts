@@ -4,7 +4,7 @@
  * and reads at its rays' hits. `hit-grid-rule.ts` explains what it holds and
  * why; `wgsl/hit-grid.ts` holds the passes.
  *
- * It owns one buffer, the grid (`cells`, 10 MiB at the default 2^18 cells),
+ * It owns one buffer, the grid (`cells`, 12 MiB at the default 2^18 cells),
  * made only for a solver with this source: no other source's buffers or
  * shaders change. The look-up's counts are two words of the probe storage,
  * as the world cache's are (`surfaceLightCounts`), so `readStats()` reports
@@ -13,12 +13,13 @@
  * A frame, on the separate passes only (the fused kernel has no storage
  * buffer to spare, as with the other sources that are not the cascades):
  * `addLight` after the trace and before the deposit, `update` after the
- * shading, which the solver calls itself (`solver.ts`).
+ * shading, which the solver calls itself (`solver.ts`). The response to
+ * changes (`changeKeptSamples`) is in `update`'s resolve.
  */
 
 import { linearDispatch } from './dispatch.ts';
 import { GPU_BUFFER_USAGE, GPU_MAP_MODE, GPU_SHADER_STAGE } from './gpu-constants.ts';
-import { HIT_GRID_HEADER, HIT_GRID_HEADER_WORDS, hitGridBytes, resolveHitGridSettings, type SplitRcHitGridSettings } from './hit-grid-rule.ts';
+import { HIT_GRID_HEADER, HIT_GRID_HEADER_WORDS, hitGridBytes, hitGridCellWords, resolveHitGridSettings, type SplitRcHitGridSettings } from './hit-grid-rule.ts';
 import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import type { SplitRcRays } from './rays.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
@@ -126,7 +127,7 @@ export class SplitRcHitGrid {
             pipeline('resolveHitGrid', resolveLayout, updateModule),
         ]);
 
-        const bytes = hitGridBytes(settings.cells);
+        const bytes = hitGridBytes(settings.cells, hitGridCellWords(settings));
         const { limits } = device;
         if (bytes > limits.maxStorageBufferBindingSize || bytes > limits.maxBufferSize) {
             throw new RangeError(`Split RC: a hit grid of ${settings.cells} cells is ${bytes} bytes, more than the device binds (${limits.maxStorageBufferBindingSize}) or holds (${limits.maxBufferSize}) in one buffer`);

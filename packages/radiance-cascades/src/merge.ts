@@ -8,9 +8,10 @@ import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import { binSumsEntries, binSumsLayoutEntries, type SplitRcDeposits } from './deposits.ts';
 import { linearDispatch } from './dispatch.ts';
 import type { SplitRcLayout } from './layout.ts';
+import { mergedValueBytes, type SplitRcLightStorage } from './light-storage.ts';
 import type { SplitRcProbes } from './probes.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
-import { MERGE_GROUP, MERGE_GROUP_BINDING, MERGE_THREADS_PER_PROBE, MERGED_BYTES, splitRcMergePassWgsl } from './wgsl/merge.ts';
+import { MERGE_GROUP, MERGE_GROUP_BINDING, MERGE_THREADS_PER_PROBE, splitRcMergePassWgsl } from './wgsl/merge.ts';
 import { GPU_BUFFER_USAGE, GPU_SHADER_STAGE } from './gpu-constants.ts';
 
 /** Threads of a cascade's merge pass: up to `MERGE_THREADS_PER_PROBE` a probe slot. */
@@ -18,18 +19,27 @@ function mergeThreads(cascade: SplitRcLayout['cascades'][number]): number {
     return cascade.capacity * Math.min(cascade.mergedValues, MERGE_THREADS_PER_PROBE);
 }
 
+export interface SplitRcMergeOptions {
+    /** How the merged light is stored (`light-storage.ts`); 32-bit floats when left out. */
+    lightStorage?: SplitRcLightStorage;
+}
+
 export class SplitRcMerge {
     private constructor(
         private readonly device: GPUDevice,
         private readonly probes: SplitRcProbes,
         /**
-         * What every probe slot stores after the merge, a `vec4f` a value:
+         * What every probe slot stores after the merge, a `vec4f` a value
+         * (with `lightStorage: 'float16'` the same four numbers as 16-bit
+         * floats in a `vec2u`, `light-storage.ts`):
          * the light in rgb and 1 in w, or all 0 where nothing is known. A
          * first-cascade probe has a value for each of its directions, which
          * the shading reads. A slot without a probe keeps what it last held.
          * Can be copied from.
          */
         readonly merged: GPUBuffer,
+        /** How {@link merged} holds its values. Every stage that reads it compiles for this. */
+        readonly lightStorage: SplitRcLightStorage,
         private readonly group: GPUBindGroup,
         private readonly pipeline: GPUComputePipeline,
     ) {}
@@ -39,10 +49,11 @@ export class SplitRcMerge {
      *
      * @throws GILimitError when the storage needs more than the device allows.
      */
-    static async create(device: GPUDevice, probes: SplitRcProbes, deposits: SplitRcDeposits): Promise<SplitRcMerge> {
+    static async create(device: GPUDevice, probes: SplitRcProbes, deposits: SplitRcDeposits, options: SplitRcMergeOptions = {}): Promise<SplitRcMerge> {
+        const { lightStorage = 'float32' } = options;
         const { layout } = probes;
         const { limits } = device;
-        const bytes = layout.mergedValues * MERGED_BYTES;
+        const bytes = layout.mergedValues * mergedValueBytes(lightStorage);
         if (bytes > limits.maxStorageBufferBindingSize) throw new GILimitError('maxStorageBufferBindingSize', bytes, limits.maxStorageBufferBindingSize);
         if (bytes > limits.maxBufferSize) throw new GILimitError('maxBufferSize', bytes, limits.maxBufferSize);
         // Throws if a cascade's pass has more threads than a full grid of workgroups.
@@ -75,11 +86,11 @@ export class SplitRcMerge {
             label: 'Split RC mergeCascade',
             layout: device.createPipelineLayout({ label: 'Split RC merge', bindGroupLayouts: groupLayouts }),
             compute: {
-                module: device.createShaderModule({ label: 'Split RC merge pass', code: probes.shaderHead + splitRcMergePassWgsl(deposits.cutBin) }),
+                module: device.createShaderModule({ label: 'Split RC merge pass', code: probes.shaderHead + splitRcMergePassWgsl(deposits.cutBin, lightStorage) }),
                 entryPoint: 'mergeCascade',
             },
         });
-        return new SplitRcMerge(device, probes, merged, group, pipeline);
+        return new SplitRcMerge(device, probes, merged, lightStorage, group, pipeline);
     }
 
     /** Bytes of GPU memory the merged light holds. */

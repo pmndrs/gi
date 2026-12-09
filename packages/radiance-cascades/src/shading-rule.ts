@@ -20,6 +20,7 @@
 import { KEY_OFFSET, levelsOf } from './cells.ts';
 import { binDirection, type Vec2, type Vec3 } from './directions.ts';
 import { IRRADIANCE_SIZE, IRRADIANCE_TEXELS } from './layout.ts';
+import { storedIrradianceTexel, type SplitRcLightStorage } from './light-storage.ts';
 import type { Merged } from './merge-rule.ts';
 import { probeSpacing, type SplitRcSettings } from './settings.ts';
 
@@ -117,8 +118,10 @@ export function irradianceWeight(texel: number, bin: number, theta: number): num
  *
  * @param merged The probe's merged light per direction (`mergeCascades()`'s first cascade).
  * @param theta The first cascade's polar resolution.
+ * @param lightStorage How the map is stored: each texel is as the shading of
+ * pixels reads it back (`storedIrradianceTexel()` in `light-storage.ts`).
  */
-export function irradianceMap(merged: readonly Merged[], theta: number): IrradianceTexel[] {
+export function irradianceMap(merged: readonly Merged[], theta: number, lightStorage: SplitRcLightStorage = 'float32'): IrradianceTexel[] {
     const texels: IrradianceTexel[] = [];
     for (let texel = 0; texel < IRRADIANCE_TEXELS; texel++) {
         const towards = texelDirection(texel);
@@ -130,7 +133,7 @@ export function irradianceMap(merged: readonly Merged[], theta: number): Irradia
             for (let channel = 0; channel < 3; channel++) sum.light[channel] += light[channel] * cosine;
             sum.weight += cosine;
         });
-        texels.push(sum);
+        texels.push(storedIrradianceTexel(sum, lightStorage));
     }
     return texels;
 }

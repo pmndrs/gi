@@ -22,7 +22,7 @@
  *    probe held last frame. The rays from the hits get it too, which is how
  *    a third bounce and more arrive, a frame apart each.
  *
- * What a hit adds in step 3 is one piece of WGSL, `SPLIT_RC_BOUNCE_LIGHT_WGSL`,
+ * What a hit adds in step 3 is one piece of WGSL, `splitRcBounceLightWgsl`,
  * which the pass and the platform's fused trace-and-deposit kernel
  * (`platform-fused-trace.ts`) both include: on that path the kernel that
  * traces a ray adds the light, and the pass of step 3 is not compiled.
@@ -37,6 +37,8 @@
 
 import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatch.ts';
 import { SPLIT_RC_RESULT_WGSL } from '../transport.ts';
+import type { SplitRcLightStorage } from '../light-storage.ts';
+import { lightArrayType, loadMergedWgsl, splitRcLightStorageWgsl } from './light-storage.ts';
 import { wgslFloat } from './math.ts';
 import type { SplitRcRayPlacement } from '../transport.ts';
 import { SURFACE_LIGHT_COUNT } from './probes.ts';
@@ -60,7 +62,7 @@ export const BOUNCE_DIRECTION_SALT = 173;
 
 /**
  * The surface a traced ray hit, from the ray and its result: what both
- * sources of the bounce start from (`SPLIT_RC_BOUNCE_LIGHT_WGSL` below, and
+ * sources of the bounce start from (`splitRcBounceLightWgsl` below, and
  * the world cache's pass, `splitRcSurfaceLightPassWgsl`). Whoever includes it
  * declares, before it: the math (`splitRcAreFinite` comes with
  * `SPLIT_RC_RESULT_WGSL`), `SplitRcRay` and `SplitRcResult`.
@@ -98,9 +100,13 @@ fn hitAt(ray: SplitRcRay, result: SplitRcResult) -> Hit {
  * trace-and-deposit kernel share. Whoever includes it declares, before it:
  * the store's shader head (math, layout, probe storage), `SplitRcRay`
  * (`SPLIT_RC_RAY_WGSL`), `SplitRcResult` (`SPLIT_RC_RESULT_WGSL`), and last
- * frame's merged light as `merged: array<vec4f>`.
+ * frame's merged light as `merged`, an array of `lightArrayType(lightStorage)`
+ * (`wgsl/light-storage.ts`; the unpack function comes with this).
+ *
+ * @param lightStorage How the merged light is stored (`light-storage.ts`).
  */
-export const SPLIT_RC_BOUNCE_LIGHT_WGSL = /* wgsl */ `
+export function splitRcBounceLightWgsl(lightStorage: SplitRcLightStorage = 'float32'): string {
+    return /* wgsl */ `${splitRcLightStorageWgsl(lightStorage)}
 const MIN_BOUNCE_WEIGHT = ${wgslFloat(MIN_BOUNCE_WEIGHT)};
 ${SPLIT_RC_HIT_WGSL}
 // Where a surface point's second-bounce probe is: its level of detail, and its key in the first cascade.
@@ -140,7 +146,7 @@ fn secondaryLight(position: vec3f, normal: vec3f) -> vec3f {
     var sum = vec4f(0.0);
     for (var bin = 0u; bin < SPLIT_RC_BINS[0]; bin++) {
         let cosine = dot(splitRcBinDirection(bin, theta), normal);
-        let light = merged[firstValue + bin];
+        let light = ${loadMergedWgsl(lightStorage, 'firstValue + bin')};
         if (cosine > 0.0 && light.w > 0.0) {
             sum += vec4f(light.rgb, 1.0) * cosine;
         }
@@ -161,9 +167,14 @@ fn bounceLightOf(ray: SplitRcRay, result: SplitRcResult) -> vec3f {
     return hit.albedo * secondaryLight(hit.position, hit.normal);
 }
 `;
+}
 
-/** The bounce passes. Needs the store's shader head (math, layout, probe storage in group 0) before it. */
-export function splitRcBouncePassesWgsl(placement: SplitRcRayPlacement): string {
+/**
+ * The bounce passes. Needs the store's shader head (math, layout, probe storage in group 0) before it.
+ *
+ * @param lightStorage How the merged light is stored (`light-storage.ts`).
+ */
+export function splitRcBouncePassesWgsl(placement: SplitRcRayPlacement, lightStorage: SplitRcLightStorage = 'float32'): string {
     return /* wgsl */ `
 ${SPLIT_RC_RAY_WGSL}
 ${SPLIT_RC_RESULT_WGSL}
@@ -177,8 +188,8 @@ const RAY_UNBOUNDED = ${wgslFloat(RAY_UNBOUNDED)};
 // these hold last frame's rays from the pixels.
 ${splitRcLaneBindingsWgsl(placement, { group: BOUNCE_GROUP.rays, rays: BOUNCE_GROUP_BINDING.rays, lanes: BOUNCE_GROUP_BINDING.lanes, access: 'read_write' })}
 // What the merge stored last frame: this frame's merge runs after the deposits.
-@group(${BOUNCE_GROUP.rays}) @binding(${BOUNCE_GROUP_BINDING.merged}) var<storage, read> merged: array<vec4f>;
-${SPLIT_RC_BOUNCE_LIGHT_WGSL}
+@group(${BOUNCE_GROUP.rays}) @binding(${BOUNCE_GROUP_BINDING.merged}) var<storage, read> merged: array<${lightArrayType(lightStorage)}>;
+${splitRcBounceLightWgsl(lightStorage)}
 
 // The surface a lane's ray hit. Not valid for a lane without a ray.
 fn hitOf(lane: u32) -> Hit {
