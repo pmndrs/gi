@@ -785,7 +785,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 
 **Accuracy and tuning**
 - [#10](https://github.com/pmndrs/gi/issues/10) Sponza is 22–25% brighter than Cycles (the curtains; nested finer volumes; DV-01 ruled out).
-- [#11](https://github.com/pmndrs/gi/issues/11) The other outliers over ±10% without GTAO: the alpha-checker floor and Bistro exterior.
+- [#11](https://github.com/pmndrs/gi/issues/11) The other outliers over ±10% without GTAO: the alpha-checker floor and Bistro exterior. Part in review (2026-12-07): the textured accuracy page's `--diffuse-only` leaves GI's multi-scatter specular out, like for like with the reference; Bistro exterior reads +10.31 / +4.43% with it, +12.06 / +6.62% without.
 - [#12](https://github.com/pmndrs/gi/issues/12) GI behind glass in the three composite. Fixed on branch `fix/issue-12-glass` (2026-12-06), in review: `giBehindGlass`, split pass by default, same-pass copy opt-in (page `three-composite-glass`).
 - [#15](https://github.com/pmndrs/gi/issues/15) Timing on the target GPUs, the re-timing of M2's clock-sensitive checks, the `04-moving-objects` spike, and the saved bake's start-up win.
 - [#21](https://github.com/pmndrs/gi/issues/21) Trim DDGI buffers grown by doubling (T3.13). Vertex and node buffers trimmed once the scene settles: review (2026-12-06). The tracer's triangle buffer: `SceneTrees.trimTriangles` in pmndrs/bvh#23 (bvh 0.1.3), PR #225: review (2026-12-07). The three trims land on three frames in a row, one new buffer a frame, because making a buffer is most of a trim's cost (`progress/2026-12-07-issue-21-trim-frame-one-buffer-a-frame.md`).
