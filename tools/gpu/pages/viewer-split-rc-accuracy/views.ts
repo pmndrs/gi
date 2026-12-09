@@ -82,3 +82,38 @@ export function parseCappedBounces(text: string | null, bounces: number): number
     }
     return [...new Set(caps)].sort((a, b) => a - b);
 }
+
+/** What a reference's stored shot says about its camera (`ReferenceShot.camera`), as far as the match needs it. */
+export interface ShotCamera {
+    readonly position: readonly [number, number, number];
+    readonly target: readonly [number, number, number];
+    readonly fovYDeg: number;
+    readonly width: number;
+    readonly height: number;
+}
+
+/** A bookmark as the page places the camera: position, target, vertical field of view. */
+export interface BookmarkCamera {
+    readonly position: readonly [number, number, number];
+    readonly target: readonly [number, number, number];
+    readonly fovYDeg: number;
+}
+
+/**
+ * Why a reference's stored shot does not show the view the page renders, in
+ * plain words, or an empty list when it does. The page reads the reference
+ * pixel under each sample, so the camera must be the bookmark's (a
+ * millimetre and a hundredth of a degree: the json's rounding) and the
+ * picture must have the page's shape (its size may differ).
+ */
+export function shotProblems(shot: ShotCamera, bookmark: BookmarkCamera, screen: { readonly width: number; readonly height: number }): string[] {
+    const problems: string[] = [];
+    const distance = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    if (distance(shot.position, bookmark.position) > 0.001) problems.push(`the reference's camera stands ${distance(shot.position, bookmark.position).toFixed(3)} m from the bookmark's`);
+    if (distance(shot.target, bookmark.target) > 0.001) problems.push(`the reference's camera looks at a point ${distance(shot.target, bookmark.target).toFixed(3)} m from the bookmark's`);
+    if (Math.abs(shot.fovYDeg - bookmark.fovYDeg) > 0.01) problems.push(`the reference's field of view is ${shot.fovYDeg}°, the bookmark's ${bookmark.fovYDeg}°`);
+    const shotAspect = shot.width / shot.height;
+    const screenAspect = screen.width / screen.height;
+    if (Math.abs(shotAspect / screenAspect - 1) > 0.001) problems.push(`the reference is ${shot.width} × ${shot.height}, not the page's shape ${screen.width} × ${screen.height}`);
+    return problems;
+}

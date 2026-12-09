@@ -15,6 +15,7 @@ Output goes to `bench/references/<scene>/<camera name>/` (gitignored):
 | --- | --- |
 | `cycles-full.exr`, `cycles-indirect.exr` | Blender Cycles, 32-bit linear float, no denoising |
 | `cycles-direct.exr`, `cycles-lights-direct.exr`, `cycles-gi.exr` | the GI composite and its parts: what DDGI is compared with (see "The GI composite") |
+| `cycles-albedo.exr` | Cycles' Diffuse Colour pass, the albedo the diffuse passes were multiplied by (renders since 2026-12-02; see "Split RC accuracy against Cycles") |
 | `cycles-untextured-*` | the same from an untextured render (see "Untextured references") |
 | `cycles-textured-*` | the same with the glTF's own materials as M4's GI sees them (see "Textured references") |
 | `pathtracer-full.exr`, `pathtracer-indirect.exr` | three-gpu-pathtracer (WebGPU), same |
@@ -216,6 +217,30 @@ The `radiance-cache-accuracy` GPU page (`tools/gpu/pages/radiance-cache-accuracy
 - **Subsets:** `VITE_RC_ACCURACY_SCENES=two-room,sponza`, `VITE_RC_ACCURACY_WORLD_CACHE=sharc` (P6.1: the SHaRC world cache for the whole run; the world-cache lookup now gets a normal from the depth's neighbours, which the hash grid ignores), `VITE_RC_ACCURACY_CONFIGS=default,history off`, `VITE_RC_ACCURACY_WARM_FRAMES`, `VITE_RC_ACCURACY_MEASURE_FRAMES`.
 - **Fails only** on a device error, a NaN or infinite value, a reference that agrees better upside down (a row-order mistake), or no view at all.
 - **References** come from `bench/references/<scene>/<bookmark>/` (gitignored). In a worktree, a junction to the checkout that holds them works (`mklink /J bench\references <that checkout>\bench\references`).
+
+## Split RC accuracy against Cycles (#139)
+
+```
+node tools/reference/bench-lock.ts run --no-cool-wait --what "split rc accuracy" -- node tools/gpu/run.ts --filter viewer-split-rc-accuracy --json <file>
+```
+
+The `viewer-split-rc-accuracy` page (in the viewer's own code, 1280 × 720) compares Split RC, DDGI and the radiance cache (the viewer's `rc`, with its stacked DDGI) with two answers at the same sample points: its own path tracer on the platform, on every view, and the Cycles reference where the view has one. The page's comment and `cycles.ts` say how; in short:
+
+- **Which reference:** `bench/references/<scene>/<bookmark>/`, found with the radiance-cache page's `references.ts` (textured render first). Its stored camera must be the bookmark's and its picture the page's shape (16:9); any size works, since the page reads the reference pixel under each sample's centre.
+- **Quantity:** Cycles' GI composite (`<prefix>-gi.exr`, radiance) against each technique's E times Cycles' albedo (`<prefix>-albedo.exr`) over π, so both sides carry the same albedo and only E differs. A reference without an albedo file falls back to GI's albedo, which also counts the albedo difference (`albedoFrom: 'gi'` in the data).
+- **Lights:** in a scene with a Cycles reference among the picked views the page unranges point and spot lights before any technique starts, as Cycles lights them (the radiance-cache and M4 pages do the same). The page's path tracer then sees the same lights, so its difference from Cycles is the platform's own view of the scene.
+- **Noise:** where the reference was combined from seed parts, the first two parts at the samples give its block noise (`cycles.parts`, about half of that block error).
+
+**The Mac's references** (2026-12-02): there were none on the Mac. They were rendered here at the page's size with the commands below, on the CPU (Blender 4.5.0 at `~/Applications/Blender-4.5.0.app`; `render.py` has no Metal device, and the GPU path is OptiX or CUDA only), each part one CPU-lock hold, then combined:
+
+```
+node tools/reference/bench-lock.ts run --lock cpu --what "cycles <scene>/<bookmark> part<k>" -- node tools/reference/cycles/run.ts \
+     --scene <scene> --camera <bookmark> --width 1280 --height 720 --samples <n> --seed <k> --name-suffix=-part<k> --device cpu --threads 14 --textured
+node tools/reference/cycles/combine.ts --dir bench/references/<scene>/<bookmark> --prefix cycles-textured --parts=-part0,-part1
+node tools/reference/cycles/noise.ts --dir bench/references/<scene>/<bookmark> --prefix cycles-textured
+```
+
+The sample counts and times per view are in PROGRESS (2026-12-02, #139) and `bench/references/render-log.csv`. The page reads one pixel a sample and judges blocks of 8 × 8 samples, so a few hundred samples a pixel give well under the page's own path tracer's block noise.
 
 ## Agreement tolerance: Cycles vs path tracer
 

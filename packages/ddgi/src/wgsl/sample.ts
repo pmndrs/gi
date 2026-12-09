@@ -43,10 +43,11 @@
  *   axis-aligned volume. The four-`vec4f` entry points describe an
  *   axis-aligned volume; read a turned one through the table;
  * - every read finds its probe's tiles through `ddgiProbeTile`, the one
- *   lookup for both packings of the shared atlases
- *   (`DDGISettings.atlasPacking`, volumes.ts). The four-`vec4f` entry points
- *   describe a layer per row, which is also the tile pool's layout for a
- *   single volume; read several volumes in a tile pool through the table.
+ *   lookup every pass makes in the shared atlases. The code is built for
+ *   one packing (`DDGISettings.atlasPacking`, volumes.ts; `ddgiSampleWgsl`),
+ *   so the lookup has no branch on it. The four-`vec4f` entry points read
+ *   the first volume, whose tiles are in the same places in either packing;
+ *   read several volumes in a tile pool through the table.
  *
  * ```wgsl
  * fn ddgiSampleIrradiance(
@@ -64,7 +65,7 @@
  */
 
 import { IRRADIANCE_ENCODING_GAMMA, PROBE_STATE, TILE_BORDER } from '../layout.ts';
-import { BLEND_COMPLETE_WEIGHT, COVERAGE_FADE_SPACINGS, COVERAGE_FULL_MARGIN_SPACINGS, COVERAGE_FULL_WEIGHT, MAX_BLENDED_VOLUMES, VOLUME_TABLE_TEXEL } from '../volumes.ts';
+import { BLEND_COMPLETE_WEIGHT, COVERAGE_FADE_SPACINGS, COVERAGE_FULL_MARGIN_SPACINGS, COVERAGE_FULL_WEIGHT, MAX_BLENDED_VOLUMES, VOLUME_TABLE_TEXEL, type AtlasPacking } from '../volumes.ts';
 import { DEFAULT_DDGI_SETTINGS } from '../settings.ts';
 
 /**
@@ -85,11 +86,20 @@ fn ddgiRotate(rotation: vec4f, vector: vec3f) -> vec3f {
 /**
  * `ddgiAtlasTile`, where a probe keeps its tiles in the shared atlases
  * (volumes.ts, `probeTile` is its CPU twin): the one lookup every pass that
- * reads or writes a probe's tiles goes through, for either packing
- * (`DDGISettings.atlasPacking`). On its own so the kernels that don't sample
- * the field (`ddgi/scroll`, `ddgi/reset-probes`) find tiles with the same code.
+ * reads or writes a probe's tiles goes through. On its own so the kernels
+ * that don't sample the field (`ddgi/scroll`, `ddgi/reset-probes`) find
+ * tiles with the same code.
+ *
+ * Built for one packing (`DDGISettings.atlasPacking`), chosen when the
+ * technique builds its shaders at `prepare`, not looked up per probe. The
+ * default compiles to the layer-per-row arithmetic alone, with no branch
+ * and no extra table read, as before the tile pool existed: a uniform
+ * branch here, and the table's packing texel, cost a renderer's per-pixel
+ * lookup about 7% at 1440p (PR #235's timing of #233). Both versions take
+ * the same arguments, so their callers are one piece of code.
  */
-export const DDGI_ATLAS_TILE_WGSL = /* wgsl */ `
+export function ddgiAtlasTileWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
 // Where a probe's tiles are in the shared atlases: tile xz (across, down) of
 // array layer 'layer'. Light-group layer L's irradiance tile is L atlas
 // widths to the right of it (light-groups.ts).
@@ -97,7 +107,20 @@ struct DdgiTile {
     xz: vec2i,
     layer: i32,
 }
+${ATLAS_TILE_LOOKUP_WGSL[atlasPacking]}`;
+}
 
+/** `ddgiAtlasTile` for each packing, with one signature. */
+const ATLAS_TILE_LOOKUP_WGSL: Readonly<Record<AtlasPacking, string>> = {
+    'layer-per-row': /* wgsl */ `
+// The tiles of the probe in 'slot', a layer per row (the default): slot
+// (x, z) owns tile (x, z) of the layer layerBase + y. counts, probeBase and
+// atlasTiles are for the tile pool's version; this one needs none of them.
+fn ddgiAtlasTile(slot: vec3i, counts: vec3i, layerBase: i32, probeBase: i32, atlasTiles: vec2i) -> DdgiTile {
+    return DdgiTile(slot.xz, layerBase + slot.y);
+}
+`,
+    'tile-pool': /* wgsl */ `
 // value / divisor rounded down, for 0 <= value < 2^20 (MAX_TILE_POOL_PROBES
 // in volumes.ts) and divisor >= 1. In floats because GPUs generally have no
 // 32-bit integer divider: WGSL's integer / compiles to a sequence of about a
@@ -108,18 +131,13 @@ fn ddgiExactQuotient(value: i32, divisor: i32) -> i32 {
     return i32((f32(value) + 0.5) / f32(divisor));
 }
 
-// The tiles of the probe in 'slot' of a volume with 'counts' probes per axis.
-// atlasTiles: a layer's tiles across and down (the largest footprint).
-// - A layer per row (tilePool false, the default): tile slot.xz of layer
-//   layerBase + slot.y.
-// - The tile pool (tilePool true): probe i = probeBase + x + nx (z + nz y)
-//   takes tile slot i, filling each layer row by row, so there is no
-//   padding but in the last layer. One volume, or volumes of one footprint,
-//   land exactly where a layer per row puts them.
-fn ddgiAtlasTile(slot: vec3i, counts: vec3i, layerBase: i32, tilePool: bool, probeBase: i32, atlasTiles: vec2i) -> DdgiTile {
-    if (!tilePool) {
-        return DdgiTile(slot.xz, layerBase + slot.y);
-    }
+// The tiles of the probe in 'slot' of a volume with 'counts' probes per
+// axis, in the tile pool: probe i = probeBase + x + nx (z + nz y) takes tile
+// slot i, filling each layer (atlasTiles: its tiles across and down, the
+// largest footprint) row by row, so there is no padding but in the last
+// layer. One volume, or volumes of one footprint, land exactly where a
+// layer per row puts them. layerBase is for the layer-per-row version.
+fn ddgiAtlasTile(slot: vec3i, counts: vec3i, layerBase: i32, probeBase: i32, atlasTiles: vec2i) -> DdgiTile {
     let index = probeBase + slot.x + counts.x * (slot.z + counts.z * slot.y);
     let layerTiles = atlasTiles.x * atlasTiles.y;
     let layer = ddgiExactQuotient(index, layerTiles);
@@ -127,9 +145,39 @@ fn ddgiAtlasTile(slot: vec3i, counts: vec3i, layerBase: i32, tilePool: bool, pro
     let down = ddgiExactQuotient(inLayer, atlasTiles.x);
     return DdgiTile(vec2i(inLayer - down * atlasTiles.x, down), layer);
 }
-`;
+`,
+};
 
-export const DDGI_SAMPLE_WGSL = /* wgsl */ `
+/**
+ * `ddgiTableProbeBase`, where a volume-table row says the volume's first
+ * tile slot is (`DdgiVolume.probeBase`), for each packing. Only the tile
+ * pool needs it, so a layer-per-row build doesn't read the row's packing
+ * texel at all: one texture load less for every volume a pixel reads.
+ */
+const TABLE_PROBE_BASE_WGSL: Readonly<Record<AtlasPacking, string>> = {
+    'layer-per-row': /* wgsl */ `
+// A layer per row places tiles by the layer base alone: probeBase stays 0.
+fn ddgiTableProbeBase(volumeTable: texture_2d<f32>, row: i32) -> i32 {
+    return 0;
+}
+`,
+    'tile-pool': /* wgsl */ `
+// The packing texel's y: the volume's first probe in the technique-wide
+// numbering, its first tile slot in the pool (a whole number stored as a float).
+fn ddgiTableProbeBase(volumeTable: texture_2d<f32>, row: i32) -> i32 {
+    return i32(round(textureLoad(volumeTable, vec2i(DDGI_TABLE_ATLAS_TEXEL, row), 0).y));
+}
+`,
+};
+
+/**
+ * The field sampling code, built for one atlas packing
+ * (`DDGISettings.atlasPacking`; `ddgiAtlasTileWgsl` says why it is chosen
+ * here and not per lookup). The technique builds every kernel and its
+ * shading module for the packing of its last `prepare`.
+ */
+export function ddgiSampleWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
 // ---- DDGI field sampling (techniques/ddgi) ---------------------------------------------
 
 const DDGI_PI: f32 = 3.14159265358979;
@@ -256,9 +304,9 @@ fn ddgiOctDecode(coordinates: vec2f) -> vec3f {
 // volume v owns the array layers [layerBase, layerBase + ny), slot (x, z)
 // owning tile (x, z) in them. A layer is as large as the largest volume's
 // footprint, atlasTiles tiles across and down, so a smaller volume leaves
-// part of its layers unused. With the tile pool (tilePool, the setting
-// atlasPacking) its probes take the tile slots from probeBase on instead.
-// ddgiProbeTile finds a probe's tiles either way. With one volume,
+// part of its layers unused. With the tile pool (the setting atlasPacking,
+// which this code is built for) its probes take the tile slots from
+// probeBase on instead. ddgiProbeTile finds a probe's tiles. With one volume,
 // layerBase and probeBase are 0 and atlasTiles is (nx, nz).
 //
 // A camera-following volume (m3-moving.md §4.2, scroll.ts) is a window of
@@ -292,8 +340,7 @@ struct DdgiVolume {
     weightFloors: bool,      // RTXGI's floors on the sampling weights (DDGI_TRILINEAR_AXIS_FLOOR, DDGI_WEIGHT_FLOOR)
     irradianceRange: f32,    // 0: the irradiance atlas holds E; else its 10-bit encoding's range (ddgiDecodeIrradiance)
     rotation: vec4f,         // unit quaternion (x, y, z, w): the volume's frame into world space, about origin; (0, 0, 0, 1) axis-aligned
-    tilePool: bool,          // the atlases are a tile pool (atlasPacking 'tile-pool'), not a layer per row
-    probeBase: i32,          // the volume's first probe in the technique-wide numbering: its first tile slot in the pool
+    probeBase: i32,          // the volume's first probe in the technique-wide numbering: its first tile slot in a tile pool (unused a layer per row)
 }
 
 // value mod divisor in 0..divisor - 1, also for negative values (WGSL's % keeps the dividend's sign).
@@ -302,9 +349,9 @@ fn ddgiPositiveModulo(value: vec3i, divisor: vec3i) -> vec3i {
 }
 
 // A fixed volume from its four vec4f parameters: window 0, every probe valid,
-// the usual fade, axis-aligned, a layer per row, and the sampling weights as
-// the settings' default (samplingWeightFloors); the volume table carries the
-// live setting, the rotation and the packing.
+// the usual fade, axis-aligned, its tiles from slot 0 on, and the sampling
+// weights as the settings' default (samplingWeightFloors); the volume table
+// carries the live setting, the rotation and the first tile slot.
 fn ddgiVolume(volumeOrigin: vec4f, volumeSpacing: vec4f, volumeCounts: vec4f, volumeTexels: vec4f) -> DdgiVolume {
     let counts = vec3i(volumeCounts.xyz);
     return DdgiVolume(
@@ -316,7 +363,6 @@ fn ddgiVolume(volumeOrigin: vec4f, volumeSpacing: vec4f, volumeCounts: vec4f, vo
         DDGI_DEFAULT_WEIGHT_FLOORS,
         DDGI_DEFAULT_IRRADIANCE_RANGE,
         DDGI_NO_ROTATION,
-        false,
         0,
     );
 }
@@ -415,10 +461,10 @@ fn ddgiWindowProbe(volume: DdgiVolume, slot: vec3i) -> vec3i {
     return select(windowProbe, windowProbe + volume.counts, windowProbe < vec3i(0));
 }
 
-${DDGI_ATLAS_TILE_WGSL}
+${ddgiAtlasTileWgsl(atlasPacking)}
 // The tiles of the probe in 'slot' of 'volume' (its window probe for a fixed volume).
 fn ddgiProbeTile(volume: DdgiVolume, slot: vec3i) -> DdgiTile {
-    return ddgiAtlasTile(slot, volume.counts, volume.layerBase, volume.tilePool, volume.probeBase, vec2i(volume.atlasTiles));
+    return ddgiAtlasTile(slot, volume.counts, volume.layerBase, volume.probeBase, vec2i(volume.atlasTiles));
 }
 
 // One probe's texel of the probe-data atlas: rgb the relocation offset in
@@ -759,7 +805,7 @@ const DDGI_TABLE_ROTATION_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.rotation};
 const DDGI_TABLE_ATLAS_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.atlas};
 const DDGI_TABLE_VALID_MIN_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.validMin};
 const DDGI_TABLE_VALID_MAX_TEXEL: i32 = ${VOLUME_TABLE_TEXEL.validMax};
-
+${TABLE_PROBE_BASE_WGSL[atlasPacking]}
 // Volume 'index' of the table: its row holds the four vec4f parameters, then
 // its window, fade, rotation, packing and valid extent.
 fn ddgiTableVolume(volumeTable: texture_2d<f32>, index: u32) -> DdgiVolume {
@@ -780,10 +826,7 @@ fn ddgiTableVolume(volumeTable: texture_2d<f32>, index: u32) -> DdgiVolume {
     placed.weightFloors = fadeAndFloors.w > 0.5;
     placed.irradianceRange = windowAndRange.w;
     placed.rotation = textureLoad(volumeTable, vec2i(DDGI_TABLE_ROTATION_TEXEL, row), 0);
-    // x: 1 for the tile pool; y: the first probe, a whole number stored as a float.
-    let atlas = textureLoad(volumeTable, vec2i(DDGI_TABLE_ATLAS_TEXEL, row), 0);
-    placed.tilePool = atlas.x > 0.5;
-    placed.probeBase = i32(round(atlas.y));
+    placed.probeBase = ddgiTableProbeBase(volumeTable, row);
     return placed;
 }
 
@@ -905,3 +948,11 @@ fn ddgiSampleVolumes(
     return DdgiVolumesSample(irradiance, gatheredWeight);
 }
 `;
+}
+
+/**
+ * The field sampling code for the default packing (a layer per row), for
+ * engine-free test views reading a field prepared with the defaults. Read a
+ * tile pool's field with `ddgiSampleWgsl('tile-pool')`.
+ */
+export const DDGI_SAMPLE_WGSL = ddgiSampleWgsl('layer-per-row');

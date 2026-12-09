@@ -34,7 +34,8 @@
 import type { DistanceFormat, IrradianceFormat, ScratchLayout } from '../layout.ts';
 import { PROPAGATION_STATE_WORD, propagationScratchStrideWords, SCRATCH_PROBE_DATA_WORD, SCRATCH_TILES_WRITTEN } from '../layout.ts';
 import { DDGI_BORDER_SOURCE_WGSL } from './border.ts';
-import { DDGI_COMMON_WGSL } from './common.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiCommonWgsl } from './common.ts';
 
 export const WRITE_WORKGROUP_SIZE = 64;
 
@@ -48,6 +49,8 @@ export interface WriteKernelShape {
     readonly distanceFormat: DistanceFormat;
     /** The irradiance atlas's format (layout.ts); `rgb10a2unorm` stores the 10-bit encoding. Default `rgba16float`. */
     readonly irradianceFormat?: IrradianceFormat;
+    /** How the atlases are packed (`DDGISettings.atlasPacking`): the tile lookup is built for it (`ddgiAtlasTileWgsl`). */
+    readonly atlasPacking: AtlasPacking;
 }
 
 /**
@@ -67,7 +70,7 @@ export function writeKernelWgsl(shape: WriteKernelShape): string {
     const { irradianceTexels, distanceTexels, scratch, distanceFormat } = shape;
     const irradianceFormat = shape.irradianceFormat ?? 'rgba16float';
     return /* wgsl */ `
-${DDGI_COMMON_WGSL}
+${ddgiCommonWgsl(shape.atlasPacking)}
 
 // ---- DDGI write kernel (techniques/ddgi) -----------------------------------------------
 

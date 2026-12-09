@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCappedBounces, parseViewChoice, pickViews, viewChoiceProblems } from './views';
+import { parseCappedBounces, parseViewChoice, pickViews, shotProblems, viewChoiceProblems } from './views';
 
 const cornell = { id: 'cornell-box', bookmarks: [{ name: 'front' }, { name: 'inside-from-red-wall' }] };
 const twoRoom = { id: 'two-room', bookmarks: [{ name: 'lit-room' }, { name: 'through-the-doorway' }, { name: 'dark-room-leak-view' }] };
@@ -35,5 +35,23 @@ describe('the accuracy page’s views', () => {
         expect(() => parseCappedBounces('12', 12)).toThrow();
         expect(() => parseCappedBounces('0', 12)).toThrow();
         expect(() => parseCappedBounces('1.5', 12)).toThrow();
+    });
+});
+
+describe('a Cycles reference’s shot against the page’s view', () => {
+    const bookmark = { position: [1, 2, 3] as const, target: [0, 1, 0] as const, fovYDeg: 50 };
+    const shot = { ...bookmark, width: 1920, height: 1080 };
+    const screen = { width: 1280, height: 720 };
+
+    it('takes the bookmark’s camera at another size of the same shape', () => {
+        expect(shotProblems(shot, bookmark, screen)).toEqual([]);
+        expect(shotProblems({ ...shot, width: 1280, height: 720 }, bookmark, screen)).toEqual([]);
+    });
+
+    it('names a moved camera, another field of view and another shape', () => {
+        expect(shotProblems({ ...shot, position: [1, 2, 3.1] }, bookmark, screen)[0]).toContain('0.100 m from the bookmark');
+        expect(shotProblems({ ...shot, target: [0, 1.5, 0] }, bookmark, screen)[0]).toContain('looks at a point');
+        expect(shotProblems({ ...shot, fovYDeg: 45 }, bookmark, screen)[0]).toContain('field of view');
+        expect(shotProblems({ ...shot, width: 512, height: 512 }, bookmark, screen)[0]).toContain('not the page’s shape'.replace('’', "'"));
     });
 });

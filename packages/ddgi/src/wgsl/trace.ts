@@ -25,7 +25,7 @@
  *   (docs/internal/design/m2-lights.md §2). It traces one round of at most
  *   {@link DIRECT_ROUND_PROBES} probes per dispatch, so the work list needs
  *   room for one round only.
- * - **inline** (M1's, {@link DDGI_TRACE_WGSL}): the kernel traces the shadow
+ * - **inline** (M1's, {@link traceKernelWgsl}): the kernel traces the shadow
  *   rays itself with `giDirectIrradiance`. Kept for comparison. Since T2.2 it
  *   draws a ray's light-choice and soft-shadow numbers with `giDirectRandom`
  *   (the ray's index and the frame), as `gi/direct` does, so the two paths'
@@ -47,10 +47,14 @@
  * group 1. Storage buffers: tracer 3 + scene copy 2 + update list + the ray
  * scratch (deferred) or its ray results (inline) = 7, with or without layers
  * (the layers are in the one ray scratch).
+ *
+ * Both are built for the technique's atlas packing, as all its kernels are
+ * (`ddgiAtlasTileWgsl` says why).
  */
 
 import type { LayerPlan } from '../light-groups.ts';
-import { DDGI_COMMON_WGSL } from './common.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiCommonWgsl } from './common.ts';
 
 export const TRACE_WORKGROUP_SIZE = 64;
 
@@ -98,8 +102,10 @@ fn ddgiRayConeSpread() -> f32 {
 }
 `;
 
-export const DDGI_TRACE_WGSL = /* wgsl */ `
-${DDGI_COMMON_WGSL}
+/** The inline trace kernel (the file comment). */
+export function traceKernelWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
+${ddgiCommonWgsl(atlasPacking)}
 
 // ---- DDGI trace kernel, direct light inline (techniques/ddgi) ---------------------------
 ${TRACE_CONSTANTS_WGSL}
@@ -191,6 +197,7 @@ fn ddgiTrace(
     ddgiRays[rayRecord] = vec2u(pack2x16float(radiance.rg), pack2x16float(vec2f(radiance.b, signedDistance)));
 }
 `;
+}
 
 /** A ray's shading and its results, with one irradiance layer (groups off): M1's sums. */
 const ONE_LAYER_RESULTS_WGSL = /* wgsl */ `
@@ -421,10 +428,10 @@ ${plan.layers
  * early return left (a workgroup past its round) depends only on the
  * workgroup and uniforms, so it is uniform for the whole workgroup.
  */
-export function deferredTraceKernelWgsl(directScratchWgsl: string, plan: LayerPlan): string {
+export function deferredTraceKernelWgsl(directScratchWgsl: string, plan: LayerPlan, atlasPacking: AtlasPacking): string {
     const layered = plan.layers.length > 1;
     return /* wgsl */ `
-${DDGI_COMMON_WGSL}
+${ddgiCommonWgsl(atlasPacking)}
 
 // ---- DDGI trace kernel, direct light deferred to gi/direct (techniques/ddgi) ------------
 ${TRACE_CONSTANTS_WGSL}

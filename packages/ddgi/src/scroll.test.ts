@@ -14,8 +14,8 @@ import {
     windowProbeOf,
 } from './scroll.ts';
 import { volumeEdgeCoverage } from './volumes.ts';
-import { DDGI_SCROLL_WGSL, SCROLL_UNIFORM_BYTES, SCROLL_UNIFORM_WORD } from './wgsl/scroll.ts';
-import { DDGI_COMMON_WGSL } from './wgsl/common.ts';
+import { scrollKernelWgsl, SCROLL_UNIFORM_BYTES, SCROLL_UNIFORM_WORD } from './wgsl/scroll.ts';
+import { ddgiCommonWgsl } from './wgsl/common.ts';
 import { wgslNameProblems } from '@pmndrs/gi-core/platform/testing/wgsl-names';
 
 // The fly-through's volume (m3-moving.md §4.2, Dennis 2026-11-05): 32 x 12 x 32 probes at 1.5 m.
@@ -184,8 +184,8 @@ describe('the camera-following window (m3-moving.md §4.2)', () => {
 
 describe("the camera-following volume's WGSL", () => {
     it('declares no reserved word and no name twice (target broke the first GPU run)', () => {
-        expect(wgslNameProblems(DDGI_SCROLL_WGSL)).toEqual([]);
-        expect(wgslNameProblems(DDGI_COMMON_WGSL)).toEqual([]);
+        expect(wgslNameProblems(scrollKernelWgsl('layer-per-row'))).toEqual([]);
+        expect(wgslNameProblems(ddgiCommonWgsl('layer-per-row'))).toEqual([]);
     });
 });
 
@@ -200,7 +200,7 @@ describe("ddgi/scroll's uniforms", () => {
     };
 
     it('has every field where SCROLL_UNIFORM_WORD says, under WGSL layout rules', () => {
-        const body = /struct DdgiScroll \{([\s\S]*?)\n\}/.exec(DDGI_SCROLL_WGSL)?.[1];
+        const body = /struct DdgiScroll \{([\s\S]*?)\n\}/.exec(scrollKernelWgsl('layer-per-row'))?.[1];
         expect(body).toBeDefined();
         const members = [...(body ?? '').matchAll(/^\s*(\w+): (\w+),/gm)].map((match) => ({ name: match[1], type: match[2] }));
         let offset = 0;

@@ -16,9 +16,12 @@
  *   `ddgiSampleVolumes`, the blend the update kernel uses for bounce light;
  *   and `ddgiShadingProbeIrradiance`, one probe's own light, for the `points`
  *   debug view (DV-03). Every name in the code starts with `ddgi` or `DDGI`,
- *   and the code is the same string for every DDGI platform, so a host can
- *   hold two platforms' modules, or DDGI's and another technique's, in one
- *   shader (the contract's two rules, issue #108).
+ *   and the code is the same string for every DDGI platform with the same
+ *   atlas packing (each `version` is one string), so a host can hold two
+ *   platforms' modules, or DDGI's and another technique's, in one shader
+ *   (the contract's two rules, issue #108). Two DDGI platforms with
+ *   different packings publish different code under the same names, so they
+ *   can't share one shader.
  * - **No radiance entry point yet** (`provides.radiance` is false). A rough-only
  *   fallback (the irradiance in the reflected direction ÷ π) is only right at
  *   roughness 1; anything smoother needs a blend with the host's environment
@@ -32,12 +35,20 @@
  * - **`version` 3** since the tile pool (`DDGISettings.atlasPacking`,
  *   volumes.ts): every read finds a probe's tiles through `ddgiProbeTile`,
  *   `ddgiAtlasLayer` is gone, `ddgiTileUv` takes the probe's `DdgiTile`, and
- *   a table row gained a packing texel (10 texels). The packing is data in
- *   the table, so the code is still one string for either packing.
+ *   a table row gained a packing texel (10 texels). The packing was data in
+ *   the table then, one string for either packing.
+ * - **`version` 4 (a layer per row) or 5 (the tile pool)** since the code is
+ *   built for the packing (`ddgiAtlasTileWgsl` says why: the per-lookup
+ *   branch cost renderers about 7%). The module publishes the code of its
+ *   technique's last `prepare`, so a `prepare` that changes `atlasPacking`
+ *   changes `code` and `version` together, and hosts rebuild their shader
+ *   as for any new version. The version can go back down (5 to 4) when the
+ *   pool is turned off again: one version, one string.
  */
 
 import type { ShadingEntryPoints, ShadingModule, ShadingParameter } from '@pmndrs/gi-core/platform/contract/shading-module';
-import { DDGI_PROBE_IRRADIANCE_FUNCTION, DDGI_SHADING_WGSL } from './wgsl/shading.ts';
+import type { AtlasPacking } from './volumes.ts';
+import { DDGI_PROBE_IRRADIANCE_FUNCTION, ddgiShadingWgsl } from './wgsl/shading.ts';
 
 /** The textures the module reads from the technique. */
 export interface DDGIFieldTextures {
@@ -52,7 +63,18 @@ export interface DDGIFieldTextures {
 export interface DDGIShadingSource {
     /** The current field textures (replaced only by `prepare`). */
     fieldTextures(): DDGIFieldTextures;
+    /** How those textures' tiles are packed (changed only by `prepare`); the code is built for it. Never throws. */
+    atlasPacking(): AtlasPacking;
 }
+
+/** The module's `version` for each packing: one version, one code string (the file comment). */
+export const DDGI_SHADING_VERSIONS: Readonly<Record<AtlasPacking, number>> = { 'layer-per-row': 4, 'tile-pool': 5 };
+
+/** The module's code for each packing, built once: hosts read `code` whenever they check for a new version. */
+const SHADING_CODE: Readonly<Record<AtlasPacking, string>> = {
+    'layer-per-row': ddgiShadingWgsl('layer-per-row'),
+    'tile-pool': ddgiShadingWgsl('tile-pool'),
+};
 
 /** The parameter names, which are also the WGSL parameter names in wgsl/shading.ts. */
 export const DDGI_SHADING_PARAMETER_NAMES = {
@@ -128,15 +150,29 @@ const VEC4_FLOATS = 4;
 
 export class DDGIShadingModule implements ShadingModule {
     readonly techniqueId = 'ddgi';
-    readonly code = DDGI_SHADING_WGSL;
     readonly entryPoints = DDGI_SHADING_ENTRY_POINTS;
     readonly parameters: readonly ShadingParameter[];
     /** Its field answers at any point in its volumes: another technique can read it as a bounce source (P6.3). */
     readonly provides = { radiance: false, worldSpaceIrradiance: true } as const;
-    /** See the file comment: 2 since the volume table replaced the volume's uniforms, 3 since the tile lookup (`ddgiProbeTile`). */
-    readonly version = 3;
+    private readonly source: DDGIShadingSource;
+
+    /** How the field's tiles are packed: the code is built for it (the file comment). */
+    get atlasPacking(): AtlasPacking {
+        return this.source.atlasPacking();
+    }
+
+    /** The code for the field's packing. */
+    get code(): string {
+        return SHADING_CODE[this.atlasPacking];
+    }
+
+    /** See the file comment: 4 with a layer per row, 5 with the tile pool. */
+    get version(): number {
+        return DDGI_SHADING_VERSIONS[this.atlasPacking];
+    }
 
     constructor(source: DDGIShadingSource) {
+        this.source = source;
         const names = DDGI_SHADING_PARAMETER_NAMES;
         const texture = (
             name: string,
