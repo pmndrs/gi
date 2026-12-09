@@ -1,0 +1,4 @@
+{
+    "description": "The camera-following DDGI volume with the shared atlas as a tile pool (DDGISettings.atlasPacking 'tile-pool', an experiment) against the default layer per row: ddgi-camera-volume's 32 x 12 x 32 window at 1.5 m in front of a fixed volume with Bistro exterior's box (4 m), on block-world (no download), flown down a street and along a cross street while climbing. Three phases on one scene, the packing switched at run time and prepared again between them (layer per row, tile pool, layer per row). Checks that every slot whose plane entered is fresh and none is active before 2 updates (a stale tile after a scroll fails), that the pool's view matches a layer per row's as closely as two layer-per-row runs match, that the field and the shading module follow each switch (versions 4, 5, 4), 0 recompiles in the frames, and that the pool saves exactly its atlas bytes.",
+    "timeoutMs": 900000
+}

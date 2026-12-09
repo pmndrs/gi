@@ -307,6 +307,17 @@ describe('url state', () => {
         expect(parseUrlState('?follow=yes&wind=500&scenario=Not%20One')).toMatchObject({ followCamera: false, windStrength: 1, scenario: null });
     });
 
+    it("reads and writes DDGI's atlas packing: packing=pool is the tile pool, anything else the default", () => {
+        const state = parseUrlState('?scene=bistro-exterior&follow=camera&packing=pool');
+        expect(state).toMatchObject({ followCamera: true, atlasTilePool: true, sceneSettings: {} });
+        expect(serializeUrlState(state)).toContain('packing=pool');
+        expect(parseUrlState(serializeUrlState(state))).toEqual(state);
+        // The default stays out of the link; an unknown value is the default.
+        expect(DEFAULT_URL_STATE.atlasTilePool).toBe(false);
+        expect(serializeUrlState(DEFAULT_URL_STATE)).not.toContain('packing');
+        expect(parseUrlState('?packing=rows').atlasTilePool).toBe(false);
+    });
+
     it("keeps M3's scenario keys and M4's texture keys side by side (the m34 merge)", () => {
         const state = parseUrlState('?scenario=fly-through&follow=camera&wind=30&gitextures=0&textures=uncompressed');
         expect(state).toMatchObject({ scenario: 'fly-through', followCamera: true, windStrength: 0.3, giTextures: false, textures: 'uncompressed', sceneSettings: {} });
