@@ -14,7 +14,12 @@
  *    drew (within a depth tolerance) the sample is kept, with GI's exact hit
  *    point, its material slot and albedo; if GI's first surface is nearer
  *    (a cut-out GI reads as solid) or missing (a mesh GI leaves out) the
- *    sample is not compared, and counted (`SAMPLE_STATUS`).
+ *    sample is not compared, and counted (`SAMPLE_STATUS`). Nor is a sample
+ *    with another surface in front of it nearer than Split RC lifts its
+ *    rays' starts ({@link GapClearance}): the glowing Cornell panel hangs
+ *    2 mm under the ceiling, and a sample on the ceiling's sliver behind it
+ *    sees the panel's back face to the reference and nothing to Split RC,
+ *    whose rays start 12.5 mm down, below the panel.
  * 2. **Paths** (many passes). From each kept sample, cosine-weighted paths
  *    about the G-buffer normal: E = π × the mean radiance they bring back.
  *    The paths start at GI's hit point, pushed off the surface to the side
@@ -53,6 +58,33 @@ const SAMPLE_BYTES = 80;
 const SUMS_PER_SAMPLE = 3;
 /** Passes submitted before waiting for the GPU: keeps the queue short without a wait after every pass. */
 const PASSES_PER_WAIT = 4;
+
+/**
+ * How far in front of a sample another surface may lie before the sample is
+ * left out as in a gap (`SAMPLE_STATUS.inGap`): Split RC's ray lift there,
+ * `RAY_ORIGIN_OFFSET` of the first cascade's spacing in the sample's level
+ * of detail (`hitRay()` in `bounce-rule.ts`; the screen's rays are lifted
+ * alike). Levels as `levelOf()` in `cells.ts` works them out: the finer
+ * level where two blend, the last past it.
+ *
+ * A limit of this way of measuring: the clearance doubles with every level,
+ * as the lift does. It is 5% of the level's spacing. With a 6.25 cm first
+ * spacing that is 3 mm in the first level and 5 cm in the fifth (level 4).
+ * With a 25 cm spacing it is 12.5 mm and 20 cm. Far from the camera it
+ * leaves out samples in gaps that are ordinary detail to the path tracer,
+ * such as the floor under a low cabinet. So the bias the page reports
+ * leaves out what Split RC gets wrong there. The share left out is
+ * reported for each view (`inGapShare`): 0.1% of the glowing Cornell
+ * panel's samples, 0.2 to 0.9% on Sponza and Bistro, and none in Cornell
+ * point or two-room (Apple M5 Pro).
+ */
+export interface GapClearance {
+    /** The lift in the first level of detail, in metres: the first spacing times `RAY_ORIGIN_OFFSET`. */
+    readonly firstLevelLift: number;
+    /** The Chebyshev distance from the camera the first level covers; each further level doubles it. */
+    readonly levelDistance: number;
+    readonly levels: number;
+}
 
 /** Within how far of three's depth GI's first surface counts as the same surface. */
 export interface MatchTolerance {
@@ -110,6 +142,7 @@ const ACCURACY_SKY: u32 = ${SAMPLE_STATUS.sky}u;
 const ACCURACY_MATCHED: u32 = ${SAMPLE_STATUS.matched}u;
 const ACCURACY_GI_NEARER: u32 = ${SAMPLE_STATUS.giNearer}u;
 const ACCURACY_GI_FARTHER: u32 = ${SAMPLE_STATUS.giFarther}u;
+const ACCURACY_IN_GAP: u32 = ${SAMPLE_STATUS.inGap}u;
 `;
 
 const MATCH_WGSL = /* wgsl */ `
@@ -118,6 +151,16 @@ struct MatchSettings {
     camera: vec4f,  // xyz: the camera's world position
     grid: vec4u,    // x, y: sample columns and rows; z: stride in pixels
     tolerance: vec4f, // x: relative to the distance; y: metres
+    gap: vec4f,       // x: Split RC's ray lift in the first level of detail; y: the first level's reach; z: levels
+}
+
+// Split RC's ray lift at a point: the first level's, doubled with each level of detail the point is in
+// (GapClearance in reference.ts).
+fn gapClearance(position: vec3f) -> f32 {
+    let offset = abs(position - matchSettings.camera.xyz);
+    let chebyshev = max(offset.x, max(offset.y, offset.z));
+    let level = clamp(ceil(log2(max(chebyshev / matchSettings.gap.y, 1.0e-6))), 0.0, matchSettings.gap.z - 1.0);
+    return matchSettings.gap.x * exp2(level);
 }
 @group(1) @binding(0) var<uniform> matchSettings: MatchSettings;
 @group(1) @binding(1) var matchPositions: texture_2d<f32>;
@@ -172,6 +215,14 @@ fn matchSurfaces(@builtin(global_invocation_id) id: vec3u) {
     record.origin = vec4f(giShadeOffsetRayOrigin(surface.position, startSide), hit.t);
     record.albedo = vec4f(surface.albedo, 0.0);
     record.info = vec4u(ACCURACY_MATCHED, surface.material, select(0u, 1u, away), 0u);
+    // Another surface in front of the sample, nearer than Split RC's rays start: a gap (SAMPLE_STATUS.inGap).
+    // A lift of 0 keeps every sample (VITE_SPLIT_RC_ACCURACY_GAPS=keep).
+    if (matchSettings.gap.x > 0.0) {
+        let gapRay = GiRay(record.origin.xyz, 0.0, startSide, gapClearance(surface.position));
+        if (giTraceClosest(gapRay).t >= 0.0) {
+            record.info.x = ACCURACY_IN_GAP;
+        }
+    }
     matchSamples[index] = record;
 }
 `;
@@ -328,16 +379,17 @@ export class SurfaceReference {
      * Finds GI's surface at every sample of `grid` from three's positions and
      * normals (two screen-sized textures), as the camera at `camera` sees them.
      */
-    async match(grid: SampleGrid, camera: readonly [number, number, number], positions: GPUTexture, normals: GPUTexture, tolerance: MatchTolerance): Promise<MatchedSamples> {
+    async match(grid: SampleGrid, camera: readonly [number, number, number], positions: GPUTexture, normals: GPUTexture, tolerance: MatchTolerance, gap: GapClearance): Promise<MatchedSamples> {
         const device = this.device;
         this.samples?.destroy();
         this.sampleCount = grid.columns * grid.rows;
         const bytes = this.sampleCount * SAMPLE_BYTES;
         this.samples = device.createBuffer({ label: 'viewer-split-rc-accuracy samples', size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-        const settings = new ArrayBuffer(48);
+        const settings = new ArrayBuffer(64);
         new Float32Array(settings, 0, 4).set([camera[0], camera[1], camera[2], 0]);
         new Uint32Array(settings, 16, 4).set([grid.columns, grid.rows, grid.stride, 0]);
         new Float32Array(settings, 32, 4).set([tolerance.relative, tolerance.absolute, 0, 0]);
+        new Float32Array(settings, 48, 4).set([gap.firstLevelLift, gap.levelDistance, gap.levels, 0]);
         const settingsBuffer = device.createBuffer({ label: 'viewer-split-rc-accuracy match settings', size: settings.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         device.queue.writeBuffer(settingsBuffer, 0, settings);
         const group = device.createBindGroup({
@@ -374,8 +426,8 @@ export class SurfaceReference {
             const base = sample * floatsPerSample;
             // Fields in AccuracySample order: origin, normal, albedo, surface, info.
             const info = base + 16;
-            // A status outside the four means the record layout here and in the WGSL disagree.
-            if (words[info] > SAMPLE_STATUS.giFarther) throw new Error(`viewer-split-rc-accuracy: sample ${sample} has status ${words[info]}; the sample record's layout is out of step with its WGSL`);
+            // A status outside the five means the record layout here and in the WGSL disagree.
+            if (words[info] > SAMPLE_STATUS.inGap) throw new Error(`viewer-split-rc-accuracy: sample ${sample} has status ${words[info]}; the sample record's layout is out of step with its WGSL`);
             result.status[sample] = words[info];
             if (words[info] !== SAMPLE_STATUS.matched) continue;
             result.slots[sample] = words[info + 1];

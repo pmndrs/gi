@@ -64,25 +64,19 @@ export function levelOf(settings: SplitRcSettings, position: Vec3, camera: Vec3,
 }
 
 /**
- * How many levels of detail coarser a second-bounce probe is than the
- * surface it sits on would be if the camera saw it. The paper's number
- * (section 6: the second bounce "is not directly displayed and so does not
- * need to be as precise") and Chandra's (`cache.rs:304`).
- */
-export const SECONDARY_LEVELS_COARSER = 2;
-
-/**
  * The level of detail of the second-bounce probe at a ray's hit (section 6,
  * "Multibounce"; `estimate_lod_secondary()` in Chandra), or -1 for a hit
- * beyond the last level, which gets none.
+ * beyond the last level, which gets none: `secondaryLevelsCoarser` levels
+ * coarser than the hit's own (the setting's default 2 is the paper's and
+ * Chandra's).
  *
- * Chandra's levels have no end. Ours do, so a hit in the last two takes
+ * Chandra's levels have no end. Ours do, so a hit in the last few takes
  * the last level instead of one that doesn't exist: with few levels,
  * dropping the bounce there would cut the bounced light off at a distance.
  */
 export function secondaryLevel(settings: SplitRcSettings, position: Vec3, camera: Vec3): number {
     const own = levelOf(settings, position, camera);
-    return own < 0 ? -1 : Math.min(own + SECONDARY_LEVELS_COARSER, settings.levels - 1);
+    return own < 0 ? -1 : Math.min(own + settings.secondaryLevelsCoarser, settings.levels - 1);
 }
 
 export interface LevelWeight {

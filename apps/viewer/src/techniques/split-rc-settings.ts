@@ -11,6 +11,7 @@
 
 // The solver's defaults are not part of the published surface; read by path, as the radiance cache's compare toggles are.
 import { DEFAULT_SPLIT_RC_SETTINGS, MAX_LEVEL_SPAN_CELLS, MAX_LEVELS } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { DIRECTION_FRAMES, type DirectionFrame } from '../../../../packages/radiance-cascades/src/directions.ts';
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history.ts';
 import type { SplitRcBounceSource } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { DEFAULT_SPLIT_RC_HIT_GRID } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
@@ -104,6 +105,21 @@ export interface SplitRcViewerSettings {
      */
     hitGridMaxSamples: number;
     /**
+     * How the directions' layout sits in the world (the solver's
+     * `directionFrame`): `'world'`, the paper's, or `'diagonal'`, with its
+     * pole on world (1, 1, 1) so a box room's walls, floors and ceilings no
+     * longer face a corner of its directions. Set by a link alone
+     * (`splitframe=diagonal`), for measuring.
+     */
+    directionFrame: DirectionFrame;
+    /**
+     * Levels of detail the second bounce's probes are coarser than the
+     * surface they sit on (the solver's `secondaryLevelsCoarser`): 2 is the
+     * paper's; 1 makes them smaller and more of them. Set by a link alone
+     * (`splitbouncelevel=1`), for measuring.
+     */
+    secondaryLevelsCoarser: number;
+    /**
      * With the bounce from the hit grid and `reactToChanges`: the samples' worth
      * of its running mean a cell a scene change touches keeps (the solver's
      * `hitGrid.changeKeptSamples`, 1 by default), or null for no response in
@@ -147,6 +163,9 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     // The solver's own: the cascades' second-bounce probes' size.
     hitGridCellSize: DEFAULT_SPLIT_RC_HIT_GRID.cellSize,
     hitGridMaxSamples: DEFAULT_SPLIT_RC_HIT_GRID.maxSamples,
+    // The solver's own: the paper's layout and bounce probes until the measurements pick.
+    directionFrame: DEFAULT_SPLIT_RC_SETTINGS.directionFrame,
+    secondaryLevelsCoarser: DEFAULT_SPLIT_RC_SETTINGS.secondaryLevelsCoarser,
     // The solver's own: a cell a change touches keeps one sample (DECISIONS 2026-12-09). The link's
     // `splitgridkept=off` turns the grid's response off; the default writes nothing.
     hitGridChangeKeptSamples: DEFAULT_SPLIT_RC_HIT_GRID.changeKeptSamples,
@@ -186,6 +205,11 @@ export const SPLIT_RC_HIT_GRID_CHANGE_KEPT_CHOICES = [0, 1, 2, 4] as const;
 /** The word a link gives for a setting that can be off (`splitgridkept=off`). */
 const OFF = 'off';
 
+/** The direction frames a link can ask for (`splitframe`). */
+export const SPLIT_RC_DIRECTION_FRAME_CHOICES: readonly DirectionFrame[] = DIRECTION_FRAMES;
+/** Levels coarser the second bounce's probes may be, as a link asks (`splitbouncelevel`): the pixel's own level, the study's 1, the paper's 2. */
+export const SPLIT_RC_SECONDARY_LEVELS_COARSER_CHOICES = [0, 1, 2] as const;
+
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
     return (
@@ -204,6 +228,8 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.hitSamples === b.hitSamples &&
         a.hitGridCellSize === b.hitGridCellSize &&
         a.hitGridMaxSamples === b.hitGridMaxSamples &&
+        a.directionFrame === b.directionFrame &&
+        a.secondaryLevelsCoarser === b.secondaryLevelsCoarser &&
         a.hitGridChangeKeptSamples === b.hitGridChangeKeptSamples &&
         a.lightStorage === b.lightStorage
     );
@@ -223,7 +249,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept', 'splitlight'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept', 'splitframe', 'splitbouncelevel', 'splitlight'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -257,6 +283,9 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     settings.hitSamples = pick('splithits', SPLIT_RC_HIT_SAMPLES_CHOICES) ?? settings.hitSamples;
     settings.hitGridCellSize = pick('splitgridcell', SPLIT_RC_HIT_GRID_CELL_CHOICES) ?? settings.hitGridCellSize;
     settings.hitGridMaxSamples = pick('splitgridcap', SPLIT_RC_HIT_GRID_CAP_CHOICES) ?? settings.hitGridMaxSamples;
+    const frame = params.get('splitframe');
+    settings.directionFrame = SPLIT_RC_DIRECTION_FRAME_CHOICES.find((choice) => choice === frame) ?? settings.directionFrame;
+    settings.secondaryLevelsCoarser = pick('splitbouncelevel', SPLIT_RC_SECONDARY_LEVELS_COARSER_CHOICES) ?? settings.secondaryLevelsCoarser;
     // 'off' turns the grid's response off; a number outside the choices leaves the default.
     const kept = params.get('splitgridkept');
     settings.hitGridChangeKeptSamples = kept === OFF ? null : (pick('splitgridkept', SPLIT_RC_HIT_GRID_CHANGE_KEPT_CHOICES) ?? settings.hitGridChangeKeptSamples);
@@ -283,6 +312,8 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.hitSamples !== defaults.hitSamples) params.set('splithits', String(settings.hitSamples));
     if (settings.hitGridCellSize !== defaults.hitGridCellSize) params.set('splitgridcell', String(settings.hitGridCellSize));
     if (settings.hitGridMaxSamples !== defaults.hitGridMaxSamples) params.set('splitgridcap', String(settings.hitGridMaxSamples));
+    if (settings.directionFrame !== defaults.directionFrame) params.set('splitframe', settings.directionFrame);
+    if (settings.secondaryLevelsCoarser !== defaults.secondaryLevelsCoarser) params.set('splitbouncelevel', String(settings.secondaryLevelsCoarser));
     if (settings.hitGridChangeKeptSamples !== defaults.hitGridChangeKeptSamples) params.set('splitgridkept', String(settings.hitGridChangeKeptSamples ?? OFF));
     if (settings.lightStorage !== defaults.lightStorage) params.set('splitlight', settings.lightStorage);
 }

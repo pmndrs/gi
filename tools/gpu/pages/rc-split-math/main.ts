@@ -17,7 +17,9 @@
  * put the hit exactly at an end or one float step beside it.
  *
  * Two sets of settings run: the defaults, and one with every value different
- * (so a constant wired to the wrong setting shows).
+ * (so a constant wired to the wrong setting shows), the directions' layout
+ * turned (`directionFrame: 'diagonal'`) among them. The defaults take the
+ * frame from `VITE_SPLIT_RC_DIRECTION_FRAME` (`rc-split-shared/page-settings.ts`).
  *
  * `pnpm test:gpu --filter rc-split-math`
  */
@@ -46,6 +48,7 @@ import {
     faceForward,
     parentBin,
     projectLine,
+    toLayout,
     type Vec3,
 } from '../../../../packages/radiance-cascades/src/directions.ts';
 import { pcg3d, r2Point, rayPoint } from '../../../../packages/radiance-cascades/src/sequence.ts';
@@ -57,6 +60,7 @@ import {
 } from '../../../../packages/radiance-cascades/src/settings.ts';
 import { splitRcMathWgsl } from '../../../../packages/radiance-cascades/src/wgsl/math.ts';
 import { assert, runGpuTest } from '../../client.ts';
+import { pageSettingsSummary, withPageSettings } from '../rc-split-shared/page-settings.ts';
 import { Mismatches, randomDirection, readBuffer, seededRandom } from '../rc-split-shared/util.ts';
 
 const CASES = 8192;
@@ -419,26 +423,29 @@ async function compare(device: GPUDevice, settings: SplitRcSettings, seed: numbe
         }
 
         // ---- directions ----
-        const cpuEncoded = encodeDirection(direction);
-        const sinPolar = Math.hypot(direction[0], direction[1]);
+        const frame = settings.directionFrame;
+        const cpuEncoded = encodeDirection(direction, frame);
+        // Off the layout's pole, where the angle around it is anyone's guess.
+        const inLayout = toLayout(direction, frame);
+        const sinPolar = Math.hypot(inLayout[0], inLayout[1]);
         if (sinPolar > MARGIN.pole) {
             const encodedError = Math.max(circular(gpuF[out + at.encoded], cpuEncoded[0]), Math.abs(gpuF[out + at.encoded + 1] - cpuEncoded[1]));
             largest.point = Math.max(largest.point, encodedError);
             wrong.expect(encodedError < TOLERANCE.point, () => `${where}: encodeDirection off by ${encodedError}`);
         }
         const directionChecks: [string, number, readonly number[]][] = [
-            ['decodeDirection', at.decodedDirection, decodeDirection(point)],
-            ['projectLine', at.projectedLine, projectLine(point)],
+            ['decodeDirection', at.decodedDirection, decodeDirection(point, frame)],
+            ['projectLine', at.projectedLine, projectLine(point, frame)],
         ];
         const nearBinEdge = sinPolar < MARGIN.pole || toInteger(cpuEncoded[0] * 2 * theta) < MARGIN.bin || toInteger(cpuEncoded[1] * theta) < MARGIN.bin;
         if (nearBinEdge) {
             skipped.bin += 1;
         } else {
-            const bin = binOf(direction, theta);
+            const bin = binOf(direction, theta, frame);
             wrong.expect(gpuU[out + at.bin] === bin, () => `${where}: binOf theta ${theta} ${gpuU[out + at.bin]}, CPU ${bin}`);
             wrong.expect(gpuU[out + at.parentBin] === parentBin(bin, theta), () => `${where}: parentBin differs`);
             wrong.expect(largestDifference(childBins(bin, theta), gpuU, out + at.childBins) === 0, () => `${where}: childBins differ`);
-            directionChecks.push(['binDirection', at.binDirection, binDirection(bin, theta)]);
+            directionChecks.push(['binDirection', at.binDirection, binDirection(bin, theta, frame)]);
         }
         if (Math.abs(direction[0] * normal[0] + direction[1] * normal[1] + direction[2] * normal[2]) < 1e-4) {
             skipped.facing += 1;
@@ -471,13 +478,17 @@ async function compare(device: GPUDevice, settings: SplitRcSettings, seed: numbe
 }
 
 await runGpuTest(async ({ device }) => {
-    const defaults = await compare(device, resolveSplitRcSettings(), 1);
+    const defaults = await compare(device, resolveSplitRcSettings(withPageSettings({})), 1);
     // Every value different from the defaults: a spacing that is no power of two, five cascades, a
-    // doubling ray length, few levels (so "beyond the last level" is common) and a wide blend.
+    // doubling ray length, few levels (so "beyond the last level" is common), a wide blend, the
+    // directions' layout turned and second-bounce probes one level coarser.
     const varied = await compare(
         device,
-        resolveSplitRcSettings({ spacing: 0.1, cascades: 5, directions: 2, lengthScale: 2, levelDistance: 1.5, levels: 5, blendingRadius: 2, maxProbes: 4096 }),
+        resolveSplitRcSettings({
+            spacing: 0.1, cascades: 5, directions: 2, lengthScale: 2, levelDistance: 1.5, levels: 5, blendingRadius: 2, maxProbes: 4096,
+            directionFrame: 'diagonal', secondaryLevelsCoarser: 1,
+        }),
         2,
     );
-    return { cases: CASES, defaults, varied, tolerance: TOLERANCE };
+    return { cases: CASES, ranUnder: pageSettingsSummary(), defaults, varied, tolerance: TOLERANCE };
 });

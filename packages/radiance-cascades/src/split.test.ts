@@ -4,7 +4,10 @@ import {
     cascadeOfDistance, cellOf, decodeKey, depositFor, EMPTY_KEY, hashKey, intervalEnds, keyOf, levelOf, levelsOf,
     parentCell, probePosition, rayLevel, secondaryLevel, surfaceCell,
 } from './cells.ts';
-import { binDirection, binOf, childBins, decodeDirection, encodeDirection, faceForward, parentBin, projectLine, type Vec3 } from './directions.ts';
+import {
+    binDirection, binOf, childBins, decodeDirection, DIAGONAL_FRAME_AXES, DIRECTION_FRAMES, encodeDirection, faceForward, fromLayout, parentBin, projectLine, toLayout,
+    type Vec3,
+} from './directions.ts';
 import { linearDispatch, LINEAR_WORKGROUP_SIZE } from './dispatch.ts';
 import {
     ageBin, ageRaysSeen, cascadeInterval, coneHalfAngle, DEFAULT_SPLIT_RC_HISTORY, probeOriginSpread, resolveSplitRcHistory, shortenBin, spanCrossesBox,
@@ -22,7 +25,7 @@ import { frameJitter, r2Point, rayPoint, unitFraction } from './sequence.ts';
 import {
     DEFAULT_SPLIT_RC_SETTINGS, directionCount, intervalEnd, intervalScale, polarResolution, probeSpacing, resolveSplitRcSettings,
 } from './settings.ts';
-import { splitRcSettingsWgsl, wgslFloat, wgslUintArray } from './wgsl/math.ts';
+import { splitRcMathWgsl, splitRcSettingsWgsl, wgslFloat, wgslFloat32, wgslUintArray } from './wgsl/math.ts';
 import {
     irradianceMap, irradianceWeight, octahedralDecode, octahedralEncode, octahedralTexel, shade, texelDirection, texelsAround, type IrradianceTexel, type ShadingProbe,
 } from './shading-rule.ts';
@@ -94,56 +97,173 @@ describe('Split RC settings', () => {
 });
 
 describe('Split RC directions (Algorithm 2)', () => {
-    it('decodes what it encodes', () => {
-        for (const direction of sphereLattice(500)) {
-            const back = decodeDirection(encodeDirection(direction));
-            expect(dot(back, direction)).toBeCloseTo(1, 10);
+    // Every rule here holds in both frames: the diagonal one is the same layout, turned.
+    it('decodes what it encodes, in either frame', () => {
+        for (const frame of DIRECTION_FRAMES) {
+            for (const direction of sphereLattice(500)) {
+                const back = decodeDirection(encodeDirection(direction, frame), frame);
+                expect(dot(back, direction), frame).toBeCloseTo(1, 10);
+            }
+        }
+    });
+
+    it('encodes in the world frame exactly as the paper writes it', () => {
+        for (const [x, y, z] of sphereLattice(200)) {
+            const [u, v] = encodeDirection([x, y, z], 'world');
+            const turns = Math.atan2(y, x) / (2 * Math.PI);
+            expect(u).toBe(turns - Math.floor(turns));
+            expect(v).toBe((z + 1) / 2);
+        }
+    });
+
+    it('turns the diagonal frame’s pole onto world (1, 1, 1), with right-handed unit axes', () => {
+        const [x, y, z] = DIAGONAL_FRAME_AXES;
+        for (const axis of [x, y, z]) expect(dot(axis, axis)).toBeCloseTo(1, 12);
+        expect(dot(x, y)).toBeCloseTo(0, 12);
+        expect(dot(y, z)).toBeCloseTo(0, 12);
+        expect(dot(x, z)).toBeCloseTo(0, 12);
+        // x × y = z: a turn, not a mirror.
+        const cross: Vec3 = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+        expect(dot(cross, z)).toBeCloseTo(1, 12);
+        for (const component of z) expect(component).toBeCloseTo(1 / Math.sqrt(3), 12);
+        expect(toLayout([1, 1, 1].map((value) => value / Math.sqrt(3)) as unknown as Vec3, 'diagonal')[2]).toBeCloseTo(1, 12);
+    });
+
+    it('keeps every world axis inside a bin, off its edges, in the diagonal frame’s first two cascades', () => {
+        // The reason for the diagonal frame: in the world frame each axis lies on a bin's corner or a pole.
+        const axes: Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+        const degrees = (radians: number) => (radians * 180) / Math.PI;
+        /** Arc from a direction to the nearest edge of its bin, or to a pole, in degrees. */
+        const arcToEdge = (direction: Vec3, theta: number, frame: 'world' | 'diagonal') => {
+            const [x, y, z] = toLayout(direction, frame);
+            const polar = Math.acos(Math.min(1, Math.max(-1, z)));
+            let nearest = Infinity;
+            for (let row = 0; row <= theta; row++) nearest = Math.min(nearest, Math.abs(polar - Math.acos((2 * row) / theta - 1)));
+            const column = Math.PI / theta;
+            const around = ((Math.atan2(y, x) % column) + column) % column;
+            const turn = Math.min(around, column - around);
+            return degrees(Math.min(nearest, Math.asin(Math.sin(polar) * Math.sin(turn))));
+        };
+        for (const theta of [polarResolution(settings, 0), polarResolution(settings, 1)]) {
+            for (const axis of axes) {
+                expect(arcToEdge(axis, theta, 'world')).toBeCloseTo(0, 9);
+                // 3.75 degrees of turn about the pole at 54.7 degrees from it (DIAGONAL_FRAME_TURN_DEGREES).
+                expect(arcToEdge(axis, theta, 'diagonal')).toBeGreaterThan(3);
+            }
         }
     });
 
     it('gives every bin the same solid angle', () => {
         const theta = polarResolution(settings, 1);
         const bins = directionCount(settings, 1);
+        for (const frame of DIRECTION_FRAMES) {
+            const counts = new Array<number>(bins).fill(0);
+            const samples = bins * 400;
+            // The lattice turned with the layout, so either frame cuts it the same way: a turn keeps every bin's area.
+            for (const direction of sphereLattice(samples)) counts[binOf(fromLayout(direction, frame), theta, frame)]++;
+            // 400 lattice points a bin on average. Measured 398 to 402; a cube-face layout's bins differ by several times.
+            expect(Math.min(...counts), frame).toBeGreaterThan(400 * 0.98);
+            expect(Math.max(...counts), frame).toBeLessThan(400 * 1.02);
+        }
+    });
+
+    it('lays the diagonal frame’s bins over the world’s sphere: equal solid angle, all of it, the pole on (1, 1, 1), turned 3.75 degrees', () => {
+        // Checked on world directions only, never through toLayout() or fromLayout(): an untouched world
+        // lattice sorted by binOf(), and the centres decodeDirection() puts in the world.
+        const theta = polarResolution(settings, 1);
+        const bins = directionCount(settings, 1);
         const counts = new Array<number>(bins).fill(0);
-        const samples = bins * 400;
-        for (const direction of sphereLattice(samples)) counts[binOf(direction, theta)]++;
-        // 400 lattice points a bin on average. Measured 398 to 402; a cube-face layout's bins differ by several times.
-        expect(Math.min(...counts)).toBeGreaterThan(400 * 0.98);
-        expect(Math.max(...counts)).toBeLessThan(400 * 1.02);
+        let outside = 0;
+        for (const direction of sphereLattice(bins * 400)) {
+            const bin = binOf(direction, theta, 'diagonal');
+            if (Number.isInteger(bin) && bin >= 0 && bin < bins) counts[bin]++;
+            else outside++;
+        }
+        // Every world direction lands in a bin, and each bin gets its share of the sphere: 400 lattice
+        // points on average. Measured 390 to 407 with the lattice not turned with the layout (398 to 402 turned).
+        expect(outside).toBe(0);
+        expect(Math.min(...counts)).toBeGreaterThan(400 * 0.97);
+        expect(Math.max(...counts)).toBeLessThan(400 * 1.03);
+
+        const pole: Vec3 = [1 / Math.sqrt(3), 1 / Math.sqrt(3), 1 / Math.sqrt(3)];
+        const columns = 2 * theta;
+        // The pole: (1, 1, 1) is the top of the square (v = 1) and (-1, -1, -1) the bottom, and each row's
+        // centres stand at the same height along (1, 1, 1): v = (height + 1) / 2, the layout's equal-area rows.
+        expect(Math.floor(binOf(pole, theta, 'diagonal') / columns)).toBe(theta - 1);
+        expect(Math.floor(binOf([-pole[0], -pole[1], -pole[2]], theta, 'diagonal') / columns)).toBe(0);
+        for (let bin = 0; bin < bins; bin++) {
+            const centre = binDirection(bin, theta, 'diagonal');
+            const row = Math.floor(bin / columns);
+            expect(dot(centre, pole)).toBeCloseTo((2 * (row + 0.5)) / theta - 1, 12);
+        }
+        // The turn: the square's u = 0 on the equator lies 3.75 degrees from world (1, -1, 0) / √2, towards
+        // (1, 1, -2) / √6, about the pole.
+        const across: Vec3 = [Math.SQRT1_2, -Math.SQRT1_2, 0];
+        const side: Vec3 = [1 / Math.sqrt(6), 1 / Math.sqrt(6), -2 / Math.sqrt(6)];
+        const start = decodeDirection([0, 0.5], 'diagonal');
+        expect(dot(start, pole)).toBeCloseTo(0, 12);
+        expect((Math.atan2(dot(start, side), dot(start, across)) * 180) / Math.PI).toBeCloseTo(3.75, 9);
+        // And u grows the right-handed way about the pole: a quarter turn on is pole × start.
+        const quarter = decodeDirection([0.25, 0.5], 'diagonal');
+        const poleCrossStart: Vec3 = [pole[1] * start[2] - pole[2] * start[1], pole[2] * start[0] - pole[0] * start[2], pole[0] * start[1] - pole[1] * start[0]];
+        expect(dot(quarter, poleCrossStart)).toBeCloseTo(1, 12);
     });
 
     it('puts a bin’s centre direction back in that bin', () => {
-        for (let cascade = 0; cascade < settings.cascades; cascade++) {
-            const theta = polarResolution(settings, cascade);
-            for (let bin = 0; bin < directionCount(settings, cascade); bin++) {
-                expect(binOf(binDirection(bin, theta), theta)).toBe(bin);
+        for (const frame of DIRECTION_FRAMES) {
+            for (let cascade = 0; cascade < settings.cascades; cascade++) {
+                const theta = polarResolution(settings, cascade);
+                for (let bin = 0; bin < directionCount(settings, cascade); bin++) {
+                    expect(binOf(binDirection(bin, theta, frame), theta, frame)).toBe(bin);
+                }
             }
         }
     });
 
     it('splits each bin into exactly four bins of the next cascade', () => {
-        for (let cascade = 0; cascade < settings.cascades - 1; cascade++) {
-            const theta = polarResolution(settings, cascade);
-            const seen = new Set<number>();
-            for (let bin = 0; bin < directionCount(settings, cascade); bin++) {
-                for (const child of childBins(bin, theta)) {
-                    expect(parentBin(child, 2 * theta)).toBe(bin);
-                    // The child's direction lies inside the parent's bin.
-                    expect(binOf(binDirection(child, 2 * theta), theta)).toBe(bin);
-                    seen.add(child);
+        for (const frame of DIRECTION_FRAMES) {
+            for (let cascade = 0; cascade < settings.cascades - 1; cascade++) {
+                const theta = polarResolution(settings, cascade);
+                const seen = new Set<number>();
+                for (let bin = 0; bin < directionCount(settings, cascade); bin++) {
+                    for (const child of childBins(bin, theta)) {
+                        expect(parentBin(child, 2 * theta)).toBe(bin);
+                        // The child's direction lies inside the parent's bin.
+                        expect(binOf(binDirection(child, 2 * theta, frame), theta, frame)).toBe(bin);
+                        seen.add(child);
+                    }
                 }
+                expect(seen.size).toBe(directionCount(settings, cascade + 1));
             }
-            expect(seen.size).toBe(directionCount(settings, cascade + 1));
         }
     });
 
     it('draws rays as lines and flips them to the surface’s side', () => {
         const normal: Vec3 = [0.6, -0.8, 0];
-        for (let i = 0; i < 200; i++) {
-            const line = projectLine(r2Point(i));
-            expect(Math.hypot(...line)).toBeCloseTo(1, 10);
-            expect(line[1]).toBeGreaterThanOrEqual(-1e-12);
-            expect(dot(faceForward(line, normal), normal)).toBeGreaterThanOrEqual(0);
+        for (const frame of DIRECTION_FRAMES) {
+            for (let i = 0; i < 200; i++) {
+                const line = projectLine(r2Point(i), frame);
+                expect(Math.hypot(...line)).toBeCloseTo(1, 10);
+                // In the half of the sphere with y >= 0 in the layout's frame.
+                expect(toLayout(line, frame)[1]).toBeGreaterThanOrEqual(-1e-12);
+                expect(dot(faceForward(line, normal), normal)).toBeGreaterThanOrEqual(0);
+            }
+        }
+    });
+
+    it('draws a line into the bin the point lies over, in either frame', () => {
+        // A point of the square and its line share a cell: the half sphere covers the left half of the bins' square.
+        const theta = polarResolution(settings, 0);
+        for (const frame of DIRECTION_FRAMES) {
+            for (let i = 0; i < 400; i++) {
+                const [u, v] = r2Point(i);
+                const column = Math.floor(u * theta);
+                const row = Math.floor(v * theta);
+                const bin = binOf(projectLine([u, v], frame), theta, frame);
+                // Points within a rounding step of a cell's edge may land on either side.
+                const nearEdge = Math.min(u * theta - column, column + 1 - u * theta, v * theta - row, row + 1 - v * theta) < 1e-9;
+                if (!nearEdge) expect(bin, frame).toBe(row * 2 * theta + column);
+            }
         }
     });
 });
@@ -420,11 +540,28 @@ describe('Split RC shader text', () => {
         ]) {
             expect(constants).toContain(line);
         }
+        expect(constants).toContain('SPLIT_RC_SECONDARY_LEVELS_COARSER = 2;');
+        expect(splitRcSettingsWgsl(resolveSplitRcSettings({ secondaryLevelsCoarser: 1 }))).toContain('SPLIT_RC_SECONDARY_LEVELS_COARSER = 1;');
         const layout = splitRcLayout(settings);
         const layoutConstants = splitRcLayoutWgsl(layout);
         expect(layoutConstants).toContain(`SPLIT_RC_TABLE_ENTRIES = ${layout.tableEntries}u;`);
         expect(layoutConstants).toContain(`SPLIT_RC_CAPACITY = ${wgslUintArray(layout.cascades.map(cascade => cascade.capacity))};`);
         expect(layoutConstants).toContain(`SPLIT_RC_SLOT_OFFSET = ${wgslUintArray(layout.cascades.map(cascade => cascade.slotOffset))};`);
+    });
+
+    it('turns the directions in the shaders only in the diagonal frame, by the CPU\'s axes', () => {
+        const world = splitRcMathWgsl(resolveSplitRcSettings());
+        const diagonal = splitRcMathWgsl(resolveSplitRcSettings({ directionFrame: 'diagonal' }));
+        expect(world).not.toContain('SPLIT_RC_LAYOUT_AXES');
+        // The axes as the matrix's columns, each the 32-bit float nearest the CPU's.
+        const columns = DIAGONAL_FRAME_AXES.map((axis) => `vec3f(${axis.map(wgslFloat32).join(', ')})`);
+        expect(diagonal).toContain(`const SPLIT_RC_LAYOUT_AXES = mat3x3f(${columns.join(', ')});`);
+        // Every way into and out of the layout goes through the turn: encode, decode and the rays' lines.
+        expect(diagonal).toContain('let direction = splitRcToLayout(worldDirection);');
+        expect(diagonal.match(/return splitRcFromLayout\(/g)).toHaveLength(2);
+        // Apart from the turn the two are the same functions.
+        const withoutFunctions = (text: string) => text.replace(/\n(const SPLIT_RC_LAYOUT_AXES|fn splitRc(ToLayout|FromLayout|EncodeDirection|DecodeDirection|ProjectLine))[\s\S]*?\n\}?\n/g, '\n').replace(/\n\/\/[^\n]*/g, '').replace(/\n{2,}/g, '\n');
+        expect(withoutFunctions(diagonal)).toBe(withoutFunctions(world));
     });
 
     it('gives every counter and record field its own place', () => {
@@ -867,7 +1004,7 @@ describe('Split RC shading (section 6)', () => {
     const directions: Vec3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
     for (let index = 0; index < 400; index++) {
         const [u, v] = r2Point(index);
-        directions.push(decodeDirection([u, v]));
+        directions.push(decodeDirection([u, v], 'world'));
     }
 
     it('maps directions to the unit square and back by the octahedral map', () => {
@@ -936,9 +1073,10 @@ describe('Split RC shading (section 6)', () => {
     const bins = directionCount(settings, 0);
 
     it('turns uniform light into the same light at every texel, with or without gaps', () => {
-        const everywhere = irradianceMap(Array.from({ length: bins }, () => [0.4, 0.2, 0.1] as [number, number, number]), theta);
+      for (const frame of DIRECTION_FRAMES) {
+        const everywhere = irradianceMap(Array.from({ length: bins }, () => [0.4, 0.2, 0.1] as [number, number, number]), theta, frame);
         // Light from the upper half only, as a probe on a floor has it.
-        const upperHalf = irradianceMap(Array.from({ length: bins }, (_, bin) => (binDirection(bin, theta)[1] > 0 ? [0.4, 0.2, 0.1] as [number, number, number] : null)), theta);
+        const upperHalf = irradianceMap(Array.from({ length: bins }, (_, bin) => (binDirection(bin, theta, frame)[1] > 0 ? [0.4, 0.2, 0.1] as [number, number, number] : null)), theta, frame);
         for (const map of [everywhere, upperHalf]) {
             expect(map).toHaveLength(IRRADIANCE_TEXELS);
             for (const texel of map) {
@@ -950,23 +1088,26 @@ describe('Split RC shading (section 6)', () => {
         // A texel facing straight down sees none of the upper half's light.
         const down = upperHalf.find((_, texel) => texelDirection(texel)[1] < -0.9);
         expect(down?.weight ?? 0).toBeLessThan(0.3);
-        expect(irradianceMap(Array.from({ length: bins }, () => null), theta).every((texel) => texel.weight === 0)).toBe(true);
+        expect(irradianceMap(Array.from({ length: bins }, () => null), theta, frame).every((texel) => texel.weight === 0)).toBe(true);
+      }
     });
 
     it('weighs light by the cosine to the normal: a sky brighter to one side', () => {
         // Light 1 + a·d from direction d. Its cosine-weighted average around a normal n is 1 + (2/3) a·n.
         const side = unit([0.6, 0.5, -0.4]);
-        const map = irradianceMap(Array.from({ length: bins }, (_, bin) => {
-            const value = 1 + dot(binDirection(bin, theta), side);
-            return [value, value, value] as [number, number, number];
-        }), theta);
-        let largest = 0;
-        map.forEach((texel, index) => {
-            const expected = 1 + (2 / 3) * dot(texelDirection(index), side);
-            largest = Math.max(largest, Math.abs(texel.light[0] / texel.weight - expected));
-        });
-        // 32 directions stand in for the integral: within 3% of the range.
-        expect(largest).toBeLessThan(0.05);
+        for (const frame of DIRECTION_FRAMES) {
+            const map = irradianceMap(Array.from({ length: bins }, (_, bin) => {
+                const value = 1 + dot(binDirection(bin, theta, frame), side);
+                return [value, value, value] as [number, number, number];
+            }), theta, frame);
+            let largest = 0;
+            map.forEach((texel, index) => {
+                const expected = 1 + (2 / 3) * dot(texelDirection(index), side);
+                largest = Math.max(largest, Math.abs(texel.light[0] / texel.weight - expected));
+            });
+            // 32 directions stand in for the integral: within 3% of the range.
+            expect(largest, frame).toBeLessThan(0.05);
+        }
     });
 
     const map = (value: number): IrradianceTexel[] => Array.from({ length: IRRADIANCE_TEXELS }, () => ({ light: [value * 2, value, 0], weight: 2 }));
@@ -1034,9 +1175,9 @@ describe('Split RC shading (section 6)', () => {
     }
 
     it('gives the shader a table of the weights the irradiance maps use, the CPU rule\'s rounded to 32 bits', () => {
-        // The default settings and one other with a table.
-        for (const directions of [settings.directions, 5]) {
-            const ofSettings = resolveSplitRcSettings({ directions });
+        // The default settings and one other with a table, in either frame.
+        for (const [directions, directionFrame] of [[settings.directions, 'world'], [5, 'world'], [settings.directions, 'diagonal']] as const) {
+            const ofSettings = resolveSplitRcSettings({ directions, directionFrame });
             const theta = polarResolution(ofSettings, 0);
             const bins = splitRcLayout(ofSettings).cascades[0].bins;
             const table = weightsInShader(splitRcShadingPassesWgsl(ofSettings));
@@ -1049,7 +1190,7 @@ describe('Split RC shading (section 6)', () => {
                     const literal = Number(table!.literals[bin * IRRADIANCE_TEXELS + texel]);
                     // Exactly a 32-bit float, so no compiler rounds it, and the one nearest the CPU's weight.
                     expect(Math.fround(literal)).toBe(literal);
-                    expect(literal).toBe(Math.fround(irradianceWeight(texel, bin, theta)));
+                    expect(literal).toBe(Math.fround(irradianceWeight(texel, bin, theta, directionFrame)));
                 }
             }
         }
@@ -1059,13 +1200,15 @@ describe('Split RC shading (section 6)', () => {
     it('weights a direction in a texel by the same number the CPU\'s irradiance map does', () => {
         const theta = polarResolution(settings, 0);
         const bins = directionCount(settings, 0);
-        for (const bin of [0, 5, bins - 1]) {
-            // One direction with light 1: each texel's sums are that direction's weight.
-            const texels = irradianceMap(Array.from({ length: bins }, (_, other) => (other === bin ? [1, 1, 1] : null)), theta);
-            texels.forEach((texel, index) => {
-                expect(texel.weight).toBe(irradianceWeight(index, bin, theta));
-                expect(texel.light).toEqual([texel.weight, texel.weight, texel.weight]);
-            });
+        for (const frame of DIRECTION_FRAMES) {
+            for (const bin of [0, 5, bins - 1]) {
+                // One direction with light 1: each texel's sums are that direction's weight.
+                const texels = irradianceMap(Array.from({ length: bins }, (_, other) => (other === bin ? [1, 1, 1] : null)), theta, frame);
+                texels.forEach((texel, index) => {
+                    expect(texel.weight).toBe(irradianceWeight(index, bin, theta, frame));
+                    expect(texel.light).toEqual([texel.weight, texel.weight, texel.weight]);
+                });
+            }
         }
     });
 
@@ -1109,6 +1252,30 @@ describe('Split RC second bounce (section 6, Multibounce)', () => {
         expect(secondaryProbeAt(few, [few.levelDistance * 9, 0, 0], up, camera)).toBeNull();
     });
 
+    it('puts a hit\'s probe as many levels coarser as secondaryLevelsCoarser says', () => {
+        for (const secondaryLevelsCoarser of [0, 1, 3]) {
+            const coarser = resolveSplitRcSettings({ secondaryLevelsCoarser });
+            for (const distance of [0.5, 3, 9]) {
+                const position: Vec3 = [distance, 0.3, 0];
+                const own = levelOf(coarser, position, camera);
+                expect(secondaryLevel(coarser, position, camera)).toBe(own + secondaryLevelsCoarser);
+                expect(secondaryProbeAt(coarser, position, up, camera)!.level).toBe(own + secondaryLevelsCoarser);
+            }
+        }
+        // Still no further than the last level.
+        const few = resolveSplitRcSettings({ levels: 4, secondaryLevelsCoarser: 1 });
+        expect(secondaryLevel(few, [few.levelDistance * 3, 0, 0], camera)).toBe(3);
+        expect(secondaryLevel(few, [few.levelDistance * 7, 0, 0], camera)).toBe(3);
+        expect(() => resolveSplitRcSettings({ secondaryLevelsCoarser: -1 })).toThrow(RangeError);
+        expect(() => resolveSplitRcSettings({ secondaryLevelsCoarser: 1.5 })).toThrow(RangeError);
+        expect(() => resolveSplitRcSettings({ secondaryLevelsCoarser: 5 })).toThrow(RangeError);
+    });
+
+    it('keeps the storage the same whatever the bounce probes\' level and the directions\' frame: the pools are shared and fixed', () => {
+        const changed = resolveSplitRcSettings({ secondaryLevelsCoarser: 1, directionFrame: 'diagonal' });
+        expect(splitRcLayout(changed)).toEqual(splitRcLayout(settings));
+    });
+
     it('sends a hit\'s ray into the hit\'s side, a different way each lane and frame', () => {
         const normal: Vec3 = [0, 0, -1];
         const seen = new Set<string>();
@@ -1130,20 +1297,22 @@ describe('Split RC second bounce (section 6, Multibounce)', () => {
     const bins = directionCount(settings, 0);
 
     it('reflects the cosine-weighted average of the light on the hit\'s side', () => {
-        // The same light from everywhere comes back as itself, with or without gaps.
-        const flat = Array.from({ length: bins }, (_, bin) => (bin % 3 === 0 ? null : ([0.4, 0.2, 0.1] as [number, number, number])));
-        secondaryLight(flat, up, theta).forEach((channel, index) => expect(channel).toBeCloseTo([0.4, 0.2, 0.1][index], 12));
-        // Light on the far side of the surface does not count.
-        const behind = Array.from({ length: bins }, (_, bin) => (binDirection(bin, theta)[1] < 0 ? ([9, 9, 9] as [number, number, number]) : null));
-        expect(secondaryLight(behind, up, theta)).toEqual([0, 0, 0]);
-        // A sky brighter to one side: 1 + a.d averages to about 1 + (2/3) a.n over the cosine lobe.
-        const side: Vec3 = [0.3, 0.6, -0.2];
-        const sky = Array.from({ length: bins }, (_, bin) => {
-            const value = 1 + dot(binDirection(bin, theta), side);
-            return [value, value, value] as [number, number, number];
-        });
-        expect(secondaryLight(sky, up, theta)[0]).toBeCloseTo(1 + (2 / 3) * dot(side, up), 1);
-        // No light at all: black, not a division by zero.
-        expect(secondaryLight(Array.from({ length: bins }, () => null), up, theta)).toEqual([0, 0, 0]);
+        for (const frame of DIRECTION_FRAMES) {
+            // The same light from everywhere comes back as itself, with or without gaps.
+            const flat = Array.from({ length: bins }, (_, bin) => (bin % 3 === 0 ? null : ([0.4, 0.2, 0.1] as [number, number, number])));
+            secondaryLight(flat, up, theta, frame).forEach((channel, index) => expect(channel).toBeCloseTo([0.4, 0.2, 0.1][index], 12));
+            // Light on the far side of the surface does not count.
+            const behind = Array.from({ length: bins }, (_, bin) => (binDirection(bin, theta, frame)[1] < 0 ? ([9, 9, 9] as [number, number, number]) : null));
+            expect(secondaryLight(behind, up, theta, frame)).toEqual([0, 0, 0]);
+            // A sky brighter to one side: 1 + a.d averages to about 1 + (2/3) a.n over the cosine lobe.
+            const side: Vec3 = [0.3, 0.6, -0.2];
+            const sky = Array.from({ length: bins }, (_, bin) => {
+                const value = 1 + dot(binDirection(bin, theta, frame), side);
+                return [value, value, value] as [number, number, number];
+            });
+            expect(secondaryLight(sky, up, theta, frame)[0], frame).toBeCloseTo(1 + (2 / 3) * dot(side, up), 1);
+            // No light at all: black, not a division by zero.
+            expect(secondaryLight(Array.from({ length: bins }, () => null), up, theta, frame)).toEqual([0, 0, 0]);
+        }
     });
 });

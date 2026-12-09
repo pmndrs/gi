@@ -32,9 +32,9 @@
  * Cells grow with the distance from the camera, so a surface's cell changes
  * when the camera moves across a level's edge: it starts again in a cell of
  * the new size. The default `cellSize`, 0.25 m, is the size of the cascades'
- * own second-bounce probes (`SECONDARY_LEVELS_COARSER` levels above Split
- * RC's default spacing of 6.25 cm), so the two bounces blur light over the
- * same distance.
+ * own second-bounce probes at the default `secondaryLevelsCoarser` (two
+ * levels above Split RC's default spacing of 6.25 cm), so the two bounces
+ * blur light over the same distance.
  *
  * **The table.** Open addressing: a key's two hashes give its first slot and
  * a checksum the slot stores (0 means empty). A key walks at most

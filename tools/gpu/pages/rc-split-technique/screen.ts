@@ -34,6 +34,19 @@ import type { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-p
 
 export type Vector = [number, number, number];
 
+/**
+ * How far a floor's normal stored as 0..1 bytes leans from the floor's own, in radians: (0, 1, 0)
+ * stores its zeros as 128 / 255, which reads back as 1 / 255 on x and on z (0.32 degrees). Rays the
+ * technique turns to the stored normal's side then reach that far below the floor's plane, and hit
+ * it. With the directions' layout turned (`directionFrame: 'diagonal'`) the floor's plane cuts some
+ * directions, whose centres stand above it, so those rays count; in the world frame no direction
+ * straddles the plane and they fall in directions below it. How much they count depends on how the
+ * ray sequence falls in each probe's cut directions, so the lean gives a scale, not an exact bound.
+ * The checks of light the same from every direction give the floor the sky's light instead
+ * (`FLOOR_THE_SKYS_LIGHT` in `run.ts`).
+ */
+export const UNORM_NORMAL_LEAN = Math.atan(Math.hypot(1 / 255, 1 / 255));
+
 /** How the page stores its screen: the ways `FrameScreen` allows for normals and depth. */
 export interface ScreenStorage {
     readonly name: string;
