@@ -28,13 +28,13 @@ Wanted: a proper answer to "is the fused kernel slower on the Intel UHD, and by 
 
 ## Part 2, on `main`: what merged this week
 
-Pull requests 238, 239, 240 and 241 are in main and have not run on Windows.
+Pull requests 238, 239, 240, 241 and 242 are in main and have not run on Windows.
 
 1. All Split RC pages: `--filter rc-split` (13 pages) on both adapters. `rc-split-technique` has one known noisy check on the Mac (about 8.4% against an 8% limit after a resize, one run in four); if only that fails, rerun once and say so.
 2. The hash grid now reacts to scene changes by default (pull request 241): `rc-split-bounce-hit-grid` and `rc-split-bounce-energy` are in the 13 above. Then the lamp step with the hash grid as the bounce: `viewer-split-rc-response` with `VITE_SPLIT_RC_RESPONSE_LINK=splitsource=hit-grid&splithits=4096`, and the same with `&splitgridkept=off`. On the Mac, two-room reaches 90% of a lamp step in 129 frames reacting and 186 not.
 3. 16-bit light storage (pull request 239): `--filter rc-split` again with `VITE_SPLIT_RC_LIGHT_STORAGE=float16`, and `viewer-split-rc` with `VITE_SPLIT_RC_VIEWER_LINK=splitlight=float16`.
 4. The motion page (pull request 240 and 241): `viewer-split-rc-motion` with defaults, then with `VITE_SPLIT_RC_MOTION_FLICKER=1`, then `VITE_SPLIT_RC_MOTION_CASES=sponza:box-slide` if the Sponza assets are on the machine.
-5. The accuracy page against Cycles (pull request 238), only if `bench/references/` is on the machine: `viewer-split-rc-accuracy` with `VITE_SPLIT_RC_ACCURACY_VIEWS=all`. It takes a long time on the Intel; the RTX alone is enough. Mac numbers to compare with are under `bounce-res/accuracy/today/` in `bench/results/split-rc-bounce-source.csv` once pull request 242 merges, and in pull request 238's description.
+5. The accuracy page against Cycles (pull request 238), only if `bench/references/` is on the machine: `viewer-split-rc-accuracy` with `VITE_SPLIT_RC_ACCURACY_VIEWS=all`. It takes a long time on the Intel; the RTX alone is enough. Mac numbers to compare with are under `bounce-res/accuracy/today/` in `bench/results/split-rc-bounce-source.csv` , and in pull request 238's description.
 
 ## Part 3, on branch `split-rc-low-memory-preset` (pull request 247)
 
@@ -44,12 +44,12 @@ The low-memory preset: 12.5 cm probes, 8,192 probes, 16-bit light, one ray per 4
 2. The preset on a real device held to default limits: `viewer-split-rc` with `VITE_SPLIT_RC_VIEWER_LINK=splitpreset=low-memory`, on Intel, with and without `--max-storage-buffers 8`. Record whether it starts, the memory the viewer reports, and the frame time.
 3. `viewer-split-rc-accuracy` with `VITE_SPLIT_RC_ACCURACY_LINK=splitpreset=low-memory` against a default run in the same session, on the RTX, scenes `cornell-box,two-room,sponza` at least. On the Mac the preset is within 1.5 points of the defaults on 8 of 15 views and 7% darker on the Bistro street, where it runs out of probes.
 
-## Part 4, on branch `split-rc-bounce-resolution` (pull request 242)
+## Part 4, on `main`: the turned layout (pull request 242, merged 2026-12-09)
 
 Two settings whose defaults are unchanged: the turned direction layout and the bounce level.
 
-1. `--filter rc-split` with defaults on both adapters.
-2. The same with `VITE_SPLIT_RC_DIRECTION_FRAME=diagonal`. On the Mac all 13 pass; `rc-split-bounce-energy` once hit a browser timeout in the batch and passed alone.
+1. The default run is Part 2's first step.
+2. `--filter rc-split` with `VITE_SPLIT_RC_DIRECTION_FRAME=diagonal` on both adapters. On the Mac all 13 pass; `rc-split-bounce-energy` once hit a browser timeout in the batch and passed alone.
 3. Not needed: `VITE_SPLIT_RC_SECONDARY_LEVELS_COARSER=1`. It fails `rc-split-technique`'s glowing-box check on the Mac (1.95 to 1.97 against 2.00) and the setting stays at 2.
 
 ## What to hand back
