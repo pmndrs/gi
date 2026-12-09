@@ -238,7 +238,10 @@ export async function treesBuildingChecks(device: GPUDevice, storage: ScreenStor
     // The furnace's view: 0.75 m of floor in the middle of the box, the camera 0.4 m up.
     const view: DownView = { centre: [0.03, 0, 0.02], height: 0.4, pitch: 0.0156, side };
     const run = await startRun(device, storage, { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 1024 }, side, (scene) => {
-        const floor = scene.createMaterial({ albedo: [0, 0, 0], doubleSided: true, label: 'black floor' });
+        // The floor glows as the box will, and reflects nothing: rays that 0..1 normals send below its plane
+        // then bring the box's light too (FLOOR_THE_SKYS_LIGHT in run.ts explains the lean). A black floor read
+        // 0.22% dark at a pixel in the diagonal frame, over the 0.2% limit, in 2 of 5 runs (Apple M5 Pro).
+        const floor = scene.createMaterial({ albedo: [0, 0, 0], emissive: LATE_BOX_GLOW, emissiveIntensity: 1, doubleSided: true, label: 'floor glowing as the box' });
         scene.createInstance({ mesh: soupMesh(scene, rectangle([-50, 0, -50], [0, 0, 100], [100, 0, 0]), 'floor'), materials: [floor], transform: IDENTITY, label: 'floor' });
         scene.setEnvironment({ type: 'color', color: SKY, intensity: 1 });
     });
