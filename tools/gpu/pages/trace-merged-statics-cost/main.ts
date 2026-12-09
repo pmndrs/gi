@@ -53,8 +53,17 @@
  *    shading's shadow rays, any hit) from `stats.passes`.
  *
  * Environment: `VITE_MERGED_COST_SCENES` (default `sponza,bistro-interior`),
- * `VITE_MERGED_COST_ROUNDS` (default 2: both orders once),
- * `VITE_MERGED_COST_DDGI=off` skips step 5.
+ * `VITE_MERGED_COST_MODES` (default `instanced,merged`), `VITE_MERGED_COST_ROUNDS`
+ * (default 2: both orders once), `VITE_MERGED_COST_DDGI=off` skips step 5.
+ *
+ * **One mode per page load for the heap numbers.** A disposed platform's JS
+ * objects stayed on the heap in this page (the heap never fell after
+ * `dispose`), so the second mode-run in a page starts on the first one's
+ * leftovers, and the first handover in a page also frees what the file load
+ * left behind. The timing holds therefore run the page once per mode
+ * (`VITE_MERGED_COST_MODES=instanced`, then `merged`, ...), each in a fresh
+ * browser, so both modes start alike; `heap.deltaMb` (settled less before the
+ * handover) is the number to compare.
  *
  * Manual (needs the scene downloads). Timing: under the bench lock, on its own:
  *   GPU_TEST_EXPOSE_GC=1 node tools/reference/bench-lock.ts run --cpu-timed --what "merged statics cost" -- pnpm test:gpu --gpu nvidia --filter trace-merged-statics-cost --json <file>
@@ -97,6 +106,10 @@ function wholeNumber(text: unknown, fallback: number, name: string): number {
 const SCENES = list(env.VITE_MERGED_COST_SCENES, ['sponza', 'bistro-interior']);
 const ROUNDS = wholeNumber(env.VITE_MERGED_COST_ROUNDS, 2, 'VITE_MERGED_COST_ROUNDS');
 const MEASURE_DDGI_PASSES = env.VITE_MERGED_COST_DDGI !== 'off';
+const MODES = list(env.VITE_MERGED_COST_MODES, ['instanced', 'merged']).map((name) => {
+    if (name !== 'instanced' && name !== 'merged') throw new Error(`VITE_MERGED_COST_MODES: unknown mode "${name}" (instanced, merged)`);
+    return name;
+});
 
 /** Probes a frame while settling and around the moves: small, so a frame's own GPU work is short beside a tree build (as the trim pages). */
 const UNITS = 64;
@@ -655,11 +668,12 @@ interface ModeRun {
     readonly load: LoadResult;
     readonly settle: { readonly frames: number; readonly trims: number };
     /**
-     * The page's heap (after gc) before the handover, once settled, and after the platform and adapter were disposed.
-     * `heldMb` (settled less after dispose) is what the platform and the adapter kept: the first run's `beforeMb` also
-     * holds what the file load left for the collector to find later, so it is not the baseline.
+     * The page's heap (after gc) before the handover and once settled; `deltaMb` is what the platform and the
+     * adapter hold (compare it between modes in fresh pages: see the file comment). `afterDisposeMb` is after the
+     * moves and `dispose`, and `heldMb` settled less that: a disposed platform that freed its arrays shows a
+     * positive `heldMb`; one still reachable shows the moves' own growth, negative.
      */
-    readonly heap: { readonly beforeMb: number; readonly settledMb: number; readonly afterDisposeMb: number | null; readonly heldMb: number | null } | null;
+    readonly heap: { readonly beforeMb: number; readonly settledMb: number; readonly deltaMb: number; readonly afterDisposeMb: number | null; readonly heldMb: number | null } | null;
     readonly treeArrays: TreeArrays | null;
     readonly moves: MoveResult[];
     readonly ddgiPasses: DdgiPasses | null;
@@ -684,10 +698,10 @@ async function runMode(device: GPUDevice, probe: FrameProbe, manifest: SceneMani
         settled = await settle(session, device);
         await device.queue.onSubmittedWorkDone();
         const heapSettled = await heapBytes();
-        if (heapBefore !== null && heapSettled !== null) heap = { beforeMb: megabytes(heapBefore), settledMb: megabytes(heapSettled), afterDisposeMb: null, heldMb: null };
+        if (heapBefore !== null && heapSettled !== null) heap = { beforeMb: megabytes(heapBefore), settledMb: megabytes(heapSettled), deltaMb: megabytes(heapSettled - heapBefore), afterDisposeMb: null, heldMb: null };
         arrays = treeArrays(session.platform);
         log(
-            `  settled after ${settled.frames} frames (${settled.trims} trims); heap ${heap ? `${heap.settledMb} MB (${heap.beforeMb} before the handover)` : 'n/a (run with GPU_TEST_EXPOSE_GC=1)'}; ` +
+            `  settled after ${settled.frames} frames (${settled.trims} trims); heap ${heap ? `+${heap.deltaMb} MB (${heap.beforeMb} before the handover, ${heap.settledMb} settled)` : 'n/a (run with GPU_TEST_EXPOSE_GC=1)'}; ` +
                 `arrays kept: merged-away ${arrays?.mergedAwayMeshes ?? 0} meshes ${arrays?.mergedAway.bufferMb ?? 0} MB, groups ${arrays?.groupVersions.bufferMb ?? 0} MB, other ${arrays?.otherMeshesHolding ?? 0} meshes ${arrays?.other.bufferMb ?? 0} MB`,
         );
         for (const target of marks.targets) {
@@ -748,7 +762,7 @@ await runThreePage(async ({ device, data, log: logLine }) => {
         scenes.push({ scene: sceneId, fileLoadMs: round(performance.now() - loadStarted), meshes: marks.meshes, markedStatic: marks.marked, moved: marks.targets.map((target) => ({ name: target.mesh.name, triangles: target.triangles })) });
         log(`${sceneId}: ${marks.marked} of ${marks.meshes} meshes marked static; moving ${marks.targets.map((target) => `${target.mesh.name || '(unnamed)'} (${target.triangles} triangles)`).join(' and ')}`);
         for (let roundIndex = 0; roundIndex < ROUNDS; roundIndex++) {
-            const order: Mode[] = roundIndex % 2 === 0 ? ['instanced', 'merged'] : ['merged', 'instanced'];
+            const order: Mode[] = roundIndex % 2 === 0 ? MODES : [...MODES].reverse();
             for (const [orderInRound, mode] of order.entries()) runs.push(await runMode(device, probe, manifest, loaded, marks, camera, mode, roundIndex, orderInRound, log));
         }
     }
