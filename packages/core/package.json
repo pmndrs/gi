@@ -11,6 +11,6 @@
         "./*": "./src/*.ts"
     },
     "dependencies": {
-        "@pmndrs/bvh": "0.1.2"
+        "@pmndrs/bvh": "0.1.3"
     }
 }

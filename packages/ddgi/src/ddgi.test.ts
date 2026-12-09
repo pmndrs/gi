@@ -30,9 +30,9 @@ import { scheduleKernelWgsl } from './wgsl/schedule.ts';
 import { markKernelWgsl } from './wgsl/mark.ts';
 import { DDGI_SAMPLE_WGSL } from './wgsl/sample.ts';
 import { blendKernelWgsl, KEY_INDEX_BITS } from './wgsl/blend.ts';
-import { DDGI_CENSUS_WGSL } from './wgsl/census.ts';
-import { DDGI_COMMON_WGSL } from './wgsl/common.ts';
-import { DDGI_TRACE_WGSL } from './wgsl/trace.ts';
+import { censusKernelWgsl } from './wgsl/census.ts';
+import { ddgiCommonWgsl } from './wgsl/common.ts';
+import { traceKernelWgsl } from './wgsl/trace.ts';
 import { writeKernelWgsl } from './wgsl/write.ts';
 import { composeKernelWgsl } from './wgsl/compose.ts';
 import { atlasPackingSetting, irradianceStorageSetting } from './ddgi-technique.ts';
@@ -480,21 +480,21 @@ describe('the WGSL', () => {
     });
 
     it('writes the distance format it was built for', () => {
-        expect(writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rg16float' })).toMatch(/texture_storage_2d_array<rg16float, write>/);
-        expect(writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rgba16float' })).toMatch(/texture_storage_2d_array<rgba16float, write>/);
+        expect(writeKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, distanceFormat: 'rg16float' })).toMatch(/texture_storage_2d_array<rg16float, write>/);
+        expect(writeKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, distanceFormat: 'rgba16float' })).toMatch(/texture_storage_2d_array<rgba16float, write>/);
     });
 
     it('writes the irradiance format it was built for (DV-05): half floats as they are, 10 bits encoded and rounded stochastically', () => {
-        const halfFloats = writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rg16float' });
-        expect(writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rg16float', irradianceFormat: 'rgba16float' })).toBe(halfFloats);
+        const halfFloats = writeKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, distanceFormat: 'rg16float' });
+        expect(writeKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, distanceFormat: 'rg16float', irradianceFormat: 'rgba16float' })).toBe(halfFloats);
         expect(halfFloats).toMatch(/ddgiIrradianceOut: texture_storage_2d_array<rgba16float, write>/);
         expect(halfFloats).toMatch(/vec4f\(rg, blueAndChange\)\);/);
-        const tenBit = writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rg16float', irradianceFormat: 'rgb10a2unorm' });
+        const tenBit = writeKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, distanceFormat: 'rg16float', irradianceFormat: 'rgb10a2unorm' });
         expect(tenBit).toMatch(/ddgiIrradianceOut: texture_storage_2d_array<rgb10a2unorm, write>/);
         expect(tenBit).toMatch(/ddgiStochasticTenBit\(ddgiEncodeIrradiance\(/);
-        const composeHalf = composeKernelWgsl({ irradianceTexels: 6, irradianceLayers: 2 });
+        const composeHalf = composeKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', irradianceLayers: 2 });
         expect(composeHalf).toMatch(/ddgiComposedOut: texture_storage_2d_array<rgba16float, write>/);
-        expect(composeKernelWgsl({ irradianceTexels: 6, irradianceLayers: 2, irradianceFormat: 'rgb10a2unorm' })).toMatch(/texture_storage_2d_array<rgb10a2unorm, write>[\s\S]*ddgiNearestTenBit\(ddgiEncodeIrradiance\(/);
+        expect(composeKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', irradianceLayers: 2, irradianceFormat: 'rgb10a2unorm' })).toMatch(/texture_storage_2d_array<rgb10a2unorm, write>[\s\S]*ddgiNearestTenBit\(ddgiEncodeIrradiance\(/);
     });
 
     it('decodes the 10-bit irradiance by multiplication, which is written for gamma 5', () => {
@@ -505,28 +505,28 @@ describe('the WGSL', () => {
 
     it('uses only technique groups (1) for its own bindings', () => {
         const kernels = [
-            DDGI_TRACE_WGSL,
-            DDGI_CENSUS_WGSL,
-            blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, reduction: 'subgroups' }),
-            writeKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, distanceFormat: 'rg16float' }),
+            traceKernelWgsl('layer-per-row'),
+            censusKernelWgsl('layer-per-row'),
+            blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, reduction: 'subgroups' }),
+            writeKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, distanceFormat: 'rg16float' }),
         ];
         for (const code of kernels) expect(code.match(/@group\((\d)\)/g)?.every((match: string) => match === '@group(1)')).toBe(true);
     });
 
     it('blends from the first ray after the set-aside ones, and turns the rays the same way (DV-07)', () => {
-        const blend = blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, reduction: 'subgroups' });
+        const blend = blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, reduction: 'subgroups' });
         // The set-aside count follows relocation and classification, as RTXGI's DDGIGetProbeRayDirection.
-        expect(DDGI_COMMON_WGSL).toMatch(/fn ddgiSetAsideRays\(\) -> u32 \{\s*return select\(0u, DDGI_FIXED_RAYS, ddgi\.relocation != 0u \|\| ddgi\.classification != 0u\);/);
-        expect(DDGI_COMMON_WGSL).toContain('ddgiSphericalFibonacci(index - setAside, ddgi.raysPerProbe - setAside)');
+        expect(ddgiCommonWgsl('layer-per-row')).toMatch(/fn ddgiSetAsideRays\(\) -> u32 \{\s*return select\(0u, DDGI_FIXED_RAYS, ddgi\.relocation != 0u \|\| ddgi\.classification != 0u\);/);
+        expect(ddgiCommonWgsl('layer-per-row')).toContain('ddgiSphericalFibonacci(index - setAside, ddgi.raysPerProbe - setAside)');
         expect(blend).toContain('let blendedRays = ddgi.raysPerProbe - setAsideRays;');
         // No blended-ray loop starts at the constant.
         expect(blend).not.toMatch(/DDGI_FIXED_RAYS \+ blended/);
-        expect(DDGI_TRACE_WGSL).toContain('let isFixed = rayIndex < ddgiSetAsideRays();');
+        expect(traceKernelWgsl('layer-per-row')).toContain('let isFixed = rayIndex < ddgiSetAsideRays();');
     });
 
     it('builds phase B subgroups first, with the declared fallback free of subgroup calls', () => {
-        const subgroups = blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, reduction: 'subgroups' });
-        const fallback = blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch, reduction: 'workgroup' });
+        const subgroups = blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, reduction: 'subgroups' });
+        const fallback = blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch, reduction: 'workgroup' });
         // The enable directive must come before everything else in the module.
         expect(subgroups.trimStart().startsWith('enable subgroups;')).toBe(true);
         expect(subgroups).toMatch(/subgroupMin\(/);
@@ -535,8 +535,8 @@ describe('the WGSL', () => {
 
     it('builds the scheduler and the mark subgroups first, with the declared fallbacks free of subgroup calls', () => {
         for (const build of [scheduleKernelWgsl, markKernelWgsl]) {
-            const subgroups = build('subgroups');
-            const fallback = build('workgroup');
+            const subgroups = build('subgroups', 'layer-per-row');
+            const fallback = build('workgroup', 'layer-per-row');
             expect(subgroups.trimStart().startsWith('enable subgroups;')).toBe(true);
             expect(subgroups).toMatch(/subgroupAdd\(/);
             expect(fallback).not.toMatch(/subgroup[A-Z_]|enable subgroups/);
@@ -556,7 +556,7 @@ describe('the uniform block', () => {
     };
 
     it('has every field where UNIFORM_WORD says, under WGSL layout rules', () => {
-        const body = /struct DdgiUniforms \{([\s\S]*?)\n\}/.exec(DDGI_COMMON_WGSL)?.[1];
+        const body = /struct DdgiUniforms \{([\s\S]*?)\n\}/.exec(ddgiCommonWgsl('layer-per-row'))?.[1];
         expect(body).toBeDefined();
         const members = [...(body ?? '').matchAll(/^\s*(\w+): (\w+),/gm)].map((match) => ({ name: match[1], type: match[2] }));
         let offset = 0;
@@ -578,7 +578,7 @@ describe('the uniform block', () => {
 describe('the probe history', () => {
     it('has the members PROBE_HISTORY_WORD says, one 32-bit word each, in that order', () => {
         // Debug tools read the history buffer by these offsets (DDGIField.probeHistory), so they must match the kernel's struct.
-        const wgsl = blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch: scratchLayout(6, 14), reduction: 'workgroup' });
+        const wgsl = blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch: scratchLayout(6, 14), reduction: 'workgroup' });
         const body = /struct DdgiProbeHistory \{([\s\S]*?)\n\}/.exec(wgsl)?.[1];
         expect(body).toBeDefined();
         const members = [...(body ?? '').matchAll(/^\s*(\w+): (\w+),/gm)].map((match) => ({ name: match[1], type: match[2] }));
@@ -595,6 +595,6 @@ describe("phase B's reduction keys", () => {
     it('reserve enough low bits for every fixed ray index, and few enough to keep distances precise', () => {
         expect(2 ** KEY_INDEX_BITS).toBeGreaterThanOrEqual(FIXED_RAYS);
         expect(KEY_INDEX_BITS).toBeLessThanOrEqual(8);
-        expect(blendKernelWgsl({ irradianceTexels: 6, distanceTexels: 14, scratch: scratchLayout(6, 14), reduction: 'workgroup' })).toContain(`const DDGI_KEY_INDEX_MASK: u32 = ${2 ** KEY_INDEX_BITS - 1}u;`);
+        expect(blendKernelWgsl({ irradianceTexels: 6, atlasPacking: 'layer-per-row', distanceTexels: 14, scratch: scratchLayout(6, 14), reduction: 'workgroup' })).toContain(`const DDGI_KEY_INDEX_MASK: u32 = ${2 ** KEY_INDEX_BITS - 1}u;`);
     });
 });

@@ -27,6 +27,7 @@ import type { SplitRadianceCascades, SplitRcOptions } from '../../../../packages
 import { SplitRcTechnique, type SplitRcTracePath } from '../../../../packages/radiance-cascades/src/technique.ts';
 import { assert } from '../../client.ts';
 import { withPageSettings } from './page-settings.ts';
+import { pageLightStorage } from './light-storage.ts';
 
 export const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
@@ -81,8 +82,8 @@ export class PlatformSolver {
     static async create(device: GPUDevice, settings: SplitRcOptions, describe: (scene: SceneApi) => void, label = 'rc-split solver'): Promise<PlatformSolver> {
         const platform = new GIPlatformImpl(device, { label });
         try {
-            // The environment's direction frame and bounce level under the page's own (page-settings.ts).
-            const technique = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, changeKeptRays: null, ...withPageSettings(settings) }));
+            // The environment's light storage, direction frame and bounce level under the page's own (light-storage.ts, page-settings.ts).
+            const technique = platform.addTechnique(new SplitRcTechnique({ secondBounce: false, changeKeptRays: null, lightStorage: pageLightStorage(), ...withPageSettings(settings) }));
             platform.setOutput(technique);
             await platform.prepare();
             describe(platform.scene);

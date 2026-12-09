@@ -30,7 +30,7 @@
         "@gltf-transform/core": "4.5.1",
         "@gltf-transform/extensions": "4.5.1",
         "@gltf-transform/functions": "4.5.1",
-        "@pmndrs/bvh": "0.1.2",
+        "@pmndrs/bvh": "0.1.3",
         "@pmndrs/downsampler": "0.1.1",
         "@pmndrs/motion-vectors": "0.1.1",
         "@pmndrs/raytracer": "0.1.0",

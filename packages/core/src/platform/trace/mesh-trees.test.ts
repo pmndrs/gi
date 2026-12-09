@@ -22,7 +22,7 @@ import { createCpuTracer } from './cpu-traversal.ts';
 import { TOP_HEADER_WORD } from './layout.ts';
 import { buildMeshBvhAsync } from './mesh-bvh-build.ts';
 import type { MeshGeometry } from './mesh-bvh.ts';
-import { PlatformRayQueries, type MeshTreeOptions } from './ray-queries.ts';
+import { PlatformRayQueries, type MeshTreeOptions, type RayQueriesTimer } from './ray-queries.ts';
 import { StagedTreeGeometry } from './staged-tree-geometry.ts';
 import type { TraceSceneData } from './scene-assembly.ts';
 import type { TopLevelBvh } from './top-level.ts';
@@ -310,38 +310,59 @@ describe('mesh trees from the GPU, tinybvh only as the fallback (T2.12, #26)', (
         setup.rays.dispose();
     });
 
-    it('gives back the node room a mesh added after load doubled, once the scene settles, keeping the hits (#21)', async () => {
+    it('gives back the node and triangle room a mesh added after load doubled, once the scene settles, keeping the hits (#21)', async () => {
         const setup = await setUp({ cells: 48 });
         await gpuTreesIn(setup);
         const loaded = setup.rays.memory;
         expect(loaded.nodes).toBe(loaded.nodesInUse);
+        expect(loaded.triangles).toBe(loaded.trianglesInUse);
 
-        // One more mesh after load: its tree doesn't fit, so the node buffer doubles.
+        // One more mesh after load: its tree doesn't fit, so the node and triangle buffers double.
         const extra = setup.scene.createMesh(grid(3 * 3, 1, 48));
         setup.scene.createInstance({ mesh: extra, materials: [setup.material], transform: IDENTITY });
         await gpuTreesIn(setup);
         const grown = setup.rays.memory;
         expect(grown.nodes).toBe(loaded.nodes * 2);
         expect(grown.nodesInUse).toBeLessThan(grown.nodes * BUFFER_TRIM.trimBelowShare);
+        expect(grown.triangles).toBe(loaded.triangles * 2);
+        expect(grown.trianglesInUse).toBeLessThan(grown.triangles * BUFFER_TRIM.trimBelowShare);
         const hitsBefore = hitsDown(setup.rays, 4);
         expect(hitsBefore.filter((hit) => hit === '-1')).toHaveLength(0);
 
         // gpuTreesIn ran three frames since the mesh came in; the trim waits for the rest of the settling.
         for (let frame = 3; frame < BUFFER_TRIM.settledFrames; frame++) setup.frame();
         expect(setup.rays.nodeTrims).toBe(0);
+        expect(setup.rays.triangleTrims).toBe(0);
         const versionBefore = setup.rays.module.version;
+        // One new buffer a frame (buffer-trim.ts). The settled frame's scene upload made a new buffer (as the
+        // scene's own vertex trim does on that frame in a real scene; this one has no vertex room to give), so
+        // the trees ask for nothing yet.
+        const settledFrame = setup.gpu.createEncoder();
+        setup.rays.update(settledFrame, { ...setup.scene.encode(settledFrame), reallocated: true });
+        setup.gpu.submit(settledFrame);
+        expect(setup.rays.nodeTrims).toBe(0);
+        expect(setup.rays.triangleTrims).toBe(0);
+        // Then the node buffer on the next frame, and the triangle buffer on the frame after.
         setup.frame();
         expect(setup.rays.nodeTrims).toBe(1);
+        expect(setup.rays.triangleTrims).toBe(0);
+        setup.frame();
+        expect(setup.rays.nodeTrims).toBe(1);
+        expect(setup.rays.triangleTrims).toBe(1);
         expect(setup.rays.module.version).not.toBe(versionBefore);
         const trimmed = setup.rays.memory;
         expect(trimmed.nodes).toBe(grown.nodesInUse);
         expect(trimmed.nodesInUse).toBe(grown.nodesInUse);
+        expect(trimmed.triangles).toBe(grown.trianglesInUse);
+        expect(trimmed.trianglesInUse).toBe(grown.trianglesInUse);
         expect(hitsDown(setup.rays, 4)).toEqual(hitsBefore);
 
         // Trimmed and still: no second trim, no growth.
         for (let frame = 0; frame < BUFFER_TRIM.settledFrames * 2; frame++) setup.frame();
         expect(setup.rays.nodeTrims).toBe(1);
+        expect(setup.rays.triangleTrims).toBe(1);
         expect(setup.rays.memory.nodes).toBe(trimmed.nodes);
+        expect(setup.rays.memory.triangles).toBe(trimmed.triangles);
         setup.rays.dispose();
     });
 
@@ -500,6 +521,34 @@ describe("the GPU builder reads staged meshes from the scene copy's staging buff
         rays.dispose();
     });
 
+    it("drops an update's offers when it throws before its builds start: their staging buffers are gone by the next update", async () => {
+        const { rays, gpuBuilder, scene, material, gpu, frame } = await setUp({ gpuPacking: true, meshes: 0 });
+        const fan = oddFan(0);
+        scene.createInstance({ mesh: scene.createMesh(fan), materials: [material], transform: IDENTITY });
+        // A timer that throws once the mesh is offered and handed to the trees, before the trees' update starts its build.
+        const brokenTimer: RayQueriesTimer = {
+            computePass: () => {
+                throw new Error('the timer broke');
+            },
+            dropPass: () => {},
+        };
+        const encoder = gpu.createEncoder();
+        expect(() => rays.update(encoder, scene.encode(encoder), brokenTimer)).toThrow('the timer broke');
+        gpu.submit(encoder);
+        expect(gpuBuilder.requests).toHaveLength(0);
+
+        // This frame's scene encode destroys the staging buffer: the build must take the arrays, not the stale offer.
+        frame();
+        expect(gpu.buffers.filter((buffer) => buffer.label.endsWith('mesh staging') && !buffer.destroyed)).toHaveLength(0);
+        expect(isGpuMeshBuffers(gpuBuilder.requests[0][0].geometry)).toBe(false);
+        expect(rays.treeBuildGeometryBytes).toEqual({ fromStaging: 0, uploadedFromArrays: geometryBytes(fan) });
+        await gpuBuilder.finishBatch();
+        await rays.whenBuilt();
+        frame();
+        expect(hitsDown(rays, 1).filter((hit) => hit === '-1')).toHaveLength(0);
+        rays.dispose();
+    });
+
     it('gives the arrays to a capped build, which may read a batch frames later', () => {
         const gpu = createGpu();
         const staging = new StagedTreeGeometry();
@@ -521,6 +570,34 @@ describe("the GPU builder reads staged meshes from the scene copy's staging buff
         staging.clear();
         builder.build([{ slot: 0, generation: 1, geometry: mesh }], {});
         expect(seen).toEqual([false, true, false]);
+    });
+
+    it('counts no bytes for a mesh the builder did not start, or a build that threw', () => {
+        const gpu = createGpu();
+        const staging = new StagedTreeGeometry();
+        let tooBig = false;
+        let throws = false;
+        const builder = staging.wrap({
+            prepare: () => Promise.resolve(),
+            build: (requests) => {
+                if (throws) throw new Error('the build failed to start');
+                return { notBuilt: tooBig ? requests.map(({ slot, generation }) => ({ slot, generation, reason: 'too big' })) : [], batches: [], buildingBytes: 0 };
+            },
+        });
+        const mesh = grid(0);
+        const layout = { vertexCount: mesh.positions.length / 3, triangleCount: mesh.indices.length / 3 } as MeshLayout;
+        const buffer = gpu.device.createBuffer({ size: 4096, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+        staging.offer(mesh, { buffer, indicesWord: 0, indices16: false, positionsWord: mesh.indices.length }, layout);
+        const request = { slot: 0, generation: 1, geometry: mesh };
+        tooBig = true;
+        builder.build([request], {});
+        tooBig = false;
+        throws = true;
+        expect(() => builder.build([request], {})).toThrow('the build failed to start');
+        expect(staging.bytes).toEqual({ fromStaging: 0, uploadedFromArrays: 0 });
+        throws = false;
+        builder.build([request], {});
+        expect(staging.bytes).toEqual({ fromStaging: geometryBytes(mesh), uploadedFromArrays: 0 });
     });
 });
 
@@ -716,7 +793,7 @@ describe("step E's trace levers on the platform's trees (pmndrs/gi#99)", () => {
 
     it('are off by default, and the walk the module compiles is the one it was before step E', async () => {
         const { rays } = await hitsWith(undefined);
-        expect(rays.traceLevers).toEqual({ quantizedNodes: false, rayMasks: false });
+        expect(rays.traceLevers).toEqual({ quantizedNodes: false, rayMasks: false, mergedStatics: false });
         const slot = { group: 0, firstBinding: 0 };
         expect(rays.module.code(slot)).toBe(traceModuleWgsl(slot));
         rays.dispose();
@@ -747,15 +824,17 @@ describe("step E's trace levers on the platform's trees (pmndrs/gi#99)", () => {
 });
 
 /**
- * Why step E's merged statics (#53) are not wired: what `@pmndrs/bvh` 0.1.2
- * does with them, pinned here so a release that changes it fails this test
- * and the lever can be looked at again (DECISIONS 2026-12-01).
+ * What `@pmndrs/bvh` does with merged static instances since pmndrs/bvh#15
+ * (#53), pinned so the wiring in ray-queries.ts can lean on it: merging works
+ * with an instance source, which gi has used since step D, and a merged
+ * instance that changes leaves its group instead of throwing. 0.1.2 refused
+ * both (DECISIONS 2026-12-01).
  */
-describe("step E: @pmndrs/bvh 0.1.2's merged static instances, and why gi can't use them yet", () => {
+describe("#53: @pmndrs/bvh's merged static instances with gi's instance source", () => {
     async function trees(options: { merge: boolean; instanceSource?: boolean }) {
         const gpu = createGpu();
         // gi's instance source, as ray-queries.ts gives it (only its presence matters here).
-        const instanceSource: GpuTopLevelInstanceSource | undefined = options.instanceSource ? { wgsl: '', bindGroupLayouts: [], bindGroups: () => [], snapshot: () => ({ slots: new Uint32Array(0), meshSlots: new Uint32Array(0), objectToWorld: new Float64Array(0), flags: new Uint32Array(0), instanceIndices: new Uint32Array(0) }) } : undefined;
+        const instanceSource: GpuTopLevelInstanceSource | undefined = options.instanceSource ? { wgsl: '', bindGroupLayouts: [], bindGroups: () => [], snapshot: () => ({ slots: new Uint32Array(0), meshSlots: new Uint32Array(0), objectToWorld: new Float64Array(0), flags: new Uint32Array(0), instanceIndices: new Uint32Array(0), static: new Uint8Array(0) }) } : undefined;
         const created = SceneTrees.create(gpu.device, {
             nodeFormat: 'f32',
             refine: false,
@@ -767,24 +846,122 @@ describe("step E: @pmndrs/bvh 0.1.2's merged static instances, and why gi can't 
         return { gpu, created };
     }
 
-    it('refuses to merge with an instance source, which gi has used since step D', async () => {
+    it('merges with an instance source', async () => {
         const { created } = await trees({ merge: true, instanceSource: true });
-        await expect(created).rejects.toThrow(/instanceSource can't merge static instances/);
+        const sceneTrees = await created;
+        expect(sceneTrees).toBeInstanceOf(SceneTrees);
+        sceneTrees.dispose();
     });
 
-    it('merges an instance marked static at the first update, and then refuses to move it: there is no way back', async () => {
+    it('merges an instance marked static at the first update, and lets it leave when it moves, hides or goes', async () => {
         const { gpu, created } = await trees({ merge: true });
         const sceneTrees = await created;
-        const mesh = sceneTrees.addMesh(grid(0, 1, 2));
-        const still = sceneTrees.addInstance({ mesh, objectToWorld: IDENTITY, static: true });
+        // One mesh each: a mesh with more than one instance stays instanced.
+        const [moved, hidden, removed] = [0, 1, 2].map((index) => sceneTrees.addInstance({ mesh: sceneTrees.addMesh(grid(index, 1, 2)), objectToWorld: IDENTITY, instanceIndex: index, static: true }));
         const encoder = gpu.createEncoder();
         sceneTrees.update(encoder);
         gpu.submit(encoder);
-        expect(sceneTrees.instanceStatus(still).mergedInto).not.toBeNull();
-        // A "static" object the host later moves: the package throws rather than un-merging it.
-        expect(() => sceneTrees.setTransform(still, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1])).toThrow(/merged/);
-        expect(() => sceneTrees.setInstance(still, { visible: false })).toThrow(/merged/);
-        expect(() => sceneTrees.removeInstance(still)).toThrow(/merged/);
+        for (const instance of [moved, hidden, removed]) expect(sceneTrees.instanceStatus(instance).mergedInto).not.toBeNull();
+        // A "static" object the host later moves: it leaves its group (a rebuild of the group), no throw.
+        expect(() => sceneTrees.setTransform(moved, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1])).not.toThrow();
+        expect(() => sceneTrees.setInstance(hidden, { visible: false })).not.toThrow();
+        expect(() => sceneTrees.removeInstance(removed)).not.toThrow();
         sceneTrees.dispose();
+    });
+});
+
+describe('#53: the mergedStatics lever on the platform', () => {
+    /**
+     * Four meshes in a row at x = 0, 3, 6, 9: the first three used once each
+     * (marked static), the fourth by two instances (one at x = 9, one far off
+     * at x = 30), so it stays instanced whatever the marks say. The tinybvh
+     * path on the fake GPU (no subgroups: the CPU top level).
+     */
+    async function setUpRow(mergedStatics: boolean) {
+        const gpu = createGpu();
+        const scene = new PlatformScene(gpu.device);
+        const rays = new PlatformRayQueries(gpu.device, scene, { buildIn: 'main', traceLevers: { mergedStatics } });
+        await rays.prepare(new PlatformKernelBuilder(gpu.device, 'test'), { batches: false });
+        const material = scene.createMaterial({});
+        const single = [0, 1, 2].map((index) => scene.createInstance({ mesh: scene.createMesh(grid(index * 3, 1, 6)), materials: [material], transform: IDENTITY, static: true }));
+        const shared = scene.createMesh(grid(9, 1, 6));
+        scene.createInstance({ mesh: shared, materials: [material], transform: IDENTITY, static: true });
+        scene.createInstance({ mesh: shared, materials: [material], transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 21, 0, 0, 1], static: true });
+        const frame = () => {
+            const encoder = gpu.createEncoder();
+            rays.update(encoder, scene.encode(encoder));
+            gpu.submit(encoder);
+        };
+        /** Frames until nothing builds: a group's new version, then the moved instance's own tree, may take a few. */
+        const settle = async () => {
+            for (let pass = 0; pass < 4; pass++) {
+                frame();
+                await rays.whenBuilt();
+            }
+            frame();
+        };
+        await settle();
+        return { scene, rays, single, frame, settle };
+    }
+
+    it('is off by default: the static marks merge nothing', async () => {
+        const { rays } = await setUpRow(false);
+        expect(rays.traceLevers.mergedStatics).toBe(false);
+        expect(rays.mergedStaticCounts).toEqual({ groups: 0, instances: 0, meshesMergedAway: 0, unmerged: 0, regroups: 0 });
+        expect(rays.meshTreeCounts.onTinybvhTrees).toBe(4);
+        rays.dispose();
+    });
+
+    it("merges the single-use meshes' static instances into one group, with the same hits and the same walk", async () => {
+        const instanced = await setUpRow(false);
+        const merged = await setUpRow(true);
+        const slot = { group: 0, firstBinding: 0 };
+        // The walk always reads merged records: the lever changes the trees, not the module.
+        expect(merged.rays.module.code(slot)).toBe(instanced.rays.module.code(slot));
+        const counts = merged.rays.mergedStaticCounts;
+        expect(counts.groups).toBe(1);
+        expect(counts.instances).toBe(3);
+        expect(counts.meshesMergedAway).toBe(3);
+        // The shared mesh keeps its own tree; the group has one.
+        expect(merged.rays.meshTreeCounts.onTinybvhTrees).toBe(2);
+        // A merged hit names its source instance (the scene-copy slot, word 11) and its triangle in that instance's mesh.
+        const hits = hitsDown(merged.rays, 4);
+        expect(hits.filter((hit) => hit === '-1')).toHaveLength(0);
+        expect(hits).toEqual(hitsDown(instanced.rays, 4));
+        instanced.rays.dispose();
+        merged.rays.dispose();
+    });
+
+    it("rewrites a group's triangle flags when it is placed, and when a merged instance's materials change", async () => {
+        const { scene, rays, single, frame } = await setUpRow(true);
+        // Placed: the shared mesh's tree and the group's range, once each.
+        expect(rays.triangleFlagRewrites).toBe(2);
+        // A see-through material on a merged instance: its mesh has no tree of its own, so its group's range is rewritten.
+        scene.setMaterials(single[1], [scene.createMaterial({ blocksLight: false })]);
+        frame();
+        expect(rays.triangleFlagRewrites).toBe(3);
+        rays.dispose();
+    });
+
+    it('takes a merged instance that moves out of its group: it is then traced where it moved to, on its own tree', async () => {
+        const instanced = await setUpRow(false);
+        const merged = await setUpRow(true);
+        // The middle one moves 0.25 along z in both scenes.
+        const moved = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0.25, 1];
+        for (const setup of [instanced, merged]) {
+            setup.scene.setTransform(setup.single[1], moved);
+            await setup.settle();
+        }
+        const counts = merged.rays.mergedStaticCounts;
+        expect(counts.unmerged).toBe(1);
+        expect(counts.regroups).toBe(1);
+        expect(counts.instances).toBe(2);
+        expect(counts.meshesMergedAway).toBe(2);
+        const hits = hitsDown(merged.rays, 4);
+        expect(hits).toEqual(hitsDown(instanced.rays, 4));
+        // The moved one is hit where it moved to: 5 - 0.25 away, not 5.
+        expect(hits.slice(3, 6).every((hit) => hit.endsWith('/4.75000'))).toBe(true);
+        instanced.rays.dispose();
+        merged.rays.dispose();
     });
 });

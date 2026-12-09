@@ -13,7 +13,7 @@ import { rayConeSpread, splitRcPlatformTraceWgsl } from './platform-transport.ts
 import { PROBE_GROUP_LAYOUT, SCREEN_GROUP_LAYOUT, splitRcShaderHead } from './probes.ts';
 import { resolveSplitRcSettings } from './settings.ts';
 import { LANE_BYTES, LANE_WITH_RAY_BYTES, LANE_WITH_RAY_WORD, LANE_WORD, laneBytes, RESULT_BYTES, STORED_RAY_BYTES } from './transport.ts';
-import { splitRcBouncePassesWgsl, SPLIT_RC_BOUNCE_LIGHT_WGSL } from './wgsl/bounce.ts';
+import { splitRcBouncePassesWgsl, splitRcBounceLightWgsl } from './wgsl/bounce.ts';
 import { splitRcDepositPassesWgsl, SPLIT_RC_DEPOSIT_WGSL } from './wgsl/deposits.ts';
 import { RAY_BYTES, RAY_FLOAT, splitRcLaneBindingsWgsl, splitRcRayPassesWgsl } from './wgsl/rays.ts';
 
@@ -111,10 +111,10 @@ describe('Split RC fused trace-and-deposit kernel', () => {
     it('includes the separate passes\' own functions, not copies', () => {
         const withBounce = fusedTraceWgsl({ shaderHead, coneSpread, secondBounce: true });
         expect(withBounce).toContain(SPLIT_RC_DEPOSIT_WGSL);
-        expect(withBounce).toContain(SPLIT_RC_BOUNCE_LIGHT_WGSL);
+        expect(withBounce).toContain(splitRcBounceLightWgsl());
         expect(withBounce).toContain(splitRcPlatformTraceWgsl(coneSpread));
         expect(splitRcDepositPassesWgsl(history, 'own-buffer')).toContain(SPLIT_RC_DEPOSIT_WGSL);
-        expect(splitRcBouncePassesWgsl('own-buffer')).toContain(SPLIT_RC_BOUNCE_LIGHT_WGSL);
+        expect(splitRcBouncePassesWgsl('own-buffer')).toContain(splitRcBounceLightWgsl());
         // Each function is defined once in the kernel.
         for (const name of ['splitRcTraceAndShade', 'bounceLightOf', 'depositPixelRay', 'depositHitRay', 'depositFromCell']) {
             expect(withBounce.split(`fn ${name}(`).length - 1).toBe(1);

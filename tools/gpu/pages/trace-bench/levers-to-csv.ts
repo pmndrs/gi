@@ -62,6 +62,9 @@ export function leversRows(data: LeversBenchData): MetricRow[] {
             }
             if (comparison.merged) {
                 rows.push({ scene: name, metric: `${prefix}/static_instances`, value: comparison.merged.staticInstances }, { scene: name, metric: `${prefix}/merged_groups`, value: comparison.merged.groups });
+                // Since #53 the comparison runs through the platform, which also reports these.
+                if (comparison.merged.mergedInstances !== undefined) rows.push({ scene: name, metric: `${prefix}/merged_instances`, value: comparison.merged.mergedInstances });
+                if (comparison.merged.meshesMergedAway !== undefined) rows.push({ scene: name, metric: `${prefix}/meshes_merged_away`, value: comparison.merged.meshesMergedAway });
             }
             for (const set of comparison.sets) {
                 const setPrefix = `${prefix}/${set.set}`;

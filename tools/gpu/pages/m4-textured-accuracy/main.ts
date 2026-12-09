@@ -40,6 +40,15 @@
  * float images in base64 made the report too big to read back within
  * DevTools' 30 s.
  *
+ * `diffuseOnly` (issue #11, `run.ts --diffuse-only`) leaves GI's specular
+ * share out of the GI term, so it holds what the reference holds. The
+ * reference is Cycles' diffuse-indirect light times the diffuse colour, with
+ * metals folded to a diffuse `base × (1 − metallic)`: no specular light at all.
+ * Since issue #96 (PR #127) three's multi-scatter specular takes GI's light,
+ * `F_ms × E_GI / π`, and the default term counts it, which is right for the
+ * picture and reads about 2 points brighter than the reference on Bistro
+ * (PR #227's bisect of the rise). The default stays the shipping look.
+ *
  * Also returned, for the record: the texture store's memory
  * (`stats.memory.textures`) and the probe count.
  *
@@ -133,6 +142,15 @@ export interface TexturedAccuracyJob {
      * probes sit (too few for the geometry between them), not from the field's light or the reference.
      */
     readonly probeSpacing: number | null;
+    /**
+     * Like-for-like with the diffuse-only reference (issue #11, file comment): build the GI light with
+     * `replaceEnvironmentDiffuse` off, the light's public option, which leaves out both places GI feeds three's
+     * multi-scatter specular (the composite's `giAlbedo` weight and the per-fragment `F_ms × E_GI / π`).
+     * The option's other job, fading `scene.environment`'s diffuse light where GI covers, does nothing in
+     * these scenes, which have no environment lighting (the page checks): so the switch changes the specular
+     * share and nothing else. false (the default): the shipping light, specular share included.
+     */
+    readonly diffuseOnly: boolean;
 }
 
 const DEFAULT_JOB: TexturedAccuracyJob = {
@@ -155,6 +173,7 @@ const DEFAULT_JOB: TexturedAccuracyJob = {
     extraVolumes: [],
     irradianceStorage: 'rgba16float',
     probeSpacing: null,
+    diffuseOnly: false,
 };
 
 declare global {
@@ -209,6 +228,27 @@ function applyEndState(state: EndState, content: Object3D): Record<string, unkno
     }
     content.updateMatrixWorld(true);
     return applied;
+}
+
+/**
+ * What lights the scene's materials from an environment, in r187's order (a material's own `envMap` or
+ * `envNode`, else `scene.environmentNode`, else `scene.environment`), as ThreeGI's coverage switch reads it.
+ * Empty when nothing does: then the GI light's `replaceEnvironmentDiffuse` has no environment light to fade,
+ * and turning it off only drops GI's multi-scatter specular (`diffuseOnly`).
+ */
+function environmentLighting(scene: Scene): string[] {
+    const sources: string[] = [];
+    if (scene.environment) sources.push('scene.environment');
+    if ((scene as Scene & { environmentNode?: unknown }).environmentNode) sources.push('scene.environmentNode');
+    scene.traverse((object) => {
+        const mesh = object as Mesh;
+        if (!mesh.isMesh) return;
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            const lit = material as typeof material & { envMap?: unknown; envNode?: unknown };
+            if (lit.envMap || lit.envNode) sources.push(`material ${material.name || material.uuid}`);
+        }
+    });
+    return sources;
 }
 
 /** rgb of an rgba read-back. */
@@ -336,7 +376,13 @@ async function measure(context: ThreePageContext): Promise<void> {
     platform.setOutput(ddgi);
     await platform.prepare();
     const environment = manifest.environment.type === 'procedural' ? platformSkyEnvironment(manifest) : null;
-    const threeGI = new ThreeGI(platform, scene, { budget: { units: 0 }, environment });
+    if (job.diffuseOnly) {
+        // The switch must change GI's specular share only (job comment): with environment lighting it would also stop fading that light.
+        const sources = environmentLighting(scene);
+        assert(sources.length === 0, `diffuseOnly: the scene is lit by an environment (${sources.join(', ')}), so turning replaceEnvironmentDiffuse off would change more than the specular share`);
+        log("diffuse only: the GI light doesn't feed three's multi-scatter specular (replaceEnvironmentDiffuse off; no environment lighting in the scene)");
+    }
+    const threeGI = new ThreeGI(platform, scene, { budget: { units: 0 }, environment, ...(job.diffuseOnly ? { light: { replaceEnvironmentDiffuse: false } } : {}) });
     threeGI.update(camera);
     await platform.rays.whenBuilt();
     threeGI.update(camera);
@@ -414,7 +460,7 @@ async function measure(context: ThreePageContext): Promise<void> {
         await postImage(view.name, pixels);
         uploaded.push(view.name);
         log(
-            `${view.name}: ${job.giTerm === 'composite' ? "the composite's GI term" : 'everything GI adds'} through the upscaler (${job.preset}, ${job.occlusion ? `GTAO at ${job.occlusionScale}` : 'no occlusion'}), ${job.upscaleFrames} frames`,
+            `${view.name}: ${job.giTerm === 'composite' ? "the composite's GI term" : 'everything GI adds'}${job.diffuseOnly ? ' (diffuse only)' : ''} through the upscaler (${job.preset}, ${job.occlusion ? `GTAO at ${job.occlusionScale}` : 'no occlusion'}), ${job.upscaleFrames} frames`,
         );
         if (job.diagnose) uploaded.push(...(await diagnoseView(renderer, view, scene, camera, threeGI, target, occlusion)));
     }

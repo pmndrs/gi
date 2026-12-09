@@ -108,8 +108,10 @@
  * `_CYCLES=0` to leave Cycles out (and keep the manifest's light ranges),
  * `_GAPS=keep` to compare the samples in a gap narrower than Split RC's ray
  * lift as well (`SAMPLE_STATUS.inGap`: left out by default, since the
- * reference sees into the gap and Split RC's rays start beyond it). For
- * hand use under the bench lock.
+ * reference sees into the gap and Split RC's rays start beyond it),
+ * `_LIGHT_SCALE` (1) a factor on every light and glowing material
+ * (`LIGHT_SCALE`; any factor but 1 leaves Cycles out, whose renders are of
+ * the unscaled scene). For hand use under the bench lock.
  */
 
 import { reportGpuTest, summarizeAdapterInfo } from '../../client.ts';
@@ -203,9 +205,24 @@ function parsePoint(text: string | null): [number, number, number] | null {
     if (values.length !== 3 || !values.every(Number.isFinite)) throw new Error(`VITE_SPLIT_RC_ACCURACY_RINGS_FROM: '${text}' is not a point x,y,z`);
     return [values[0], values[1], values[2]];
 }
+
+/**
+ * A factor on every light's intensity and every glowing material's
+ * (`VITE_SPLIT_RC_ACCURACY_LIGHT_SCALE`, 1 by default), for light far
+ * brighter or dimmer than the scenes' own: how Split RC's 16-bit light
+ * storage (`splitlight=float16`, pmndrs/gi#148) does at its clamp (65,504)
+ * and below its precision floor (about 6e-5). The sky is left as it is. The
+ * reference traces the same scaled scene, so the comparison holds at any
+ * factor.
+ */
+const LIGHT_SCALE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_LIGHT_SCALE', 1);
 const WITH_RADIANCE_CACHE = textFromEnv('VITE_SPLIT_RC_ACCURACY_RC') !== '0';
-/** Compare with Cycles where a view has a reference (and light the scene as Cycles does); `0` leaves it out. */
-const WITH_CYCLES = textFromEnv('VITE_SPLIT_RC_ACCURACY_CYCLES') !== '0';
+/**
+ * Compare with Cycles where a view has a reference (and light the scene as
+ * Cycles does); `0` leaves it out, and so does a light scale other than 1:
+ * the Cycles renders are of the unscaled scene.
+ */
+const WITH_CYCLES = textFromEnv('VITE_SPLIT_RC_ACCURACY_CYCLES') !== '0' && LIGHT_SCALE === 1;
 /** A material needs this many compared samples for a row of its own: below it the row is mostly the reference's noise. */
 const MIN_MATERIAL_SAMPLES = 100;
 /** Material rows written to the log per view (the data has all of them). */
@@ -511,6 +528,36 @@ async function runDdgi(core: ViewerCore, label: string): Promise<{ platform: GIP
 }
 
 /**
+ * Multiplies every light's intensity and every material's emissive
+ * intensity in the loaded scene by `factor`, each material once; the GI
+ * platform's copy of the scene follows three's lights and materials. Says
+ * how many of each it changed.
+ */
+function scaleSceneLight(core: ViewerCore, factor: number): { lights: number; glowingMaterials: number } {
+    const scene = core.loaded?.scene;
+    if (!scene) throw new Error('no scene to scale the light of');
+    let lights = 0;
+    const materials = new Set<object>();
+    scene.traverse((object) => {
+        const light = object as { isLight?: boolean; intensity?: number };
+        if (light.isLight && typeof light.intensity === 'number') {
+            light.intensity *= factor;
+            lights++;
+        }
+        const mesh = object as { isMesh?: boolean; material?: unknown };
+        if (!mesh.isMesh) return;
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            const glowing = material as { emissiveIntensity?: number; needsUpdate?: boolean } | undefined;
+            if (!glowing || typeof glowing.emissiveIntensity !== 'number' || materials.has(glowing)) continue;
+            materials.add(glowing);
+            glowing.emissiveIntensity *= factor;
+            glowing.needsUpdate = true;
+        }
+    });
+    return { lights, glowingMaterials: materials.size };
+}
+
+/**
  * The radiance cache on screen for one view (the viewer's `rc`, with its
  * stacked DDGI), past that DDGI's warm-up and `WARM_FRAMES` more; returns its
  * shading module (the platform's, as three binds it: `platform.shading` is
@@ -682,6 +729,7 @@ try {
     for (const manifest of sceneManifests) {
         core.layout = { left: TECHNIQUE_SPLIT_RC, right: null, giMode: 'on', split: 0.5 };
         await core.loadScene(manifest, () => {});
+        if (LIGHT_SCALE !== 1) data.lightsScaled = { ...(data.lightsScaled as Record<string, unknown>), [manifest.id]: scaleSceneLight(core, LIGHT_SCALE) };
         const bookmarks = pickViews(VIEW_CHOICE, manifest.id, manifest.cameras);
         // Before any technique starts (they copy the lights when they do): unranged where Cycles is the answer.
         if (WITH_CYCLES && (await sceneHasCyclesReference(manifest.id, bookmarks))) {

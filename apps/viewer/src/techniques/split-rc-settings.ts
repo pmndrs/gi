@@ -15,6 +15,7 @@ import { DIRECTION_FRAMES, type DirectionFrame } from '../../../../packages/radi
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history.ts';
 import type { SplitRcBounceSource } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { DEFAULT_SPLIT_RC_HIT_GRID } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
+import { SPLIT_RC_LIGHT_STORAGES, type SplitRcLightStorage } from '../../../../packages/radiance-cascades/src/light-storage.ts';
 
 /**
  * Where the viewer can take Split RC's second bounce from: the solver's
@@ -114,6 +115,12 @@ export interface SplitRcViewerSettings {
      * (`splitbouncelevel=1`), for measuring.
      */
     secondaryLevelsCoarser: number;
+    /**
+     * How the merged light and the irradiance maps are stored (the solver's
+     * `lightStorage`, pmndrs/gi#148): `'float16'` halves both buffers. Set by
+     * a link alone (`splitlight=float16`), for measuring.
+     */
+    lightStorage: SplitRcLightStorage;
 }
 
 export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
@@ -147,6 +154,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     // The solver's own: the paper's layout and bounce probes until the measurements pick.
     directionFrame: DEFAULT_SPLIT_RC_SETTINGS.directionFrame,
     secondaryLevelsCoarser: DEFAULT_SPLIT_RC_SETTINGS.secondaryLevelsCoarser,
+    // The solver's own: 32-bit floats until the low-end device work picks.
+    lightStorage: 'float32',
 };
 
 /** The panel's choices. Powers of two keep every level's cells on the same grid as the paper's. */
@@ -201,7 +210,8 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.hitGridCellSize === b.hitGridCellSize &&
         a.hitGridMaxSamples === b.hitGridMaxSamples &&
         a.directionFrame === b.directionFrame &&
-        a.secondaryLevelsCoarser === b.secondaryLevelsCoarser
+        a.secondaryLevelsCoarser === b.secondaryLevelsCoarser &&
+        a.lightStorage === b.lightStorage
     );
 }
 
@@ -219,7 +229,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap', 'splitframe', 'splitbouncelevel'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap', 'splitframe', 'splitbouncelevel', 'splitlight'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -256,6 +266,8 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     const frame = params.get('splitframe');
     settings.directionFrame = SPLIT_RC_DIRECTION_FRAME_CHOICES.find((choice) => choice === frame) ?? settings.directionFrame;
     settings.secondaryLevelsCoarser = pick('splitbouncelevel', SPLIT_RC_SECONDARY_LEVELS_COARSER_CHOICES) ?? settings.secondaryLevelsCoarser;
+    const light = params.get('splitlight');
+    settings.lightStorage = SPLIT_RC_LIGHT_STORAGES.find((choice) => choice === light) ?? settings.lightStorage;
     return settings;
 }
 
@@ -279,6 +291,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.hitGridMaxSamples !== defaults.hitGridMaxSamples) params.set('splitgridcap', String(settings.hitGridMaxSamples));
     if (settings.directionFrame !== defaults.directionFrame) params.set('splitframe', settings.directionFrame);
     if (settings.secondaryLevelsCoarser !== defaults.secondaryLevelsCoarser) params.set('splitbouncelevel', String(settings.secondaryLevelsCoarser));
+    if (settings.lightStorage !== defaults.lightStorage) params.set('splitlight', settings.lightStorage);
 }
 
 /**

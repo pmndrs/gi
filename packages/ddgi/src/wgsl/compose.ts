@@ -42,7 +42,8 @@
 
 import { MAX_IRRADIANCE_LAYERS } from '../light-groups.ts';
 import { PROPAGATION_STATE_WORD, type IrradianceFormat } from '../layout.ts';
-import { DDGI_COMMON_WGSL } from './common.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiCommonWgsl } from './common.ts';
 
 export const COMPOSE_WORKGROUP_SIZE = 64;
 
@@ -58,6 +59,8 @@ export interface ComposeKernelShape {
     readonly irradianceLayers: number;
     /** The irradiance atlases' format (layout.ts), the layers' and the composed one's. Default `rgba16float`. */
     readonly irradianceFormat?: IrradianceFormat;
+    /** How the atlases are packed (`DDGISettings.atlasPacking`): the tile lookup is built for it (`ddgiAtlasTileWgsl`). */
+    readonly atlasPacking: AtlasPacking;
 }
 
 /**
@@ -78,7 +81,7 @@ export function composeKernelWgsl(shape: ComposeKernelShape): string {
         throw new RangeError(`@pmndrs/gi: ddgi/compose adds 2 to ${MAX_IRRADIANCE_LAYERS} layers, got ${irradianceLayers}`);
     }
     return /* wgsl */ `
-${DDGI_COMMON_WGSL}
+${ddgiCommonWgsl(shape.atlasPacking)}
 
 // ---- DDGI compose kernel (techniques/ddgi) ---------------------------------------------
 

@@ -503,12 +503,13 @@ await runGpuTest(
             assert(sampling.every((value, index) => value === fieldParameters[index]), `the volume table ${[...sampling]} differs from the field's ${[...fieldParameters]}`);
             const counts = field.grid.counts;
             const windowAndExtent = [...tableRow.subarray(VOLUME_TABLE_TEXEL.window * 4)];
-            // Then the rotation (DV-09): the identity, an axis-aligned volume; and the packing: a layer per row, the first probe 0.
+            // Then the rotation (DV-09): the identity, an axis-aligned volume; and the packing: x 1 in a tile pool
+            // (VITE_DDGI_ATLAS_PACKING=tile-pool), 0 a layer per row, then the first probe 0.
             const expectedWindowAndExtent = [
                 ...[0, 0, 0, irradianceRangeOf(field.layout.irradianceFormat)],
                 ...[...FIXED_VOLUME_FADE, ddgi.settings.samplingWeightFloors ? 1 : 0],
                 ...[0, 0, 0, 1],
-                ...[0, 0, 0, 0],
+                ...[field.atlasPacking === 'tile-pool' ? 1 : 0, 0, 0, 0],
                 ...[0, 0, 0, 0],
                 ...[counts[0] - 1, counts[1] - 1, counts[2] - 1, 0],
             ];

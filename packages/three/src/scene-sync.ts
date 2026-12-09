@@ -122,7 +122,7 @@ import { hookMatrixWorld, matrixHookInPlace, StructureWatch, unhookMatrixWorld, 
 import { deformBoundsFor, deformKind, poseSourceFor, type DeformKind, type PoseSource } from './deforming.ts';
 import type { GpuPoseContext } from './gpu-skinning.ts';
 import type { WebGPURenderer } from 'three/webgpu';
-import { contributesFlag, contributesToGI, giRangeIsUnusable } from './user-data.ts';
+import { contributesFlag, contributesToGI, giRangeIsUnusable, staticForGI } from './user-data.ts';
 
 /** Floats in a 4x4 matrix. */
 const MATRIX_FLOATS = 16;
@@ -972,6 +972,8 @@ export class SceneSync {
             transform,
             contributesToGI: record.contributes,
             visible,
+            // The platform takes the hint away itself once the object moves (InstanceDescriptor.static).
+            static: staticForGI(record.object),
             label: record.object.name || undefined,
         });
         record.instances.push(handle);

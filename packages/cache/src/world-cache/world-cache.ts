@@ -144,6 +144,13 @@ export interface WorldCacheFrame {
      * frame (the first, after a resize or a reset) or without a lit image.
      */
     readonly temporalFeedback?: WorldCacheTemporalFeedback;
+    /**
+     * Optional (EX.2, pmndrs/gi#107): copy this frame's cells in use for the
+     * late readback behind `cellsInUse`. Absent or false: no copy, and no map
+     * once the copies already taken have landed, so a frame reads nothing back
+     * (SPEC; the radiance cache's `countCellsInUse`, off by default).
+     */
+    readonly countCellsInUse?: boolean;
 }
 
 /** The scene's changes for a world cache: the change events, and those armed this frame as boxes (the radiance cache's `HistoryChanges`). */
@@ -256,7 +263,8 @@ export interface WorldCache {
      * a recent frame's work, read back from the GPU a few frames late and
      * never waited on (`late-count-readback.ts`). The hash grid's are its live
      * tiles' cells (a tile takes all its cells when it is made); SHaRC's its
-     * occupied slots. Null before the first count lands.
+     * occupied slots. Only frames with `WorldCacheFrame.countCellsInUse` are
+     * counted; null before the first count lands.
      */
     readonly cellsInUse?: LateCount | null;
     dispose(): void;

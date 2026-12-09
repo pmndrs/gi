@@ -24,7 +24,7 @@ import { surfaceLightGroups } from './platform-surface-light.ts';
 import { SplitRadianceCascades, splitRcLargestBindingBytes, splitRcLargestBufferBytes, type SplitRcOptions } from './solver.ts';
 import { hitGridBytes } from './hit-grid-rule.ts';
 import { SplitRcTechnique } from './technique.ts';
-import { SPLIT_RC_BOUNCE_LIGHT_WGSL, SPLIT_RC_HIT_WGSL } from './wgsl/bounce.ts';
+import { splitRcBounceLightWgsl, SPLIT_RC_HIT_WGSL } from './wgsl/bounce.ts';
 import { probeStorageLayout, SURFACE_LIGHT_COUNT_WORDS } from './wgsl/probes.ts';
 import { splitRcLayout } from './layout.ts';
 import { resolveSplitRcSettings } from './settings.ts';
@@ -228,8 +228,8 @@ describe('Split RC bounce source', () => {
     });
 
     it('shares the hit WGSL between the two sources, the cascades\' as it was', () => {
-        expect(SPLIT_RC_BOUNCE_LIGHT_WGSL).toContain(SPLIT_RC_HIT_WGSL);
-        expect(SPLIT_RC_BOUNCE_LIGHT_WGSL).toContain('fn bounceLightOf');
+        expect(splitRcBounceLightWgsl()).toContain(SPLIT_RC_HIT_WGSL);
+        expect(splitRcBounceLightWgsl()).toContain('fn bounceLightOf');
     });
 
     it("traces last frame's hits with the cascades' bounce, and their passes run before the frame's own", async () => {
@@ -644,6 +644,32 @@ const FINGERPRINTS: Record<string, string> = {
     network: '252029b0ab3654efbf1f1f0852a4cf1b77a8d607b6c2559a82db05e36639e4ed',
     'network with 4,096 training rays': '0728d072b05df9c7a12bc95779acc0ee9e36f3662744d42f8e07516c05fd5830',
 };
+
+describe('Split RC with the 16-bit light storage (pmndrs/gi#148)', () => {
+    it('makes the same buffers, the merged light and the maps at half the bytes, on both paths', async () => {
+        for (const fusedTrace of [true, false]) {
+            const shapes = async (lightStorage: 'float32' | 'float16') => {
+                const prepared = await preparedTechnique({ fusedTrace, lightStorage }, { current: null });
+                for (let frame = 0; frame < 3; frame++) prepared.runFrame();
+                // Each shape is the label, the size and the usage, split by spaces; labels hold spaces too.
+                return prepared.device.bufferShapes.map((shape) => {
+                    const words = shape.split(' ');
+                    const usage = Number(words.pop());
+                    const size = Number(words.pop());
+                    return { label: words.join(' '), size, usage };
+                });
+            };
+            const full = await shapes('float32');
+            const half = await shapes('float16');
+            expect(half.map(({ label, usage }) => `${label} ${usage}`)).toEqual(full.map(({ label, usage }) => `${label} ${usage}`));
+            half.forEach(({ label, size }, index) => {
+                const halved = label === 'Split RC merged light' || label === 'Split RC irradiance maps';
+                expect(size, label).toBe(halved ? full[index].size / 2 : full[index].size);
+            });
+            expect(half.some(({ label }) => label === 'Split RC merged light')).toBe(true);
+        }
+    });
+});
 
 describe("Split RC bounce source: the other sources' shaders and buffers, fingerprinted", () => {
     const configurations: Record<string, SplitRcOptions> = {

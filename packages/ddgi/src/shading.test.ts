@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ShadingParameter } from '@pmndrs/gi-core/platform/contract/shading-module';
 import { DDGITechnique } from './ddgi-technique.ts';
 import { DDGI_SHADING_ENTRY_POINTS, DDGI_SHADING_PARAMETER_NAMES, DDGIShadingModule, type DDGIFieldTextures, type DDGIShadingSource } from './shading.ts';
+import type { AtlasPacking } from './volumes.ts';
 import { DDGI_DEBUG_VIEW } from './wgsl/shading.ts';
 
 /** A stand-in GPUTexture: the module only hands it on. */
@@ -9,9 +10,10 @@ function fakeTexture(label: string): GPUTexture {
     return { label } as GPUTexture;
 }
 
-function fakeSource(): DDGIShadingSource & { textures: DDGIFieldTextures } {
+function fakeSource(packing: AtlasPacking = 'layer-per-row'): DDGIShadingSource & { textures: DDGIFieldTextures; packing: AtlasPacking } {
     const textures = { irradiance: fakeTexture('irradiance'), distance: fakeTexture('distance'), probeData: fakeTexture('probe data'), volumeTable: fakeTexture('volume table') };
-    return { textures, fieldTextures: () => textures };
+    const source = { textures, packing, fieldTextures: () => textures, atlasPacking: () => source.packing };
+    return source;
 }
 
 /** The contract's rule for now (docs/api/platform.md, walk-through gap 1). */
@@ -101,10 +103,40 @@ describe('the DDGI shading module', () => {
         expect(new DDGIShadingModule(fakeSource()).code).toBe(shading.code);
     });
 
-    it('is version 3: the volume table replaced the volume uniforms (M3), then every read found its tile through ddgiProbeTile (the tile pool)', () => {
-        expect(shading.version).toBe(3);
+    it('finds every tile through ddgiProbeTile, built for the packing: version 4 a layer per row, 5 the tile pool', () => {
+        expect(shading.version).toBe(4);
+        expect(shading.atlasPacking).toBe('layer-per-row');
         expect(shading.code).toContain('fn ddgiProbeTile(volume: DdgiVolume, slot: vec3i) -> DdgiTile');
         expect(shading.code).not.toContain('ddgiAtlasLayer');
+        const pool = new DDGIShadingModule(fakeSource('tile-pool'));
+        expect(pool.version).toBe(5);
+        expect(pool.code).toContain('fn ddgiProbeTile(volume: DdgiVolume, slot: vec3i) -> DdgiTile');
+        expect(pool.code).not.toBe(shading.code);
+    });
+
+    it("compiles the default lookup without the pool's arithmetic, branch or table read (PR #235's 7%)", () => {
+        const lookup = (code: string): string => /fn ddgiAtlasTile\([^)]*\) -> DdgiTile \{([\s\S]*?)\n\}/.exec(code)?.[1] ?? '';
+        expect(lookup(shading.code).trim()).toBe('return DdgiTile(slot.xz, layerBase + slot.y);');
+        expect(shading.code).not.toContain('ddgiExactQuotient');
+        expect(shading.code).not.toContain('tilePool');
+        // The packing texel is never loaded: probeBase comes from a constant.
+        expect(shading.code).not.toMatch(/textureLoad\(volumeTable, vec2i\(DDGI_TABLE_ATLAS_TEXEL/);
+        const pool = new DDGIShadingModule(fakeSource('tile-pool')).code;
+        expect(lookup(pool)).toContain('ddgiExactQuotient(index, layerTiles)');
+        expect(lookup(pool)).not.toMatch(/\bif\b/);
+        expect(pool).toMatch(/textureLoad\(volumeTable, vec2i\(DDGI_TABLE_ATLAS_TEXEL, row\), 0\)\.y/);
+    });
+
+    it('changes its code and version with the packing a new prepare chose, and back', () => {
+        const source = fakeSource();
+        const module = new DDGIShadingModule(source);
+        const rows = { code: module.code, version: module.version };
+        source.packing = 'tile-pool';
+        expect(module.version).not.toBe(rows.version);
+        expect(module.code).not.toBe(rows.code);
+        source.packing = 'layer-per-row';
+        expect(module.version).toBe(rows.version);
+        expect(module.code).toBe(rows.code);
     });
 });
 

@@ -77,6 +77,12 @@ export interface OracleCase {
     readonly edgeAimedFrom?: number;
     /** Largest share of rays per mode whose disagreement with the reference may be excused as ambiguous. Curated cases allow none. */
     readonly maxAmbiguousShare: AmbiguousAllowance;
+    /**
+     * Meshes (by index) the `platform` variant creates before `prepare`, so
+     * the scene copy packs them on the CPU and H-PLOC gets their arrays, in
+     * the same batch as the staged rest (#23). Other variants ignore it.
+     */
+    readonly platformMeshesPackedOnCpu?: readonly number[];
 }
 
 export interface AmbiguousAllowance {
@@ -570,6 +576,81 @@ function tiltAboutX(composed: number[]): number[] {
 }
 
 // ---------------------------------------------------------------------------
+// 16-bit indices, staged and not (#23)
+// ---------------------------------------------------------------------------
+
+/**
+ * A flat fan of `triangles` triangles in the z = 0 plane: vertex 0 at the
+ * centre, then a ring of `triangles` vertices of radius 1. Triangle k is
+ * (centre, ring k, ring k + 1), counter-clockwise seen from +z, so its
+ * authored normal is +z.
+ */
+function fanMesh(triangles: number, indexType: 'uint16' | 'uint32'): MeshGeometry {
+    const positions = [0, 0, 0];
+    for (let k = 0; k < triangles; k++) {
+        const angle = (2 * Math.PI * k) / triangles;
+        positions.push(Math.cos(angle), Math.sin(angle), 0);
+    }
+    const indices: number[] = [];
+    for (let k = 0; k < triangles; k++) indices.push(0, 1 + k, 1 + ((k + 1) % triangles));
+    return {
+        positions: new Float32Array(positions),
+        indices: indexType === 'uint16' ? new Uint16Array(indices) : new Uint32Array(indices),
+    };
+}
+
+/**
+ * Meshes with 16-bit indices beside 32-bit ones. Through the platform, the
+ * scene copy stages them for the GPU, two 16-bit indices to a word, and
+ * H-PLOC copies them (and the positions after them) straight out of the
+ * staging buffer (#23). An odd count of 16-bit indices ends in half a word,
+ * so the positions start one word on; the meshes share a staging buffer, so
+ * each later one starts at an offset that depends on the earlier ones'
+ * padding. A wrong offset reads the wrong numbers as indices or positions,
+ * and the rays at each triangle's centre miss it or hit another.
+ *
+ * The last mesh is created before `prepare` in the `platform` variant
+ * (`platformMeshesPackedOnCpu`), so the same GPU build batch also gets one
+ * mesh as CPU arrays.
+ */
+function indices16Case(): OracleCase {
+    const meshes = [
+        fanMesh(3, 'uint16'), // 9 indices: odd, the positions start one word on
+        fanMesh(5, 'uint32'), // right after the odd one's padding
+        fanMesh(4, 'uint16'), // 12 indices: even
+        fanMesh(7, 'uint16'), // 21 indices, odd, and packed on the CPU in the platform variant
+    ];
+    // One instance per mesh, 4 m apart along x.
+    const placements = meshes.map((_, meshIndex) => compose([-6 + 4 * meshIndex, 0, 0], 0, [1, 1, 1]));
+    const instances: TraceSceneInstance[] = placements.map((objectToWorld, meshIndex) => ({ meshIndex, instanceIndex: 41 + meshIndex, objectToWorld }));
+    const down: Vector3 = [0, 0, -1];
+    const curated: CuratedRay[] = [];
+    meshes.forEach((mesh, meshIndex) => {
+        const instanceIndex = instances[meshIndex].instanceIndex;
+        const objectToWorld = placements[meshIndex];
+        const triangles = (mesh.indices?.length ?? 0) / 3;
+        for (let triangle = 0; triangle < triangles; triangle++) {
+            // The centre of triangle k, (centre + ring k + ring k + 1) / 3, with the centre at the origin.
+            const a0 = (2 * Math.PI * triangle) / triangles;
+            const a1 = (2 * Math.PI * (triangle + 1)) / triangles;
+            const centre = transformPoint(objectToWorld, [(Math.cos(a0) + Math.cos(a1)) / 3, (Math.sin(a0) + Math.sin(a1)) / 3, 0]);
+            curated.push({
+                label: `mesh ${meshIndex}, triangle ${triangle}`,
+                ray: ray([centre[0], centre[1], 3], down),
+                expected: { hit: true, instanceIndex, triangleIndex: triangle, t: 3, frontFace: true },
+            });
+        }
+        // Between this fan and the next one: nothing there.
+        const between = transformPoint(objectToWorld, [2, 0, 0]);
+        curated.push({ label: `past mesh ${meshIndex}`, ray: ray([between[0], between[1], 3], down), expected: { hit: false } });
+    });
+    return {
+        ...curatedCase('indices-16bit', '16-bit indices (odd and even counts) beside 32-bit ones; through the platform, staged and on the CPU in one batch.', meshes, instances, curated),
+        platformMeshesPackedOnCpu: [3],
+    };
+}
+
+// ---------------------------------------------------------------------------
 
 export interface CaseSizes {
     /** Rays in each random case. */
@@ -588,6 +669,7 @@ export function buildOracleCases(sizes: CaseSizes = FULL_SIZES): OracleCase[] {
         instancingCase(),
         mirroredBoxCase(),
         thinWallCase(),
+        indices16Case(),
         thinBoxCase(sizes.thinBoxRays),
         randomSoupCase(sizes.randomRays),
         randomInstancedCase(sizes.randomRays),
