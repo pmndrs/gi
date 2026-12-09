@@ -1,0 +1,57 @@
+/**
+ * Named sets of Split RC settings a host spreads into the technique's
+ * settings, over the defaults:
+ *
+ * ```ts
+ * const splitRc = gi.addTechnique(new SplitRcTechnique({ ...SPLIT_RC_LOW_MEMORY }));
+ * ```
+ *
+ * A preset changes only the settings it names; every other setting keeps its
+ * default, and a host can still override any field after the spread. The
+ * defaults themselves are unchanged by a preset (DECISIONS 2026-12-09).
+ */
+
+import type { SplitRcTechniqueSettings } from './technique.ts';
+
+/** The settings the low-memory preset sets. */
+export type SplitRcLowMemoryPreset = Readonly<Required<Pick<SplitRcTechniqueSettings, 'spacing' | 'maxProbes' | 'lightStorage' | 'rayStride'>>>;
+
+/**
+ * Split RC for a device with little memory to spare (pmndrs/gi#148, Dennis's
+ * yes on 2026-12-09): 52 MiB for a 1280 × 720 picture, where the defaults
+ * hold 228 MiB at the same one ray per 4 × 4 pixels (284 MiB at the
+ * technique's default of a ray a pixel).
+ *
+ * Why these four, from #148's measurements on the M5 Pro
+ * (`bench/results/split-rc-low-end.csv`, rows `148/coarser/` and `148/memory/`):
+ * - `maxProbes: 8192`, a quarter of the default 32,768. Everything but the
+ *   rays scales with it: the history, the largest part, goes from 157 to
+ *   39 MiB, so it is one binding even on a device with WebGPU's default
+ *   limits (128 MiB a binding).
+ * - `spacing: 0.125`, twice the default 6.25 cm. A quarter of the probes at
+ *   the default spacing runs out: 8,192 probes at 6.25 cm left 9% of Sponza's
+ *   and Bistro's pixels black. At 12.5 cm the first views of both are lit
+ *   as with the defaults (99.99% and 99.27% of pixels). What it costs is
+ *   detail: the 64-frame mean picture is 6.7% (Sponza) and 7.5% (Bistro's
+ *   dining room) apart from the defaults' a pixel on average, softer in
+ *   corners and small shadows, while its overall mean stays within +0.4% and
+ *   +1.2%. On Sponza the first cascade is full at that view (8,190 of 8,192
+ *   probes, 371 cells without one), so a busier view can lose pixels.
+ * - `lightStorage: 'float16'`: the merged light and the irradiance maps in
+ *   16-bit floats, 15 to 8 MiB at this probe count. As accurate as 32 bits on
+ *   nine views (DECISIONS 2026-12-08); light above 65,504 clamps there, which
+ *   only a scene in physical light units reaches.
+ * - `rayStride: 4`, one ray per 4 × 4 pixels: what the viewer runs by
+ *   default (DECISIONS 2026-11-30) and what the measurements above used. The
+ *   technique's own default is 1, a ray a pixel, whose rays alone would take
+ *   60 MiB at 1280 × 720 (3.9 MiB at 4 × 4), more than the rest of this
+ *   preset.
+ *
+ * The second bounce stays on and the history keeps its defaults.
+ */
+export const SPLIT_RC_LOW_MEMORY: SplitRcLowMemoryPreset = Object.freeze({
+    spacing: 0.125,
+    maxProbes: 8192,
+    lightStorage: 'float16',
+    rayStride: 4,
+});

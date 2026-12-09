@@ -11,6 +11,7 @@
 // platform's kernels stay inside the package (its tests and the repository's
 // GPU pages import them by file), so its frame layout is free to change.
 export * from './technique.ts';
+export { SPLIT_RC_LOW_MEMORY, type SplitRcLowMemoryPreset } from './presets.ts';
 export type { SplitRcSettings } from './settings.ts';
 export type { SplitRcHistorySettings } from './history.ts';
 export type { SplitRcProbeStats, SplitRcCascadeStats, SplitRcSurfaceLightStats } from './probes.ts';
