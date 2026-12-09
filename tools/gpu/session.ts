@@ -15,6 +15,7 @@ import {
     findBrowser,
     removeProfile,
     startChrome,
+    withoutBlobCacheFor,
 } from './chrome.ts';
 import { registerCleanup, shutdownSignal, throwIfShuttingDown } from './cleanup.ts';
 import {
@@ -117,7 +118,7 @@ export class BrowserSession {
         const profileDir = mkdtempSync(join(tmpdir(), 'ddgi-gpu-chrome-'));
         // On the Intel UHD, pages share no compiled pipelines: the cache that would carry them
         // from one page to the next made later pages hang the GPU (pmndrs/gi#7, chrome.ts).
-        const withoutBlobCache = options.gpu === 'intel';
+        const withoutBlobCache = withoutBlobCacheFor(options.gpu);
         const chrome = startChrome(executable, { profileDir, luid, withoutGpu: options.withoutGpu, withoutBlobCache });
         let cdp: CdpClient | null = null;
         const closeResources = registerCleanup(async () => {

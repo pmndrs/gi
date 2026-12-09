@@ -780,7 +780,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 
 **Bugs**
 - [#6](https://github.com/pmndrs/gi/issues/6) sponza-full's blended cypress foliage draws nearly black (TU.4's verdict).
-- [#7](https://github.com/pmndrs/gi/issues/7) Intel UHD: `DXGI_ERROR_DEVICE_HUNG` in multi-page GPU batches (T3.19). Cause found, review (2026-12-07): Dawn's blob cache carried DDGI's compiled kernels from one page to the next, and the next page's first DDGI frame hung; Intel runs now start Chrome with the cache off (`docs/notes/2026-12-07-webgpu-intel-hang-blob-cache.md`). Still open: where the fault is (Intel driver or Dawn), and whether users' Chrome on such an Intel hits it.
+- [#7](https://github.com/pmndrs/gi/issues/7) Intel UHD: `DXGI_ERROR_DEVICE_HUNG` in multi-page GPU batches (T3.19). Cause found, review (2026-12-07): Dawn's blob cache carried DDGI's compiled kernels from one page to the next, and the next page's first DDGI frame hung; Intel runs now start Chrome with the cache off (`docs/notes/2026-12-07-webgpu-intel-hang-blob-cache.md`), and since 2026-12-09 so do the contact sheet and the examples and hello screenshot tools with `--gpu intel` (one rule, `withoutBlobCacheFor` in `tools/gpu/chrome.ts`). Still open: where the fault is (Intel driver or Dawn), and whether users' Chrome on such an Intel hits it.
 - [#218](https://github.com/pmndrs/gi/issues/218) DDGI: a change to a light with a range didn't reach the probes that see only its bounce. Fixed on branch `fix/issue-218` (2026-12-07), review: ranged lights mark every probe as unranged ones do, and fold with them past 8 (`three-gi-range`'s recovery part).
 
 **Accuracy and tuning**
