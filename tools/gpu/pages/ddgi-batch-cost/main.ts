@@ -167,13 +167,19 @@ const BUDGET_FRAMES = 600;
  */
 const RATE_LEARNING_MAX_SECONDS = 4 * SATURATION.windowSeconds;
 /**
- * The calibrated batch's median update must be within this share of the
- * budget, either way (docs/internal/design/ddgi.md, "Defined measurements": ≤ gpuMs
- * +10% with the clocks up; the lower bound added after the budget v2 review).
+ * The calibrated batch's median GPU time, every `ddgi/` pass, must be within
+ * this share of the budget, either way (docs/internal/design/ddgi.md,
+ * "Defined measurements": ≤ gpuMs +10% with the clocks up; the lower bound
+ * added after the budget v2 review). Every pass, not only the update's four,
+ * because that is what the budget counts and calibrates against
+ * (`UnitCostMeter`): the schedule, census, mark and compose passes are
+ * part of the 2 ms, and judging the update alone read Bistro exterior about
+ * 0.055 ms under what the budget had spent (issue #22). `update_ms_median`
+ * is still reported.
  */
 const BUDGET_TOLERANCE = 0.1;
-/** The calibration frames after the warm-up (burst, then its confirmation) stop after this many, as the viewer's do. */
-const CALIBRATION_MAX_STEPS = 600;
+/** The calibration frames after the warm-up (clock ramp, burst, then its confirmation) stop after this many, as the viewer's do. */
+const CALIBRATION_MAX_STEPS = 1500;
 
 /** The platform is measuring: a burst, or the back-to-back frames that confirm it. */
 function stillCalibrating(scene: Pick<SceneUnderTest, 'platform' | 'ddgi'>): boolean {
@@ -1545,11 +1551,11 @@ await runThreePage(async ({ device, renderer, data, log }) => {
             const budget = await measureBudget(device, scene, log);
             sceneResult.budgetV2 = budget;
             // Checked after the numbers are in the report, so a failed run can still be read.
-            const tooSlow = budget.floor_binds !== 1 && budget.update_ms_median > BUDGET_MS * (1 + BUDGET_TOLERANCE);
-            const tooFast = budget.floor_binds !== 1 && budget.all_probes_fit !== 1 && budget.update_ms_median < BUDGET_MS * (1 - BUDGET_TOLERANCE);
+            const tooSlow = budget.floor_binds !== 1 && budget.technique_ms_median > BUDGET_MS * (1 + BUDGET_TOLERANCE);
+            const tooFast = budget.floor_binds !== 1 && budget.all_probes_fit !== 1 && budget.technique_ms_median < BUDGET_MS * (1 - BUDGET_TOLERANCE);
             if (judgeCost && (tooSlow || tooFast)) {
                 budgetFailures.push(
-                    `${id}: the batch handed out (${budget.probes_run} probes; calibrated ${budget.calibrated_probes}, floor ${budget.floor_probes}) took ${budget.update_ms_median} ms back to back against a ${BUDGET_MS} ms budget (±${BUDGET_TOLERANCE * 100}%)`,
+                    `${id}: the batch handed out (${budget.probes_run} probes; calibrated ${budget.calibrated_probes}, floor ${budget.floor_probes}) took ${budget.technique_ms_median} ms back to back (every ddgi/ pass; update ${budget.update_ms_median}) against a ${BUDGET_MS} ms budget (±${BUDGET_TOLERANCE * 100}%)`,
                 );
             }
             if (budget.frames_calibrating > 0) budgetFailures.push(`${id}: the platform calibrated again during ${budget.frames_calibrating} GPU-bound frames`);

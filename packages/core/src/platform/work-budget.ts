@@ -232,6 +232,11 @@ function modelAround(curve: readonly CurvePoint[], units: number): UnitCostModel
  *   settle test can't see it, and read Bistro exterior and Sponza 12-25%
  *   slow. Frames with time between them (a live host) end the ramp: the
  *   GPU isn't loaded back to back then, so waiting wouldn't raise its clocks.
+ * - `rampMaxFrames`: the ramp also ends after this many frames, so a host
+ *   can bound the whole calibration in frames (ramp + `maxFrames` + twice
+ *   `confirmFrames`). Bistro's ramp takes about 200 frames on the RTX; a
+ *   scene whose first size runs in under 2 ms a frame (Cornell box) stops
+ *   here before the second is up, and its batch is mostly fixed cost anyway.
  * - `confirmFrames`, `confirmJudgedFrames`, `confirmTolerance`: after the
  *   burst, while the host still runs frames back to back (`deltaTime` 0,
  *   its loading screen), the chosen batch is timed for `confirmFrames`
@@ -270,6 +275,7 @@ export const CALIBRATION = {
     fillerMaxMs: 1000,
     maxFrames: 400,
     rampSeconds: 1,
+    rampMaxFrames: 500,
     confirmFrames: 300,
     confirmJudgedFrames: 100,
     confirmTolerance: 0.05,
@@ -389,10 +395,11 @@ export class CalibrationBurst {
     next(frame: number, deltaTime: number, timeMs?: number): number {
         this.firstFrame ??= frame;
         if (this.ramping) {
-            // The clock ramp: back-to-back frames of the first size until rampSeconds have passed.
+            // The clock ramp: back-to-back frames of the first size until rampSeconds have passed (or rampMaxFrames).
             if (!(deltaTime > 0) && timeMs !== undefined) {
                 this.rampStartedAtMs ??= timeMs;
-                if (timeMs - this.rampStartedAtMs < CALIBRATION.rampSeconds * 1000) {
+                const rampMs = timeMs - this.rampStartedAtMs;
+                if (rampMs < CALIBRATION.rampSeconds * 1000 && this.rampFrames < CALIBRATION.rampMaxFrames) {
                     this.rampFrames++;
                     return this.probe;
                 }

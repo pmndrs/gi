@@ -104,8 +104,8 @@ const TOLERANCES = [0.05, 0.01] as const;
 
 /** The budget the calibration solves for (the viewer's default). */
 const BUDGET_MS = 2;
-/** As the viewer: the calibration's burst and confirmation stop after this many frames. */
-const CALIBRATION_MAX_STEPS = 1000;
+/** As the viewer: the calibration's clock ramp, burst and confirmation stop after this many frames. */
+const CALIBRATION_MAX_STEPS = 1500;
 /** Frames in flight when running back to back, as the viewer's calibration. */
 const FRAMES_IN_FLIGHT = 2;
 const MAX_PROBES_PER_FRAME = 4096;
