@@ -42,6 +42,7 @@
         "denoiser": "2.1.0",
         "eslint": "^9.18.0",
         "globals": "^15.14.0",
+        "meshoptimizer": "1.1.1",
         "three": "0.187.0",
         "three-gpu-pathtracer": "0.0.28",
         "three-mesh-bvh": "0.9.18",

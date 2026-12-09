@@ -65,13 +65,15 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { join as joinMeshes, quantize } from '@gltf-transform/functions';
 import { bakeMeshNodeTransforms, isAtIdentity } from './bake-node-transforms.ts';
+import { reencodeMeshoptWithCodecV1 } from './meshopt-codec-v1.ts';
+import { quantizeWideTexcoords } from './quantize-wide-texcoords.ts';
 import { chooseTexturesToHalve, uriPattern } from './texture-resolution.ts';
 
 const CLI = '@gltf-transform/cli@4.5.1';
@@ -89,7 +91,7 @@ const WEBP = {
      * 0.2-0.4 of 255 levels on average, with under 0.05% of pixels off by
      * more than 8, and the copy is 7.6 MB smaller.
      */
-    normalMapNearLosslessLevel: '60',
+    normalMapNearLosslessLevel: process.env.SPONZA_NL ?? '60',
 };
 
 /**
@@ -132,6 +134,8 @@ const HALF_RESOLUTION_MATERIALS = [
     'wood_door_01',
 ];
 const HALF_RESOLUTION = '512';
+/** Step 3's signed texture coordinates: 13 bits with the sign, the same step as the other coordinates' 12 unsigned bits. */
+const WIDE_TEXCOORD_BITS = Number(process.env.SPONZA_WIDE_TEXCOORD_BITS ?? 13);
 
 const downloads = resolve(process.argv[2] ?? 'assets/downloads');
 const outFolder = resolve(process.argv[3] ?? 'examples/public/assets/sponza');
@@ -169,7 +173,16 @@ async function joinKeepingTangents(input: string, output: string): Promise<void>
     console.log(`baked the transforms of ${bakedNodes} mesh nodes; ${keptNodes} share vertex streams and keep theirs`);
     // The same 12 bits as step 6's `meshopt` (its default), so step 6 leaves these coordinates as they are.
     await document.transform(quantize({ pattern: /^TEXCOORD_/, quantizeTexcoord: 12 }), joinMeshes({ filter: isAtIdentity }));
+    const wide = quantizeWideTexcoords(document, { bits: WIDE_TEXCOORD_BITS });
+    console.log(`texture coordinates outside [0, 1]: ${wide.quantizedSets} sets (${wide.quantizedVertices} vertices) to signed 16-bit, ${wide.shiftedSets} of them moved by whole repeats; ${wide.keptSets} sets (${wide.keptVertices} vertices) stay float`);
     await io.write(output, document);
+}
+
+/** Step 7: the meshopt vertex streams in codec version 1, under KHR_meshopt_compression. */
+async function reencodeWithCodecV1(file: string): Promise<void> {
+    const { glb, report } = await reencodeMeshoptWithCodecV1(readFileSync(file));
+    writeFileSync(file, glb);
+    console.log(`codec v1: ${report.vertexStreams} vertex streams, ${report.vertexBytesBefore} → ${report.vertexBytesAfter} bytes`);
 }
 
 const workFolder = mkdtempSync(join(tmpdir(), 'sponza-web-'));
@@ -190,8 +203,9 @@ try {
         await joinKeepingTangents(geometry, joined);
         gltfTransform(['webp', joined, normalMaps, '--slots', 'normalTexture', '--near-lossless', 'true', '--quality', WEBP.normalMapNearLosslessLevel]);
         // The normal maps are WebP by now, so `--formats png` picks up every other texture.
-        gltfTransform(['webp', normalMaps, allTextures, '--formats', 'png']);
+        gltfTransform([process.env.SPONZA_COLOR_FORMAT ?? 'webp', normalMaps, allTextures, '--formats', 'png', ...(process.env.SPONZA_COLOR_QUALITY ? ['--quality', process.env.SPONZA_COLOR_QUALITY] : [])]);
         gltfTransform(['meshopt', allTextures, output]);
+        await reencodeWithCodecV1(output);
 
         console.log(`${part.output}: ${(statSync(output).size / 2 ** 20).toFixed(2)} MiB`);
     }

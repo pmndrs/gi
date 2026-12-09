@@ -59,6 +59,9 @@ importers:
       globals:
         specifier: ^15.14.0
         version: 15.15.0
+      meshoptimizer:
+        specifier: 1.1.1
+        version: 1.1.1
       three:
         specifier: 0.187.0
         version: 0.187.0
