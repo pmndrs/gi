@@ -174,7 +174,8 @@ interface Run {
 }
 
 async function runScheduler(device: GPUDevice, platform: GIPlatformImpl, reduction: ScheduleReduction, scenario: Scenario, cursorProbe: number, timing: boolean) {
-    const code = scheduleKernelWgsl(reduction);
+    // The scheduler alone, on buffers this page fills: no atlas, so the default packing.
+    const code = scheduleKernelWgsl(reduction, 'layer-per-row');
     const kernels = await Promise.all(
         Object.values(SCHEDULE_ENTRY_POINTS).map((entryPoint) => platform.kernels.computeKernel({ label: `test ${entryPoint} (${reduction})`, modules: [], code, entryPoint, ownGroups: [SCHEDULE_GROUP] })),
     );

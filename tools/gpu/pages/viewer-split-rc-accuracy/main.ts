@@ -1,8 +1,10 @@
 /**
- * Split RC's accuracy against a path-traced answer, next to DDGI, scene by
- * scene, view by view and material by material (pmndrs/gi#139, SRC.5d), in
- * the viewer's own code (`ViewerCore` with its `split-rc` and `ddgi`
- * techniques, as a user gets them).
+ * Split RC's accuracy against path-traced answers, next to DDGI and the
+ * radiance cache, scene by scene, view by view and material by material
+ * (pmndrs/gi#139, SRC.5d), in the viewer's own code (`ViewerCore` with its
+ * `split-rc`, `ddgi` and `rc` techniques, as a user gets them). Two answers:
+ * the page's own path tracer on the platform (every view), and Cycles where
+ * the view has a reference (`cycles.ts`).
  *
  * **What is compared.** The irradiance E a technique hands three at a
  * pixel's surface: the light the composite multiplies by `albedo / π`. For
@@ -17,11 +19,9 @@
  *
  * **The reference** (`reference.ts`) is a path tracer over the platform's own
  * tracer and hit shading, on Split RC's platform: the same scene copy,
- * materials, textures, lights and sky the techniques trace. There are no
- * Cycles references on the Mac (`bench/references` is not there), and the
- * Cycles accuracy page (`radiance-cache-accuracy`) is built around the
- * radiance cache, so this is the reference the repo can produce here. What
- * that leaves out, and so what this page cannot see:
+ * materials, textures, lights and sky the techniques trace. It runs on every
+ * view, with or without a Cycles reference. What that leaves out, and so
+ * what this page cannot see without Cycles:
  *
  * - a fault the techniques share with the platform: the reference sees the
  *   scene as GI does (cut-outs at the tracer's mip, GI's diffuse-only
@@ -57,12 +57,35 @@
  * 5. DDGI alone on screen (the viewer's defaults), past its warm-up, then
  *    `WARM_FRAMES` frames, then its E at the same points and normals through
  *    its shading module, averaged over `MEASURE_FRAMES` frames.
+ * 6. The radiance cache alone on screen (the viewer's `rc`: the shipped
+ *    default, a DDGI volume stacked under it for the later bounces), past
+ *    its DDGI's warm-up, then `WARM_FRAMES` frames, then its E the same way.
+ * 7. Where the view has a Cycles reference (`cycles.ts`): its GI composite
+ *    under each sample, and every technique's E and the path tracer's
+ *    turned into the same quantity with Cycles' albedo (`albedo × E / π`),
+ *    so the three techniques and the page's path tracer are each judged
+ *    against Cycles on the same samples.
+ *
+ * **Lights as Cycles lights them.** Cycles has no light range window (three
+ * fades a point or spot light to 0 at its `distance`). In a scene with a
+ * Cycles reference among the picked views, the page sets every point and
+ * spot light's `distance` to 0 after loading, before any technique starts,
+ * as the radiance-cache and M4 accuracy pages do, so the techniques, the
+ * path tracer and Cycles all see the same lights. In the lamp-lit scenes
+ * (Cornell's point light, two-room, Bistro's interior) that makes the
+ * light brighter far from a lamp than with the manifest's ranges, so the
+ * path-tracer numbers there differ from runs without Cycles. The data
+ * records which (`lightRanges`).
  *
  * **Numbers** (numbers.ts), per view and technique, over the matched samples:
  * the bias of the mean, sum(T − R) / sum(R); the mean and 95th-percentile
  * error of blocks of 8 × 8 samples (8 × STRIDE pixels on screen; tools/compare's
  * definitions, as every accuracy page takes them); the share of samples that
- * read no light in some frame. With Split RC's bounce from the radiance
+ * read no light in some frame. Against Cycles the same three numbers on the
+ * albedo-weighted quantity, for each technique and for the path tracer
+ * (`cycles.techniques`, `cycles.pathTracer`), the Cycles reference's own
+ * noise at the samples from two of its seed parts (`cycles.parts`), and a
+ * table per material. With Split RC's bounce from the radiance
  * cache (`splitsource=world-cache` or `world-cache-feedback`) or from its
  * own hit grid (`splitsource=hit-grid`), the hits the
  * source knew and the hits it did not, summed over `STATS_FRAMES` frames after
@@ -81,7 +104,11 @@
  *
  * Other settings: `VITE_SPLIT_RC_ACCURACY_WARM_FRAMES` (512),
  * `_MEASURE_FRAMES` (64), `_PATHS` (256), `_BOUNCES` (12), `_STRIDE` (4),
- * `_DDGI=0` to leave DDGI out. For hand use under the bench lock.
+ * `_DDGI=0` to leave DDGI out, `_RC=0` to leave the radiance cache out,
+ * `_CYCLES=0` to leave Cycles out (and keep the manifest's light ranges),
+ * `_LIGHT_SCALE` (1) a factor on every light and glowing material
+ * (`LIGHT_SCALE`; any factor but 1 leaves Cycles out, whose renders are of
+ * the unscaled scene). For hand use under the bench lock.
  */
 
 import { reportGpuTest, summarizeAdapterInfo } from '../../client.ts';
@@ -93,10 +120,13 @@ import { ViewerCore, type ViewLayout } from '../../../../apps/viewer/src/core/vi
 import { loadAllManifests } from '../../../../apps/viewer/src/scene/manifests.ts';
 import { readSplitRcSettings, solverBounceSource } from '../../../../apps/viewer/src/techniques/split-rc-settings.ts';
 import { SplitRcViewerTechnique } from '../../../../apps/viewer/src/techniques/split-rc-technique.ts';
+import { RadianceCacheViewerTechnique } from '../../../../apps/viewer/src/techniques/radiance-cache-technique.ts';
+import type { ShadingModule } from '../../../../packages/core/src/platform/contract/shading-module.ts';
 import { HIT_GRID_CELL_WORD, HIT_GRID_CELL_WORDS, HIT_GRID_HEADER_WORDS } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 import type { CameraBookmark, SceneManifest } from '../../../../scenes/src/manifest.ts';
 import type { AccuracyNumbers } from '../radiance-cache-accuracy/accuracy.ts';
-import { againstReference, badValues, blockPixels, luminance, materialRows, matchShares, SAMPLE_STATUS, type MaterialRow, type SampleGrid } from './numbers.ts';
+import { cyclesAtSamples, sceneHasCyclesReference, type CyclesSamples } from './cycles.ts';
+import { againstReference, badValues, blockPixels, luminance, materialRows, matchShares, SAMPLE_STATUS, samplePixel, weightByAlbedo, type MaterialRow, type SampleGrid } from './numbers.ts';
 import { SurfaceReference, type MatchedSamples, type MatchTolerance, type ReferenceIrradiance } from './reference.ts';
 import { ShadingModuleProbe, type ProbeAverages, type ProbePoint } from './shading-probe.ts';
 import { parseCappedBounces, parseViewChoice, pickViews, viewChoiceProblems } from './views.ts';
@@ -138,6 +168,23 @@ const STATS_FRAMES = 8;
 /** Pixels between samples, each way: 4 gives 320 × 180 = 57,600 samples. */
 const STRIDE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_STRIDE', 4);
 const WITH_DDGI = textFromEnv('VITE_SPLIT_RC_ACCURACY_DDGI') !== '0';
+/**
+ * A factor on every light's intensity and every glowing material's
+ * (`VITE_SPLIT_RC_ACCURACY_LIGHT_SCALE`, 1 by default), for light far
+ * brighter or dimmer than the scenes' own: how Split RC's 16-bit light
+ * storage (`splitlight=float16`, pmndrs/gi#148) does at its clamp (65,504)
+ * and below its precision floor (about 6e-5). The sky is left as it is. The
+ * reference traces the same scaled scene, so the comparison holds at any
+ * factor.
+ */
+const LIGHT_SCALE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_LIGHT_SCALE', 1);
+const WITH_RADIANCE_CACHE = textFromEnv('VITE_SPLIT_RC_ACCURACY_RC') !== '0';
+/**
+ * Compare with Cycles where a view has a reference (and light the scene as
+ * Cycles does); `0` leaves it out, and so does a light scale other than 1:
+ * the Cycles renders are of the unscaled scene.
+ */
+const WITH_CYCLES = textFromEnv('VITE_SPLIT_RC_ACCURACY_CYCLES') !== '0' && LIGHT_SCALE === 1;
 /** A material needs this many compared samples for a row of its own: below it the row is mostly the reference's noise. */
 const MIN_MATERIAL_SAMPLES = 100;
 /** Material rows written to the log per view (the data has all of them). */
@@ -155,6 +202,9 @@ const TREES_TIMEOUT_MS = 120000;
 const FRAMES_PER_WAIT = 8;
 const TECHNIQUE_SPLIT_RC = 'split-rc';
 const TECHNIQUE_DDGI = 'ddgi';
+const TECHNIQUE_RADIANCE_CACHE = 'rc';
+/** The page's own path tracer, as a column of the Cycles comparison. */
+const PATH_TRACER = 'path tracer';
 
 const startTime = performance.now();
 const logLines: string[] = [];
@@ -223,16 +273,13 @@ function probePoints(
         const position: [number, number, number] = [matched.positions[sample * 3], matched.positions[sample * 3 + 1], matched.positions[sample * 3 + 2]];
         const toSurface = [position[0] - camera[0], position[1] - camera[1], position[2] - camera[2]];
         const length = Math.hypot(toSurface[0], toSurface[1], toSurface[2]);
-        const column = sample % grid.columns;
-        const row = Math.floor(sample / grid.columns);
         // The sample's pixel centre, as `reference.ts` picks it: the middle pixel of its cell.
-        const pixelX = column * grid.stride + Math.floor(grid.stride / 2);
-        const pixelY = row * grid.stride + Math.floor(grid.stride / 2);
+        const pixel = samplePixel(grid, sample);
         points.push({
             position,
             normal: [matched.normals[sample * 3], matched.normals[sample * 3 + 1], matched.normals[sample * 3 + 2]],
             viewDirection: [toSurface[0] / length, toSurface[1] / length, toSurface[2] / length],
-            screenUV: [(pixelX + 0.5) / screen.width, (pixelY + 0.5) / screen.height],
+            screenUV: [(pixel.x + 0.5) / screen.width, (pixel.y + 0.5) / screen.height],
         });
         order.push(sample);
     }
@@ -368,9 +415,9 @@ interface TechniqueResult {
     readonly surfaceLight: SurfaceLightCounts | null;
 }
 
-/** Draws `MEASURE_FRAMES` frames of what is on screen, reading the platform's E at the points through its shading module after each; the average. */
-async function measureTechnique(core: ViewerCore, platform: GIPlatform, points: readonly ProbePoint[], label: string): Promise<ProbeAverages> {
-    const probe = await ShadingModuleProbe.create(core.device, platform.shading, points, `viewer-split-rc-accuracy ${label}`);
+/** Draws `MEASURE_FRAMES` frames of what is on screen, reading E at the points through the technique's shading module after each; the average. */
+async function measureTechnique(core: ViewerCore, shading: ShadingModule, points: readonly ProbePoint[], label: string): Promise<ProbeAverages> {
+    const probe = await ShadingModuleProbe.create(core.device, shading, points, `viewer-split-rc-accuracy ${label}`);
     try {
         for (let frame = 0; frame < MEASURE_FRAMES; frame++) {
             await core.renderThroughLoop();
@@ -422,6 +469,155 @@ async function runDdgi(core: ViewerCore, label: string): Promise<{ platform: GIP
     return { platform, settings: ddgi.describeSettings() };
 }
 
+/**
+ * Multiplies every light's intensity and every material's emissive
+ * intensity in the loaded scene by `factor`, each material once; the GI
+ * platform's copy of the scene follows three's lights and materials. Says
+ * how many of each it changed.
+ */
+function scaleSceneLight(core: ViewerCore, factor: number): { lights: number; glowingMaterials: number } {
+    const scene = core.loaded?.scene;
+    if (!scene) throw new Error('no scene to scale the light of');
+    let lights = 0;
+    const materials = new Set<object>();
+    scene.traverse((object) => {
+        const light = object as { isLight?: boolean; intensity?: number };
+        if (light.isLight && typeof light.intensity === 'number') {
+            light.intensity *= factor;
+            lights++;
+        }
+        const mesh = object as { isMesh?: boolean; material?: unknown };
+        if (!mesh.isMesh) return;
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            const glowing = material as { emissiveIntensity?: number; needsUpdate?: boolean } | undefined;
+            if (!glowing || typeof glowing.emissiveIntensity !== 'number' || materials.has(glowing)) continue;
+            materials.add(glowing);
+            glowing.emissiveIntensity *= factor;
+            glowing.needsUpdate = true;
+        }
+    });
+    return { lights, glowingMaterials: materials.size };
+}
+
+/**
+ * The radiance cache on screen for one view (the viewer's `rc`, with its
+ * stacked DDGI), past that DDGI's warm-up and `WARM_FRAMES` more; returns its
+ * shading module (the platform's, as three binds it: `platform.shading` is
+ * the output technique's) and settings.
+ */
+async function runRadianceCache(core: ViewerCore, label: string): Promise<{ shading: ShadingModule; settings: Readonly<Record<string, unknown>> }> {
+    // `showReady` waits through the stacked DDGI's warm-up too (the technique is not ready before it ends).
+    await showReady(core, { left: TECHNIQUE_RADIANCE_CACHE, right: null, giMode: 'on' });
+    const viewer = core.getTechnique(TECHNIQUE_RADIANCE_CACHE);
+    if (!(viewer instanceof RadianceCacheViewerTechnique)) throw new Error('the rc technique is not the radiance cache');
+    if (viewer.failed) throw new Error(`${label}: the radiance cache failed: ${viewer.failed}`);
+    const technique = viewer.radianceCache;
+    if (!technique) throw new Error(`${label}: the radiance cache runs but has no core technique`);
+    await drawFrames(core, WARM_FRAMES);
+    return { shading: technique.shading, settings: { ...viewer.describeSettings(), ddgiStacked: viewer.stackedDdgi !== null } };
+}
+
+/** One view against its Cycles reference, as the report's data holds it (`cycles` of a result). */
+interface CyclesComparison {
+    readonly reference: {
+        readonly prefix: string;
+        readonly samples: number;
+        readonly size: string;
+        readonly device: string;
+        readonly commit: string | null;
+        /** False when the scene's manifest changed after the render. */
+        readonly sameManifest: boolean | null;
+        readonly albedoFrom: CyclesSamples['albedoFrom'];
+        /** Mean luminance of the GI composite over the compared samples (radiance). */
+        readonly meanRadiance: number;
+    };
+    /** The first two seed parts against each other at the samples (the reference's own noise; its block noise is about half of meanError8), or null. */
+    readonly parts: Record<string, number> | null;
+    /** Each technique's and the path tracer's `albedo × E / π` (Cycles' albedo) against the GI composite. */
+    readonly techniques: Record<string, Record<string, number>>;
+    readonly materials: readonly Record<string, unknown>[];
+}
+
+/**
+ * Every technique's E and the path tracer's (`images`, per sample) against a
+ * Cycles reference: each turned into `albedo × E / π` with the reference's
+ * albedo and compared with its GI composite over the compared samples, the
+ * view as a whole and per material.
+ */
+function againstCycles(
+    cycles: CyclesSamples,
+    grid: SampleGrid,
+    mask: Uint8Array,
+    images: Readonly<Record<string, Float32Array>>,
+    slots: Uint32Array,
+    name: (slot: number) => string | undefined,
+): CyclesComparison {
+    const weighted = Object.fromEntries(Object.entries(images).map(([image, irradiance]) => [image, weightByAlbedo(cycles.albedo, irradiance)]));
+    const shot = cycles.view.shot;
+    const materials = materialRows({ slots, mask, albedo: cycles.albedo, reference: cycles.gi, techniques: weighted, name }, MIN_MATERIAL_SAMPLES);
+    return {
+        reference: {
+            prefix: cycles.view.prefix,
+            samples: shot.render.samplesPerPixel,
+            size: `${shot.camera.width} × ${shot.camera.height}`,
+            device: shot.render.device,
+            commit: shot.render.git?.commit ?? null,
+            sameManifest: cycles.view.sameManifest,
+            albedoFrom: cycles.albedoFrom,
+            meanRadiance: significant(meanLuminance(cycles.gi, mask)),
+        },
+        parts: cycles.parts ? roundedNumbers(againstReference(grid, cycles.parts[0], cycles.parts[1], mask)) : null,
+        techniques: Object.fromEntries(Object.entries(weighted).map(([image, radiance]) => [image, roundedNumbers(againstReference(grid, cycles.gi, radiance, mask))])),
+        materials: materials.map((row) => ({
+            slot: row.slot,
+            name: row.name,
+            samples: row.samples,
+            albedo: significant(row.albedo, 3),
+            reference: significant(row.reference),
+            techniques: Object.fromEntries(Object.entries(row.techniques).map(([image, numbers]) => [image, { mean: significant(numbers.mean), bias: round(numbers.bias) }])),
+        })),
+    };
+}
+
+/** The Cycles comparison's lines in the page's log. */
+function logCycles(comparison: CyclesComparison | { readonly skipped: string }): void {
+    if ('skipped' in comparison) {
+        log(`  Cycles: ${comparison.skipped}`);
+        return;
+    }
+    const reference = comparison.reference;
+    const parts = comparison.parts ? `, its two parts' block error ${(comparison.parts.meanError8 * 100).toFixed(1)}%` : '';
+    const columns = Object.entries(comparison.techniques)
+        .map(([name, numbers]) => `${name} bias ${percent(numbers.bias)}, block mean ${(numbers.meanError8 * 100).toFixed(1)}% p95 ${(numbers.p95Error8 * 100).toFixed(0)}%`)
+        .join('; ');
+    log(
+        `  against Cycles (${reference.prefix}, ${reference.samples} samples, ${reference.size}, albedo from ${reference.albedoFrom}${reference.sameManifest === false ? ', MANIFEST CHANGED SINCE' : ''}; ` +
+            `albedo × E / π ${reference.meanRadiance}${parts}): ${columns}`,
+    );
+    for (const row of comparison.materials.slice(0, LOGGED_MATERIALS)) {
+        const techniques = row.techniques as Record<string, { bias: number }>;
+        log(`    ${String(row.name)}: ${String(row.samples)} samples; ${Object.entries(techniques).map(([name, numbers]) => `${name} ${percent(numbers.bias)}`).join(', ')}`);
+    }
+}
+
+/**
+ * Cycles lights point and spot lights with no range window; three fades them
+ * to 0 at `distance`. Set before any technique starts, so every platform
+ * copies the lights unranged (the radiance-cache and M4 accuracy pages do the
+ * same, M1's `ignoreLightRange`). Returns how many lights it changed.
+ */
+function lightAsCycles(core: ViewerCore): number {
+    let changed = 0;
+    core.loaded?.scene.traverse((object) => {
+        const light = object as typeof object & { isPointLight?: boolean; isSpotLight?: boolean; distance?: number };
+        if ((light.isPointLight || light.isSpotLight) && light.distance !== 0) {
+            light.distance = 0;
+            changed++;
+        }
+    });
+    return changed;
+}
+
 const failures: string[] = [];
 const data: Record<string, unknown> = {
     width: WIDTH,
@@ -434,7 +630,12 @@ const data: Record<string, unknown> = {
     reference: { paths: PATHS, bounces: BOUNCES, cappedBounces: CAPPED_BOUNCES, backFaces: 'shaded', textureMip: 0, matchTolerance: MATCH_TOLERANCE },
     stride: STRIDE,
     withDdgi: WITH_DDGI,
+    withRadianceCache: WITH_RADIANCE_CACHE,
+    withCycles: WITH_CYCLES,
 };
+/** Per scene: whether the lights kept the manifest's ranges or were unranged as Cycles lights them. */
+const lightRanges: Record<string, string> = {};
+data.lightRanges = lightRanges;
 let core: ViewerCore | null = null;
 try {
     for (const [name, value] of Object.entries({ WARM_FRAMES, MEASURE_FRAMES, PATHS, BOUNCES, STRIDE })) {
@@ -470,7 +671,16 @@ try {
     for (const manifest of sceneManifests) {
         core.layout = { left: TECHNIQUE_SPLIT_RC, right: null, giMode: 'on', split: 0.5 };
         await core.loadScene(manifest, () => {});
+        if (LIGHT_SCALE !== 1) data.lightsScaled = { ...(data.lightsScaled as Record<string, unknown>), [manifest.id]: scaleSceneLight(core, LIGHT_SCALE) };
         const bookmarks = pickViews(VIEW_CHOICE, manifest.id, manifest.cameras);
+        // Before any technique starts (they copy the lights when they do): unranged where Cycles is the answer.
+        if (WITH_CYCLES && (await sceneHasCyclesReference(manifest.id, bookmarks))) {
+            const changed = lightAsCycles(core);
+            lightRanges[manifest.id] = `none, as Cycles (${changed} light${changed === 1 ? '' : 's'} changed)`;
+        } else {
+            lightRanges[manifest.id] = 'the manifest’s';
+        }
+        log(`${manifest.id}: point and spot light ranges ${lightRanges[manifest.id]}`);
         let reference: SurfaceReference | null = null;
         try {
             for (const bookmark of bookmarks) {
@@ -505,7 +715,7 @@ try {
                 if (points.length === 0) throw new Error(`${label}: no sample matched GI's surfaces, so nothing can be compared`);
 
                 // 3. Split RC's E at the samples.
-                const splitAverages = await measureTechnique(core, splitRun.platform, points, TECHNIQUE_SPLIT_RC);
+                const splitAverages = await measureTechnique(core, splitRun.platform.shading, points, TECHNIQUE_SPLIT_RC);
                 if (splitRun.viewer.failed) failures.push(`${label}: Split RC failed: ${splitRun.viewer.failed}`);
                 const splitSettings = splitRun.viewer.describeSettings();
                 const splitSurfaceLight = splitRc ? await surfaceLightCounts(core, splitRc) : null;
@@ -555,10 +765,23 @@ try {
                 addTechnique(TECHNIQUE_SPLIT_RC, splitAverages, splitSettings, splitSurfaceLight);
                 if (WITH_DDGI) {
                     const ddgiRun = await runDdgi(core, label);
-                    const ddgiAverages = await measureTechnique(core, ddgiRun.platform, points, TECHNIQUE_DDGI);
+                    const ddgiAverages = await measureTechnique(core, ddgiRun.platform.shading, points, TECHNIQUE_DDGI);
                     if (core.ddgi?.failed) failures.push(`${label}: DDGI failed: ${core.ddgi.failed}`);
                     addTechnique(TECHNIQUE_DDGI, ddgiAverages, ddgiRun.settings, null);
                 }
+
+                // 6. The radiance cache's E at the same samples.
+                if (WITH_RADIANCE_CACHE) {
+                    const cacheRun = await runRadianceCache(core, label);
+                    const cacheAverages = await measureTechnique(core, cacheRun.shading, points, TECHNIQUE_RADIANCE_CACHE);
+                    const cacheViewer = core.getTechnique(TECHNIQUE_RADIANCE_CACHE);
+                    if (cacheViewer instanceof RadianceCacheViewerTechnique && cacheViewer.failed) failures.push(`${label}: the radiance cache failed: ${cacheViewer.failed}`);
+                    addTechnique(TECHNIQUE_RADIANCE_CACHE, cacheAverages, cacheRun.settings, null);
+                }
+
+                // 7. Cycles, where the view has a reference: every technique and the path tracer against it.
+                const cycles = WITH_CYCLES ? await cyclesAtSamples(manifest.id, bookmark, grid, positions, matched.albedo) : { reason: 'left out (VITE_SPLIT_RC_ACCURACY_CYCLES=0)' };
+                const cyclesResult = 'gi' in cycles ? againstCycles(cycles, grid, mask, { ...techniqueImages, [PATH_TRACER]: referenceIrradiance.total }, matched.slots, (slot) => splitRun.platform.sceneCopy.materialLabelAt(slot)) : { skipped: cycles.reason };
 
                 // The reference's own soundness and noise.
                 const referenceBad = badValues(referenceIrradiance.total);
@@ -627,6 +850,7 @@ try {
                         reference: significant(row.reference),
                         techniques: Object.fromEntries(Object.entries(row.techniques).map(([name, numbers]) => [name, { mean: significant(numbers.mean), bias: round(numbers.bias) }])),
                     })),
+                    cycles: cyclesResult,
                     deviceErrors: newErrors.length,
                 };
                 results.push(result);
@@ -654,6 +878,7 @@ try {
                         .join(', ');
                     log(`  ${row.name}: ${row.samples} samples, albedo ${significant(row.albedo, 2)}, reference ${significant(row.reference, 3)}; ${columns}`);
                 }
+                logCycles(cyclesResult);
             }
         } finally {
             reference?.dispose();

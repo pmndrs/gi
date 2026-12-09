@@ -48,8 +48,9 @@ export { decodeIrradiance10Bit, encodeIrradiance10Bit, IRRADIANCE_10BIT_RANGE, I
 // The shading module renderers read (technique.shading), and its debug view ids.
 export { DDGIShadingModule, DDGI_SHADING_ENTRY_POINTS, DDGI_SHADING_PARAMETER_NAMES } from './shading.ts';
 export { DDGI_DEBUG_COLORS, DDGI_DEBUG_VIEW, DDGI_PROBE_IRRADIANCE_FUNCTION } from './wgsl/shading.ts';
-// The one sampling function, for the shading module and engine-free test views.
-export { DDGI_SAMPLE_WGSL } from './wgsl/sample.ts';
+// The one sampling function, for the shading module and engine-free test views: built for an atlas packing
+// (DDGIField.atlasPacking), and DDGI_SAMPLE_WGSL for the default one.
+export { DDGI_SAMPLE_WGSL, ddgiSampleWgsl } from './wgsl/sample.ts';
 // The field as L2 SH per probe, three's convention (T5.3): the LightProbeGrid export's source.
 export {
     exportIrradianceSH,

@@ -399,7 +399,8 @@ export class SharcCache implements WorldCache {
 
     encodeFrame(encoder: GPUCommandEncoder, frame: WorldCacheFrame, rays: WorldCacheProbeRays): void {
         const prepared = this.require();
-        // EX.2: last frame was submitted by now, so its count's copy can be mapped.
+        // EX.2: last frame was submitted by now, so its count's copy can be mapped. Maps
+        // nothing when no copy was taken (countCellsInUse off: no readback, as SPEC asks).
         prepared.liveSlotsReadback.poll();
         const rayData = this.rayDataFor(prepared, rays);
         const storage = this.rayStorage as RayStorage;
@@ -441,8 +442,8 @@ export class SharcCache implements WorldCache {
         lookup.end();
 
         // EX.2: the resolve counted the slots it left holding a cell; copied for a late readback
-        // when a buffer of the pool is free.
-        const liveSlots = prepared.liveSlotsReadback.claim(frame.frame);
+        // when the frame asks for it and a buffer of the pool is free.
+        const liveSlots = frame.countCellsInUse ? prepared.liveSlotsReadback.claim(frame.frame) : null;
         if (liveSlots) encoder.copyBufferToBuffer(buffers.accum, SHARC_COUNTER.liveSlots * WORD_BYTES, liveSlots, 0, WORD_BYTES);
     }
 

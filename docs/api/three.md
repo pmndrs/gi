@@ -698,7 +698,7 @@ Every name `@pmndrs/gi/three` exports, in one place. A unit test (`tools/docs/do
 
 | Name | What it is |
 | --- | --- |
-| `GI_USER_DATA` | The `userData` keys the adapter reads on objects and lights: `giContributes`, `giLightGroup`, `giCastsShadows`, `giSingleSided`, `giBlocksLight`, `giDeforming`, `giDeformBounds` ("What is mirrored"). |
+| `GI_USER_DATA` | The `userData` keys the adapter reads on objects and lights: `giContributes`, `giLightGroup`, `giCastsShadows`, `giSingleSided`, `giBlocksLight`, `giDeforming`, `giDeformBounds` ("What is mirrored"), and `giStatic` (a hint that the object never moves: with the tracer's `mergedStatics` lever, off by default and tools-only for now, objects so marked whose mesh nothing else uses merge into one tree; moving, hiding or showing one takes the hint away, #53). |
 | `GI_MATERIAL_USER_DATA` | The material `userData` keys for what GI sees of a material: `giAlbedo`, `giAlbedoMap`, `giEmissive`. |
 | `PmndrsSkyLike` | What the adapter reads from a pmndrs/sky `Sky` (the `sky` option). |
 | `wrapGpuTexture(gpuTexture, options)`, `GpuTextureWrapOptions` | A same-device `GPUTexture` as a three `ExternalTexture`, described the way three needs it. |

@@ -12,6 +12,13 @@
  * flight the frame takes no copy, so the cost is at most one 4-byte copy and
  * one map a frame, and nothing waits.
  *
+ * Only on request: a cache claims a buffer only on frames that ask for the
+ * count (`WorldCacheFrame.countCellsInUse`, the radiance cache's
+ * `countCellsInUse`, off by default), and `poll` maps only buffers that hold a
+ * copy, so a frame that doesn't ask reads nothing back. SPEC's "no CPU
+ * readback, frame after frame" allows this as an opt-in, not a default
+ * (DECISIONS 2026-11-30; pmndrs/gi#169 caught it on by default).
+ *
  * Mapped results can land out of order (two maps in flight); the newest frame
  * read so far is kept. GPU-free (a structural buffer type), so the unit tests
  * drive it.

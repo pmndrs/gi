@@ -8,7 +8,8 @@
  *   node tools/reference/cycles/combine.ts --dir bench/references/sponza/colonnade-from-the-floor \
  *        --prefix cycles-untextured --parts=-part0,-part1
  *
- * Writes `<prefix>-{full,indirect,direct,lights-direct,gi}.exr` and `<prefix>.json`.
+ * Writes `<prefix>-{full,indirect,direct,lights-direct,gi}.exr` (and `<prefix>-albedo.exr` when
+ * every part has one) and `<prefix>.json`.
  *
  * Why averaging is exact: each part is an unbiased Monte Carlo estimate of the
  * same pixel values with independent random numbers (a different seed), so
@@ -26,13 +27,20 @@
  */
 
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { readExr, writeExr, type FloatImage } from '../../compare/exr.ts';
 
 /** The images every render writes (render.py and run.ts), by kind. */
 const KINDS = ['full', 'indirect', 'direct', 'lights-direct', 'gi'] as const;
+/**
+ * Images only newer renders write: averaged when every part has them. The
+ * albedo (Diffuse Colour, render.py since 2026-12-02) is itself a Monte
+ * Carlo estimate (a pixel's filter footprint, cut-outs), so the mean of the
+ * parts is its estimate at all their samples, as for the light.
+ */
+const OPTIONAL_KINDS = ['albedo'] as const;
 
 /** The parts of a render's json (render.py `meta`) that combining reads. */
 export interface PartMeta {
@@ -129,7 +137,13 @@ async function main(): Promise<void> {
     const seeds = metas.map((meta) => meta.seed);
 
     const files: string[] = [];
-    for (const kind of KINDS) {
+    const everyPartHas = async (kind: string): Promise<boolean> => {
+        const present = await Promise.all(parts.map((part) => access(join(directory, `${prefix}-${kind}${part}.exr`)).then(() => true, () => false)));
+        return present.every(Boolean);
+    };
+    const optionalKinds: string[] = [];
+    for (const kind of OPTIONAL_KINDS) if (await everyPartHas(kind)) optionalKinds.push(kind);
+    for (const kind of [...KINDS, ...optionalKinds]) {
         const images = await Promise.all(parts.map(async (part) => readExr(await readFile(join(directory, `${prefix}-${kind}${part}.exr`)))));
         const name = `${prefix}-${kind}.exr`;
         await writeFile(join(directory, name), writeExr(averageImages(images)));

@@ -429,6 +429,7 @@ export class SplitRcViewerTechnique implements GiTechnique {
             hit_samples: this.settings.hitSamples,
             hit_grid_cell_m: this.settings.hitGridCellSize,
             hit_grid_max_samples: this.settings.hitGridMaxSamples,
+            light_storage: this.settings.lightStorage,
         };
     }
 
@@ -531,5 +532,6 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
         hitSamples: settings.hitSamples,
         // Read only with the bounce from the hit grid.
         hitGrid: { cellSize: settings.hitGridCellSize, maxSamples: settings.hitGridMaxSamples },
+        lightStorage: settings.lightStorage,
     };
 }

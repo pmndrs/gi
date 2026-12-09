@@ -25,6 +25,16 @@
  *    (`giSceneTriangleMaterialSlot`), and bit 0 of its flags word (word 7)
  *    becomes the mask's bit for that slot. Other flag bits are kept.
  *
+ * **Merged static groups** (#53, the `mergedStatics` trace lever). A group's
+ * records hold the triangles of many single-use meshes in world space, so a
+ * group's range has no one mesh. Each record names its source instance in
+ * word 11 (`TRIANGLE_WORD_SOURCE_INSTANCE`; the walk reports that instance
+ * as the hit's), and word 3 is the triangle's index in that instance's mesh.
+ * So a group's range is marked {@link MERGED_GROUP_RANGE}, and pass 2 takes
+ * each of its triangles' mesh from the source instance (`giInstanceMesh`)
+ * before it reads the mask and the material slot as above. Pass 1 then
+ * needs masks for every mesh a group can name, not only the ranges' own.
+ *
  * **When it runs.** Whatever writes a mesh's triangle records into the
  * tracer's shared triangle buffer (a tree placed, a drift rebuild) leaves
  * word 7 as the builder wrote it, which is 0. Since the sibling migration's
@@ -47,12 +57,19 @@
 
 import type { ComputeKernel, KernelBuilder, WgslModule } from '../contract/wgsl.ts';
 import { SHADER_STAGE_COMPUTE } from '../kernel-builder.ts';
-import { TRIANGLE_WORD, TRIANGLE_WORDS } from './layout.ts';
+import { TRIANGLE_WORD, TRIANGLE_WORD_SOURCE_INSTANCE, TRIANGLE_WORDS } from './layout.ts';
 import { materialNeedsLookup, TRIANGLE_FLAG_CONSULT_MATERIAL, type WalkMaterial } from './material-test-wgsl.ts';
 
-/** One mesh's tree-ordered triangles in the shared triangle buffer. */
+/**
+ * `MeshTriangleRange.meshSlot` of a merged static group's range: its
+ * triangles take their mesh from their source instance (see the file comment).
+ * Never a real slot: the scene copy's slots are far below 2^32 - 1.
+ */
+export const MERGED_GROUP_RANGE = 0xffffffff;
+
+/** One mesh's (or one merged static group's) tree-ordered triangles in the shared triangle buffer. */
 export interface MeshTriangleRange {
-    /** The mesh's slot in the scene copy (`giInstanceMesh`). */
+    /** The mesh's slot in the scene copy (`giInstanceMesh`), or {@link MERGED_GROUP_RANGE} for a merged static group. */
     readonly meshSlot: number;
     /** First triangle record, in triangles. */
     readonly triangleOffset: number;
@@ -165,6 +182,8 @@ struct GiFlagsRange {
 
 const GI_FLAGS_TRIANGLE_WORDS: u32 = ${TRIANGLE_WORDS}u;
 const GI_FLAGS_ORIGINAL_INDEX_WORD: u32 = ${TRIANGLE_WORD.originalIndex}u;
+const GI_FLAGS_SOURCE_INSTANCE_WORD: u32 = ${TRIANGLE_WORD_SOURCE_INSTANCE}u;
+const GI_FLAGS_MERGED_GROUP: u32 = ${MERGED_GROUP_RANGE}u;
 const GI_FLAGS_FLAGS_WORD: u32 = ${TRIANGLE_WORD.flags}u;
 const GI_FLAGS_CONSULT: u32 = ${TRIANGLE_FLAG_CONSULT_MATERIAL}u;
 
@@ -195,16 +214,25 @@ fn giTriangleFlagsWrite(
     let range = giFlagsRanges[low];
     let base = (range.triangleOffset + thread - range.firstThread) * GI_FLAGS_TRIANGLE_WORDS;
     let originalIndex = giFlagsTriangles[base + GI_FLAGS_ORIGINAL_INDEX_WORD];
-    let mask = giFlagsMasks[range.meshSlot];
+    // A merged static group's triangle belongs to its source instance's mesh (word 11 names the
+    // instance; word 3 is then the triangle's index in that mesh). Any other range is one mesh's.
+    var mesh = range.meshSlot;
+    if (mesh == GI_FLAGS_MERGED_GROUP) {
+        mesh = giInstanceMesh(giFlagsTriangles[base + GI_FLAGS_SOURCE_INSTANCE_WORD]);
+    }
 
     var consult = false;
-    if (originalIndex < giMeshTriangleCount(range.meshSlot)) {
-        consult = (mask & giTriangleFlagsSlotBit(giSceneTriangleMaterialSlot(range.meshSlot, originalIndex))) != 0u;
+    if (mesh >= arrayLength(&giFlagsMasks)) {
+        // No mask was made for this mesh (a source slot that changed since the group was built):
+        // consult, which the union rule allows; the group is rebuilt when its instance leaves.
+        consult = true;
+    } else if (originalIndex < giMeshTriangleCount(mesh)) {
+        consult = (giFlagsMasks[mesh] & giTriangleFlagsSlotBit(giSceneTriangleMaterialSlot(mesh, originalIndex))) != 0u;
     } else {
         // The tree is older than the mesh's current shape (its new tree is still
         // building), so the index may not name a triangle now: consult whenever
         // any slot might need it, as the union rule allows.
-        consult = mask != 0u;
+        consult = giFlagsMasks[mesh] != 0u;
     }
     let flagsWord = base + GI_FLAGS_FLAGS_WORD;
     giFlagsTriangles[flagsWord] = (giFlagsTriangles[flagsWord] & ~GI_FLAGS_CONSULT) | select(0u, GI_FLAGS_CONSULT, consult);
@@ -291,8 +319,11 @@ export class TriangleFlagsKernels {
      * of `meshes`' triangle ranges in `triangles` (the tracer's shared
      * triangle buffer, bound read-write). `instanceCount` (live instances)
      * sizes pass 1; it loops over every instance slot whatever it is.
+     * `meshSlotBound` is one more than the highest mesh slot a merged group's
+     * source instance can name (0 when no range is a merged group's): masks
+     * are made for all of those meshes.
      */
-    encode(encoder: GPUCommandEncoder, triangles: GPUBuffer, meshes: readonly MeshTriangleRange[], instanceCount: number): void {
+    encode(encoder: GPUCommandEncoder, triangles: GPUBuffer, meshes: readonly MeshTriangleRange[], instanceCount: number, meshSlotBound = 0): void {
         if (!this.masksKernel || !this.writeKernel) throw new Error('@pmndrs/gi: gi/triangle-flags was used before prepare');
         this.encodes++;
         this.retired = this.retired.filter((entry) => {
@@ -303,8 +334,11 @@ export class TriangleFlagsKernels {
         const nonEmpty = meshes.filter((mesh) => mesh.triangleCount > 0);
         if (nonEmpty.length === 0) return;
 
-        // Masks for every mesh slot up to the highest one rewritten; pass 1 skips other meshes.
-        this.ensureMaskWords(Math.max(...nonEmpty.map((mesh) => mesh.meshSlot)) + 1);
+        // Masks for every mesh slot up to the highest one rewritten (with a merged group's range, up
+        // to the highest its source instances can name); pass 1 skips other meshes.
+        const merged = nonEmpty.some((mesh) => mesh.meshSlot === MERGED_GROUP_RANGE);
+        const ownSlots = nonEmpty.filter((mesh) => mesh.meshSlot !== MERGED_GROUP_RANGE).map((mesh) => mesh.meshSlot + 1);
+        this.ensureMaskWords(Math.max(1, merged ? meshSlotBound : 0, ...ownSlots));
         encoder.clearBuffer(this.masks);
 
         // This encode's ranges, in a buffer of its own (see the class comment).

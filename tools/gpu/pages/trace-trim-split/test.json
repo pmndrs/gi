@@ -1,0 +1,5 @@
+{
+    "description": "Issue #21 (PR #225): where the trim frame's time goes. Sponza with one ball added, frames one at a time until the trims run; per frame the CPU ms and costly calls (buffers created, bind groups, pipelines, copies), the GPU's own stamped span against submit-to-done wall, and each big copy's stamped GPU ms; then small experiments on a buffer of the triangle records' size: creating it, one whole copy into a fresh buffer, two half copies into a fresh buffer (lazy clear), and the same into a reused one. Needs the Sponza download; for hand use under the bench lock.",
+    "timeoutMs": 900000,
+    "manual": true
+}

@@ -68,7 +68,8 @@ import {
     SCHEDULE_STATE_WORD,
 } from '../layout.ts';
 import { KEY_WAIT_FRAMES } from '../settings.ts';
-import { DDGI_COMMON_WGSL } from './common.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiCommonWgsl } from './common.ts';
 import type { PhaseBReduction } from './blend.ts';
 
 export const SCHEDULE_WORKGROUP_SIZE = 256;
@@ -219,13 +220,14 @@ fn ddgiChunkScan(flag: u32, thread: u32, lane: u32, laneCount: u32, ordered: boo
 `;
 }
 
-export function scheduleKernelWgsl(reduction: ScheduleReduction): string {
+/** The kernels for one reduction, built for the technique's atlas packing (`ddgiAtlasTileWgsl` says why). */
+export function scheduleKernelWgsl(reduction: ScheduleReduction, atlasPacking: AtlasPacking): string {
     const enable = reduction === 'subgroups' ? 'enable subgroups;\n' : '';
     const subgroupBuiltins = reduction === 'subgroups' ? '@builtin(subgroup_invocation_id) lane: u32, @builtin(subgroup_size) laneCount: u32,' : '';
     // The fallback has no subgroup builtins: the scan ignores them.
     const laneArguments = reduction === 'subgroups' ? 'lane, laneCount' : '0u, 1u';
     return /* wgsl */ `${enable}
-${DDGI_COMMON_WGSL}
+${ddgiCommonWgsl(atlasPacking)}
 
 // ---- DDGI scheduler kernels (techniques/ddgi) ------------------------------------------
 
