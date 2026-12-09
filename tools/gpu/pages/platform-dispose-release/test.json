@@ -1,0 +1,5 @@
+{
+    "description": "pmndrs/gi#252: a disposed platform and its SceneTrees are collected while the device lives on, merged statics off and on; a live platform still reports a lost device, a disposed one ignores it.",
+    "timeoutMs": 60000,
+    "exposeGc": true
+}

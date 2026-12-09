@@ -820,6 +820,10 @@ export class PlatformRayQueries implements RayQueries {
         this.disposed = true;
         this.trees?.dispose();
         this.trees = null;
+        // The settled promise holds the trees too: a host that keeps its disposed platform
+        // object (a field it never clears) would otherwise keep every tree's arrays (#252).
+        // A build still in flight disposes its trees when they arrive (createTrees).
+        this.creating = null;
         this.pool.dispose();
         this.triangleFlags.dispose();
         this.walkFrameUniform.destroy();

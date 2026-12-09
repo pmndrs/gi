@@ -184,6 +184,8 @@ async function main(): Promise<number> {
                 gpu: options.gpu,
                 withoutGpu: options.withoutWebGpu,
                 limitCaps: options.maxStorageBuffers === null ? null : storageBufferCaps(options.maxStorageBuffers),
+                // One Chrome runs every page, so a page that calls gc() gives it to all; other pages don't call it.
+                exposeGc: pages.some((page) => page.exposeGc === true),
             });
             try {
                 const adapter = await fresh.preflight();

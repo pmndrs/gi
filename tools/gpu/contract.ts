@@ -62,6 +62,13 @@ export interface PageManifest {
      * of the run, with a note: it would only test that the feature turns off.
      */
     optionalSiblings?: string[];
+    /**
+     * The page calls `gc()` (a check that something can be garbage collected,
+     * pmndrs/gi#252's `platform-dispose-release`). When any page in a run says
+     * so, the run's Chrome starts with `--js-flags=--expose-gc` (chrome.ts,
+     * `exposeGc`). Default false.
+     */
+    exposeGc?: boolean;
 }
 
 /** What `--json <file>` writes. Benchmark tasks read `pages[].data` from it to make CSV rows. */

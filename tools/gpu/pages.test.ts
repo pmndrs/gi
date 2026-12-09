@@ -57,4 +57,11 @@ describe('discoverPages', () => {
         expect(byName.get('wgsl-error')?.expectMessage).toBe('Error while parsing WGSL');
         expect(byName.get('smoke')?.urlPath).toBe('/pages/smoke/index.html');
     });
+
+    it("reads a page's need for gc() (pmndrs/gi#252), off unless its test.json says so", async () => {
+        const pages = await discoverPages(join(import.meta.dirname, 'pages'));
+        const byName = new Map(pages.map((p) => [p.name, p]));
+        expect(byName.get('platform-dispose-release')?.exposeGc).toBe(true);
+        expect(byName.get('smoke')?.exposeGc).toBe(false);
+    });
 });
