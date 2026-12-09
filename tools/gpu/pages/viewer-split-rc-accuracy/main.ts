@@ -122,7 +122,7 @@ import { readSplitRcSettings, solverBounceSource } from '../../../../apps/viewer
 import { SplitRcViewerTechnique } from '../../../../apps/viewer/src/techniques/split-rc-technique.ts';
 import { RadianceCacheViewerTechnique } from '../../../../apps/viewer/src/techniques/radiance-cache-technique.ts';
 import type { ShadingModule } from '../../../../packages/core/src/platform/contract/shading-module.ts';
-import { HIT_GRID_CELL_WORD, HIT_GRID_CELL_WORDS, HIT_GRID_HEADER_WORDS } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
+import { HIT_GRID_CELL_WORD, HIT_GRID_HEADER_WORDS, hitGridCellWords } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 import type { CameraBookmark, SceneManifest } from '../../../../scenes/src/manifest.ts';
 import type { AccuracyNumbers } from '../radiance-cache-accuracy/accuracy.ts';
 import { cyclesAtSamples, sceneHasCyclesReference, type CyclesSamples } from './cycles.ts';
@@ -383,7 +383,7 @@ async function hitGridCells(device: GPUDevice, splitRc: NonNullable<SplitRcViewe
         const held: number[] = [];
         const ages: number[] = [];
         for (let cell = 0; cell < grid.settings.cells; cell++) {
-            const base = HIT_GRID_HEADER_WORDS + cell * HIT_GRID_CELL_WORDS;
+            const base = HIT_GRID_HEADER_WORDS + cell * hitGridCellWords(grid.settings);
             if (words[base + HIT_GRID_CELL_WORD.checksum] === 0) continue;
             held.push(floats[base + HIT_GRID_CELL_WORD.heldSamples]);
             ages.push(solver.frame - words[base + HIT_GRID_CELL_WORD.lastSampled]);

@@ -342,7 +342,7 @@ async function splitRcTechniquePipelines(secondBounce: boolean, fusedTrace: bool
     });
 }
 
-/** Split RC as a technique with its own hit grid as the bounce's source and training rays from hits (separate passes only). */
+/** Split RC as a technique with its own hit grid as the bounce's source, training rays from hits and the grid's response to changes, which the grid has by default (separate passes only). */
 async function splitRcHitGridPipelines(features: readonly string[]): Promise<InventoryPipeline[]> {
     return inventory(features, async (device) => {
         const platform = new GIPlatformImpl(device);
