@@ -132,7 +132,7 @@ const MOVE_DISTANCE = 0.05;
 const MOVE_PERCENTILES = [0.5, 0.9] as const;
 const MEGABYTE = 1_000_000;
 
-type Mode = 'instanced' | 'merged';
+export type Mode = 'instanced' | 'merged';
 
 const round = (value: number, digits = 3) => Number(value.toFixed(digits));
 const megabytes = (bytes: number) => round(bytes / MEGABYTE, 2);
@@ -218,7 +218,7 @@ interface Session {
     dispose(): void;
 }
 
-interface LoadResult {
+export interface LoadResult {
     /** From `new ThreeGI` to the update after which nothing builds. */
     readonly readyMs: number;
     readonly constructMs: number;
@@ -362,7 +362,7 @@ async function heapBytes(): Promise<number | null> {
     return memory.usedJSHeapSize;
 }
 
-interface ArraysHeld {
+export interface ArraysHeld {
     /** Unique ArrayBuffers reachable, and their bytes (a view into a bigger buffer keeps all of it). */
     readonly buffers: number;
     readonly bufferMb: number;
@@ -402,7 +402,7 @@ interface TreeMeshState {
     readonly mergedInto: number | null;
 }
 
-interface TreeArrays {
+export interface TreeArrays {
     readonly mergedAwayMeshes: number;
     readonly mergedAway: ArraysHeld;
     readonly groups: number;
@@ -515,7 +515,7 @@ function describeFrame(frame: ProbedFrame) {
     };
 }
 
-interface MoveResult {
+export interface MoveResult {
     readonly triangles: number;
     readonly baseline: { readonly cpuMs: number; readonly wallMs: number; readonly gpuSpanMs: number };
     /** The move's own frame. */
@@ -596,7 +596,7 @@ const TRACE_PASS = 'ddgi/trace';
 const DIRECT_PASS = 'ddgi/gi-direct';
 const PROBES_UPDATED = 'probes updated';
 
-interface DdgiPasses {
+export interface DdgiPasses {
     readonly directLight: string | undefined;
     readonly frames: number;
     readonly probesPerFrameMedian: number;
@@ -659,7 +659,7 @@ async function measureDdgiPasses(device: GPUDevice, manifest: SceneManifest, loa
 // One mode-run, and the page
 // ---------------------------------------------------------------------------
 
-interface ModeRun {
+export interface ModeRun {
     readonly scene: string;
     readonly round: number;
     readonly mode: Mode;
