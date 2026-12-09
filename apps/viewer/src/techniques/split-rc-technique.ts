@@ -431,6 +431,7 @@ export class SplitRcViewerTechnique implements GiTechnique {
             hit_grid_max_samples: this.settings.hitGridMaxSamples,
             direction_frame: this.settings.directionFrame,
             secondary_levels_coarser: this.settings.secondaryLevelsCoarser,
+            interval_length: this.settings.intervalLength,
             // 'off' for none, as the link writes it.
             hit_grid_change_kept_samples: this.settings.hitGridChangeKeptSamples ?? 'off',
             light_storage: this.settings.lightStorage,
@@ -543,6 +544,7 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
         },
         directionFrame: settings.directionFrame,
         secondaryLevelsCoarser: settings.secondaryLevelsCoarser,
+        intervalLength: settings.intervalLength,
         lightStorage: settings.lightStorage,
     };
 }

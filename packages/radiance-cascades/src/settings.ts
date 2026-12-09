@@ -25,6 +25,20 @@ export interface SplitRcSettings {
     /** Factor of the ray length between cascades (l, Eq. 4). The paper argues for 4 over 2 in appendix A. */
     lengthScale: number;
     /**
+     * Length of every cascade's interval as a multiple of the paper's, which
+     * `intervalScale()` works out from the directions (t₀ ≈ 1.6 Δ₀ˢ). 1 is
+     * the paper's. More moves every interval's far end out, so a surface's
+     * nearby light stays in a finer cascade, with smaller cells, for longer:
+     * the merge between cascades loses a few percent of nearby light at
+     * each step up, and less of the light takes the step
+     * (`merge-room.test.ts`). The price is the paper's balance Δʷ = Δˢ
+     * (section 3.2): at an interval's far end a direction is that many
+     * probe spacings wide, so small far lights are resolved worse. Rays are
+     * traced to their full length either way, so it costs no rays. Not in
+     * the paper or in Chandra.
+     */
+    intervalLength: number;
+    /**
      * Chebyshev distance from the camera that the first level of detail
      * covers. Every further level doubles it, and doubles the probe spacing
      * and ray length (section 4.1).
@@ -64,6 +78,7 @@ export const DEFAULT_SPLIT_RC_SETTINGS: SplitRcSettings = {
     cascades: 4,
     directions: 4,
     lengthScale: 4,
+    intervalLength: 1,
     levelDistance: 4,
     levels: 16,
     blendingRadius: 1.1,
@@ -74,6 +89,10 @@ export const DEFAULT_SPLIT_RC_SETTINGS: SplitRcSettings = {
 
 /** The most levels of detail coarser a second-bounce probe may be. */
 export const MAX_SECONDARY_LEVELS_COARSER = 4;
+
+/** The shortest and longest `intervalLength`: a quarter of the paper's intervals to four times them. */
+export const MIN_INTERVAL_LENGTH = 0.25;
+export const MAX_INTERVAL_LENGTH = 4;
 
 /** The most levels of detail a key can hold, see `keyOf()` in `cells.ts`. */
 export const MAX_LEVELS = 16;
@@ -107,6 +126,9 @@ export function resolveSplitRcSettings(partial: Partial<SplitRcSettings> = {}): 
     }
     if (!(settings.lengthScale > 1 && Number.isFinite(settings.lengthScale))) {
         throw new RangeError('Split RC lengthScale must be greater than 1');
+    }
+    if (!(settings.intervalLength >= MIN_INTERVAL_LENGTH && settings.intervalLength <= MAX_INTERVAL_LENGTH)) {
+        throw new RangeError(`Split RC intervalLength must be from ${MIN_INTERVAL_LENGTH} to ${MAX_INTERVAL_LENGTH}`);
     }
     if (!(settings.blendingRadius >= 1 && settings.blendingRadius <= 2)) {
         throw new RangeError('Split RC blendingRadius must be from 1 to 2');
@@ -143,10 +165,11 @@ export function directionCount(settings: SplitRcSettings, cascade: number): numb
  * Setting that equal to the probe spacing (Δʷ = Δˢ, section 3.2) gives
  * t₀ = Δ₀ˢ·√(|Ω₀| / 4π), which is 1.596 for 32 directions: the paper's
  * "t₀ ≈ 1.6 Δ₀ˢ" (section 7). With ×4 directions and ×4 length per cascade
- * the two stay equal at every cascade (Eq. 5).
+ * the two stay equal at every cascade (Eq. 5). `intervalLength` then
+ * stretches it: 1, the default, leaves the paper's.
  */
 export function intervalScale(settings: SplitRcSettings): number {
-    return Math.sqrt(directionCount(settings, 0) / (4 * Math.PI));
+    return settings.intervalLength * Math.sqrt(directionCount(settings, 0) / (4 * Math.PI));
 }
 
 /** Far end of cascade `cascade`'s interval in level `level` (tₙ, Eq. 4). The last cascade has no far end. */

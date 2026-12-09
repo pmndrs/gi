@@ -35,7 +35,7 @@ describe('url state', () => {
         const state = parseUrlState('?technique=split-rc&wipe=split-rc,ddgi&splitspacing=0.125&splitprobes=8192&splitreach=8&splitlevels=12&splitstride=2&splitbounce=1&splitchanges=1&splitkept=2&splitdecay=0.94&splitheld=0');
         expect(state.technique).toBe('split-rc');
         expect(state.wipe).toEqual(['split-rc', 'ddgi']);
-        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true, hitSamples: 0, hitGridCellSize: 0.25, hitGridMaxSamples: 64, hitGridChangeKeptSamples: 1, directionFrame: 'world', secondaryLevelsCoarser: 2, lightStorage: 'float32' });
+        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true, hitSamples: 0, hitGridCellSize: 0.25, hitGridMaxSamples: 64, hitGridChangeKeptSamples: 1, directionFrame: 'world', secondaryLevelsCoarser: 2, intervalLength: 1, lightStorage: 'float32' });
         expect(state.sceneSettings).toEqual({});
         expect(parseUrlState(`?${serializeUrlState(state)}`)).toEqual(state);
         // The defaults write nothing; values outside the panel's choices fall back to them.
@@ -104,6 +104,17 @@ describe('url state', () => {
             const state = { ...DEFAULT_URL_STATE, splitRc: { ...DEFAULT_URL_STATE.splitRc, bounceSource } };
             expect(parseUrlState(`?${serializeUrlState(state)}`).splitRc.bounceSource).toBe(bounceSource);
         }
+    });
+
+    it("reads and writes Split RC's interval length (splitinterval)", () => {
+        const doubled = parseUrlState('?technique=split-rc&splitinterval=2');
+        expect(doubled.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, intervalLength: 2 });
+        expect(doubled.sceneSettings).toEqual({});
+        expect(serializeUrlState(doubled)).toBe('technique=split-rc&splitinterval=2');
+        // The paper's length writes nothing; a length outside the choices leaves it.
+        expect(serializeUrlState(parseUrlState('?technique=split-rc&splitinterval=1'))).toBe('technique=split-rc');
+        expect(parseUrlState('?splitinterval=5').splitRc.intervalLength).toBe(1);
+        expect(parseUrlState('?splitinterval=1.5').splitRc.intervalLength).toBe(1.5);
     });
 
     it("reads and writes Split RC's direction frame (splitframe) and bounce probes' level (splitbouncelevel)", () => {

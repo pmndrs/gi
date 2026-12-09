@@ -324,6 +324,8 @@ export class Panel {
     private splitRcDirectionFrame = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.directionFrame;
     /** Split RC's `secondaryLevelsCoarser`: set by a link alone (`splitbouncelevel`), with no control, and kept when a control changes. */
     private splitRcSecondaryLevelsCoarser = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.secondaryLevelsCoarser;
+    /** Split RC's `intervalLength`: set by a link alone (`splitinterval`), with no control, and kept when a control changes. */
+    private splitRcIntervalLength = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.intervalLength;
     /** Split RC's `hitGrid.changeKeptSamples` (1 by default, null for no response): set by a link alone (`splitgridkept`), with no control, and kept when a control changes. */
     private splitRcHitGridChangeKeptSamples = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridChangeKeptSamples;
     /** Split RC's `lightStorage`: set by a link alone (`splitlight`), with no control, and kept when a control changes. */
@@ -734,6 +736,7 @@ export class Panel {
                 hitGridMaxSamples: this.splitRcHitGridMaxSamples,
                 directionFrame: this.splitRcDirectionFrame,
                 secondaryLevelsCoarser: this.splitRcSecondaryLevelsCoarser,
+                intervalLength: this.splitRcIntervalLength,
                 hitGridChangeKeptSamples: this.splitRcHitGridChangeKeptSamples,
                 lightStorage: this.splitRcLightStorage,
             });
@@ -897,6 +900,7 @@ export class Panel {
         this.splitRcHitGridMaxSamples = state.splitRc.hitGridMaxSamples;
         this.splitRcDirectionFrame = state.splitRc.directionFrame;
         this.splitRcSecondaryLevelsCoarser = state.splitRc.secondaryLevelsCoarser;
+        this.splitRcIntervalLength = state.splitRc.intervalLength;
         this.splitRcHitGridChangeKeptSamples = state.splitRc.hitGridChangeKeptSamples;
         this.splitRcLightStorage = state.splitRc.lightStorage;
         this.splitRcLowMemory.checked = isLowMemoryPreset(state.splitRc);

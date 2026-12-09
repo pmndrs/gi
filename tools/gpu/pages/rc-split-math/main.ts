@@ -480,12 +480,12 @@ async function compare(device: GPUDevice, settings: SplitRcSettings, seed: numbe
 await runGpuTest(async ({ device }) => {
     const defaults = await compare(device, resolveSplitRcSettings(withPageSettings({})), 1);
     // Every value different from the defaults: a spacing that is no power of two, five cascades, a
-    // doubling ray length, few levels (so "beyond the last level" is common), a wide blend, the
-    // directions' layout turned and second-bounce probes one level coarser.
+    // doubling ray length, intervals half as long again, few levels (so "beyond the last level" is
+    // common), a wide blend, the directions' layout turned and second-bounce probes one level coarser.
     const varied = await compare(
         device,
         resolveSplitRcSettings({
-            spacing: 0.1, cascades: 5, directions: 2, lengthScale: 2, levelDistance: 1.5, levels: 5, blendingRadius: 2, maxProbes: 4096,
+            spacing: 0.1, cascades: 5, directions: 2, lengthScale: 2, intervalLength: 1.5, levelDistance: 1.5, levels: 5, blendingRadius: 2, maxProbes: 4096,
             directionFrame: 'diagonal', secondaryLevelsCoarser: 1,
         }),
         2,

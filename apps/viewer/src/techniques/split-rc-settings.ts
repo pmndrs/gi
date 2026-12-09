@@ -121,6 +121,13 @@ export interface SplitRcViewerSettings {
      */
     secondaryLevelsCoarser: number;
     /**
+     * Length of every cascade's interval as a multiple of the paper's (the
+     * solver's `intervalLength`): 1 is the paper's; more keeps a surface's
+     * nearby light in a finer cascade for longer. Set by a link alone
+     * (`splitinterval=2`), for measuring.
+     */
+    intervalLength: number;
+    /**
      * With the bounce from the hit grid and `reactToChanges`: the samples' worth
      * of its running mean a cell a scene change touches keeps (the solver's
      * `hitGrid.changeKeptSamples`, 1 by default), or null for no response in
@@ -167,6 +174,7 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     // The solver's own: the paper's layout and bounce probes until the measurements pick.
     directionFrame: DEFAULT_SPLIT_RC_SETTINGS.directionFrame,
     secondaryLevelsCoarser: DEFAULT_SPLIT_RC_SETTINGS.secondaryLevelsCoarser,
+    intervalLength: DEFAULT_SPLIT_RC_SETTINGS.intervalLength,
     // The solver's own: a cell a change touches keeps one sample (DECISIONS 2026-12-09). The link's
     // `splitgridkept=off` turns the grid's response off; the default writes nothing.
     hitGridChangeKeptSamples: DEFAULT_SPLIT_RC_HIT_GRID.changeKeptSamples,
@@ -210,6 +218,8 @@ const OFF = 'off';
 export const SPLIT_RC_DIRECTION_FRAME_CHOICES: readonly DirectionFrame[] = DIRECTION_FRAMES;
 /** Levels coarser the second bounce's probes may be, as a link asks (`splitbouncelevel`): the pixel's own level, the study's 1, the paper's 2. */
 export const SPLIT_RC_SECONDARY_LEVELS_COARSER_CHOICES = [0, 1, 2] as const;
+/** The interval lengths a link can ask for (`splitinterval`), as multiples of the paper's: half to four times. */
+export const SPLIT_RC_INTERVAL_LENGTH_CHOICES = [0.5, 1, 1.5, 2, 3, 4] as const;
 
 /** Whether two settings would make the same solver (every setting is read at `prepare`). */
 export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSettings): boolean {
@@ -231,6 +241,7 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.hitGridMaxSamples === b.hitGridMaxSamples &&
         a.directionFrame === b.directionFrame &&
         a.secondaryLevelsCoarser === b.secondaryLevelsCoarser &&
+        a.intervalLength === b.intervalLength &&
         a.hitGridChangeKeptSamples === b.hitGridChangeKeptSamples &&
         a.lightStorage === b.lightStorage
     );
@@ -250,7 +261,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept', 'splitframe', 'splitbouncelevel', 'splitlight'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept', 'splitframe', 'splitbouncelevel', 'splitinterval', 'splitlight'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -288,6 +299,7 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     const frame = params.get('splitframe');
     settings.directionFrame = SPLIT_RC_DIRECTION_FRAME_CHOICES.find((choice) => choice === frame) ?? settings.directionFrame;
     settings.secondaryLevelsCoarser = pick('splitbouncelevel', SPLIT_RC_SECONDARY_LEVELS_COARSER_CHOICES) ?? settings.secondaryLevelsCoarser;
+    settings.intervalLength = pick('splitinterval', SPLIT_RC_INTERVAL_LENGTH_CHOICES) ?? settings.intervalLength;
     // 'off' turns the grid's response off; a number outside the choices leaves the default.
     const kept = params.get('splitgridkept');
     settings.hitGridChangeKeptSamples = kept === OFF ? null : (pick('splitgridkept', SPLIT_RC_HIT_GRID_CHANGE_KEPT_CHOICES) ?? settings.hitGridChangeKeptSamples);
@@ -316,6 +328,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.hitGridMaxSamples !== defaults.hitGridMaxSamples) params.set('splitgridcap', String(settings.hitGridMaxSamples));
     if (settings.directionFrame !== defaults.directionFrame) params.set('splitframe', settings.directionFrame);
     if (settings.secondaryLevelsCoarser !== defaults.secondaryLevelsCoarser) params.set('splitbouncelevel', String(settings.secondaryLevelsCoarser));
+    if (settings.intervalLength !== defaults.intervalLength) params.set('splitinterval', String(settings.intervalLength));
     if (settings.hitGridChangeKeptSamples !== defaults.hitGridChangeKeptSamples) params.set('splitgridkept', String(settings.hitGridChangeKeptSamples ?? OFF));
     if (settings.lightStorage !== defaults.lightStorage) params.set('splitlight', settings.lightStorage);
     writeLowMemoryPreset(settings, params);

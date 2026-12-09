@@ -50,6 +50,7 @@ All are optional. The defaults are the paper's (section 7), and Chandra's where 
 | `cascades` | 4 | Cascades |
 | `directions` | 4 | Directions of the first cascade along one axis; 4 gives 8 × 4 = 32 |
 | `lengthScale` | 4 | How much longer each cascade's rays are |
+| `intervalLength` | 1 | Length of every cascade's interval as a multiple of the paper's. More keeps a surface's nearby light in a finer cascade for longer, which loses less of it; far small lights are resolved worse. Not in the paper (`docs/notes/2026-12-09-split-rc-dark-rooms-how-we-got-here.md`) |
 | `levelDistance` | 4 | How far from the camera the finest level of detail reaches. Each level doubles it |
 | `levels` | 16 | Levels of detail. Surfaces beyond the last get no light |
 | `blendingRadius` | 1.1 | How much two neighbouring levels overlap, to hide the seam |

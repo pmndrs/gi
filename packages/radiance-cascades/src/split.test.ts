@@ -85,6 +85,30 @@ describe('Split RC settings', () => {
         expect(intervalEnd(settings, 0, settings.cascades - 1)).toBe(Infinity);
     });
 
+    it('stretches every interval by intervalLength and leaves the paper\'s at 1', () => {
+        expect(settings.intervalLength).toBe(1);
+        const doubled = resolveSplitRcSettings({ intervalLength: 2 });
+        expect(intervalScale(doubled)).toBeCloseTo(2 * intervalScale(settings), 12);
+        for (const level of [0, 3]) {
+            for (let cascade = 0; cascade < settings.cascades - 1; cascade++) {
+                expect(intervalEnd(doubled, level, cascade)).toBeCloseTo(2 * intervalEnd(settings, level, cascade), 10);
+            }
+            // The last cascade still has no far end.
+            expect(intervalEnd(doubled, level, settings.cascades - 1)).toBe(Infinity);
+            expect(intervalEnds(doubled, level)).toEqual(intervalEnds(settings, level).map((end) => Math.fround(2 * end)));
+        }
+        // A hit between the paper's first end and the stretched one stays in the first cascade.
+        const between = 1.5 * intervalEnd(settings, 0, 0);
+        expect(cascadeOfDistance(settings, 0, between)).toBe(1);
+        expect(cascadeOfDistance(doubled, 0, between)).toBe(0);
+        expect(splitRcSettingsWgsl(doubled)).toContain(`SPLIT_RC_INTERVAL_SCALE = ${wgslFloat(intervalScale(doubled))};`);
+        for (const outside of [0, 0.2, 4.5, Number.NaN, Infinity]) {
+            expect(() => resolveSplitRcSettings({ intervalLength: outside })).toThrow(/intervalLength/);
+        }
+        expect(resolveSplitRcSettings({ intervalLength: 0.25 }).intervalLength).toBe(0.25);
+        expect(resolveSplitRcSettings({ intervalLength: 4 }).intervalLength).toBe(4);
+    });
+
     it('rejects settings the keys or storage cannot hold', () => {
         expect(() => resolveSplitRcSettings({ cascades: 0 })).toThrow(RangeError);
         expect(() => resolveSplitRcSettings({ levels: 17 })).toThrow(RangeError);
@@ -447,7 +471,7 @@ describe('Split RC ray splitting (section 5)', () => {
             bits[0] += 1;
             return new Float32Array(bits.buffer)[0];
         };
-        for (const custom of [settings, resolveSplitRcSettings({ spacing: 0.1, cascades: 5, lengthScale: 3, levelDistance: 1.5 })]) {
+        for (const custom of [settings, resolveSplitRcSettings({ spacing: 0.1, cascades: 5, lengthScale: 3, levelDistance: 1.5 }), resolveSplitRcSettings({ intervalLength: 1.5 })]) {
             for (const level of [0, 1, 5]) {
                 const ends = intervalEnds(custom, level);
                 expect(ends).toHaveLength(custom.cascades - 1);
