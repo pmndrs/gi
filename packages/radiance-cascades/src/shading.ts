@@ -7,11 +7,11 @@
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
 import { linearDispatch } from './dispatch.ts';
 import { IRRADIANCE_TEXELS } from './layout.ts';
+import { irradianceTexelBytes } from './light-storage.ts';
 import type { SplitRcMerge } from './merge.ts';
 import type { SplitRcProbes, SplitRcScreen } from './probes.ts';
 import { beginPass, type GpuTimerScope } from './timing.ts';
 import {
-    IRRADIANCE_TEXEL_BYTES,
     SHADE_WORKGROUP_SIDE,
     SHADED_FORMAT,
     SHADING_GROUP,
@@ -36,7 +36,10 @@ export class SplitRcShading {
          * The irradiance maps: 36 texels for each first-cascade probe slot,
          * a `vec4f` a texel (the probe's light summed with cosine weights in
          * rgb, the sum of the cosines in w). The paper's one buffer for the
-         * shading (section 6). Can be copied from.
+         * shading (section 6). Stored as the merged light is
+         * (`SplitRcMerge.lightStorage`): with `'float16'` a texel is four
+         * 16-bit floats in a `vec2u`, its average light in place of the sum
+         * (`packIrradianceTexel()` in `light-storage.ts`). Can be copied from.
          */
         readonly irradiance: GPUBuffer,
         private readonly projectGroup: GPUBindGroup,
@@ -52,7 +55,9 @@ export class SplitRcShading {
     static async create(device: GPUDevice, probes: SplitRcProbes, merge: SplitRcMerge): Promise<SplitRcShading> {
         const { layout } = probes;
         const { limits } = device;
-        const bytes = layout.irradianceTexels * IRRADIANCE_TEXEL_BYTES;
+        // The maps are stored as the merged light is: both are light worked out again every frame.
+        const { lightStorage } = merge;
+        const bytes = layout.irradianceTexels * irradianceTexelBytes(lightStorage);
         if (bytes > limits.maxStorageBufferBindingSize) throw new GILimitError('maxStorageBufferBindingSize', bytes, limits.maxStorageBufferBindingSize);
         if (bytes > limits.maxBufferSize) throw new GILimitError('maxBufferSize', bytes, limits.maxBufferSize);
         // Throws if the pass that makes the maps has more threads than a full grid of workgroups.
@@ -93,7 +98,7 @@ export class SplitRcShading {
         const projectGroups = shadeGroups.slice(0, SHADING_GROUP.screen);
         projectGroups[SHADING_GROUP.light] = projectGroupLayout;
 
-        const module = device.createShaderModule({ label: 'Split RC shading passes', code: probes.shaderHead + splitRcShadingPassesWgsl(probes.settings) });
+        const module = device.createShaderModule({ label: 'Split RC shading passes', code: probes.shaderHead + splitRcShadingPassesWgsl(probes.settings, lightStorage) });
         const [projectIrradiance, shadePixels] = await Promise.all([
             device.createComputePipelineAsync({
                 label: 'Split RC projectIrradiance',

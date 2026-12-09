@@ -55,7 +55,8 @@
  *
  * The scene's changes shorten the history where they are (the setting
  * `changeKeptRays`, 1 here, null for no response; the solver's own default
- * is null): `encode`, where the platform hands
+ * is null), and with the bounce from the hit grid its cells too
+ * (`hitGrid.changeKeptSamples`, 1 by default): `encode`, where the platform hands
  * them over, feeds them to a `ChangeEventTracker`, and `encodeScreen` hands
  * the solver the events that arm this frame (once at a change's start,
  * every 8 frames while it goes on, once when it stops).
@@ -229,7 +230,8 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     private treesPending = true;
     /**
      * The scene's changes as events (platform contract), for the history's
-     * response to them (`changeKeptRays`). Fed in `encode`, where the
+     * response to them (`changeKeptRays`) and the hit grid's
+     * (`hitGrid.changeKeptSamples`). Fed in `encode`, where the
      * platform hands over the frame's changes (the screen stage gets none),
      * read in `encodeScreen`. At most `SPLIT_RC_MAX_CHANGE_BOXES` events with
      * a box, the most the solver's frame constants hold: past that the
@@ -251,6 +253,9 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         // DECISIONS 2026-11-30): after a lamp or door step two-room has 12% of the old light left
         // after 100 frames where it had 36%, and a still scene is unchanged. The solver's default
         // stays without it, as the paper has no such step; `changeKeptRays: null` turns it off here.
+        // The hit grid's response (`hitGrid.changeKeptSamples`, one sample kept) is the grid's own
+        // default, the solver's too (DECISIONS 2026-12-09); `hitGrid: { changeKeptSamples: null }`
+        // turns it off.
         this.settings = { secondBounce: true, changeKeptRays: 1, ...settings };
         this.shading = new SplitRcShadingModule(SPLIT_RC_TECHNIQUE_ID, () => {
             if (!this.shaded) throw new Error('@pmndrs/gi: Split RC has no irradiance texture before prepare');
@@ -533,9 +538,13 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         prepared.network?.train(encoder, { worldPosition, worldNormal, shaded: shaded.view, timer: prefixedTimer(context.timer, SPLIT_RC_TIMER_PREFIX) });
     }
 
-    /** Whether the prepared solver responds to scene changes (`changeKeptRays`): read from the solver, since settings take effect at `prepare`. */
+    /**
+     * Whether the prepared solver responds to scene changes (the history's
+     * `changeKeptRays` or the hit grid's `changeKeptSamples`): read from the
+     * solver, since settings take effect at `prepare`.
+     */
     private get reactsToChanges(): boolean {
-        return (this.prepared?.solver.history.changeKeptRays ?? null) !== null;
+        return this.prepared?.solver.respondsToChanges ?? false;
     }
 
     /**
