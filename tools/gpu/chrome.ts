@@ -76,7 +76,19 @@ export interface ChromeLaunchOptions {
      * Default false: the cache stays on.
      */
     withoutBlobCache?: boolean;
+    /**
+     * Gives pages `window.gc()` and exact `performance.memory` numbers
+     * (`--js-flags=--expose-gc`, `--enable-precise-memory-info`), for pages
+     * that measure what the page's heap keeps (pmndrs/gi#244's
+     * `trace-merged-statics-cost`). Without the second flag Chrome rounds
+     * `performance.memory` and refreshes it only now and then. Set from the
+     * environment (`GPU_TEST_EXPOSE_GC=1`); default false.
+     */
+    exposeGc?: boolean;
 }
+
+/** The environment variable that turns on {@link ChromeLaunchOptions.exposeGc}. */
+export const EXPOSE_GC_ENV = 'GPU_TEST_EXPOSE_GC';
 
 export function buildChromeArgs(options: ChromeLaunchOptions): string[] {
     const args = [
@@ -101,6 +113,7 @@ export function buildChromeArgs(options: ChromeLaunchOptions): string[] {
     if (options.luid) args.push(`--use-adapter-luid=${options.luid.high},${options.luid.low}`);
     if (options.withoutGpu) args.push('--disable-gpu');
     if (options.withoutBlobCache) args.push('--enable-dawn-features=disable_blob_cache');
+    if (options.exposeGc) args.push('--js-flags=--expose-gc', '--enable-precise-memory-info');
     args.push('about:blank');
     return args;
 }

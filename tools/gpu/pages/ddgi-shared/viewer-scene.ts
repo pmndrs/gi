@@ -35,7 +35,7 @@ const SUN_LAYER_FROM_ENV = (import.meta.env as Record<string, unknown>).VITE_DDG
 const WARM_UP_STEPS_PER_BATCH = 4;
 
 /** The manifest's environment as the viewer gives it to the platform. */
-function environmentFor(manifest: SceneManifest): EnvironmentDescriptor {
+export function environmentFor(manifest: SceneManifest): EnvironmentDescriptor {
     const environment = manifest.environment;
     switch (environment.type) {
         case 'none':
