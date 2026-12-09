@@ -45,11 +45,12 @@
 
 import { SplitRcBounce } from './bounce.ts';
 import { SplitRcHitGrid } from './hit-grid.ts';
-import { hitGridBytes, resolveHitGridSettings, type SplitRcHitGridSettings } from './hit-grid-rule.ts';
+import { hitGridBytes, hitGridCellWords, resolveHitGridSettings, type SplitRcHitGridSettings } from './hit-grid-rule.ts';
 import type { Vec3 } from './directions.ts';
 import { binSumsBytes, binSumsRanges, binSumsSmallestBindingBytes, SplitRcDeposits } from './deposits.ts';
 import { NO_SPLIT_RC_CHANGES, type SplitRcChanges, type SplitRcHistorySettings } from './history.ts';
 import { splitRcLayout, type SplitRcLayout } from './layout.ts';
+import { irradianceTexelBytes, mergedValueBytes, SPLIT_RC_LIGHT_STORAGES, type SplitRcLightStorage } from './light-storage.ts';
 import { SplitRcMerge } from './merge.ts';
 import { SplitRcProbes, type SplitRcProbeStats, type SplitRcScreen } from './probes.ts';
 import { SplitRcRays } from './rays.ts';
@@ -57,9 +58,7 @@ import { DEFAULT_SPLIT_RC_SETTINGS, resolveSplitRcSettings, type SplitRcSettings
 import { prefixedTimer, SPLIT_RC_TIMER_PREFIX, type GpuTimerScope } from './timing.ts';
 import { SplitRcShading } from './shading.ts';
 import type { SplitRcFusedTrace, SplitRcSurfaceLight, SplitRcTransport } from './transport.ts';
-import { MERGED_BYTES } from './wgsl/merge.ts';
 import { probeStorageLayout } from './wgsl/probes.ts';
-import { IRRADIANCE_TEXEL_BYTES } from './wgsl/shading.ts';
 
 /** Where the second bounce's light comes from: see `SplitRcOptions.bounceSource`. */
 export type SplitRcBounceSource = 'cascades' | 'world-cache' | 'network' | 'hit-grid';
@@ -159,6 +158,16 @@ export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitR
      * (`SplitRcProbeOptions.skipRepeatedRequests` in `probes.ts`).
      */
     skipRepeatedRequests?: boolean;
+    /**
+     * How the merged light and the irradiance maps are stored
+     * (pmndrs/gi#148, `light-storage.ts`): `'float32'`, the default, or
+     * `'float16'`, which halves both buffers (43 and 18 MiB at the default
+     * settings) for one rounding of each value to a 16-bit float, light
+     * above 65,504 clamped there, and light below about 6e-5 losing
+     * precision. The history stays in 32-bit floats either way. Off by
+     * default until the low-end device work picks.
+     */
+    lightStorage?: SplitRcLightStorage;
 }
 
 /** What traces a frame's rays: a transport, or for a solver made with `fusedTrace`, a fused trace. */
@@ -199,8 +208,10 @@ export type SplitRcFrameInput = SplitRcFrameTracer & {
      * box, or every direction with `everywhere`, keep at most that many rays
      * of their history. Up to `SPLIT_RC_MAX_CHANGE_BOXES` (8) boxes go to the
      * GPU as they are; more are merged into 8 on the CPU
-     * (`fitChangeBoxes()` in `probes.ts`), none dropped. Ignored by a solver
-     * made without `changeKeptRays`. None when left out.
+     * (`fitChangeBoxes()` in `probes.ts`), none dropped. With the hit grid's
+     * `changeKeptSamples` the grid's cells a box touches are cut the same way
+     * (`hit-grid-rule.ts`). Ignored by a solver that responds to neither
+     * ({@link SplitRadianceCascades.respondsToChanges}). None when left out.
      */
     changes?: SplitRcChanges;
 };
@@ -215,9 +226,9 @@ export interface SplitRcMemory {
     hitGrid: number;
     /** Every direction's sums over the frames: the largest part. */
     history: number;
-    /** What the merge stores. */
+    /** What the merge stores (half with `lightStorage: 'float16'`). */
     merged: number;
-    /** The irradiance maps. */
+    /** The irradiance maps (half with `lightStorage: 'float16'`). */
     irradiance: number;
     total: number;
 }
@@ -249,10 +260,22 @@ export function splitRcLargestBufferBytes(options: SplitRcOptions = {}): number 
     return Math.max(
         probeStorageBytes(layout, options),
         binSumsBytes(layout),
-        layout.mergedValues * MERGED_BYTES,
-        layout.irradianceTexels * IRRADIANCE_TEXEL_BYTES,
+        ...lightBufferBytes(layout, options),
         hitGridBufferBytes(options),
     );
+}
+
+/** Bytes of the merged light's and the irradiance maps' buffers, as `lightStorage` stores them. */
+function lightBufferBytes(layout: SplitRcLayout, options: SplitRcOptions): [number, number] {
+    const storage = resolveLightStorage(options.lightStorage);
+    return [layout.mergedValues * mergedValueBytes(storage), layout.irradianceTexels * irradianceTexelBytes(storage)];
+}
+
+/** The light storage asked for, 32-bit floats when left out; anything else is refused. */
+function resolveLightStorage(storage: SplitRcLightStorage | undefined): SplitRcLightStorage {
+    if (storage === undefined) return 'float32';
+    if (!SPLIT_RC_LIGHT_STORAGES.includes(storage)) throw new RangeError(`Split RC lightStorage is 'float32' or 'float16', got ${String(storage)}`);
+    return storage;
 }
 
 /** Bytes of the probe storage, with the surface light's counts where the bounce comes from another technique. */
@@ -272,7 +295,9 @@ function countsSurfaceLight(source: SplitRcBounceSource | null): boolean {
 
 /** Bytes of the hit grid's buffer for these options, or 0 without the hit grid. */
 function hitGridBufferBytes(options: SplitRcOptions): number {
-    return bounceSourceOf(options) === 'hit-grid' ? hitGridBytes(resolveHitGridSettings(options.hitGrid).cells) : 0;
+    if (bounceSourceOf(options) !== 'hit-grid') return 0;
+    const grid = resolveHitGridSettings(options.hitGrid);
+    return hitGridBytes(grid.cells, hitGridCellWords(grid));
 }
 
 /**
@@ -291,8 +316,7 @@ export function splitRcLargestBindingBytes(options: SplitRcOptions = {}): number
     return Math.max(
         probeStorageBytes(layout, options),
         binSumsSmallestBindingBytes(layout),
-        layout.mergedValues * MERGED_BYTES,
-        layout.irradianceTexels * IRRADIANCE_TEXEL_BYTES,
+        ...lightBufferBytes(layout, options),
         hitGridBufferBytes(options),
     );
 }
@@ -356,8 +380,10 @@ export class SplitRadianceCascades {
             hitGrid: hitGridOptions = {},
             fusedTrace = false,
             skipRepeatedRequests = true,
+            lightStorage: requestedLightStorage,
             ...settings
         } = options;
+        const lightStorage = resolveLightStorage(requestedLightStorage);
         const bounceSource = secondBounce ? requestedSource : null;
         if (bounceSource !== null && bounceSource !== 'cascades' && bounceSource !== 'hit-grid' && !isHostPassBounceSource(bounceSource)) {
             throw new RangeError(`Split RC bounceSource is 'cascades', 'world-cache', 'network' or 'hit-grid', got ${String(bounceSource)}`);
@@ -381,7 +407,7 @@ export class SplitRadianceCascades {
             const hitSamples = bounceSource !== null && HIT_SAMPLE_SOURCES.includes(bounceSource) ? requestedHitSamples : 0;
             const rays = keep(await SplitRcRays.create(device, probes, { rayStride, placement: fusedTrace ? 'in-lanes' : 'own-buffer', hitSamples }));
             const deposits = keep(await SplitRcDeposits.create(device, probes, rays, definedOnly({ decay, heldRays, changeKeptRays }), { fusedTrace }));
-            const merge = keep(await SplitRcMerge.create(device, probes, deposits));
+            const merge = keep(await SplitRcMerge.create(device, probes, deposits, { lightStorage }));
             const shading = keep(await SplitRcShading.create(device, probes, merge));
             // Only the cascades' own bounce has passes of the solver's: the other source's pass is the host's.
             const bounce = bounceSource === 'cascades' ? keep(await SplitRcBounce.create(device, probes, rays, merge, { fusedTrace })) : null;
@@ -391,6 +417,15 @@ export class SplitRadianceCascades {
             for (const stage of made) stage.dispose();
             throw error;
         }
+    }
+
+    /**
+     * Whether anything in the solver responds to scene changes: the history
+     * (`changeKeptRays`) or the hit grid (`hitGrid.changeKeptSamples`). Only
+     * then do a frame's changes reach the frame constants.
+     */
+    get respondsToChanges(): boolean {
+        return this.history.changeKeptRays !== null || (this.hitGrid?.settings.changeKeptSamples ?? null) !== null;
     }
 
     /** The frame the last {@link encode} was for. Counts from 1; 0 before the first and after a reset. */
@@ -434,8 +469,9 @@ export class SplitRadianceCascades {
         // a new size replaces the buffers, and a first frame or a reset leaves nothing to bounce off.
         const hasLastHits = bounce !== null && this.tracedScreen?.width === screen.width && this.tracedScreen.height === screen.height;
 
-        // Without the response to changes the frame's constants say none, so the ageing does what it always did.
-        const changes = this.history.changeKeptRays !== null ? (input.changes ?? NO_SPLIT_RC_CHANGES) : NO_SPLIT_RC_CHANGES;
+        // Without a response to changes the frame's constants say none, so the ageing (and the grid's
+        // resolve) do what they always did.
+        const changes = this.respondsToChanges ? (input.changes ?? NO_SPLIT_RC_CHANGES) : NO_SPLIT_RC_CHANGES;
         this.probes.rebuild(encoder, screen, camera, hasLastHits ? (pass) => bounce.requestProbes(pass) : undefined, timer, changes);
         this.deposits.startFrame(encoder, timer);
         ('fused' in tracer ? tracer.fused : tracer.transport).beginFrame();

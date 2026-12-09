@@ -27,6 +27,7 @@
 import { keyOf } from './cells.ts';
 import { childBins, type Vec3 } from './directions.ts';
 import type { BinSums } from './history.ts';
+import { storedMerged, type SplitRcLightStorage } from './light-storage.ts';
 import { polarResolution, type SplitRcSettings } from './settings.ts';
 
 /**
@@ -174,8 +175,16 @@ export interface MergeProbe {
  * only ever read by the cascade below, so it stores the average of each
  * four directions directly: one value per direction of the cascade below
  * (section 6, "pre-averaging").
+ *
+ * Every value is stored as `lightStorage` holds it (`storedMerged()` in
+ * `light-storage.ts`): with 16-bit floats each is rounded once, and the
+ * cascade below reads the rounded value, as on the GPU.
  */
-export function mergeCascades(settings: SplitRcSettings, cascades: readonly ReadonlyMap<number, MergeProbe>[]): Map<number, Merged[]>[] {
+export function mergeCascades(
+    settings: SplitRcSettings,
+    cascades: readonly ReadonlyMap<number, MergeProbe>[],
+    lightStorage: SplitRcLightStorage = 'float32',
+): Map<number, Merged[]>[] {
     const stored: Map<number, Merged[]>[] = cascades.map(() => new Map());
     for (let cascade = cascades.length - 1; cascade >= 0; cascade--) {
         const coarser = cascades[cascade + 1];
@@ -192,13 +201,13 @@ export function mergeCascades(settings: SplitRcSettings, cascades: readonly Read
                 mergeDirection(binInterval(sums), around ? around.map(({ weight, stored: values }) => ({ weight, merged: values[bin] })) : null),
             );
             if (cascade === 0) {
-                stored[cascade].set(key, merged);
+                stored[cascade].set(key, merged.map((value) => storedMerged(value, lightStorage)));
                 continue;
             }
             const finerTheta = polarResolution(settings, cascade - 1);
             const averages: Merged[] = [];
             for (let output = 0; output < merged.length / 4; output++) {
-                averages.push(averageMerged(childBins(output, finerTheta).map((bin) => merged[bin])));
+                averages.push(storedMerged(averageMerged(childBins(output, finerTheta).map((bin) => merged[bin])), lightStorage));
             }
             stored[cascade].set(key, averages);
         }

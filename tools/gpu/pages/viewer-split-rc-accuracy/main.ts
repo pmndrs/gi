@@ -105,8 +105,10 @@
  * Other settings: `VITE_SPLIT_RC_ACCURACY_WARM_FRAMES` (512),
  * `_MEASURE_FRAMES` (64), `_PATHS` (256), `_BOUNCES` (12), `_STRIDE` (4),
  * `_DDGI=0` to leave DDGI out, `_RC=0` to leave the radiance cache out,
- * `_CYCLES=0` to leave Cycles out (and keep the manifest's light ranges).
- * For hand use under the bench lock.
+ * `_CYCLES=0` to leave Cycles out (and keep the manifest's light ranges),
+ * `_LIGHT_SCALE` (1) a factor on every light and glowing material
+ * (`LIGHT_SCALE`; any factor but 1 leaves Cycles out, whose renders are of
+ * the unscaled scene). For hand use under the bench lock.
  */
 
 import { reportGpuTest, summarizeAdapterInfo } from '../../client.ts';
@@ -120,7 +122,7 @@ import { readSplitRcSettings, solverBounceSource } from '../../../../apps/viewer
 import { SplitRcViewerTechnique } from '../../../../apps/viewer/src/techniques/split-rc-technique.ts';
 import { RadianceCacheViewerTechnique } from '../../../../apps/viewer/src/techniques/radiance-cache-technique.ts';
 import type { ShadingModule } from '../../../../packages/core/src/platform/contract/shading-module.ts';
-import { HIT_GRID_CELL_WORD, HIT_GRID_CELL_WORDS, HIT_GRID_HEADER_WORDS } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
+import { HIT_GRID_CELL_WORD, HIT_GRID_HEADER_WORDS, hitGridCellWords } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 import type { CameraBookmark, SceneManifest } from '../../../../scenes/src/manifest.ts';
 import type { AccuracyNumbers } from '../radiance-cache-accuracy/accuracy.ts';
 import { cyclesAtSamples, sceneHasCyclesReference, type CyclesSamples } from './cycles.ts';
@@ -166,9 +168,23 @@ const STATS_FRAMES = 8;
 /** Pixels between samples, each way: 4 gives 320 × 180 = 57,600 samples. */
 const STRIDE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_STRIDE', 4);
 const WITH_DDGI = textFromEnv('VITE_SPLIT_RC_ACCURACY_DDGI') !== '0';
+/**
+ * A factor on every light's intensity and every glowing material's
+ * (`VITE_SPLIT_RC_ACCURACY_LIGHT_SCALE`, 1 by default), for light far
+ * brighter or dimmer than the scenes' own: how Split RC's 16-bit light
+ * storage (`splitlight=float16`, pmndrs/gi#148) does at its clamp (65,504)
+ * and below its precision floor (about 6e-5). The sky is left as it is. The
+ * reference traces the same scaled scene, so the comparison holds at any
+ * factor.
+ */
+const LIGHT_SCALE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_LIGHT_SCALE', 1);
 const WITH_RADIANCE_CACHE = textFromEnv('VITE_SPLIT_RC_ACCURACY_RC') !== '0';
-/** Compare with Cycles where a view has a reference (and light the scene as Cycles does); `0` leaves it out. */
-const WITH_CYCLES = textFromEnv('VITE_SPLIT_RC_ACCURACY_CYCLES') !== '0';
+/**
+ * Compare with Cycles where a view has a reference (and light the scene as
+ * Cycles does); `0` leaves it out, and so does a light scale other than 1:
+ * the Cycles renders are of the unscaled scene.
+ */
+const WITH_CYCLES = textFromEnv('VITE_SPLIT_RC_ACCURACY_CYCLES') !== '0' && LIGHT_SCALE === 1;
 /** A material needs this many compared samples for a row of its own: below it the row is mostly the reference's noise. */
 const MIN_MATERIAL_SAMPLES = 100;
 /** Material rows written to the log per view (the data has all of them). */
@@ -367,7 +383,7 @@ async function hitGridCells(device: GPUDevice, splitRc: NonNullable<SplitRcViewe
         const held: number[] = [];
         const ages: number[] = [];
         for (let cell = 0; cell < grid.settings.cells; cell++) {
-            const base = HIT_GRID_HEADER_WORDS + cell * HIT_GRID_CELL_WORDS;
+            const base = HIT_GRID_HEADER_WORDS + cell * hitGridCellWords(grid.settings);
             if (words[base + HIT_GRID_CELL_WORD.checksum] === 0) continue;
             held.push(floats[base + HIT_GRID_CELL_WORD.heldSamples]);
             ages.push(solver.frame - words[base + HIT_GRID_CELL_WORD.lastSampled]);
@@ -451,6 +467,36 @@ async function runDdgi(core: ViewerCore, label: string): Promise<{ platform: GIP
     const platform = ddgi.giPlatform;
     if (!platform) throw new Error(`${label}: DDGI runs but has no platform`);
     return { platform, settings: ddgi.describeSettings() };
+}
+
+/**
+ * Multiplies every light's intensity and every material's emissive
+ * intensity in the loaded scene by `factor`, each material once; the GI
+ * platform's copy of the scene follows three's lights and materials. Says
+ * how many of each it changed.
+ */
+function scaleSceneLight(core: ViewerCore, factor: number): { lights: number; glowingMaterials: number } {
+    const scene = core.loaded?.scene;
+    if (!scene) throw new Error('no scene to scale the light of');
+    let lights = 0;
+    const materials = new Set<object>();
+    scene.traverse((object) => {
+        const light = object as { isLight?: boolean; intensity?: number };
+        if (light.isLight && typeof light.intensity === 'number') {
+            light.intensity *= factor;
+            lights++;
+        }
+        const mesh = object as { isMesh?: boolean; material?: unknown };
+        if (!mesh.isMesh) return;
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            const glowing = material as { emissiveIntensity?: number; needsUpdate?: boolean } | undefined;
+            if (!glowing || typeof glowing.emissiveIntensity !== 'number' || materials.has(glowing)) continue;
+            materials.add(glowing);
+            glowing.emissiveIntensity *= factor;
+            glowing.needsUpdate = true;
+        }
+    });
+    return { lights, glowingMaterials: materials.size };
 }
 
 /**
@@ -625,6 +671,7 @@ try {
     for (const manifest of sceneManifests) {
         core.layout = { left: TECHNIQUE_SPLIT_RC, right: null, giMode: 'on', split: 0.5 };
         await core.loadScene(manifest, () => {});
+        if (LIGHT_SCALE !== 1) data.lightsScaled = { ...(data.lightsScaled as Record<string, unknown>), [manifest.id]: scaleSceneLight(core, LIGHT_SCALE) };
         const bookmarks = pickViews(VIEW_CHOICE, manifest.id, manifest.cameras);
         // Before any technique starts (they copy the lights when they do): unranged where Cycles is the answer.
         if (WITH_CYCLES && (await sceneHasCyclesReference(manifest.id, bookmarks))) {
