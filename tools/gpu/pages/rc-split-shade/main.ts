@@ -20,11 +20,10 @@
  *   - a hit exactly at an interval's end gives its colour: one interval
  *     owns it;
  *   - rays split by direction between near red and distant blue give half
- *     of each. With the directions' layout turned (`'diagonal'`) some
- *     directions straddle the split and hold a few rays' estimate of their
- *     share of each: the answer is then the bins' own (about 0.297 red,
- *     0.202 blue), on the mean over the floor, within the directional
- *     tolerance.
+ *     of each. With the directions' layout turned (`'diagonal'`) 8
+ *     directions straddle the split, and 32 directions read it 0.97% off:
+ *     the floor's mean must then be within 1.5% of the answer
+ *     (`SPLIT_TURNED_TOLERANCE`), and a single pixel is reported only.
  *   And the case the dense prototype's six axis values get wrong: a sky
  *   brighter to one side lights a tilted surface by the cosine to its
  *   normal, `base + 2/3 · (towards · normal)`.
@@ -45,7 +44,7 @@
 
 import { intervalEnds, keyOf, levelsOf } from '../../../../packages/radiance-cascades/src/cells.ts';
 import { binSumsBytes, SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
-import { decodeDirection, type DirectionFrame, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import { decodeDirection, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
 import { IRRADIANCE_SIZE, IRRADIANCE_TEXELS, splitRcLayout } from '../../../../packages/radiance-cascades/src/layout.ts';
 import { SplitRcMerge } from '../../../../packages/radiance-cascades/src/merge.ts';
 import type { Merged } from '../../../../packages/radiance-cascades/src/merge-rule.ts';
@@ -55,7 +54,7 @@ import { r2Point } from '../../../../packages/radiance-cascades/src/sequence.ts'
 import { polarResolution, resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/radiance-cascades/src/settings.ts';
 import { pageSettingsSummary, withPageSettings } from '../rc-split-shared/page-settings.ts';
 import { SplitRcShading } from '../../../../packages/radiance-cascades/src/shading.ts';
-import { irradianceMap, octahedralEncode, shade, texelsAround, type IrradianceTexel, type ShadingProbe } from '../../../../packages/radiance-cascades/src/shading-rule.ts';
+import { irradianceMap, octahedralEncode, shade, type IrradianceTexel, type ShadingProbe } from '../../../../packages/radiance-cascades/src/shading-rule.ts';
 import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/merge.ts';
 import { IRRADIANCE_TEXEL_BYTES, MAX_SHADED } from '../../../../packages/radiance-cascades/src/wgsl/shading.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
@@ -312,45 +311,22 @@ const FLAT_TOLERANCE = 2e-3;
  */
 const DIRECTIONAL_TOLERANCE = 0.05;
 
-/** Points along each side of a direction's patch when its share of each side of the split is worked out. */
-const SPLIT_PATCH_POINTS = 64;
-
 /**
- * What a floor facing up reads when rays towards +x bring `towardsX` and the
- * others `away`, through the first cascade's directions in `frame`: each holds
- * the two in the shares of its patch's part above the floor, and the
- * irradiance map (the CPU's `irradianceMap()`) reads them at the normal.
+ * How far the floor's mean may be from the true answer [0.3, 0, 0.2] of
+ * rays split by direction, with the `'diagonal'` direction frame, as a share
+ * of the brightest channel. With the world frame no direction straddles the
+ * split and the answer is exact (`FLAT_TOLERANCE`).
  *
- * @param theta The first cascade's polar resolution.
+ * Turned, 8 of the 16 first-cascade directions above the floor straddle
+ * x = 0. Each holds red and blue mixed in its patch's shares, counted at the
+ * cosine of the patch's centre rather than each part's own, so 32
+ * directions read this sky 0.97% of the brightest channel off the truth (red
+ * 0.2971, blue 0.2020). That is worked out on the CPU at 64 × 64 points a
+ * patch (`progress/2026-12-08-src-6-turned-layout-and-bounce-level.md`). On top of
+ * it the mean holds the noise of 8 frames of rays, measured at 0.06%
+ * (Apple M5 Pro). 1.5% leaves half a percent above the two.
  */
-function splitAnswerOfTheBins(theta: number, frame: DirectionFrame, towardsX: Vec3, away: Vec3): [number, number, number] {
-    const columns = 2 * theta;
-    const merged: Merged[] = [];
-    for (let bin = 0; bin < columns * theta; bin++) {
-        const column = bin % columns;
-        const row = Math.floor(bin / columns);
-        let above = 0;
-        let towards = 0;
-        for (let i = 0; i < SPLIT_PATCH_POINTS; i++) {
-            for (let j = 0; j < SPLIT_PATCH_POINTS; j++) {
-                const direction = decodeDirection([(column + (i + 0.5) / SPLIT_PATCH_POINTS) / columns, (row + (j + 0.5) / SPLIT_PATCH_POINTS) / theta], frame);
-                if (direction[1] <= 0) continue;
-                above += 1;
-                if (direction[0] > 0) towards += 1;
-            }
-        }
-        const share = above > 0 ? towards / above : 0;
-        merged.push(above > 0 ? [0, 1, 2].map((channel) => towardsX[channel] * share + away[channel] * (1 - share)) as [number, number, number] : null);
-    }
-    const map = irradianceMap(merged, theta, frame);
-    const light = [0, 0, 0];
-    let weight = 0;
-    for (const { texel, weight: share } of texelsAround([0, 1, 0])) {
-        for (let channel = 0; channel < 3; channel++) light[channel] += map[texel].light[channel] * share;
-        weight += map[texel].weight * share;
-    }
-    return [light[0] / weight, light[1] / weight, light[2] / weight];
-}
+const SPLIT_TURNED_TOLERANCE = 0.015;
 
 function unit(vector: readonly number[]): Vec3 {
     const length = Math.hypot(vector[0], vector[1], vector[2]);
@@ -437,10 +413,12 @@ async function ruleChecks(device: GPUDevice) {
             // cancel exactly: the flat tolerance applies.
             assert(errors['rays split between near red and distant blue'] < FLAT_TOLERANCE, `rays split by direction: a pixel is ${(errors['rays split between near red and distant blue'] * 100).toFixed(1)}% off [0.3, 0, 0.2]`);
         } else {
-            // Turned, directions straddle x = 0: each holds red and blue in the share of its rays that went each
-            // way, a few rays' estimate of its patch's share. The answer is the bins' own, and the floor's mean
-            // must reach it within the directional tolerance; a pixel alone carries its probes' few rays' noise.
-            const answer = splitAnswerOfTheBins(polarResolution(settings, 0), settings.directionFrame, [0.6, 0, 0], [0, 0, 0.4]);
+            // Turned, 8 of the 16 directions above the floor straddle x = 0 (SPLIT_TURNED_TOLERANCE). The floor's
+            // mean must reach the true answer within the layout's own error. A pixel alone is not checked against
+            // it: it carries the noise of the few rays its probes' straddling directions hold, which says how many
+            // rays there are, not whether the rule is right. checkFrame() already holds every probe's map and every
+            // pixel to the CPU's for the same rays. The largest pixel's difference is reported.
+            const answer = [0.3, 0, 0.2];
             const mean = [0, 0, 0];
             let counted = 0;
             near.pixels.forEach((surface, pixel) => {
@@ -450,8 +428,8 @@ async function ruleChecks(device: GPUDevice) {
             });
             const meanError = Math.max(...mean.map((sum, channel) => Math.abs(sum / counted - answer[channel]))) / Math.max(...answer);
             errors['rays split between near red and distant blue, the floor\'s mean'] = meanError;
-            errors['rays split between near red and distant blue, largest pixel'] = largestError('rays split by direction', split, near.pixels, answer);
-            assert(meanError < DIRECTIONAL_TOLERANCE, `rays split by direction: the floor's mean is ${(meanError * 100).toFixed(1)}% off the bins' answer [${answer.map((value) => value.toFixed(4))}]`);
+            errors['rays split between near red and distant blue, largest pixel (reported, not checked)'] = largestError('rays split by direction', split, near.pixels, answer);
+            assert(meanError < SPLIT_TURNED_TOLERANCE, `rays split by direction: the floor's mean is ${(meanError * 100).toFixed(2)}% off [0.3, 0, 0.2]`);
         }
 
         // A sky brighter to one side, base + towards · direction. Its cosine-weighted average
@@ -647,5 +625,5 @@ await runGpuTest(async ({ device }) => {
     const everyNormal = await everyNormalChecks(device);
     const fullPool = await fullPoolChecks(device);
     const defaultSize = await defaultSizeChecks();
-    return { ranUnder: pageSettingsSummary(), room, rule, everyNormal, fullPool, defaultSize, tolerances: { map: MAP_TOLERANCE, pixel: PIXEL_TOLERANCE, flat: FLAT_TOLERANCE, directional: DIRECTIONAL_TOLERANCE } };
+    return { ranUnder: pageSettingsSummary(), room, rule, everyNormal, fullPool, defaultSize, tolerances: { map: MAP_TOLERANCE, pixel: PIXEL_TOLERANCE, flat: FLAT_TOLERANCE, directional: DIRECTIONAL_TOLERANCE, splitTurned: SPLIT_TURNED_TOLERANCE } };
 });

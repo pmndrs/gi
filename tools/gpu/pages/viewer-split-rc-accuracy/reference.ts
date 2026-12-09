@@ -66,6 +66,17 @@ const PASSES_PER_WAIT = 4;
  * of detail (`hitRay()` in `bounce-rule.ts`; the screen's rays are lifted
  * alike). Levels as `levelOf()` in `cells.ts` works them out: the finer
  * level where two blend, the last past it.
+ *
+ * A limit of this way of measuring: the clearance doubles with every level,
+ * as the lift does. It is 5% of the level's spacing. With a 6.25 cm first
+ * spacing that is 3 mm in the first level and 5 cm in the fifth (level 4).
+ * With a 25 cm spacing it is 12.5 mm and 20 cm. Far from the camera it
+ * leaves out samples in gaps that are ordinary detail to the path tracer,
+ * such as the floor under a low cabinet. So the bias the page reports
+ * leaves out what Split RC gets wrong there. The share left out is
+ * reported for each view (`inGapShare`): 0.1% of the glowing Cornell
+ * panel's samples, 0.2 to 0.9% on Sponza and Bistro, and none in Cornell
+ * point or two-room (Apple M5 Pro).
  */
 export interface GapClearance {
     /** The lift in the first level of detail, in metres: the first spacing times `RAY_ORIGIN_OFFSET`. */

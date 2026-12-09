@@ -7,7 +7,7 @@
 
 import type { FrameCamera, FrameInput } from '../../../../packages/core/src/platform/contract/frame.ts';
 import type { InstanceHandle, MaterialHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
-import type { SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
+import type { MaterialDescriptor, SceneApi } from '../../../../packages/core/src/platform/contract/scene.ts';
 import type { GpuTimerScope } from '../../../../packages/core/src/platform/contract/timing.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import type { MeshTreeOptions } from '../../../../packages/core/src/platform/trace/ray-queries.ts';
@@ -44,12 +44,34 @@ export const SKY: Vector = [0.1, 0.3, 0.6];
 export const CEILING: Vector = [0.9, 0.5, 0.2];
 export const CEILING_HEIGHT = 1;
 
+/** The sky scene's floor: a grey that reflects half the light, and sends none of its own. */
+export const FLOOR_GREY: Partial<MaterialDescriptor> = { albedo: [0.5, 0.5, 0.5], emissive: [0, 0, 0] };
+
+/**
+ * The floor as the checks of light the same from every direction set it: no
+ * reflection, and glowing with the sky's own light, so a ray that reaches it
+ * brings what a ray to the sky would.
+ *
+ * Why: the pixels' normals stored as 0..1 bytes can't hold a floor's (0, 1,
+ * 0). Its zeros store as 128 / 255 and read back as 1 / 255, so the stored
+ * normal leans 0.32 degrees, and some rays turned to its side go that far
+ * below the floor's plane and hit the floor. With the directions' layout
+ * turned (`directionFrame: 'diagonal'`) those rays land in directions the
+ * floor's plane cuts, whose centres stand above it, and a pixel near the
+ * screen's edge, whose probes have few rays, read up to 0.48% dark against
+ * a grey floor (Apple M5 Pro). How many there are depends on how the ray
+ * sequence falls in each probe, so no exact bound follows from the lean. A
+ * floor with the sky's light makes them bring the right light, so the answer
+ * stays the sky exactly, whatever the normals' storage and the layout.
+ */
+export const FLOOR_THE_SKYS_LIGHT: Partial<MaterialDescriptor> = { albedo: [0, 0, 0], emissive: SKY, emissiveIntensity: 1 };
+
 /** The floor, 400 m wide, and a ceiling as wide that starts at x = 0 and covers x > 0. */
 export function describeSkyScene(scene: SceneApi): { ceiling: InstanceHandle; ceilingMaterial: MaterialHandle; floorMaterial: MaterialHandle } {
     // Front faces up for the floor and down for the ceiling; both double-sided all the same.
     const floor = soupMesh(scene, rectangle([-200, 0, -200], [0, 0, 400], [400, 0, 0]), 'floor');
     const cover = soupMesh(scene, rectangle([0, CEILING_HEIGHT, -200], [400, 0, 0], [0, 0, 400]), 'ceiling');
-    const floorMaterial = scene.createMaterial({ albedo: [0.5, 0.5, 0.5], doubleSided: true, label: 'floor' });
+    const floorMaterial = scene.createMaterial({ ...FLOOR_GREY, doubleSided: true, label: 'floor' });
     const ceilingMaterial = scene.createMaterial({ albedo: [0, 0, 0], emissive: CEILING, emissiveIntensity: 1, doubleSided: true, label: 'ceiling' });
     scene.createInstance({ mesh: floor, materials: [floorMaterial], transform: IDENTITY, label: 'floor' });
     const ceiling = scene.createInstance({ mesh: cover, materials: [ceilingMaterial], transform: IDENTITY, label: 'ceiling' });

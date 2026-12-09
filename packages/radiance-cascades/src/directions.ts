@@ -129,7 +129,9 @@ export function decodeDirection([u, v]: Vec2, frame: DirectionFrame): [number, n
 export function binOf(direction: Vec3, theta: number, frame: DirectionFrame): number {
     const [u, v] = encodeDirection(direction, frame);
     const column = Math.min(Math.floor(u * 2 * theta), 2 * theta - 1);
-    const row = Math.min(Math.floor(v * theta), theta - 1);
+    // A unit direction's height can round a step past ±1 (turned, (-1, -1, -1) / √3 has -1 - 2e-16), so v a
+    // step below 0. WGSL's u32() of a negative float is 0, so the GPU's row is 0 there; so is this one.
+    const row = Math.min(Math.max(Math.floor(v * theta), 0), theta - 1);
     return row * 2 * theta + column;
 }
 

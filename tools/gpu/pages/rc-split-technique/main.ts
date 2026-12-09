@@ -72,7 +72,7 @@
  * `pnpm test:gpu --filter rc-split-technique`
  */
 
-import type { InstanceHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
+import type { InstanceHandle, MaterialHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
 import type { GpuTimerScope } from '../../../../packages/core/src/platform/contract/timing.ts';
 import { GILimitError } from '../../../../packages/core/src/platform/contract/errors.ts';
 import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
@@ -98,6 +98,7 @@ import {
     errors,
     FUSED_STORAGE_BUFFERS,
     FLAT_TOLERANCE,
+    FLOOR_THE_SKYS_LIGHT,
     halfCoveredAnswer,
     IDENTITY,
     readIrradiance,
@@ -108,7 +109,7 @@ import {
     startRun,
 } from './run.ts';
 import { checkDownPositions, checkShadingModule, perspectiveChecks, shadingModuleByHand } from './screen-checks.ts';
-import { downPageView, unormLeanAllowance, type DownView, type ScreenStorage, type Vector } from './screen.ts';
+import { downPageView, type DownView, type ScreenStorage, type Vector } from './screen.ts';
 
 // ---------------------------------------------------------------------------
 // rc-split-solver's settings (its limits are in run.ts)
@@ -222,8 +223,9 @@ async function furnaceChecks(device: GPUDevice, storage: ScreenStorage, extra: S
 
 async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
     let ceiling: InstanceHandle | null = null;
+    let floorMaterial: MaterialHandle | null = null;
     const run = await startRun(device, storage, { ...SETTINGS, maxProbes: 4096 }, SIDE, (scene) => {
-        ceiling = describeSkyScene(scene).ceiling;
+        ({ ceiling, floorMaterial } = describeSkyScene(scene));
     });
     try {
         // rc-split-solver's patch: 3 m across the ceiling's edge, a pixel a first-cascade cell.
@@ -244,11 +246,14 @@ async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
         const positionError = (await checkDownPositions(device, run, view, storage, what)).largestMetres;
         await checkShadingModule(device, run, SIDE, what);
 
-        // The ceiling 1 km away: an open sky. The probes are reset, as they hold the ceiling's light.
-        assert(ceiling, 'the scene should have a ceiling');
+        // The ceiling 1 km away: an open sky. The probes are reset, as they hold the ceiling's light. The floor
+        // takes the sky's light, so rays that 0..1 normals send below its plane find the sky's light too
+        // (FLOOR_THE_SKYS_LIGHT).
+        assert(ceiling && floorMaterial, 'the scene should have a ceiling and a floor');
         const away = [...IDENTITY];
         away[12] = 1000;
         run.platform.scene.setTransform(ceiling, away);
+        run.platform.scene.updateMaterial(floorMaterial, FLOOR_THE_SKYS_LIGHT);
         await run.settle(view);
         run.technique.resetHistory();
         await run.frames(view, 1);
@@ -269,8 +274,7 @@ async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
         await run.frames(view, CEILING_FRAMES - 1);
         const open = await readIrradiance(device, run, SIDE);
         const openSky = errors(`${storage.name}: an open sky`, open, view, () => SKY, Math.max(...SKY));
-        const openSkyTolerance = FLAT_TOLERANCE + unormLeanAllowance(storage, run.technique.solver?.settings.directionFrame);
-        assert(openSky.largest < openSkyTolerance, `${storage.name}: an open sky: a pixel is ${(openSky.largest * 100).toFixed(2)}% off the sky`);
+        assert(openSky.largest < FLAT_TOLERANCE, `${storage.name}: an open sky: a pixel is ${(openSky.largest * 100).toFixed(2)}% off the sky`);
 
         // What the technique reports without a readback, and its memory as the sum of what it holds.
         const technique = run.technique;

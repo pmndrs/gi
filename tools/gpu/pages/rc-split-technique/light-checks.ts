@@ -521,7 +521,9 @@ export async function directLightChecks(device: GPUDevice, storage: ScreenStorag
         const dark = await readIrradiance(device, run, SIDE);
         // Exactly none, except where 0..1 normals lean and the layout is turned (UNORM_NORMAL_LEAN): rays that
         // far below the floor's plane see the floor, at most the floor's brightest light (straight under the
-        // lamp) over that share of the half sphere.
+        // lamp). The limit takes the lean as their share of the read: a scale, not an exact bound, far above
+        // what is measured (2.7e-5 against 0.69, Apple M5 Pro). Here the floor is what the check is about,
+        // so it can't be given the sky's light as the sky checks' floor is.
         const leans = storage.normalEncoding === 'unorm' && run.technique.solver?.settings.directionFrame === 'diagonal';
         const brightestFloor = (LAMP_FLOOR_ALBEDO / Math.PI) * (LAMP_INTENSITY / (LAMP[1] * LAMP[1]));
         const darkest = leans ? UNORM_NORMAL_LEAN * Math.PI * brightestFloor : 0;

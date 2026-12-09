@@ -167,6 +167,48 @@ describe('Split RC directions (Algorithm 2)', () => {
         }
     });
 
+    it('lays the diagonal frame’s bins over the world’s sphere: equal solid angle, all of it, the pole on (1, 1, 1), turned 3.75 degrees', () => {
+        // Checked on world directions only, never through toLayout() or fromLayout(): an untouched world
+        // lattice sorted by binOf(), and the centres decodeDirection() puts in the world.
+        const theta = polarResolution(settings, 1);
+        const bins = directionCount(settings, 1);
+        const counts = new Array<number>(bins).fill(0);
+        let outside = 0;
+        for (const direction of sphereLattice(bins * 400)) {
+            const bin = binOf(direction, theta, 'diagonal');
+            if (Number.isInteger(bin) && bin >= 0 && bin < bins) counts[bin]++;
+            else outside++;
+        }
+        // Every world direction lands in a bin, and each bin gets its share of the sphere: 400 lattice
+        // points on average. Measured 390 to 407 with the lattice not turned with the layout (398 to 402 turned).
+        expect(outside).toBe(0);
+        expect(Math.min(...counts)).toBeGreaterThan(400 * 0.97);
+        expect(Math.max(...counts)).toBeLessThan(400 * 1.03);
+
+        const pole: Vec3 = [1 / Math.sqrt(3), 1 / Math.sqrt(3), 1 / Math.sqrt(3)];
+        const columns = 2 * theta;
+        // The pole: (1, 1, 1) is the top of the square (v = 1) and (-1, -1, -1) the bottom, and each row's
+        // centres stand at the same height along (1, 1, 1): v = (height + 1) / 2, the layout's equal-area rows.
+        expect(Math.floor(binOf(pole, theta, 'diagonal') / columns)).toBe(theta - 1);
+        expect(Math.floor(binOf([-pole[0], -pole[1], -pole[2]], theta, 'diagonal') / columns)).toBe(0);
+        for (let bin = 0; bin < bins; bin++) {
+            const centre = binDirection(bin, theta, 'diagonal');
+            const row = Math.floor(bin / columns);
+            expect(dot(centre, pole)).toBeCloseTo((2 * (row + 0.5)) / theta - 1, 12);
+        }
+        // The turn: the square's u = 0 on the equator lies 3.75 degrees from world (1, -1, 0) / √2, towards
+        // (1, 1, -2) / √6, about the pole.
+        const across: Vec3 = [Math.SQRT1_2, -Math.SQRT1_2, 0];
+        const side: Vec3 = [1 / Math.sqrt(6), 1 / Math.sqrt(6), -2 / Math.sqrt(6)];
+        const start = decodeDirection([0, 0.5], 'diagonal');
+        expect(dot(start, pole)).toBeCloseTo(0, 12);
+        expect((Math.atan2(dot(start, side), dot(start, across)) * 180) / Math.PI).toBeCloseTo(3.75, 9);
+        // And u grows the right-handed way about the pole: a quarter turn on is pole × start.
+        const quarter = decodeDirection([0.25, 0.5], 'diagonal');
+        const poleCrossStart: Vec3 = [pole[1] * start[2] - pole[2] * start[1], pole[2] * start[0] - pole[0] * start[2], pole[0] * start[1] - pole[1] * start[0]];
+        expect(dot(quarter, poleCrossStart)).toBeCloseTo(1, 12);
+    });
+
     it('puts a bin’s centre direction back in that bin', () => {
         for (const frame of DIRECTION_FRAMES) {
             for (let cascade = 0; cascade < settings.cascades; cascade++) {
