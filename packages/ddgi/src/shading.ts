@@ -9,7 +9,7 @@
  *   order, read with `textureLoad`). Nothing else, and no storage buffers,
  *   because three can't bind a foreign buffer and compatibility-mode devices
  *   may allow none in fragment shaders (NOTES). 4 textures, within the rule
- *   of at most 6 (docs/api/platform.md, walk-through gap 1).
+ *   of at most 6 (docs/api/platform.md, "Known limits": shading modules use at most 6 textures).
  * - **Code:** the contract's entry points under DDGI's own names
  *   (`DDGI_SHADING_ENTRY_POINTS`: `ddgiShadingIrradiance`,
  *   `ddgiShadingCoverage`, `ddgiShadingDebugColor`; wgsl/shading.ts), on

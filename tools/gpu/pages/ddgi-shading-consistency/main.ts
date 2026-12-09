@@ -58,7 +58,7 @@ const SCENE = 'cornell-box-point';
 const CAMERA = 1;
 const SIZE = 512;
 const FRAMES = 600;
-/** The contract's rule for now (docs/api/platform.md, walk-through gap 1). */
+/** The contract's rule for now (docs/api/platform.md, "Known limits": shading modules use at most 6 textures). */
 const MAX_TEXTURES = 6;
 
 /** Raster against rays: the images' means may differ by at most this share. */
