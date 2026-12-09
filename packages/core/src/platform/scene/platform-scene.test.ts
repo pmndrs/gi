@@ -487,6 +487,37 @@ describe('moves (T2.M1)', () => {
         expect(merged[0].emits).toBe(true);
     });
 
+    it('keeps the static hint until an instance moves, is hidden or shown, or goes, and names each slot once (#53)', () => {
+        const { gpu, scene, model } = setup();
+        const { mesh, material } = unitCube(model);
+        const at = (x: number) => composeTransform([x, 0, 0], [0, 1, 0], 0, [1, 1, 1]);
+        const [still, moved, slid, hidden, gone, plain] = [0, 1, 2, 3, 4, 5].map((index) => model.createInstance({ mesh, materials: [material], transform: at(index * 3), static: index !== 5 }));
+        const slot = (handle: InstanceHandle) => scene.instanceSlot(handle);
+        const staticSlots = () => {
+            const packed = scene.packGiInstances();
+            return [...packed.slots].filter((_, index) => packed.static[index] === 1).sort((a, b) => a - b);
+        };
+        expect(encodeAndSubmit(gpu, scene).staticChanged).toEqual([]);
+        expect(staticSlots()).toEqual([still, moved, slid, hidden, gone].map(slot).sort((a, b) => a - b));
+
+        // A full move, a slide (setTransforms' fast path), a hide, and a removal; the plain instance moves too.
+        const goneSlot = slot(gone);
+        model.setTransform(moved, composeTransform([3, 1, 0], [1, 0, 0], 0.5, [1, 1, 1]));
+        scene.setTransforms(Uint32Array.of(slid, plain), Float32Array.from([...at(6.5), ...at(16)]));
+        model.setVisible(hidden, false);
+        model.destroyInstance(gone);
+        model.setTransform(moved, at(4));
+        const upload = encodeAndSubmit(gpu, scene);
+        expect([...upload.staticChanged].sort((a, b) => a - b)).toEqual([slot(moved), slot(slid), slot(hidden), goneSlot].sort((a, b) => a - b));
+        expect(staticSlots()).toEqual([slot(still)]);
+
+        // Lost for good: showing the hidden one again names nothing more.
+        model.setVisible(hidden, true);
+        model.setTransform(moved, at(5));
+        expect(encodeAndSubmit(gpu, scene).staticChanged).toEqual([]);
+        expect(staticSlots()).toEqual([slot(still)]);
+    });
+
     it('setTransforms moves instances exactly as setTransform does, with the same regions', () => {
         const one = setup();
         const batch = setup();
