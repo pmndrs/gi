@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { CdpClient } from './cdp.ts';
 import {
     discoverGpuLuid,
+    EXPOSE_GC_ENV,
     findBrowser,
     removeProfile,
     startChrome,
@@ -119,7 +120,9 @@ export class BrowserSession {
         // On the Intel UHD, pages share no compiled pipelines: the cache that would carry them
         // from one page to the next made later pages hang the GPU (pmndrs/gi#7, chrome.ts).
         const withoutBlobCache = withoutBlobCacheFor(options.gpu);
-        const chrome = startChrome(executable, { profileDir, luid, withoutGpu: options.withoutGpu, withoutBlobCache });
+        // Pages that measure their heap ask for gc() and exact performance.memory (chrome.ts, exposeGc).
+        const exposeGc = process.env[EXPOSE_GC_ENV] === '1';
+        const chrome = startChrome(executable, { profileDir, luid, withoutGpu: options.withoutGpu, withoutBlobCache, exposeGc });
         let cdp: CdpClient | null = null;
         const closeResources = registerCleanup(async () => {
             cdp?.close();

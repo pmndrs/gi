@@ -72,7 +72,7 @@
  * `pnpm test:gpu --filter rc-split-technique`
  */
 
-import type { InstanceHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
+import type { InstanceHandle, MaterialHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
 import type { GpuTimerScope } from '../../../../packages/core/src/platform/contract/timing.ts';
 import { GILimitError } from '../../../../packages/core/src/platform/contract/errors.ts';
 import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/platform/device-requirements.ts';
@@ -98,6 +98,7 @@ import {
     errors,
     FUSED_STORAGE_BUFFERS,
     FLAT_TOLERANCE,
+    FLOOR_THE_SKYS_LIGHT,
     halfCoveredAnswer,
     IDENTITY,
     readIrradiance,
@@ -106,6 +107,7 @@ import {
     soupMesh,
     startPairRun,
     startRun,
+    startTwoTechniqueRun,
 } from './run.ts';
 import { checkDownPositions, checkShadingModule, perspectiveChecks, shadingModuleByHand } from './screen-checks.ts';
 import { downPageView, type DownView, type ScreenStorage, type Vector } from './screen.ts';
@@ -219,10 +221,12 @@ async function furnaceChecks(device: GPUDevice, storage: ScreenStorage, extra: S
 // 2 and 3. A floor under the sky, half covered and open
 // ---------------------------------------------------------------------------
 
+
 async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
     let ceiling: InstanceHandle | null = null;
+    let floorMaterial: MaterialHandle | null = null;
     const run = await startRun(device, storage, { ...SETTINGS, maxProbes: 4096 }, SIDE, (scene) => {
-        ceiling = describeSkyScene(scene).ceiling;
+        ({ ceiling, floorMaterial } = describeSkyScene(scene));
     });
     try {
         // rc-split-solver's patch: 3 m across the ceiling's edge, a pixel a first-cascade cell.
@@ -243,11 +247,14 @@ async function skyChecks(device: GPUDevice, storage: ScreenStorage) {
         const positionError = (await checkDownPositions(device, run, view, storage, what)).largestMetres;
         await checkShadingModule(device, run, SIDE, what);
 
-        // The ceiling 1 km away: an open sky. The probes are reset, as they hold the ceiling's light.
-        assert(ceiling, 'the scene should have a ceiling');
+        // The ceiling 1 km away: an open sky. The probes are reset, as they hold the ceiling's light. The floor
+        // takes the sky's light, so rays that 0..1 normals send below its plane find the sky's light too
+        // (FLOOR_THE_SKYS_LIGHT).
+        assert(ceiling && floorMaterial, 'the scene should have a ceiling and a floor');
         const away = [...IDENTITY];
         away[12] = 1000;
         run.platform.scene.setTransform(ceiling, away);
+        run.platform.scene.updateMaterial(floorMaterial, FLOOR_THE_SKYS_LIGHT);
         await run.settle(view);
         run.technique.resetHistory();
         await run.frames(view, 1);
@@ -461,6 +468,119 @@ async function timeFrames(device: GPUDevice, settings: SplitRcOptions = { ...SET
     }
 }
 
+/** Times the light storage timing runs, the two techniques' places swapped each time. */
+const LIGHT_STORAGE_TIMING_RUNS = 4;
+
+type LightStorageArm = 'float32' | 'float16';
+
+/**
+ * Whole solver frames with the merged light and the maps in 32-bit and in
+ * 16-bit floats (`lightStorage`, pmndrs/gi#148), timed pass by pass as
+ * `timeFrames` times the two paths: both techniques on one platform and
+ * screen, on the path the device picks, the paper's probe count, the second
+ * bounce on, back to back in each round and in turns first. The passes that
+ * read or write the light are the merge, the shading and the trace (whose
+ * bounce reads last frame's merged light); the probe tables, the history
+ * and the rays are the control.
+ *
+ * Two techniques on one platform do not time alike even where they do the
+ * same work (the control passes of `timeFrames` differ by a third between
+ * its two techniques), so this runs `LIGHT_STORAGE_TIMING_RUNS` times with
+ * the two storages' places swapped each time, and reports each run's
+ * medians. It measures and never fails on a time.
+ */
+async function timeLightStorage(device: GPUDevice) {
+    if (!device.features.has('timestamp-query')) return { skipped: 'the device has no timestamp-query' };
+    const runs: ({ firstOnThePlatform: LightStorageArm } & Awaited<ReturnType<typeof timeLightStorageOnce>>)[] = [];
+    for (let index = 0; index < LIGHT_STORAGE_TIMING_RUNS; index++) {
+        const order: readonly [LightStorageArm, LightStorageArm] = index % 2 === 0 ? ['float32', 'float16'] : ['float16', 'float32'];
+        runs.push({ firstOnThePlatform: order[0], ...(await timeLightStorageOnce(device, order)) });
+        await drainDevice(device);
+    }
+    const passNames = Object.keys(runs[0].medianMsByPass.float32);
+    const acrossRuns = (arm: LightStorageArm) => Object.fromEntries(passNames.map((name) => [name, median(runs.map((run) => run.medianMsByPass[arm][name] ?? 0))]));
+    return {
+        path: runs[0].path,
+        probesAlive: runs[0].probesAlive,
+        memoryMegabytes: runs[0].memoryMegabytes,
+        medianOfRunsMsByPass: { float32: acrossRuns('float32'), float16: acrossRuns('float16') },
+        wholeFrameMedianOfRunsMs: { float32: median(runs.map((run) => run.wholeFrameMedianMs.float32)), float16: median(runs.map((run) => run.wholeFrameMedianMs.float16)) },
+        runs: runs.map(({ firstOnThePlatform, rounds, medianMsByPass, wholeFrameMedianMs }) => ({ firstOnThePlatform, rounds, medianMsByPass, wholeFrameMedianMs })),
+    };
+}
+
+/** One timing run of {@link timeLightStorage}, the techniques made in `order`. */
+async function timeLightStorageOnce(device: GPUDevice, order: readonly [LightStorageArm, LightStorageArm]) {
+    const view = downPageView({ centre: [0.03, 0, 0.02], height: 0.4, pitch: 3 / TIMING_SIDE, side: TIMING_SIDE });
+    const settings: SplitRcOptions = { ...PAPER_PROBES, secondBounce: true };
+    const run = await startTwoTechniqueRun(
+        device,
+        FIRST_STORAGE,
+        'light storage timing',
+        [
+            { ...settings, lightStorage: order[0] },
+            { ...settings, lightStorage: order[1] },
+        ],
+        TIMING_SIDE,
+        describeTimingScene,
+    );
+    const timer = new GpuTimer(device);
+    try {
+        await timer.ready;
+        assert(timer.enabled, 'the GPU timer is not available');
+        await run.settle(view);
+        await run.frameThroughPlatform(view);
+        assert(run.first.tracePath === run.second.tracePath, `the two techniques took the ${run.first.tracePath} and ${run.second.tracePath} paths`);
+        const techniques = { [order[0]]: run.first, [order[1]]: run.second } as Record<LightStorageArm, SplitRcTechnique>;
+        const arms = { float32: new DrivenSolver(techniques.float32, run.screen), float16: new DrivenSolver(techniques.float16, run.screen) } as const;
+        const camera = view.frameCamera(FIRST_STORAGE.reversedDepth);
+        for (let frame = 0; frame < FRAMES; frame++) {
+            const encoder = device.createCommandEncoder({ label: 'rc-split-technique light storage timing, filling' });
+            arms.float32.encode(encoder, camera);
+            arms.float16.encode(encoder, camera);
+            device.queue.submit([encoder.finish()]);
+        }
+        await device.queue.onSubmittedWorkDone();
+        const scoped = (prefix: string): GpuTimerScope => ({ computePass: (name) => timer.computePass(prefix + name) });
+        for (let round = 0; round < TIMING_WARM_ROUNDS + TIMING_ROUNDS; round++) {
+            await timer.waitForFreeSlot();
+            timer.beginFrame(round);
+            const encoder = device.createCommandEncoder({ label: 'rc-split-technique light storage timing' });
+            const turn = round % 2 === 0 ? (['float32', 'float16'] as const) : (['float16', 'float32'] as const);
+            for (const which of turn) arms[which].encode(encoder, camera, { timer: scoped(`${which}/`) });
+            timer.resolve(encoder);
+            device.queue.submit([encoder.finish()]);
+            timer.readback();
+        }
+        await timer.drain();
+        const samples = timer.takeSamples().filter((sample) => sample.frame >= TIMING_WARM_ROUNDS);
+        assert(samples.length >= TIMING_ROUNDS / 2, `only ${samples.length} of ${TIMING_ROUNDS} timing rounds came back`);
+        const byName = timesByPass(samples);
+        const passesOf = (arm: LightStorageArm) => {
+            const prefix = `${arm}/split-rc/`;
+            const passes: Record<string, number> = {};
+            for (const [name, times] of byName) if (name.startsWith(prefix)) passes[name.slice(prefix.length)] = median(times.map((time) => time ?? 0));
+            return passes;
+        };
+        const total = (arm: LightStorageArm) => median(samples.map((sample) => sample.passes.filter(({ name }) => name.startsWith(`${arm}/`)).reduce((sum, { gpuMs }) => sum + gpuMs, 0)));
+        const memory = (technique: SplitRcTechnique) => {
+            const parts = technique.solver!.memory;
+            return { merged: parts.merged / 2 ** 20, irradiance: parts.irradiance / 2 ** 20, total: parts.total / 2 ** 20 };
+        };
+        return {
+            path: run.first.tracePath,
+            probesAlive: (await techniques.float32.solver!.readStats()).cascades.map((cascade) => cascade.probes),
+            rounds: samples.length,
+            medianMsByPass: { float32: passesOf('float32'), float16: passesOf('float16') },
+            wholeFrameMedianMs: { float32: total('float32'), float16: total('float16') },
+            memoryMegabytes: { float32: memory(techniques.float32), float16: memory(techniques.float16) },
+        };
+    } finally {
+        timer.dispose();
+        run.dispose();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // A device with WebGPU's default limits
 // ---------------------------------------------------------------------------
@@ -643,6 +763,8 @@ try {
     // The same at the paper's probe count: the history at 157 MiB, in one binding on this device.
     const frameTimingPaperProbes = await timeFrames(device, { ...PAPER_PROBES, secondBounce: true });
     await drainDevice(device);
+    const lightStorageTiming = await timeLightStorage(device);
+    await drainDevice(device);
     assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
     reportGpuTest({
         status: 'pass',
@@ -659,6 +781,7 @@ try {
             timing,
             frameTiming,
             frameTimingPaperProbes,
+            lightStorageTiming,
             side: SIDE,
             tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE, positionMetres: 'per pixel, from f32 rounding (screen-checks.ts, positionTolerance)' },
         },

@@ -3,6 +3,7 @@ import { DEFAULT_URL_STATE, parseUrlState, serializeUrlState } from './url-state
 import { capsaicinCompareValues, RADIANCE_CACHE_COMPARE_TOGGLES } from '../../../../packages/cache/src/compare-toggles';
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history';
 import { SPLIT_RC_NETWORK_SETTINGS } from '../../../../packages/radiance-cascades/src/platform-network-bounce';
+import { SPLIT_RC_LOW_MEMORY } from '../../../../packages/radiance-cascades/src/presets';
 import {
     bounceCacheFeedback,
     framesAveraged,
@@ -34,7 +35,7 @@ describe('url state', () => {
         const state = parseUrlState('?technique=split-rc&wipe=split-rc,ddgi&splitspacing=0.125&splitprobes=8192&splitreach=8&splitlevels=12&splitstride=2&splitbounce=1&splitchanges=1&splitkept=2&splitdecay=0.94&splitheld=0');
         expect(state.technique).toBe('split-rc');
         expect(state.wipe).toEqual(['split-rc', 'ddgi']);
-        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true, hitSamples: 0, hitGridCellSize: 0.25, hitGridMaxSamples: 64 });
+        expect(state.splitRc).toEqual({ spacing: 0.125, maxProbes: 8192, levelDistance: 8, levels: 12, rayStride: 2, secondBounce: true, bounceSource: 'cascades', reactToChanges: true, changeKeptRays: 2, decay: 0.94, heldRays: 0, skipRepeatedRequests: true, hitSamples: 0, hitGridCellSize: 0.25, hitGridMaxSamples: 64, hitGridChangeKeptSamples: 1, directionFrame: 'world', secondaryLevelsCoarser: 2, lightStorage: 'float32' });
         expect(state.sceneSettings).toEqual({});
         expect(parseUrlState(`?${serializeUrlState(state)}`)).toEqual(state);
         // The defaults write nothing; values outside the panel's choices fall back to them.
@@ -105,6 +106,21 @@ describe('url state', () => {
         }
     });
 
+    it("reads and writes Split RC's direction frame (splitframe) and bounce probes' level (splitbouncelevel)", () => {
+        const both = parseUrlState('?technique=split-rc&splitframe=diagonal&splitbouncelevel=1');
+        expect(both.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, directionFrame: 'diagonal', secondaryLevelsCoarser: 1 });
+        expect(serializeUrlState(both)).toBe('technique=split-rc&splitframe=diagonal&splitbouncelevel=1');
+        // The defaults write nothing, and values outside the choices fall back to them.
+        expect(serializeUrlState(parseUrlState('?technique=split-rc&splitframe=world&splitbouncelevel=2'))).toBe('technique=split-rc');
+        expect(parseUrlState('?splitframe=sideways').splitRc.directionFrame).toBe('world');
+        expect(parseUrlState('?splitbouncelevel=3').splitRc.secondaryLevelsCoarser).toBe(2);
+        expect(parseUrlState('?splitbouncelevel=0').splitRc.secondaryLevelsCoarser).toBe(0);
+        // With the light storage in the same link, all three round-trip.
+        const all = parseUrlState('?technique=split-rc&splitframe=diagonal&splitbouncelevel=1&splitlight=float16');
+        expect(all.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, directionFrame: 'diagonal', secondaryLevelsCoarser: 1, lightStorage: 'float16' });
+        expect(parseUrlState(`?${serializeUrlState(all)}`)).toEqual(all);
+    });
+
     it("reads and writes Split RC's own hit grid (splitsource=hit-grid), with its training rays from hits (splithits)", () => {
         const grid = parseUrlState('?technique=split-rc&splitsource=hit-grid&splithits=4096');
         expect(grid.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, bounceSource: 'hit-grid', hitSamples: 4096 });
@@ -118,9 +134,49 @@ describe('url state', () => {
         expect(parseUrlState('?splitsource=hit-grid&splitgridcap=16').splitRc.hitGridMaxSamples).toBe(16);
         expect(serializeUrlState(parseUrlState('?technique=split-rc&splitsource=hit-grid&splitgridcap=16'))).toBe('technique=split-rc&splitsource=hit-grid&splitgridcap=16');
         expect(parseUrlState('?splitgridcap=20').splitRc.hitGridMaxSamples).toBe(64);
+        // Its response to changes: on by default keeping one sample, so the default writes nothing; another
+        // count or 'off' by a link alone, and 'off' writes off.
+        expect(DEFAULT_URL_STATE.splitRc.hitGridChangeKeptSamples).toBe(1);
+        const defaultReacting = parseUrlState('?technique=split-rc&splitsource=hit-grid&splitgridkept=1');
+        expect(defaultReacting.splitRc.hitGridChangeKeptSamples).toBe(1);
+        expect(serializeUrlState(defaultReacting)).toBe('technique=split-rc&splitsource=hit-grid');
+        const keepingTwo = parseUrlState('?technique=split-rc&splitsource=hit-grid&splitgridkept=2');
+        expect(keepingTwo.splitRc.hitGridChangeKeptSamples).toBe(2);
+        expect(serializeUrlState(keepingTwo)).toBe('technique=split-rc&splitsource=hit-grid&splitgridkept=2');
+        const notReacting = parseUrlState('?technique=split-rc&splitsource=hit-grid&splitgridkept=off');
+        expect(notReacting.splitRc.hitGridChangeKeptSamples).toBeNull();
+        expect(serializeUrlState(notReacting)).toBe('technique=split-rc&splitsource=hit-grid&splitgridkept=off');
+        expect(parseUrlState(`?${serializeUrlState(notReacting)}`).splitRc).toEqual(notReacting.splitRc);
+        expect(parseUrlState('?splitgridkept=3').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
         // The solver's own source, with no cache under it.
         expect(solverBounceSource('hit-grid')).toBe('hit-grid');
         expect(bounceCacheFeedback('hit-grid')).toBe(false);
+    });
+
+    it("reads and writes Split RC's light storage (splitlight), by a link alone", () => {
+        expect(DEFAULT_URL_STATE.splitRc.lightStorage).toBe('float32');
+        const half = parseUrlState('?technique=split-rc&splitlight=float16');
+        expect(half.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, lightStorage: 'float16' });
+        expect(serializeUrlState(half)).toBe('technique=split-rc&splitlight=float16');
+        expect(parseUrlState('?splitlight=half').splitRc.lightStorage).toBe('float32');
+        expect(parseUrlState('?splitlight=float16').sceneSettings).toEqual({});
+    });
+
+    it("reads and writes Split RC's low-memory preset (splitpreset=low-memory) as one name, the library's values", () => {
+        const preset = parseUrlState('?technique=split-rc&splitpreset=low-memory');
+        // The library's preset, field for field; the other settings stay the viewer's defaults.
+        expect(preset.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, ...SPLIT_RC_LOW_MEMORY });
+        expect(preset.sceneSettings).toEqual({});
+        expect(serializeUrlState(preset)).toBe('technique=split-rc&splitpreset=low-memory');
+        // The same four settings written one by one read as the preset and are written back by its name.
+        expect(serializeUrlState(parseUrlState('?splitspacing=0.125&splitprobes=8192&splitlight=float16'))).toBe('splitpreset=low-memory');
+        // A setting the link also names wins over the preset, and the link then says each setting.
+        const moreProbes = parseUrlState('?splitpreset=low-memory&splitprobes=16384');
+        expect(moreProbes.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, ...SPLIT_RC_LOW_MEMORY, maxProbes: 16384 });
+        expect(serializeUrlState(moreProbes)).toBe('splitspacing=0.125&splitprobes=16384&splitlight=float16');
+        // An unknown preset is ignored, and the defaults' link stays empty.
+        expect(parseUrlState('?splitpreset=tiny').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+        expect(serializeUrlState(DEFAULT_URL_STATE)).toBe('');
     });
 
     it("keeps Split RC's history settings at the solver's defaults unless the link sets them", () => {

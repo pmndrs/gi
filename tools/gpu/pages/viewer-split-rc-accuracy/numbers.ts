@@ -22,6 +22,12 @@ export const SAMPLE_STATUS = {
     giNearer: 2,
     /** GI has no surface where three drew one, or only a farther one (a mesh GI leaves out, the sky dome): not compared. */
     giFarther: 3,
+    /**
+     * Another surface lies in front of the sample, along its normal, nearer than Split RC lifts a ray's start
+     * off it (`GapClearance` in `reference.ts`): a gap the technique's rays start beyond, and the reference's
+     * inside. Not compared: the two answer different questions there.
+     */
+    inGap: 4,
 } as const;
 
 /** Where the samples are on screen. */
@@ -62,10 +68,11 @@ export interface MatchShares {
     readonly matched: number;
     readonly giNearer: number;
     readonly giFarther: number;
+    readonly inGap: number;
 }
 
 export function matchShares(status: Uint32Array): MatchShares {
-    const counts = [0, 0, 0, 0];
+    const counts = [0, 0, 0, 0, 0];
     for (const value of status) counts[value] = (counts[value] ?? 0) + 1;
     const surfaces = status.length - counts[SAMPLE_STATUS.sky];
     const ofSurfaces = (count: number): number => (surfaces > 0 ? count / surfaces : 0);
@@ -75,6 +82,7 @@ export function matchShares(status: Uint32Array): MatchShares {
         matched: ofSurfaces(counts[SAMPLE_STATUS.matched]),
         giNearer: ofSurfaces(counts[SAMPLE_STATUS.giNearer]),
         giFarther: ofSurfaces(counts[SAMPLE_STATUS.giFarther]),
+        inGap: ofSurfaces(counts[SAMPLE_STATUS.inGap]),
     };
 }
 
@@ -187,6 +195,43 @@ export function badValues(values: Float32Array): { nonFinite: number; negative: 
         else if (value < 0) negative++;
     }
     return { nonFinite, negative };
+}
+
+/**
+ * The names of the six groups `normalAxisGroups` puts samples in: the axis the
+ * normal is nearest and its sign. Split RC's directions are laid out around
+ * world z (`directions.ts`), so a surface facing ±z has its half of the
+ * sphere split along rows of directions and one facing ±x or ±y along
+ * columns: the two read light near the normal differently, which is why a
+ * view is split this way.
+ */
+export const NORMAL_AXIS_NAMES = ['+x', '-x', '+y', '-y', '+z', '-z'] as const;
+
+/** Each sample's group by its normal's largest component (an index into `NORMAL_AXIS_NAMES`); normals interleaved xyz. */
+export function normalAxisGroups(normals: Float32Array): Uint32Array {
+    const groups = new Uint32Array(normals.length / 3);
+    for (let sample = 0; sample < groups.length; sample++) {
+        let axis = 0;
+        for (let candidate = 1; candidate < 3; candidate++) {
+            if (Math.abs(normals[sample * 3 + candidate]) > Math.abs(normals[sample * 3 + axis])) axis = candidate;
+        }
+        groups[sample] = axis * 2 + (normals[sample * 3 + axis] < 0 ? 1 : 0);
+    }
+    return groups;
+}
+
+/**
+ * Each sample's ring by its distance from `centre`: ring k holds distances
+ * from k × width up to (k + 1) × width. Positions interleaved xyz. For telling
+ * how a room's light falls off away from a doorway.
+ */
+export function distanceRings(positions: Float32Array, centre: readonly [number, number, number], width: number): Uint32Array {
+    const rings = new Uint32Array(positions.length / 3);
+    for (let sample = 0; sample < rings.length; sample++) {
+        const distance = Math.hypot(positions[sample * 3] - centre[0], positions[sample * 3 + 1] - centre[1], positions[sample * 3 + 2] - centre[2]);
+        rings[sample] = Math.floor(distance / width);
+    }
+    return rings;
 }
 
 /** The screen pixel a sample stands for: the middle pixel of its stride × stride cell (as `reference.ts` and the probe pick it). */

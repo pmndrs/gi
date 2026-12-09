@@ -86,6 +86,7 @@ import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT, MAX_RAY_RADIANCE } from '../../../../pa
 import { NO_RAY, RAY_BYTES, RAY_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
 import { BIN_MARGIN, candidateBins } from '../rc-split-shared/bins.ts';
+import { pageSettingsSummary, withPageSettings } from '../rc-split-shared/page-settings.ts';
 import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
 import { asFloats, floorCells, pixelProbes, readState, roomSurfaces, seenFrom, slotsByKey, TestScreen, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
@@ -104,7 +105,7 @@ interface Rig {
 }
 
 async function createRig(device: GPUDevice, settings: Partial<SplitRcSettings>, rayStride = 1, history: Partial<SplitRcHistorySettings> = {}): Promise<Rig> {
-    const store = await SplitRcProbes.create(device, settings);
+    const store = await SplitRcProbes.create(device, withPageSettings(settings));
     const rays = await SplitRcRays.create(device, store, { rayStride });
     const deposits = await SplitRcDeposits.create(device, store, rays, history);
     const fixture = await FixtureTransport.create(device, store.settings);
@@ -373,8 +374,8 @@ function checkFrame(
                 const firstOfProbe = binOffset + slot * bins - firstBin;
                 // The default-size scene reads back only the last cascade's directions.
                 if (firstOfProbe < 0) continue;
-                const candidates = candidateBins(direction, theta);
-                assert(candidates[0] === binOf(direction, theta), 'the first candidate bin should be the direction\'s own');
+                const candidates = candidateBins(direction, theta, settings.directionFrame);
+                assert(candidates[0] === binOf(direction, theta, settings.directionFrame), 'the first candidate bin should be the direction\'s own');
                 if (candidates.length > 1) for (const bin of candidates) uncertain[firstOfProbe + bin] = 1;
                 const base = (firstOfProbe + candidates[0]) * sumFloats;
                 added[base + ADDED_RAYS] += 1;
@@ -431,7 +432,7 @@ function checkFrame(
                     }
                     continue;
                 }
-                const crossing = probeSpan ? changeCrossing({ ...probeSpan, direction: binDirection(bin - firstOfProbe, theta) }, changes) : 'misses';
+                const crossing = probeSpan ? changeCrossing({ ...probeSpan, direction: binDirection(bin - firstOfProbe, theta, settings.directionFrame) }, changes) : 'misses';
                 if (crossing === 'crosses') crossedOfProbe += 1;
                 if (probeSpan) {
                     if (crossing === 'crosses') stats.crossedBins += 1;
@@ -963,9 +964,9 @@ function denseFloor(settings: SplitRcSettings, width: number, height: number, ca
  * cascade a run: the whole history is 157 MiB to read back).
  */
 async function defaultSizeFrames(device: GPUDevice, what: string, cascades: readonly number[]) {
-    const settings = resolveSplitRcSettings();
     const errors = watchDevice(device);
     const rig = await createRig(device, {});
+    const { settings } = rig.store;
     const screen = new TestScreen(device, 256, 192);
     try {
         const camera = asFloats([12.3, 1.6, -4.1]);
@@ -1206,5 +1207,5 @@ await runGpuTest(async ({ device }) => {
     const defaultSize = await defaultSizeChecks();
     const dispatch = await dispatchChecks(device);
     const changes = await changeChecks(device);
-    return { room, roomEveryThirdPixel, rule, flood, fullPools, resize, defaultSize, dispatch, changes, floatTolerance: FLOAT_TOLERANCE, binMargin: BIN_MARGIN, changeMargins: { angle: CHANGE_ANGLE_MARGIN, distance: CHANGE_DISTANCE_MARGIN } };
+    return { ranUnder: pageSettingsSummary(), room, roomEveryThirdPixel, rule, flood, fullPools, resize, defaultSize, dispatch, changes, floatTolerance: FLOAT_TOLERANCE, binMargin: BIN_MARGIN, changeMargins: { angle: CHANGE_ANGLE_MARGIN, distance: CHANGE_DISTANCE_MARGIN } };
 });

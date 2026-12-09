@@ -40,6 +40,14 @@
  * Step E's levers (pmndrs/gi#99): `VITE_GI_TRACE_LEVERS` (../trace-bench/trace-levers-env.ts)
  * makes every platform here with those levers on. The top level's nodes stay f32 with
  * quantized mesh nodes (the package quantizes mesh trees only), so the node-by-node check holds.
+ *
+ * With `merged-statics` (#53, #244) every sequence's starting instances get a mesh of
+ * their own (the same geometry, so the same reference) and are marked static, so they
+ * merge into world-space groups. Frame 0 moves every one of them, so every one leaves
+ * its group and the groups go: rays see a merged instance where it merged until the
+ * update that traces it on its own (by design), so frame 0 waits for that before it
+ * checks, and requires every merged instance to have left. From then on the sequence is
+ * the default's. Instances created later are not static.
  */
 
 import { buildTopLevelShape, GpuBvhRefit, PRIMITIVE_BOX_FLOATS, refitOnCpu, transformBounds } from '@pmndrs/bvh';
@@ -135,6 +143,8 @@ interface RunResult {
     ambiguous: number;
     nodeChecks: number;
     counters: Readonly<Record<string, number>> | null;
+    /** merged-statics only: instances merged before the moves, and how many had left their groups once frame 0 settled. */
+    merged: { readonly instances: number; readonly groups: number; readonly leftAfterFirstMove: number } | null;
 }
 
 /** Step E's levers for every platform here (`VITE_GI_TRACE_LEVERS`; every lever off when unset). */
@@ -162,18 +172,21 @@ async function runSequence(device: GPUDevice, plan: SequencePlan, expectedPath: 
     const objectBoxes = caseMeshes.map((mesh) => objectBoxOf(mesh.positions));
     const label = `${plan.name} ${expectedPath}`;
     const platform = new GIPlatformImpl(device, { label: `tlas-oracle ${label}`, gpuTiming: true, rayBatches: true, traceLevers: TRACE_LEVERS });
-    const result: RunResult = { name: plan.name, path: expectedPath, frames: [], references: [], failures: [], rays: 0, mismatches: 0, ambiguous: 0, nodeChecks: 0, counters: null };
+    const result: RunResult = { name: plan.name, path: expectedPath, frames: [], references: [], failures: [], rays: 0, mismatches: 0, ambiguous: 0, nodeChecks: 0, counters: null, merged: null };
     try {
         assert(platform.rays.topLevelPath === expectedPath, `expected the ${expectedPath} top level, got ${platform.rays.topLevelPath}`);
         const material = platform.scene.createMaterial({ albedo: [1, 1, 1] });
-        const meshHandles: MeshHandle[] = caseMeshes.map((mesh) =>
-            platform.scene.createMesh({ positions: mesh.positions, indices: mesh.indices ?? Uint32Array.from({ length: mesh.positions.length / 3 }, (_, index) => index) }),
-        );
+        const createMesh = (mesh: MeshGeometry): MeshHandle =>
+            platform.scene.createMesh({ positions: mesh.positions, indices: mesh.indices ?? Uint32Array.from({ length: mesh.positions.length / 3 }, (_, index) => index) });
+        const meshHandles: MeshHandle[] = caseMeshes.map(createMesh);
         const instances: CaseInstance[] = [];
         let nextId = 0;
-        const create = (meshIndex: number, mirror: boolean): void => {
+        // merged-statics: the trees merge only instances marked static whose mesh no other instance uses.
+        const merging = TRACE_LEVERS.mergedStatics === true;
+        const create = (meshIndex: number, mirror: boolean, isStatic = false): void => {
             const objectToWorld = randomAffine(random, { extent: plan.extent, mirror });
-            const handle = platform.scene.createInstance({ mesh: meshHandles[meshIndex], materials: [material], transform: objectToWorld });
+            const mesh = isStatic ? createMesh(caseMeshes[meshIndex]) : meshHandles[meshIndex];
+            const handle = platform.scene.createInstance({ mesh, materials: [material], transform: objectToWorld, ...(isStatic ? { static: true } : {}) });
             instances.push({ id: nextId++, meshIndex, objectToWorld, visible: true, handle });
         };
         const byId = (id: number): CaseInstance => {
@@ -186,7 +199,7 @@ async function runSequence(device: GPUDevice, plan: SequencePlan, expectedPath: 
             platform.scene.destroyInstance(instance.handle);
             instances.splice(instances.indexOf(instance), 1);
         };
-        for (let index = 0; index < plan.startInstances; index++) create(index % caseMeshes.length, index % 3 === 0);
+        for (let index = 0; index < plan.startInstances; index++) create(index % caseMeshes.length, index % 3 === 0, merging);
 
         await platform.prepare();
         const frame = (): void => {
@@ -205,6 +218,8 @@ async function runSequence(device: GPUDevice, plan: SequencePlan, expectedPath: 
         };
         frame();
         await settle();
+        const mergedAtStart = platform.rays.mergedStaticCounts;
+        if (merging && mergedAtStart.instances === 0) result.failures.push(`${label}: the merged-statics lever is on, but no instance merged`);
 
         for (let frameIndex = 0; frameIndex < plan.frames; frameIndex++) {
             // Moves, every frame, for everything.
@@ -243,6 +258,17 @@ async function runSequence(device: GPUDevice, plan: SequencePlan, expectedPath: 
             frame();
             // Shown and hidden instances change at once; created ones appear with their new shape.
             if (adds) await settle();
+            // merged-statics: frame 0 moved every merged instance out of its group; rays see them merged until
+            // the update that traces them on their own, so wait for that, then check from there.
+            if (merging && frameIndex === 0 && mergedAtStart.instances > 0) {
+                for (let waited = 0; platform.rays.mergedStaticCounts.unmerged < mergedAtStart.instances && waited < 20; waited++) await settle();
+                const left = platform.rays.mergedStaticCounts;
+                result.merged = { instances: mergedAtStart.instances, groups: mergedAtStart.groups, leftAfterFirstMove: left.unmerged };
+                if (left.unmerged !== mergedAtStart.instances || left.groups !== 0) {
+                    result.failures.push(`${label}: after frame 0's moves ${left.unmerged} of ${mergedAtStart.instances} merged instances left, ${left.groups} group(s) remain`);
+                }
+                log(`${label}: ${mergedAtStart.instances} instances merged into ${mergedAtStart.groups} group(s); ${left.unmerged} left after frame 0's moves`);
+            }
 
             const bySlot = new Map(instances.map((instance) => [platform.sceneCopy.instanceSlot(instance.handle), instance] as const));
             const caseInstances: TraceSceneInstance[] = instances.map((instance) => ({
@@ -472,7 +498,7 @@ await runGpuTest(
         const failures = [...gpu.failures, ...many.failures, ...repair.failures, ...cpu.failures, ...plainErrors.map((error) => `device without subgroups: ${error}`)];
         if (agreement.disagreements > 0) failures.push(`gpu-refit and cpu disagree on ${agreement.disagreements} rays: ${agreement.examples.join(' | ')}`);
         assert(failures.length === 0, failures.slice(0, 12).join('\n'));
-        const summary = (run: RunResult) => ({ rays: run.rays, mismatches: run.mismatches, ambiguous: run.ambiguous, slotsChecked: run.nodeChecks, counters: run.counters });
+        const summary = (run: RunResult) => ({ rays: run.rays, mismatches: run.mismatches, ambiguous: run.ambiguous, slotsChecked: run.nodeChecks, counters: run.counters, merged: run.merged });
         return {
             traceLevers: traceLeverNames(TRACE_LEVERS),
             scripted: { frames: SCRIPTED.frames, gpuRefit: summary(gpu), cpuFallback: summary(cpu), agreement: { compared: agreement.compared, disagreements: agreement.disagreements } },

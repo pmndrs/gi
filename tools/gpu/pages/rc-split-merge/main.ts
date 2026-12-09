@@ -34,6 +34,16 @@
  *    shrinks, and below a floor the light from beyond fades (the port's
  *    rule).
  * 5. The default settings, on a device with the larger buffers they need.
+ * 6. The merged light in 16-bit floats (`lightStorage: 'float16'`,
+ *    pmndrs/gi#148): every value against the CPU version with the same
+ *    rounding, within `HALF_STEPS_TOLERANCE` steps of a 16-bit float, and
+ *    against the 32-bit merge (measured, not judged); rays brighter than 16
+ *    bits hold, and a sky too dim for them. At most `MOST_SHARE_OFF_TWIN`
+ *    of the values may be a step off the twin.
+ * 7. The rounding to the nearest half where `pack2x16float` rounds towards
+ *    zero, as on NVIDIA and Intel, on this GPU too: the library's pack
+ *    helper compiled with a truncating `pack2x16float` of the page's in place
+ *    of the built-in (`rc-split-shared/nearest-rounding.ts`).
  *
  * Correctness only, nothing timed.
  * `pnpm test:gpu --filter rc-split-merge`
@@ -41,20 +51,24 @@
 
 import { intervalEnds, keyOf, levelsOf } from '../../../../packages/radiance-cascades/src/cells.ts';
 import { binSumsBytes, SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
-import type { Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
-import type { BinSums, SplitRcHistorySettings } from '../../../../packages/radiance-cascades/src/history.ts';
+import { binDirection, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import type { SplitRcHistorySettings } from '../../../../packages/radiance-cascades/src/history.ts';
 import { splitRcLayout } from '../../../../packages/radiance-cascades/src/layout.ts';
+import { MAX_HALF, type SplitRcLightStorage } from '../../../../packages/radiance-cascades/src/light-storage.ts';
 import { SplitRcMerge } from '../../../../packages/radiance-cascades/src/merge.ts';
 import { mergeCascades, MIN_FAR_WEIGHT, surroundingCells, type MergeProbe } from '../../../../packages/radiance-cascades/src/merge-rule.ts';
 import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
 import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
 import { probeSpacing, resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/radiance-cascades/src/settings.ts';
-import { BIN_SUMS_BYTES, BIN_SUMS_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/deposits.ts';
+import { pageSettingsSummary, withPageSettings } from '../rc-split-shared/page-settings.ts';
 import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/merge.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
 import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
+import { HalfErrors, MOST_SHARE_OFF_TWIN, readMergeProbes, storedMergedAt } from '../rc-split-shared/light-storage.ts';
+import { nearestRoundingChecks } from '../rc-split-shared/nearest-rounding.ts';
 import { asFloats, readState, roomSurfaces, seenFrom, TestScreen, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
 import { Mismatches, readBuffer } from '../rc-split-shared/util.ts';
+import { cutBySurface } from '../rc-split-shared/bins.ts';
 
 // ---------------------------------------------------------------------------
 // A solver up to the merge, and a frame of it read back
@@ -69,11 +83,16 @@ interface Rig {
     fixture: FixtureTransport;
 }
 
-async function createRig(device: GPUDevice, settings: Partial<SplitRcSettings>, history: Partial<SplitRcHistorySettings> = {}): Promise<Rig> {
-    const store = await SplitRcProbes.create(device, settings);
+async function createRig(
+    device: GPUDevice,
+    settings: Partial<SplitRcSettings>,
+    history: Partial<SplitRcHistorySettings> = {},
+    lightStorage: SplitRcLightStorage = 'float32',
+): Promise<Rig> {
+    const store = await SplitRcProbes.create(device, withPageSettings(settings));
     const rays = await SplitRcRays.create(device, store);
     const deposits = await SplitRcDeposits.create(device, store, rays, history);
-    const merge = await SplitRcMerge.create(device, store, deposits);
+    const merge = await SplitRcMerge.create(device, store, deposits, { lightStorage });
     const fixture = await FixtureTransport.create(device, store.settings);
     return { device, store, rays, deposits, merge, fixture };
 }
@@ -95,7 +114,6 @@ interface FrameState {
     mergedBits: Uint32Array;
 }
 
-const sumFloats = BIN_SUMS_BYTES / 4;
 const mergedFloats = MERGED_BYTES / 4;
 
 /** A whole frame: probes, rays, the history's ageing, the stand-in trace, deposit and merge, then everything the merge read and wrote. */
@@ -134,33 +152,7 @@ function isClose(gpu: number, cpu: number): boolean {
 
 /** The living probes of every cascade as the merge reads them, by key, and the slot of each. */
 function readProbes(rig: Rig, state: FrameState): { probes: Map<number, MergeProbe>[]; slots: Map<number, number>[] } {
-    const { layout } = rig.store;
-    const probes: Map<number, MergeProbe>[] = [];
-    const slots: Map<number, number>[] = [];
-    for (const [cascade, { capacity, binOffset, bins }] of layout.cascades.entries()) {
-        const ofCascade = new Map<number, MergeProbe>();
-        const slotsOfCascade = new Map<number, number>();
-        for (let slot = 0; slot < capacity; slot++) {
-            const record = state.probes.cascades[cascade].record(slot);
-            if (record.alive !== state.probes.frame) continue;
-            const sums: BinSums[] = [];
-            for (let bin = 0; bin < bins; bin++) {
-                const base = (binOffset + slot * bins + bin) * sumFloats;
-                sums.push({
-                    radiance: [state.binSums[base + BIN_SUMS_FLOAT.radiance], state.binSums[base + BIN_SUMS_FLOAT.radiance + 1], state.binSums[base + BIN_SUMS_FLOAT.radiance + 2]],
-                    passed: state.binSums[base + BIN_SUMS_FLOAT.passed],
-                    rays: state.binSums[base + BIN_SUMS_FLOAT.rays],
-                });
-            }
-            const key = keyOf(record.cell, record.level);
-            assert(!ofCascade.has(key), `cascade ${cascade} has two living probes with one key`);
-            ofCascade.set(key, { cell: record.cell, level: record.level, raysSeen: record.raysSeen, bins: sums });
-            slotsOfCascade.set(key, slot);
-        }
-        probes.push(ofCascade);
-        slots.push(slotsOfCascade);
-    }
-    return { probes, slots };
+    return readMergeProbes(rig.store.layout, state.probes, state.binSums);
 }
 
 interface FrameStats {
@@ -297,7 +289,12 @@ async function roomChecks(device: GPUDevice) {
 /** Frames of rays before the rule is checked, so nearly every direction of every cascade has light. */
 const RULE_FRAMES = 8;
 
-/** The least share of first-cascade directions with light that must show exactly what the rule says. The rest lack a ray somewhere along the way. */
+/**
+ * The least share of first-cascade directions with light that must show exactly what the rule says. The rest lack a
+ * ray somewhere along the way. Counted over the directions the surface does not cut (`cutBySurface()`): a direction
+ * the surface's plane cuts gets rays from part of its patch only, and lacks one more often. In the world frame there
+ * are none on these axis-facing planes; in the diagonal frame a few.
+ */
 const LEAST_EXACT_SHARE = 0.98;
 
 async function ruleChecks(device: GPUDevice) {
@@ -341,8 +338,13 @@ async function ruleChecks(device: GPUDevice) {
                 const used = levelsOf(settings, pixel!.position, camera).filter(({ weight }) => weight > 0);
                 assert(used.length === 1 && used[0].level === 0, 'the plane should lie in the first level alone');
             }
-            return { pixels, camera, across, along };
+            return { pixels, camera, across, along, normal: normal as unknown as Vec3 };
         };
+        /** Whether a first-cascade direction is cut by a plane's surface (see LEAST_EXACT_SHARE). */
+        const cut = (bin: number, scene: ReturnType<typeof plane>) => cutBySurface(bin, first.theta, settings.directionFrame, scene.normal);
+        /** How many first-cascade directions lie wholly on a plane's side. */
+        const wholeInFront = (scene: ReturnType<typeof plane>) =>
+            Array.from({ length: first.mergedValues }, (_, bin) => bin).filter((bin) => !cut(bin, scene) && binDirection(bin, first.theta, settings.directionFrame).reduce((sum, value, axis) => sum + value * scene.normal[axis], 0) > 0).length;
         const floor = plane(1);
         const ends = intervalEnds(settings, 0);
         /** A radiance as the transport's 32-bit result holds it. */
@@ -389,9 +391,12 @@ async function ruleChecks(device: GPUDevice) {
             // 144 probes with 16 directions on the floor's side.
             assert(light.length >= 144 * 14, `${what}: only ${light.length} first-cascade directions have light`);
             let exact = 0;
+            let uncut = 0;
             for (const { cell, bin, value } of light) {
+                const counted = !cut(bin, floor);
+                if (counted) uncut += 1;
                 if (value.every((channel, index) => isClose(channel, expected[index]))) {
-                    exact += 1;
+                    if (counted) exact += 1;
                     continue;
                 }
                 // A direction that is not exact lacks light somewhere beyond it: darker, in proportion, never brighter or another colour.
@@ -401,11 +406,11 @@ async function ruleChecks(device: GPUDevice) {
                     `${what}: cell [${cell}], direction ${bin} shows [${value}], expected [${expected}] or a share of it`,
                 );
             }
-            exactShares[what] = exact / light.length;
+            exactShares[what] = exact / uncut;
             assert(exactShares[what] >= LEAST_EXACT_SHARE, `${what}: only ${(exactShares[what] * 100).toFixed(1)}% of the first cascade's directions show the result exactly`);
             if (result[3] > 0 && result[3] <= ends[0]) {
                 // Nothing reached the cascades beyond the occluder, and nothing is missing for it.
-                assert(exact === light.length, `${what}: ${light.length - exact} directions don't show the occluder`);
+                assert(exact === uncut, `${what}: ${uncut - exact} directions don't show the occluder`);
                 for (let cascade = 1; cascade <= last; cascade++) {
                     const { mergedOffset, mergedValues, capacity } = layout.cascades[cascade];
                     for (let slot = 0; slot < capacity; slot++) {
@@ -445,13 +450,15 @@ async function ruleChecks(device: GPUDevice) {
                 // The surface's probes are one layer thick, so four of the eight surrounding probes can exist.
                 const around = surroundingCells(cell).filter((neighbour) => probes[1].has(keyOf(neighbour.cell, 0)));
                 if (around.length !== 4) continue;
-                interior += 1;
+                // A direction the surface cuts is checked for its bounds but not counted (LEAST_EXACT_SHARE).
+                const counted = !cut(bin, scene);
+                if (counted) interior += 1;
                 const expected = valueAt(cell, 0);
                 // The value its nearest surrounding probe holds: what a merge that reads one parent would show.
                 const nearest = around.reduce((best, neighbour) => (neighbour.weight > best.weight ? neighbour : best));
-                if (Math.abs(valueAt(nearest.cell, 1) - expected) > 0.01) oneParentWouldDiffer += 1;
+                if (counted && Math.abs(valueAt(nearest.cell, 1) - expected) > 0.01) oneParentWouldDiffer += 1;
                 if (value.every((channel) => Math.abs(channel - expected) < 2e-4)) {
-                    exact += 1;
+                    if (counted) exact += 1;
                     continue;
                 }
                 // A direction that is not exact has a surrounding probe without light in it, and shows a
@@ -462,8 +469,9 @@ async function ruleChecks(device: GPUDevice) {
                     `${what}: cell [${cell}], direction ${bin} shows ${value[0]}, outside what its surrounding probes hold (${held})`,
                 );
             }
-            // 10 x 10 of the 12 x 12 probes have all four in-plane neighbours.
-            assert(interior >= 100 * 14, `${what}: only ${interior} directions of probes with all their surrounding probes have light`);
+            // 10 x 10 of the 12 x 12 probes have all four in-plane neighbours, each with its directions wholly on the
+            // surface's side: 16 in the world frame, 9 in the diagonal one. Most of them must have light.
+            assert(interior >= 100 * (wholeInFront(scene) - 2), `${what}: only ${interior} directions of probes with all their surrounding probes have light`);
             exactShares[what] = exact / interior;
             assert(exact / interior >= LEAST_EXACT_SHARE, `${what}: only ${((exact / interior) * 100).toFixed(1)}% of interior directions show the value at their own probe's position`);
             assert(oneParentWouldDiffer === interior, `${what}: every interior probe should sit away from its nearest surrounding probe`);
@@ -638,11 +646,123 @@ async function defaultSizeFrames(device: GPUDevice, settings: SplitRcSettings, c
     }
 }
 
+// ---------------------------------------------------------------------------
+// Scene 6: the merged light in 16-bit floats (pmndrs/gi#148)
+// ---------------------------------------------------------------------------
+
+/**
+ * The most rounding steps a 16-bit merged value may be off its CPU twin.
+ * Both round the same number, but the GPU's comes from 32-bit sums and
+ * divisions 2e-5 apart from the CPU's (`FLOAT_TOLERANCE`), which can put it
+ * on the other side of a halfway point: one step. A coarser cascade's value
+ * that went the other way reaches the cascade below times its
+ * transmittance, so two steps can add up. The page reports how many values
+ * were off by each number of steps.
+ */
+const HALF_STEPS_TOLERANCE = 2;
+
+/** One frame of a 16-bit rig against the 16-bit CPU twin (pass or fail) and against the 32-bit merge (measured). */
+function checkHalfFrame(what: string, rig: Rig, state: FrameState, errors: HalfErrors): void {
+    const { settings, layout } = rig.store;
+    const { probes, slots } = readProbes(rig, state);
+    const twin = mergeCascades(settings, probes, 'float16');
+    const exact = mergeCascades(settings, probes, 'float32');
+    const wrong = new Mismatches();
+    for (const [cascade, { mergedOffset, mergedValues }] of layout.cascades.entries()) {
+        for (const key of probes[cascade].keys()) {
+            const slot = slots[cascade].get(key)!;
+            const twinValues = twin[cascade].get(key)!;
+            const exactValues = exact[cascade].get(key)!;
+            twinValues.forEach((expected, value) => {
+                const gpu = storedMergedAt(state.mergedBits, mergedOffset + slot * mergedValues + value);
+                const where = `${what}: cascade ${cascade}, slot ${slot}, value ${value}`;
+                wrong.expect((gpu === null) === (expected === null), () => `${where}: the GPU says ${gpu ? 'light' : 'none'}, the CPU ${expected ? 'light' : 'none'}`);
+                if (!gpu || !expected) return;
+                const steps = new HalfErrors();
+                // The 32-bit answer only for the first cascade's values, the light the shading reads.
+                gpu.forEach((channel, at) => {
+                    steps.add(channel, expected[at], null);
+                    errors.add(channel, expected[at], cascade === 0 ? exactValues[value]![at] : null);
+                });
+                wrong.expect(steps.mostStepsOff <= HALF_STEPS_TOLERANCE, () => `${where}: GPU [${gpu}], 16-bit CPU [${expected}]: more than ${HALF_STEPS_TOLERANCE} steps apart`);
+                wrong.expect(gpu.every((channel) => channel <= MAX_HALF), () => `${where}: GPU [${gpu}] is above the largest 16-bit float`);
+            });
+        }
+    }
+    wrong.assertNone(`${what}: the 16-bit merge against the CPU version`);
+}
+
+async function halfFloatChecks(device: GPUDevice) {
+    const rig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 1024 }, {}, 'float16');
+    const screen = new TestScreen(device, 96, 64);
+    try {
+        assert(rig.merge.bytes * 2 === rig.store.layout.mergedValues * MERGED_BYTES, `16-bit merged light should take half the 32-bit bytes: ${rig.merge.bytes}`);
+        const anchor: Vec3 = [400.3, 0, -212.9];
+        const surfaces = roomSurfaces(anchor, screen.width, screen.height);
+        const home = asFloats([anchor[0], 0.9, anchor[2]]);
+        const moved = asFloats([anchor[0] + 0.6, 0.9, anchor[2] + 0.35]);
+
+        // The room as scene 1 has it: mixed results, very bright (2,000) and very dim (6e-5) rays among them.
+        const room = new HalfErrors();
+        for (const [index, camera] of [home, home, home, moved, moved, home, home].entries()) {
+            const state = await runFrame(rig, screen, seenFrom(rig.store.settings, surfaces, camera), camera, { kind: 'mixed', seed: 600 + index });
+            checkHalfFrame(`16-bit room, frame ${index + 1}`, rig, state, room);
+        }
+        assert(room.compared > 100000, `too few values compared: ${room.compared}`);
+        // A GPU that rounds towards zero would put about half the values a step off.
+        assert(room.shareOffTwin <= MOST_SHARE_OFF_TWIN, `${(room.shareOffTwin * 100).toFixed(2)}% of the 16-bit values are a step off the CPU twin's, more than ${MOST_SHARE_OFF_TWIN * 100}%: is the rounding to the nearest half lost?`);
+
+        // Rays brighter than 16 bits hold (3e38): stored as 65,504, never infinite.
+        const bright = new HalfErrors();
+        const flooded = await runFrame(rig, screen, seenFrom(rig.store.settings, surfaces, home), home, { kind: 'mixed', seed: 699, absurdRays: true });
+        checkHalfFrame('16-bit room, absurdly bright rays', rig, flooded, bright);
+        assert(bright.clamped > 0, 'no merged value was above the largest 16-bit float');
+
+        // A dim sky, one colour a decade or two apart, down to below the smallest 16-bit float: what each channel keeps.
+        const pixels = seenFrom(rig.store.settings, surfaces, home);
+        const dimSky: Result = [1e-4, 1e-6, 1e-8, -1];
+        rig.store.reset();
+        let dim: FrameState | null = null;
+        for (let frame = 0; frame < 4; frame++) dim = await runFrame(rig, screen, pixels, home, { kind: 'uniform', result: dimSky });
+        const dimErrors = new HalfErrors();
+        checkHalfFrame('16-bit room, a dim sky', rig, dim!, dimErrors);
+        const first = rig.store.layout.cascades[0];
+        const largestOffByChannel = [0, 0, 0];
+        for (let slot = 0; slot < first.capacity; slot++) {
+            if (dim!.probes.cascades[0].record(slot).alive !== dim!.probes.frame) continue;
+            for (let value = 0; value < first.mergedValues; value++) {
+                const light = storedMergedAt(dim!.mergedBits, first.mergedOffset + slot * first.mergedValues + value);
+                if (!light) continue;
+                light.forEach((channel, at) => {
+                    const sky = Math.fround(dimSky[at]);
+                    largestOffByChannel[at] = Math.max(largestOffByChannel[at], Math.abs(channel - sky) / sky);
+                });
+            }
+        }
+        // 1e-4 is a normal 16-bit float: half a step at most. 1e-8 is below half the smallest one (6e-8): black.
+        assert(largestOffByChannel[0] <= 2 ** -11 * 1.001, `a sky of 1e-4 should come back within half a step, it is ${largestOffByChannel[0]} off`);
+        assert(largestOffByChannel[2] === 1, `a sky of 1e-8 should come back black in 16 bits, it is ${largestOffByChannel[2]} off`);
+        return {
+            megabytes: rig.merge.bytes / 2 ** 20,
+            room: room.summary(),
+            absurdlyBright: bright.summary(),
+            dimSky: { sky: dimSky.slice(0, 3), largestRelativeErrorByChannel: largestOffByChannel, againstTwin: dimErrors.summary() },
+            stepsTolerance: HALF_STEPS_TOLERANCE,
+            mostShareOffTwin: MOST_SHARE_OFF_TWIN,
+        };
+    } finally {
+        screen.destroy();
+        disposeRig(rig);
+    }
+}
+
 await runGpuTest(async ({ device }) => {
     const room = await roomChecks(device);
     const rule = await ruleChecks(device);
     const fullPools = await fullPoolChecks(device);
     const fading = await fadingChecks(device);
     const defaultSize = await defaultSizeChecks();
-    return { room, rule, fullPools, fading, defaultSize, floatTolerance: FLOAT_TOLERANCE };
+    const halfFloat = await halfFloatChecks(device);
+    const nearestRounding = await nearestRoundingChecks(device);
+    return { ranUnder: pageSettingsSummary(), room, rule, fullPools, fading, defaultSize, halfFloat, nearestRounding, floatTolerance: FLOAT_TOLERANCE };
 });

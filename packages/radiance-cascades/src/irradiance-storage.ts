@@ -20,9 +20,16 @@
  *    cosine-weighted sum that the other two approximate.
  */
 
-import { binDirection, type Vec3 } from './directions.ts';
+import { binDirection, type DirectionFrame, type Vec3 } from './directions.ts';
 import type { Merged } from './merge-rule.ts';
 import { octahedralDecode, octahedralEncode, type IrradianceTexel } from './shading-rule.ts';
+
+/**
+ * The study is of the paper's layout, in world axes: `basisOverPatch()`
+ * integrates over the patches as they sit around world z, so the turned
+ * layout (`'diagonal'`) would need its own integrals.
+ */
+export const STUDIED_FRAME: DirectionFrame = 'world';
 
 export type Rgb = [number, number, number];
 
@@ -105,7 +112,7 @@ export function octahedralIrradianceMap(merged: readonly Merged[], theta: number
         const sum: IrradianceTexel = { light: [0, 0, 0], weight: 0 };
         merged.forEach((light, bin) => {
             if (!light) return;
-            const from = binDirection(bin, theta);
+            const from = binDirection(bin, theta, STUDIED_FRAME);
             const cosine = Math.max(towards[0] * from[0] + towards[1] * from[1] + towards[2] * from[2], 0);
             for (let channel = 0; channel < CHANNELS; channel++) sum.light[channel] += light[channel] * cosine;
             sum.weight += cosine;
@@ -145,7 +152,7 @@ export function directIrradiance(merged: readonly Merged[], theta: number, norma
     let weight = 0;
     merged.forEach((radiance, bin) => {
         if (!radiance) return;
-        const from = binDirection(bin, theta);
+        const from = binDirection(bin, theta, STUDIED_FRAME);
         const cosine = Math.max(normal[0] * from[0] + normal[1] * from[1] + normal[2] * from[2], 0);
         for (let channel = 0; channel < CHANNELS; channel++) light[channel] += radiance[channel] * cosine;
         weight += cosine;
@@ -216,7 +223,7 @@ export function sphericalHarmonicBasis([x, y, z]: Vec3): number[] {
  */
 export function basisAtPatchCentre(bin: number, theta: number): number[] {
     const solidAngle = (4 * Math.PI) / (2 * theta * theta);
-    return sphericalHarmonicBasis(binDirection(bin, theta)).map((value) => value * solidAngle);
+    return sphericalHarmonicBasis(binDirection(bin, theta, STUDIED_FRAME)).map((value) => value * solidAngle);
 }
 
 /** ∫ √(1 − z²) dz, for the integrals of x and y over a patch. */

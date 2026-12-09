@@ -25,7 +25,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeDirection, binDirection, type Vec3 } from './directions.ts';
 import {
     directIrradiance, foldedOctahedralTexel, octahedralIrradianceMap, octahedralTexelDirection, octahedralTexelsAround,
-    basisAtPatchCentre, basisOverPatch, projectSphericalHarmonics, readOctahedralIrradiance, sphericalHarmonicBasis, sphericalHarmonicIrradiance, SPHERICAL_HARMONIC_COEFFICIENTS, type Rgb,
+    basisAtPatchCentre, basisOverPatch, projectSphericalHarmonics, readOctahedralIrradiance, sphericalHarmonicBasis, sphericalHarmonicIrradiance, SPHERICAL_HARMONIC_COEFFICIENTS, STUDIED_FRAME, type Rgb,
 } from './irradiance-storage.ts';
 import { IRRADIANCE_SIZE, IRRADIANCE_TEXELS } from './layout.ts';
 import type { Merged } from './merge-rule.ts';
@@ -99,7 +99,7 @@ function sampleIntoDirections(light: TestLight): Merged[] {
             const v = (row + (rowSample + 0.5) / PATCH_SAMPLES_PER_SIDE) / theta;
             for (let columnSample = 0; columnSample < PATCH_SAMPLES_PER_SIDE; columnSample++) {
                 const u = (column + (columnSample + 0.5) / PATCH_SAMPLES_PER_SIDE) / columns;
-                const radiance = light.radiance(decodeDirection([u, v]));
+                const radiance = light.radiance(decodeDirection([u, v], STUDIED_FRAME));
                 for (let channel = 0; channel < 3; channel++) sum[channel] += radiance[channel];
             }
         }
@@ -238,14 +238,14 @@ const NARROW_HALF_ANGLE_DEGREES = 7.5;
 const NARROW_COLOUR: Rgb = [20, 18, 15];
 const columns = 2 * theta;
 /** The square's point of a corner where four directions' patches meet, and of an edge between two. */
-const FOUR_PATCH_CORNER = decodeDirection([3 / columns, 3 / theta]);
-const TWO_PATCH_EDGE = decodeDirection([3 / columns, 2.5 / theta]);
+const FOUR_PATCH_CORNER = decodeDirection([3 / columns, 3 / theta], STUDIED_FRAME);
+const TWO_PATCH_EDGE = decodeDirection([3 / columns, 2.5 / theta], STUDIED_FRAME);
 const LAMP_DIRECTION = unit([0.5, -0.3, 0.8]);
 
 const lights: TestLight[] = [
     uniformLight([1, 0.5, 0.25]),
     ...[0, 30, 60, 90].map((tilt) => halfSkyLight(tilt, [0.6, 0.8, 1], [0.3, 0.2, 0.1])),
-    conesLight('cone 15° on a direction', [{ centre: binDirection(9, theta), halfAngleDegrees: NARROW_HALF_ANGLE_DEGREES, colour: NARROW_COLOUR }]),
+    conesLight('cone 15° on a direction', [{ centre: binDirection(9, theta, STUDIED_FRAME), halfAngleDegrees: NARROW_HALF_ANGLE_DEGREES, colour: NARROW_COLOUR }]),
     conesLight('cone 15° between 2', [{ centre: TWO_PATCH_EDGE, halfAngleDegrees: NARROW_HALF_ANGLE_DEGREES, colour: NARROW_COLOUR }]),
     conesLight('cone 15° between 4', [{ centre: FOUR_PATCH_CORNER, halfAngleDegrees: NARROW_HALF_ANGLE_DEGREES, colour: NARROW_COLOUR }]),
     conesLight('cone 15° at the pole', [{ centre: [0, 0, 1], halfAngleDegrees: NARROW_HALF_ANGLE_DEGREES, colour: NARROW_COLOUR }]),
@@ -307,7 +307,7 @@ const methods: StorageMethod[] = [
         // Today's map, read with `shading-rule.ts` as it is.
         name: '6x6 today',
         build: (merged) => {
-            const map = irradianceMap(merged, theta);
+            const map = irradianceMap(merged, theta, STUDIED_FRAME);
             return (normal) => {
                 const light: Rgb = [0, 0, 0];
                 let weight = 0;
@@ -452,7 +452,7 @@ describe('irradiance storage, one probe (SRC.6a)', () => {
             expect(octahedralTexelsAround(normal, IRRADIANCE_SIZE)).toEqual(texelsAround(normal));
         }
         const merged = sampleIntoDirections(lights[lights.length - 1]);
-        expect(octahedralIrradianceMap(merged, theta, IRRADIANCE_SIZE)).toEqual(irradianceMap(merged, theta));
+        expect(octahedralIrradianceMap(merged, theta, IRRADIANCE_SIZE)).toEqual(irradianceMap(merged, theta, STUDIED_FRAME));
     });
 
     it('reads a map at a texel centre as the exact sum over the 32 directions (R1)', () => {
@@ -483,7 +483,7 @@ describe('irradiance storage, one probe (SRC.6a)', () => {
             const sum = Array.from({ length: SPHERICAL_HARMONIC_COEFFICIENTS }, () => 0);
             for (let rowSample = 0; rowSample < samplesPerSide; rowSample++) {
                 for (let columnSample = 0; columnSample < samplesPerSide; columnSample++) {
-                    const direction = decodeDirection([(column + (columnSample + 0.5) / samplesPerSide) / columns, (row + (rowSample + 0.5) / samplesPerSide) / theta]);
+                    const direction = decodeDirection([(column + (columnSample + 0.5) / samplesPerSide) / columns, (row + (rowSample + 0.5) / samplesPerSide) / theta], STUDIED_FRAME);
                     sphericalHarmonicBasis(direction).forEach((value, coefficient) => (sum[coefficient] += value));
                 }
             }

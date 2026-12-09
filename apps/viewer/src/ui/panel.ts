@@ -26,6 +26,7 @@ import {
     SPLIT_RC_SPACING_CHOICES,
     type SplitRcViewerSettings,
 } from '../techniques/split-rc-settings';
+import { isLowMemoryPreset, withLowMemoryPreset } from '../techniques/split-rc-settings';
 import { h } from './dom';
 import { DEFAULT_HELP, HELP, type HelpKey } from './help-text';
 import { installSideHelp, setHelp } from './side-help';
@@ -298,6 +299,8 @@ export class Panel {
     private readonly radianceCacheSettings = h('div', { className: 'group' });
     private readonly radianceCacheView = h('select');
     private readonly splitRcSettings = h('div', { className: 'group' });
+    /** Split RC's low-memory preset: ticked when its four settings have the preset's values. */
+    private readonly splitRcLowMemory = h('input', { type: 'checkbox' });
     private readonly splitRcSpacing = h('select');
     private readonly splitRcProbes = h('select');
     private readonly splitRcReach = h('select');
@@ -317,6 +320,14 @@ export class Panel {
     private splitRcHitGridCellSize = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridCellSize;
     /** Split RC's `hitGrid.maxSamples`: set by a link alone (`splitgridcap`), with no control, and kept when a control changes. */
     private splitRcHitGridMaxSamples = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridMaxSamples;
+    /** Split RC's `directionFrame`: set by a link alone (`splitframe`), with no control, and kept when a control changes. */
+    private splitRcDirectionFrame = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.directionFrame;
+    /** Split RC's `secondaryLevelsCoarser`: set by a link alone (`splitbouncelevel`), with no control, and kept when a control changes. */
+    private splitRcSecondaryLevelsCoarser = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.secondaryLevelsCoarser;
+    /** Split RC's `hitGrid.changeKeptSamples` (1 by default, null for no response): set by a link alone (`splitgridkept`), with no control, and kept when a control changes. */
+    private splitRcHitGridChangeKeptSamples = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridChangeKeptSamples;
+    /** Split RC's `lightStorage`: set by a link alone (`splitlight`), with no control, and kept when a control changes. */
+    private splitRcLightStorage = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.lightStorage;
     private readonly vxgiBounces = h('select');
     private readonly status = h('div', { className: 'status' });
     /** The file picker behind "Load probes from a file" (hidden; the button opens it). */
@@ -540,6 +551,7 @@ export class Panel {
         withHelp(this.splitRcHeld, 'splitRcHeld');
         this.splitRcSettings.append(
             withHelp(h('p', { className: 'muted small', text: 'Each change starts Split RC over.' }), 'splitRcRestart'),
+            withHelp(h('label', { className: 'inline' }, this.splitRcLowMemory, ' Low memory'), 'splitRcLowMemory'),
             withHelp(h('div', { className: 'label', text: 'Probe spacing near the camera' }), 'splitRcSpacing'),
             this.splitRcSpacing,
             withHelp(h('div', { className: 'label', text: 'Probes (finest cascade)' }), 'splitRcProbes'),
@@ -720,11 +732,24 @@ export class Panel {
                 hitSamples: this.splitRcHitSamples,
                 hitGridCellSize: this.splitRcHitGridCellSize,
                 hitGridMaxSamples: this.splitRcHitGridMaxSamples,
+                directionFrame: this.splitRcDirectionFrame,
+                secondaryLevelsCoarser: this.splitRcSecondaryLevelsCoarser,
+                hitGridChangeKeptSamples: this.splitRcHitGridChangeKeptSamples,
+                lightStorage: this.splitRcLightStorage,
             });
         };
         for (const control of [this.splitRcSpacing, this.splitRcProbes, this.splitRcReach, this.splitRcLevels, this.splitRcStride, this.splitRcBounce, this.splitRcSource, this.splitRcChanges, this.splitRcKept, this.splitRcDecay, this.splitRcHeld]) {
             control.addEventListener('change', splitRcChanged);
         }
+        this.splitRcLowMemory.addEventListener('change', () => {
+            // The preset sets four settings at once; unticked, those four go back to the viewer's defaults.
+            const four = this.splitRcLowMemory.checked ? withLowMemoryPreset(DEFAULT_SPLIT_RC_VIEWER_SETTINGS) : DEFAULT_SPLIT_RC_VIEWER_SETTINGS;
+            this.splitRcSpacing.value = String(four.spacing);
+            this.splitRcProbes.value = String(four.maxProbes);
+            this.splitRcStride.value = String(four.rayStride);
+            this.splitRcLightStorage = four.lightStorage;
+            splitRcChanged();
+        });
         const wipeChanged = () =>
             handlers.onWipe(this.wipeToggle.checked, this.wipeLeft.value as TechniqueId, this.wipeRight.value as TechniqueId);
         this.wipeToggle.addEventListener('change', wipeChanged);
@@ -870,6 +895,11 @@ export class Panel {
         this.splitRcHitSamples = state.splitRc.hitSamples;
         this.splitRcHitGridCellSize = state.splitRc.hitGridCellSize;
         this.splitRcHitGridMaxSamples = state.splitRc.hitGridMaxSamples;
+        this.splitRcDirectionFrame = state.splitRc.directionFrame;
+        this.splitRcSecondaryLevelsCoarser = state.splitRc.secondaryLevelsCoarser;
+        this.splitRcHitGridChangeKeptSamples = state.splitRc.hitGridChangeKeptSamples;
+        this.splitRcLightStorage = state.splitRc.lightStorage;
+        this.splitRcLowMemory.checked = isLowMemoryPreset(state.splitRc);
         // The rays kept mean something only while Split RC reacts to changes.
         this.splitRcKept.disabled = !state.splitRc.reactToChanges;
         this.wipeToggle.checked = state.wipe !== null;

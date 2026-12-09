@@ -20,7 +20,10 @@
  *   - a hit exactly at an interval's end gives its colour: one interval
  *     owns it;
  *   - rays split by direction between near red and distant blue give half
- *     of each.
+ *     of each. With the directions' layout turned (`'diagonal'`) 8
+ *     directions straddle the split, and 32 directions read it 0.97% off:
+ *     the floor's mean must then be within 1.5% of the answer
+ *     (`SPLIT_TURNED_TOLERANCE`), and a single pixel is reported only.
  *   And the case the dense prototype's six axis values get wrong: a sky
  *   brighter to one side lights a tilted surface by the cosine to its
  *   normal, `base + 2/3 · (towards · normal)`.
@@ -34,6 +37,13 @@
  * 4. A first cascade too small: pixels with no probe near them are marked
  *    unknown.
  * 5. The default settings, on a device with the larger buffer they need.
+ * 6. The merged light and the maps in 16-bit floats (`lightStorage:
+ *    'float16'`, pmndrs/gi#148): every map texel against the CPU version
+ *    with the same rounding, within `HALF_STEPS_TOLERANCE` steps of a 16-bit
+ *    float; every pixel against `shade()` of the maps read back, as scene 1;
+ *    and every pixel against the whole 32-bit path worked out on the CPU from
+ *    the same history (measured, not judged), with very bright rays and a
+ *    dim sky.
  *
  * Correctness only, nothing timed.
  * `pnpm test:gpu --filter rc-split-shade`
@@ -43,18 +53,21 @@ import { intervalEnds, keyOf, levelsOf } from '../../../../packages/radiance-cas
 import { binSumsBytes, SplitRcDeposits } from '../../../../packages/radiance-cascades/src/deposits.ts';
 import { decodeDirection, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
 import { IRRADIANCE_SIZE, IRRADIANCE_TEXELS, splitRcLayout } from '../../../../packages/radiance-cascades/src/layout.ts';
+import { MAX_HALF, unpackIrradianceTexel, type SplitRcLightStorage } from '../../../../packages/radiance-cascades/src/light-storage.ts';
 import { SplitRcMerge } from '../../../../packages/radiance-cascades/src/merge.ts';
-import type { Merged } from '../../../../packages/radiance-cascades/src/merge-rule.ts';
+import { mergeCascades, type Merged } from '../../../../packages/radiance-cascades/src/merge-rule.ts';
 import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
 import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
 import { r2Point } from '../../../../packages/radiance-cascades/src/sequence.ts';
 import { polarResolution, resolveSplitRcSettings, type SplitRcSettings } from '../../../../packages/radiance-cascades/src/settings.ts';
+import { pageSettingsSummary, withPageSettings } from '../rc-split-shared/page-settings.ts';
 import { SplitRcShading } from '../../../../packages/radiance-cascades/src/shading.ts';
 import { irradianceMap, octahedralEncode, shade, type IrradianceTexel, type ShadingProbe } from '../../../../packages/radiance-cascades/src/shading-rule.ts';
 import { MERGED_BYTES, MERGED_FLOAT } from '../../../../packages/radiance-cascades/src/wgsl/merge.ts';
 import { IRRADIANCE_TEXEL_BYTES, MAX_SHADED } from '../../../../packages/radiance-cascades/src/wgsl/shading.ts';
 import { assert, drainDevice, runGpuTest, watchDevice } from '../../client.ts';
 import { FixtureTransport, type FixtureRule, type Result } from '../rc-split-shared/fixture.ts';
+import { HalfErrors, MOST_SHARE_OFF_TWIN, readMergeProbes, storedMergedAt } from '../rc-split-shared/light-storage.ts';
 import { asFloats, readState, roomSurfaces, seenFrom, type Pixel, type StoreState } from '../rc-split-shared/probes.ts';
 import { ShadedScreen } from '../rc-split-shared/shaded.ts';
 import { Mismatches, readBuffer } from '../rc-split-shared/util.ts';
@@ -73,11 +86,11 @@ interface Rig {
     fixture: FixtureTransport;
 }
 
-async function createRig(device: GPUDevice, settings: Partial<SplitRcSettings>): Promise<Rig> {
-    const store = await SplitRcProbes.create(device, settings);
+async function createRig(device: GPUDevice, settings: Partial<SplitRcSettings>, lightStorage: SplitRcLightStorage = 'float32'): Promise<Rig> {
+    const store = await SplitRcProbes.create(device, withPageSettings(settings));
     const rays = await SplitRcRays.create(device, store);
     const deposits = await SplitRcDeposits.create(device, store, rays);
-    const merge = await SplitRcMerge.create(device, store, deposits);
+    const merge = await SplitRcMerge.create(device, store, deposits, { lightStorage });
     const shading = await SplitRcShading.create(device, store, merge);
     const fixture = await FixtureTransport.create(device, store.settings);
     return { device, store, rays, deposits, merge, shading, fixture };
@@ -190,7 +203,7 @@ function checkFrame(what: string, rig: Rig, screen: ShadedScreen, pixels: readon
             const base = (first.mergedOffset + slot * first.mergedValues + bin) * mergedFloats;
             light.push(state.merged[base + MERGED_FLOAT.known] > 0 ? [state.merged[base], state.merged[base + 1], state.merged[base + 2]] : null);
         }
-        const expected = irradianceMap(light, theta);
+        const expected = irradianceMap(light, theta, settings.directionFrame);
         const stored: IrradianceTexel[] = [];
         expected.forEach((cpu, texel) => {
             const base = firstTexel + texel * texelFloats;
@@ -307,6 +320,23 @@ const FLAT_TOLERANCE = 2e-3;
  */
 const DIRECTIONAL_TOLERANCE = 0.05;
 
+/**
+ * How far the floor's mean may be from the true answer [0.3, 0, 0.2] of
+ * rays split by direction, with the `'diagonal'` direction frame, as a share
+ * of the brightest channel. With the world frame no direction straddles the
+ * split and the answer is exact (`FLAT_TOLERANCE`).
+ *
+ * Turned, 8 of the 16 first-cascade directions above the floor straddle
+ * x = 0. Each holds red and blue mixed in its patch's shares, counted at the
+ * cosine of the patch's centre rather than each part's own, so 32
+ * directions read this sky 0.97% of the brightest channel off the truth (red
+ * 0.2971, blue 0.2020). That is worked out on the CPU at 64 × 64 points a
+ * patch (`progress/2026-12-08-src-6-turned-layout-and-bounce-level.md`). On top of
+ * it the mean holds the noise of 8 frames of rays, measured at 0.06%
+ * (Apple M5 Pro). 1.5% leaves half a percent above the two.
+ */
+const SPLIT_TURNED_TOLERANCE = 0.015;
+
 function unit(vector: readonly number[]): Vec3 {
     const length = Math.hypot(vector[0], vector[1], vector[2]);
     return [vector[0] / length, vector[1] / length, vector[2] / length];
@@ -386,9 +416,30 @@ async function ruleChecks(device: GPUDevice) {
         // The split by direction: near red towards +x, distant blue the other way. A floor facing
         // up sees half of each, weighted alike by the cosine.
         const split = await run('rays split between near red and distant blue', { kind: 'split', towardsX: [0.6, 0, 0, ends[0] * 0.5], away: [0, 0, 0.4, ends[1] * 3] }, near);
-        errors['rays split between near red and distant blue'] = largestError('rays split by direction', split, near.pixels, [0.3, 0, 0.2]);
-        // The two halves mirror each other about the normal, so the cosines cancel exactly: the flat tolerance applies.
-        assert(errors['rays split between near red and distant blue'] < FLAT_TOLERANCE, `rays split by direction: a pixel is ${(errors['rays split between near red and distant blue'] * 100).toFixed(1)}% off [0.3, 0, 0.2]`);
+        if (settings.directionFrame === 'world') {
+            errors['rays split between near red and distant blue'] = largestError('rays split by direction', split, near.pixels, [0.3, 0, 0.2]);
+            // The two halves mirror each other about the normal, and no direction straddles x = 0, so the cosines
+            // cancel exactly: the flat tolerance applies.
+            assert(errors['rays split between near red and distant blue'] < FLAT_TOLERANCE, `rays split by direction: a pixel is ${(errors['rays split between near red and distant blue'] * 100).toFixed(1)}% off [0.3, 0, 0.2]`);
+        } else {
+            // Turned, 8 of the 16 directions above the floor straddle x = 0 (SPLIT_TURNED_TOLERANCE). The floor's
+            // mean must reach the true answer within the layout's own error. A pixel alone is not checked against
+            // it: it carries the noise of the few rays its probes' straddling directions hold, which says how many
+            // rays there are, not whether the rule is right. checkFrame() already holds every probe's map and every
+            // pixel to the CPU's for the same rays. The largest pixel's difference is reported.
+            const answer = [0.3, 0, 0.2];
+            const mean = [0, 0, 0];
+            let counted = 0;
+            near.pixels.forEach((surface, pixel) => {
+                if (!surface) return;
+                for (let channel = 0; channel < 3; channel++) mean[channel] += split.shaded[pixel * 4 + channel] / Math.PI;
+                counted += 1;
+            });
+            const meanError = Math.max(...mean.map((sum, channel) => Math.abs(sum / counted - answer[channel]))) / Math.max(...answer);
+            errors['rays split between near red and distant blue, the floor\'s mean'] = meanError;
+            errors['rays split between near red and distant blue, largest pixel (reported, not checked)'] = largestError('rays split by direction', split, near.pixels, answer);
+            assert(meanError < SPLIT_TURNED_TOLERANCE, `rays split by direction: the floor's mean is ${(meanError * 100).toFixed(2)}% off [0.3, 0, 0.2]`);
+        }
 
         // A sky brighter to one side, base + towards · direction. Its cosine-weighted average
         // around a normal is base + 2/3 · (towards · normal). The dense prototype blended six
@@ -439,7 +490,8 @@ async function everyNormalChecks(device: GPUDevice) {
         const surfaces: Pixel[] = [];
         for (let index = 0; index < screen.width * screen.height; index++) {
             const position = asFloats([3 + ((index % screen.width) + 0.5) * settings.spacing * 0.25, settings.spacing * 0.1, -5 + (Math.floor(index / screen.width) + 0.5) * settings.spacing * 0.25]);
-            surfaces.push({ position, normal: asFloats(decodeDirection(r2Point(index))) });
+            // Normals spread over the sphere; the world frame's decoding is only a way to spread them.
+            surfaces.push({ position, normal: asFloats(decodeDirection(r2Point(index), 'world')) });
         }
         const pixels = seenFrom(settings, surfaces, camera);
         // How the normals fall on the map: in which half of the sphere, and how many read a texel beyond an edge.
@@ -576,11 +628,186 @@ async function defaultSizeChecks() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Scene 6: the merged light and the maps in 16-bit floats (pmndrs/gi#148)
+// ---------------------------------------------------------------------------
+
+/**
+ * The most rounding steps a 16-bit map texel's average light or weight may
+ * be off the CPU's. Both round the same sum, but the GPU's is summed in
+ * 32-bit floats with weights from a 32-bit table (`MAP_TOLERANCE`), which
+ * can put it on the other side of a halfway point: one step.
+ */
+const HALF_STEPS_TOLERANCE = 1;
+
+/** Every pixel's irradiance by the 32-bit path, on the CPU, from the history the frame read back. */
+function float32Pixels(rig: Rig, pixels: readonly Pixel[], camera: Vec3, state: FrameState, binSums: Float32Array): ([number, number, number] | null)[] {
+    const { settings, layout } = rig.store;
+    const { probes } = readMergeProbes(layout, state.probes, binSums);
+    const merged = mergeCascades(settings, probes);
+    const theta = polarResolution(settings, 0);
+    const shading = new Map<number, ShadingProbe>();
+    for (const [key, probe] of probes[0]) shading.set(key, { raysSeen: probe.raysSeen, irradiance: irradianceMap(merged[0].get(key)!, theta, settings.directionFrame) });
+    return pixels.map((surface) => {
+        if (!surface) return null;
+        const shaded = shade(settings, surface.position, surface.normal, camera, (cell, level) => shading.get(keyOf(cell, level)));
+        return shaded.known ? shaded.irradiance : null;
+    });
+}
+
+interface HalfFrameErrors {
+    /** Map texels' average light and weight against the 16-bit CPU twin, in steps. */
+    maps: HalfErrors;
+    /** Pixels against the 32-bit path: the largest and mean error as a share of the pixel's brightest channel, over pixels a normal 16-bit float holds. */
+    largestPixelError: number;
+    pixelErrorSum: number;
+    pixelsCompared: number;
+}
+
+/** One frame of a 16-bit rig: the maps against the 16-bit twin and the pixels against the maps read back (pass or fail), and the pixels against the 32-bit path (measured). */
+async function checkHalfFrame(what: string, rig: Rig, screen: ShadedScreen, pixels: readonly Pixel[], camera: Vec3, state: FrameState, errors: HalfFrameErrors): Promise<void> {
+    const { settings, layout } = rig.store;
+    const first = layout.cascades[0];
+    const theta = polarResolution(settings, 0);
+    const mergedWords = new Uint32Array(state.merged.buffer);
+    const wrong = new Mismatches();
+    const probes = new Map<number, ShadingProbe>();
+    for (let slot = 0; slot < first.capacity; slot++) {
+        const record = state.probes.cascades[0].record(slot);
+        if (record.alive !== state.probes.frame) continue;
+        const light: Merged[] = [];
+        for (let bin = 0; bin < first.bins; bin++) light.push(storedMergedAt(mergedWords, first.mergedOffset + slot * first.mergedValues + bin));
+        const twin = irradianceMap(light, theta, settings.directionFrame, 'float16');
+        const stored: IrradianceTexel[] = [];
+        twin.forEach((expected, texel) => {
+            const index = (slot * IRRADIANCE_TEXELS + texel) * 2;
+            const gpu = unpackIrradianceTexel([state.irradianceBits[index], state.irradianceBits[index + 1]]);
+            const steps = new HalfErrors();
+            steps.add(gpu.weight, expected.weight, null);
+            if (expected.weight > 0 && gpu.weight > 0) {
+                for (let channel = 0; channel < 3; channel++) steps.add(gpu.light[channel] / gpu.weight, expected.light[channel] / expected.weight, null);
+            }
+            for (let at = 0; at < 4; at++) errors.maps.stepsOff[at] += steps.stepsOff[at];
+            errors.maps.compared += steps.compared;
+            wrong.expect(steps.mostStepsOff <= HALF_STEPS_TOLERANCE, () => `${what}: slot ${slot}, texel ${texel}: GPU [${gpu.light}, ${gpu.weight}], 16-bit CPU [${expected.light}, ${expected.weight}]`);
+            stored.push(gpu);
+        });
+        probes.set(keyOf(record.cell, record.level), { raysSeen: record.raysSeen, irradiance: stored });
+    }
+    wrong.assertNone(`${what}: the 16-bit maps against the CPU version`);
+
+    const exact = float32Pixels(rig, pixels, camera, state, new Float32Array(await readBuffer(rig.device, rig.deposits.binSums)));
+    for (let pixel = 0; pixel < screen.width * screen.height; pixel++) {
+        const surface = pixels[pixel] ?? null;
+        const gpu = [state.shaded[pixel * 4], state.shaded[pixel * 4 + 1], state.shaded[pixel * 4 + 2], state.shaded[pixel * 4 + 3]];
+        if (!surface) {
+            wrong.expect(gpu.every((float) => float === 0), () => `${what}: pixel ${pixel} has no surface, the GPU wrote [${gpu}]`);
+            continue;
+        }
+        const cpu = shade(settings, surface.position, surface.normal, camera, (cell, level) => probes.get(keyOf(cell, level)));
+        const expected = cpu.irradiance.map((channel) => Math.min(channel, MAX_SHADED));
+        wrong.expect(gpu[3] === (cpu.known ? 1 : 0), () => `${what}: pixel ${pixel} is ${cpu.known ? 'known' : 'unknown'} on the CPU, the GPU wrote alpha ${gpu[3]}`);
+        wrong.expect(
+            expected.every((channel, index) => isClose(gpu[index], channel, PIXEL_TOLERANCE, 1e-4)),
+            () => `${what}: pixel ${pixel}: GPU [${gpu.slice(0, 3)}], CPU [${expected}]`,
+        );
+        // Against the 32-bit path: as a share of the pixel's brightest channel, where 16 bits hold that channel at full precision.
+        const answer = exact[pixel];
+        if (!answer || !cpu.known) continue;
+        const scale = Math.max(...answer);
+        if (!(scale >= 2 ** -14 * Math.PI && scale <= MAX_HALF)) continue;
+        const error = Math.max(...answer.map((channel, index) => Math.abs(gpu[index] - Math.min(channel, MAX_SHADED)))) / scale;
+        errors.largestPixelError = Math.max(errors.largestPixelError, error);
+        errors.pixelErrorSum += error;
+        errors.pixelsCompared += 1;
+    }
+    wrong.assertNone(`${what}: the 16-bit shaded pixels against the CPU version`);
+}
+
+function halfFrameErrors(): HalfFrameErrors {
+    return { maps: new HalfErrors(), largestPixelError: 0, pixelErrorSum: 0, pixelsCompared: 0 };
+}
+
+function summarizeHalfFrames(errors: HalfFrameErrors) {
+    return {
+        mapValuesCompared: errors.maps.compared,
+        mapStepsOffTwin: errors.maps.stepsOff,
+        mapShareOffTwin: errors.maps.shareOffTwin,
+        pixelsCompared: errors.pixelsCompared,
+        largestPixelErrorAgainstFloat32: errors.largestPixelError,
+        meanPixelErrorAgainstFloat32: errors.pixelsCompared === 0 ? 0 : errors.pixelErrorSum / errors.pixelsCompared,
+    };
+}
+
+async function halfFloatChecks(device: GPUDevice) {
+    const rig = await createRig(device, { ...ROOM_SETTINGS, maxProbes: 1024 }, 'float16');
+    const screen = new ShadedScreen(device, 96, 64);
+    try {
+        assert(rig.shading.bytes * 2 === rig.store.layout.irradianceTexels * IRRADIANCE_TEXEL_BYTES, `16-bit maps should take half the 32-bit bytes: ${rig.shading.bytes}`);
+        const anchor: Vec3 = [400.3, 0, -212.9];
+        const surfaces = roomSurfaces(anchor, screen.width, screen.height);
+        const home = asFloats([anchor[0], 0.9, anchor[2]]);
+        const moved = asFloats([anchor[0] + 0.6, 0.9, anchor[2] + 0.35]);
+
+        // The room as scene 1 has it: mixed results, very bright (2,000) and very dim (6e-5) rays among them.
+        const room = halfFrameErrors();
+        for (const [index, camera] of [home, home, moved, moved, home].entries()) {
+            const pixels = seenFrom(rig.store.settings, surfaces, camera);
+            const state = await runFrame(rig, screen, pixels, camera, { kind: 'mixed', seed: 700 + index });
+            await checkHalfFrame(`16-bit room, frame ${index + 1}`, rig, screen, pixels, camera, state, room);
+        }
+        assert(room.pixelsCompared > 4000, `too few pixels compared with the 32-bit path: ${room.pixelsCompared}`);
+        // A GPU that rounds towards zero would put about half the map values a step off.
+        assert(room.maps.shareOffTwin <= MOST_SHARE_OFF_TWIN, `${(room.maps.shareOffTwin * 100).toFixed(2)}% of the 16-bit map values are a step off the CPU twin's, more than ${MOST_SHARE_OFF_TWIN * 100}%: is the rounding to the nearest half lost?`);
+
+        // Rays brighter than 16 bits hold (3e38): maps and pixels are clamped, never infinite.
+        const pixels = seenFrom(rig.store.settings, surfaces, home);
+        const bright = halfFrameErrors();
+        const flooded = await runFrame(rig, screen, pixels, home, { kind: 'mixed', seed: 799, absurdRays: true });
+        await checkHalfFrame('16-bit room, absurdly bright rays', rig, screen, pixels, home, flooded, bright);
+        assert(flooded.shaded.every(Number.isFinite), 'a shaded pixel is not a finite number');
+        // In 32 bits a direction of such rays is brighter than the texture holds, and so is a pixel that
+        // sees it (scene 1). In 16 bits the direction is clamped at 65,504 before the maps average it
+        // with the rest, so the pixel is darker: counted here, the clamp's cost.
+        const brightestPixel = Math.max(...flooded.shaded);
+
+        // A dim sky: the pixels' irradiance is pi times it, read through 16-bit maps and a 16-bit texture.
+        const dimSky: Result = [1e-3, 1e-5, 1e-7, -1];
+        rig.store.reset();
+        const dim = halfFrameErrors();
+        let state: FrameState | null = null;
+        for (let frame = 0; frame < RULE_FRAMES; frame++) {
+            state = await runFrame(rig, screen, pixels, home, { kind: 'uniform', result: dimSky });
+            await checkHalfFrame(`16-bit room, a dim sky, frame ${frame + 1}`, rig, screen, pixels, home, state, dim);
+        }
+        const largestOffByChannel = [0, 0, 0];
+        pixels.forEach((surface, pixel) => {
+            if (!surface || state!.shaded[pixel * 4 + 3] !== 1) return;
+            for (let channel = 0; channel < 3; channel++) {
+                const answer = Math.fround(dimSky[channel]) * Math.PI;
+                largestOffByChannel[channel] = Math.max(largestOffByChannel[channel], Math.abs(state!.shaded[pixel * 4 + channel] - answer) / answer);
+            }
+        });
+        return {
+            megabytes: rig.shading.bytes / 2 ** 20,
+            room: summarizeHalfFrames(room),
+            absurdlyBright: { ...summarizeHalfFrames(bright), brightestPixel },
+            dimSky: { sky: dimSky.slice(0, 3), largestRelativeErrorByChannel: largestOffByChannel, ...summarizeHalfFrames(dim) },
+            stepsTolerance: HALF_STEPS_TOLERANCE,
+            mostShareOffTwin: MOST_SHARE_OFF_TWIN,
+        };
+    } finally {
+        screen.destroy();
+        disposeRig(rig);
+    }
+}
+
 await runGpuTest(async ({ device }) => {
     const room = await roomChecks(device);
     const rule = await ruleChecks(device);
     const everyNormal = await everyNormalChecks(device);
     const fullPool = await fullPoolChecks(device);
     const defaultSize = await defaultSizeChecks();
-    return { room, rule, everyNormal, fullPool, defaultSize, tolerances: { map: MAP_TOLERANCE, pixel: PIXEL_TOLERANCE, flat: FLAT_TOLERANCE, directional: DIRECTIONAL_TOLERANCE } };
+    const halfFloat = await halfFloatChecks(device);
+    return { ranUnder: pageSettingsSummary(), room, rule, everyNormal, fullPool, defaultSize, halfFloat, tolerances: { map: MAP_TOLERANCE, pixel: PIXEL_TOLERANCE, flat: FLAT_TOLERANCE, directional: DIRECTIONAL_TOLERANCE, splitTurned: SPLIT_TURNED_TOLERANCE } };
 });

@@ -35,13 +35,17 @@
  *    it has directions on the surface's side. Random directions would fill
  *    about 61% of them. The runs must fill clearly more.
  *
+ * Every scene runs in the directions' frame `VITE_SPLIT_RC_DIRECTION_FRAME`
+ * asks for (`rc-split-shared/page-settings.ts`); the CPU follows the store's.
+ *
  * Correctness only, nothing timed.
  * `pnpm test:gpu --filter rc-split-rays`
  */
 
 import { keyOf, levelsOf, parentCell, rayLevel, surfaceCell } from '../../../../packages/radiance-cascades/src/cells.ts';
-import { binOf, faceForward, projectLine, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
+import { binOf, decodeDirection, faceForward, projectLine, type DirectionFrame, type Vec3 } from '../../../../packages/radiance-cascades/src/directions.ts';
 import { SplitRcProbes } from '../../../../packages/radiance-cascades/src/probes.ts';
+import { pageSettingsSummary, withPageSettings } from '../rc-split-shared/page-settings.ts';
 import { tracedPixel, type RayGrid } from '../../../../packages/radiance-cascades/src/ray-grid.ts';
 import { SplitRcRays } from '../../../../packages/radiance-cascades/src/rays.ts';
 import { frameJitter, rayPoint } from '../../../../packages/radiance-cascades/src/sequence.ts';
@@ -254,7 +258,7 @@ function checkFrame(
     const jitter = frameJitter(frameNumber);
     for (const [slot, slotRays] of raysOfSlot) {
         const offset = offsetOf(0, slot);
-        const lines = slotRays.map((_, place) => projectLine(rayPoint(offset + place, jitter)));
+        const lines = slotRays.map((_, place) => projectLine(rayPoint(offset + place, jitter), settings.directionFrame));
         const taken = new Set<number>();
         for (const { lane, ray } of slotRays) {
             const normal = ray.surface.normal;
@@ -278,7 +282,7 @@ function checkFrame(
 // ---------------------------------------------------------------------------
 
 async function roomChecks(device: GPUDevice, rayStride: number) {
-    const store = await SplitRcProbes.create(device, { spacing: 0.125, levelDistance: 1, levels: 5, blendingRadius: 1.25, maxProbes: 4096 });
+    const store = await SplitRcProbes.create(device, withPageSettings({ spacing: 0.125, levelDistance: 1, levels: 5, blendingRadius: 1.25, maxProbes: 4096 }));
     const rays = await SplitRcRays.create(device, store, { rayStride });
     const screen = new TestScreen(device, 96, 64);
     try {
@@ -319,7 +323,7 @@ async function roomChecks(device: GPUDevice, rayStride: number) {
 
 async function orphanChecks(device: GPUDevice) {
     // 600 cells far apart need 600 probes in every cascade, and only the first has room (see rc-split-probes, section 6).
-    const store = await SplitRcProbes.create(device, { spacing: 0.25, levelDistance: 63, levels: 2, maxProbes: 1024 });
+    const store = await SplitRcProbes.create(device, withPageSettings({ spacing: 0.25, levelDistance: 63, levels: 2, maxProbes: 1024 }));
     const rays = await SplitRcRays.create(device, store);
     const screen = new TestScreen(device, 60, 60);
     const { settings } = store;
@@ -352,7 +356,7 @@ async function orphanChecks(device: GPUDevice) {
 
 /** Scene 3, second half: a first cascade with 64 slots asked for 150 cells. Pixels without a probe trace no ray. */
 async function fullFirstCascadeChecks(device: GPUDevice) {
-    const store = await SplitRcProbes.create(device, { spacing: 0.25, levelDistance: 32, levels: 2, maxProbes: 64 });
+    const store = await SplitRcProbes.create(device, withPageSettings({ spacing: 0.25, levelDistance: 32, levels: 2, maxProbes: 64 }));
     const rays = await SplitRcRays.create(device, store);
     const screen = new TestScreen(device, 32, 24);
     try {
@@ -376,7 +380,7 @@ async function fullFirstCascadeChecks(device: GPUDevice) {
 // ---------------------------------------------------------------------------
 
 async function levelEdgeChecks(device: GPUDevice) {
-    const store = await SplitRcProbes.create(device, { spacing: 0.125, levelDistance: 1, levels: 5, blendingRadius: 1.25, maxProbes: 4096 });
+    const store = await SplitRcProbes.create(device, withPageSettings({ spacing: 0.125, levelDistance: 1, levels: 5, blendingRadius: 1.25, maxProbes: 4096 }));
     const rays = await SplitRcRays.create(device, store);
     const screen = new TestScreen(device, 16, 16);
     try {
@@ -409,7 +413,7 @@ async function levelEdgeChecks(device: GPUDevice) {
 // ---------------------------------------------------------------------------
 
 async function resizeChecks(device: GPUDevice) {
-    const store = await SplitRcProbes.create(device, { spacing: 0.125, levelDistance: 1, levels: 5, blendingRadius: 1.25, maxProbes: 4096 });
+    const store = await SplitRcProbes.create(device, withPageSettings({ spacing: 0.125, levelDistance: 1, levels: 5, blendingRadius: 1.25, maxProbes: 4096 }));
     const rays = await SplitRcRays.create(device, store, { rayStride: 2 });
     const anchor: Vec3 = [400.3, 0, -212.9];
     const camera = asFloats([anchor[0], 0.9, anchor[2]]);
@@ -452,8 +456,33 @@ async function resizeChecks(device: GPUDevice) {
  */
 const LEAST_FILL_OVER_RANDOM = 1.15;
 
+/** Points along each side of a bin when its share of a surface's side is measured. */
+const SHARE_SAMPLES = 24;
+
+/**
+ * Each bin's share of the half sphere on a surface's side: the part of its
+ * patch in front of the surface over the half sphere's area, from a grid of
+ * points on the patch. The bins have equal areas, so each whole one is
+ * 1 / (Θ²) of the half sphere.
+ */
+function sideShares(normal: Vec3, theta: number, frame: DirectionFrame): number[] {
+    const columns = 2 * theta;
+    return Array.from({ length: columns * theta }, (_, bin) => {
+        const column = bin % columns;
+        const row = Math.floor(bin / columns);
+        let inFront = 0;
+        for (let i = 0; i < SHARE_SAMPLES; i++) {
+            for (let j = 0; j < SHARE_SAMPLES; j++) {
+                const direction = decodeDirection([(column + (i + 0.5) / SHARE_SAMPLES) / columns, (row + (j + 0.5) / SHARE_SAMPLES) / theta], frame);
+                if (direction[0] * normal[0] + direction[1] * normal[1] + direction[2] * normal[2] > 0) inFront += 1;
+            }
+        }
+        return inFront / (SHARE_SAMPLES * SHARE_SAMPLES) / (theta * theta);
+    });
+}
+
 async function fillChecks(device: GPUDevice, normalAxis: 0 | 1 | 2) {
-    const store = await SplitRcProbes.create(device);
+    const store = await SplitRcProbes.create(device, withPageSettings({}));
     const rays = await SplitRcRays.create(device, store);
     const screen = new TestScreen(device, 256, 192);
     const { settings } = store;
@@ -490,24 +519,26 @@ async function fillChecks(device: GPUDevice, normalAxis: 0 | 1 | 2) {
             const key = keyOf(surfaceCell(settings, surface.position, surface.normal, level, last), level);
             const probe = binsOfProbe.get(key) ?? { rays: 0, bins: new Set<number>() };
             probe.rays += 1;
-            probe.bins.add(binOf(direction, theta));
+            probe.bins.add(binOf(direction, theta, settings.directionFrame));
             binsOfProbe.set(key, probe);
         }
-        // Rays point to the plane's side. For a plane facing an axis that is exactly half the columns
-        // (x, y) or half the rows (z) of the direction map: half the bins.
-        const reachable = theta * theta;
+        // Rays point to the plane's side. In the world frame a plane facing an axis has exactly half the
+        // columns (x, y) or half the rows (z) of the direction map on its side: half the bins. Turned, a
+        // plane cuts some bins in two; each bin's share of the side is then its share of the half sphere.
+        const shares = sideShares(normal as unknown as Vec3, theta, settings.directionFrame);
+        const reachable = shares.filter((share) => share > 0).length;
         let filled = 0;
         let randomWouldFill = 0;
         let probes = 0;
         let rayTotal = 0;
         for (const { rays: count, bins } of binsOfProbe.values()) {
             // Probes at the plane's edge get few rays, which fill few bins however they are spread.
-            if (count < reachable / 2) continue;
+            if (count < theta * theta / 2) continue;
             probes += 1;
             rayTotal += count;
             filled += bins.size / reachable;
-            // Each random ray misses a given bin with chance 1 - 1/bins.
-            randomWouldFill += 1 - (1 - 1 / reachable) ** count;
+            // Each random ray misses a bin with chance 1 minus the bin's share of the side.
+            randomWouldFill += shares.reduce((sum, share) => sum + 1 - (1 - share) ** count, 0) / reachable;
         }
         assert(probes >= 12, `only ${probes} last-cascade probes have enough rays to measure`);
         const share = filled / probes;
@@ -539,5 +570,5 @@ await runGpuTest(async ({ device }) => {
     const levelEdge = await levelEdgeChecks(device);
     const resize = await resizeChecks(device);
     const fill = { floor: await fillChecks(device, 1), wallFacingX: await fillChecks(device, 0), wallFacingZ: await fillChecks(device, 2) };
-    return { room, roomEveryThirdPixel, orphans, fullFirstCascade, levelEdge, resize, fill };
+    return { ranUnder: pageSettingsSummary(), room, roomEveryThirdPixel, orphans, fullFirstCascade, levelEdge, resize, fill };
 });

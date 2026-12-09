@@ -14,6 +14,8 @@ import { LINEAR_WORKGROUP_SIZE, SPLIT_RC_LINEAR_DISPATCH_WGSL } from '../dispatc
 import { IRRADIANCE_SIZE, IRRADIANCE_TEXELS } from '../layout.ts';
 import { directionCount, polarResolution, type SplitRcSettings } from '../settings.ts';
 import { irradianceWeight, MIN_LEVEL_WEIGHT } from '../shading-rule.ts';
+import type { SplitRcLightStorage } from '../light-storage.ts';
+import { lightArrayType, loadIrradianceTexelWgsl, loadMergedWgsl, splitRcLightStorageWgsl, storeIrradianceTexelWgsl } from './light-storage.ts';
 import { wgslFloat, wgslFloat32 } from './math.ts';
 import { splitRcPassWgsl, splitRcScreenWgsl } from './probes.ts';
 
@@ -27,7 +29,12 @@ export const SHADING_GROUP = { probes: 0, pass: 1, light: 2, screen: 3 } as cons
  */
 export const SHADING_GROUP_BINDING = { merged: 0, irradiance: 1, shaded: 2 } as const;
 
-/** Bytes of a texel of an irradiance map: a `vec4f`, the cosine-weighted light in rgb and the cosines' sum in w. */
+/**
+ * Bytes of a texel of an irradiance map in 32-bit floats: a `vec4f`, the
+ * cosine-weighted light in rgb and the cosines' sum in w. With
+ * `lightStorage: 'float16'` a texel is half that
+ * (`irradianceTexelBytes()` in `light-storage.ts`).
+ */
 export const IRRADIANCE_TEXEL_BYTES = 16;
 
 /** The format of the texture the shading writes: irradiance in rgb, and in alpha 1 where it is known and 0 where not. */
@@ -76,7 +83,7 @@ export function irradianceWeightTable(settings: SplitRcSettings): number[] | nul
     const theta = polarResolution(settings, 0);
     const weights: number[] = [];
     for (let bin = 0; bin < directions; bin++) {
-        for (let texel = 0; texel < IRRADIANCE_TEXELS; texel++) weights.push(Math.fround(irradianceWeight(texel, bin, theta)));
+        for (let texel = 0; texel < IRRADIANCE_TEXELS; texel++) weights.push(Math.fround(irradianceWeight(texel, bin, theta, settings.directionFrame)));
     }
     return weights;
 }
@@ -132,13 +139,14 @@ fn irradianceWeight(weights: TexelWeights, bin: u32) -> f32 {
  * The shading passes. Needs the store's shader head (math, layout, probe storage in group 0) before it.
  *
  * @param settings The store's settings, for the first cascade's directions.
+ * @param lightStorage How the merged light and the irradiance maps are stored (`light-storage.ts`).
  */
-export function splitRcShadingPassesWgsl(settings: SplitRcSettings): string {
+export function splitRcShadingPassesWgsl(settings: SplitRcSettings, lightStorage: SplitRcLightStorage = 'float32'): string {
     return /* wgsl */ `
 ${splitRcPassWgsl(SHADING_GROUP.pass)}
 ${splitRcScreenWgsl(SHADING_GROUP.screen)}
 ${SPLIT_RC_LINEAR_DISPATCH_WGSL}
-
+${splitRcLightStorageWgsl(lightStorage)}
 // Texels along each side of a probe's irradiance map, and in all.
 const IRRADIANCE_SIZE = ${IRRADIANCE_SIZE};
 const IRRADIANCE_TEXELS = ${IRRADIANCE_TEXELS}u;
@@ -148,10 +156,10 @@ const MIN_LEVEL_WEIGHT = ${wgslFloat(MIN_LEVEL_WEIGHT)};
 const MAX_SHADED = ${wgslFloat(MAX_SHADED)};
 
 // What the merge stored: light in rgb and 1 in w, or all 0 where nothing is known.
-@group(${SHADING_GROUP.light}) @binding(${SHADING_GROUP_BINDING.merged}) var<storage, read> merged: array<vec4f>;
+@group(${SHADING_GROUP.light}) @binding(${SHADING_GROUP_BINDING.merged}) var<storage, read> merged: array<${lightArrayType(lightStorage)}>;
 // The irradiance maps: IRRADIANCE_TEXELS texels for each first-cascade probe slot. A texel holds
 // its probe's light summed with cosine weights in rgb, and the sum of the cosines in w.
-@group(${SHADING_GROUP.light}) @binding(${SHADING_GROUP_BINDING.irradiance}) var<storage, read_write> irradiance: array<vec4f>;
+@group(${SHADING_GROUP.light}) @binding(${SHADING_GROUP_BINDING.irradiance}) var<storage, read_write> irradiance: array<${lightArrayType(lightStorage)}>;
 // Where the pixels' irradiance goes.
 @group(${SHADING_GROUP.light}) @binding(${SHADING_GROUP_BINDING.shaded}) var shaded: texture_storage_2d<${SHADED_FORMAT}, write>;
 
@@ -205,13 +213,13 @@ fn projectIrradiance(@builtin(global_invocation_id) id: vec3u, @builtin(num_work
     let firstValue = SPLIT_RC_MERGED_OFFSET[0] + slot * SPLIT_RC_MERGED_VALUES[0];
     var sum = vec4f(0.0);
     for (var bin = 0u; bin < SPLIT_RC_BINS[0]; bin++) {
-        let light = merged[firstValue + bin];
+        let light = ${loadMergedWgsl(lightStorage, 'firstValue + bin')};
         // A direction without light is left out, and so is its cosine: the average stays an average.
         if (light.w > 0.0) {
             sum += vec4f(light.rgb, 1.0) * irradianceWeight(weights, bin);
         }
     }
-    irradiance[slot * IRRADIANCE_TEXELS + texel] = sum;
+    ${storeIrradianceTexelWgsl(lightStorage, 'slot * IRRADIANCE_TEXELS + texel', 'sum')};
 }
 
 // The irradiance on a surface point in rgb, and in w whether it is known (shade() in shading-rule.ts).
@@ -252,7 +260,7 @@ fn shadeSurface(position: vec3f, normal: vec3f) -> vec4f {
             let weights = select(1.0 - along, along, upper);
             let probeWeight = weights.x * weights.y * weights.z * splitRcRaysSeen(0u, slot);
             for (var texel = 0u; texel < 4u; texel++) {
-                sum += irradiance[slot * IRRADIANCE_TEXELS + texels[texel]] * (texelWeights[texel] * probeWeight);
+                sum += ${loadIrradianceTexelWgsl(lightStorage, 'slot * IRRADIANCE_TEXELS + texels[texel]')} * (texelWeights[texel] * probeWeight);
             }
         }
         // A level without any probe that has light is left out of the blend.

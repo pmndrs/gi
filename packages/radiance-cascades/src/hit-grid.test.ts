@@ -19,19 +19,29 @@ import {
     HIT_GRID_CHECKSUM_SEED,
     HIT_GRID_HEADER_WORDS,
     HIT_GRID_INDEX_SEED,
+    HIT_GRID_GATHER_HALF_ANGLE,
+    HIT_GRID_PLACE_COORDINATE_BITS,
+    HIT_GRID_PLACE_WORDS,
     HIT_GRID_PROBE_STEPS,
     hitGridBytes,
     hitGridCellSize,
+    hitGridCellWords,
+    hitGridKeepsPlace,
+    hitGridCellTouchedByBox,
+    hitGridCellTouchedByChanges,
     hitGridExpired,
     hitGridHashes,
     hitGridKeyOf,
     hitGridLevel,
     hitGridNormalBin,
+    hitGridPackPlace,
     HitGridTable,
+    hitGridUnpackPlace,
     resolveHitGridSettings,
     type HitGridKey,
     type SplitRcHitGridSettings,
 } from './hit-grid-rule.ts';
+import { NO_SPLIT_RC_CHANGES } from './history.ts';
 import { resolveSplitRcSettings } from './settings.ts';
 import { packAlbedo, unpackAlbedo } from './transport.ts';
 import { splitRcHitGridLookupWgsl, splitRcHitGridUpdateWgsl } from './wgsl/hit-grid.ts';
@@ -40,6 +50,8 @@ const settings = resolveSplitRcSettings();
 const grid = resolveHitGridSettings();
 const CAMERA: Vec3 = [0, 1.5, 0];
 
+/** Three numbers as a point or a direction. */
+const vec3 = (values: readonly number[]): Vec3 => [values[0], values[1], values[2]];
 const key = (position: Vec3, normal: Vec3, camera: Vec3 = CAMERA): HitGridKey => hitGridKeyOf(settings, grid, position, normal, camera);
 const sameCell = (a: HitGridKey, b: HitGridKey): boolean => hitGridHashes(a).checksum === hitGridHashes(b).checksum && hitGridHashes(a).index === hitGridHashes(b).index;
 
@@ -327,22 +339,38 @@ describe("Split RC's hit grid: bounces through its own samples", () => {
 });
 
 describe("Split RC's hit grid: settings and the WGSL twin", () => {
-    it('defaults to 2^18 cells of 40 bytes, 10 MiB, and checks every setting', () => {
-        expect(DEFAULT_SPLIT_RC_HIT_GRID).toEqual({ cells: 2 ** 18, cellSize: 0.25, maxSamples: 64, maxAge: 240, screenSamples: 16384 });
+    it('defaults to 2^18 cells of 48 bytes, 12 MiB, reacting to changes keeping one sample; 40 bytes and 10 MiB without the response; and checks every setting', () => {
+        expect(DEFAULT_SPLIT_RC_HIT_GRID).toEqual({ cells: 2 ** 18, cellSize: 0.25, maxSamples: 64, maxAge: 240, screenSamples: 16384, changeKeptSamples: 1 });
         expect(HIT_GRID_CELL_BYTES).toBe(40);
-        expect(Object.values(HIT_GRID_CELL_WORD).at(-1)! + 3).toBe(HIT_GRID_CELL_WORDS);
-        expect(hitGridBytes(2 ** 18)).toBe(HIT_GRID_HEADER_WORDS * 4 + 2 ** 18 * 40);
-        expect(hitGridBytes(2 ** 18) / 2 ** 20).toBeCloseTo(10, 3);
+        // The irradiance's three words end the record without the place; the place's two follow it.
+        expect(HIT_GRID_CELL_WORD.irradiance + 3).toBe(HIT_GRID_CELL_WORDS);
+        expect(HIT_GRID_CELL_WORD.place).toBe(HIT_GRID_CELL_WORDS);
+        expect(hitGridKeepsPlace(DEFAULT_SPLIT_RC_HIT_GRID)).toBe(true);
+        expect(hitGridCellWords(DEFAULT_SPLIT_RC_HIT_GRID)).toBe(10 + HIT_GRID_PLACE_WORDS);
+        expect(hitGridCellWords({ changeKeptSamples: 0 })).toBe(10 + HIT_GRID_PLACE_WORDS);
+        expect(hitGridKeepsPlace({ changeKeptSamples: null })).toBe(false);
+        expect(hitGridCellWords({ changeKeptSamples: null })).toBe(10);
+        const defaultBytes = hitGridBytes(2 ** 18, hitGridCellWords(DEFAULT_SPLIT_RC_HIT_GRID));
+        expect(defaultBytes).toBe(HIT_GRID_HEADER_WORDS * 4 + 2 ** 18 * 48);
+        expect(defaultBytes / 2 ** 20).toBeCloseTo(12, 3);
+        const withoutResponseBytes = hitGridBytes(2 ** 18, hitGridCellWords({ changeKeptSamples: null }));
+        expect(withoutResponseBytes).toBe(HIT_GRID_HEADER_WORDS * 4 + 2 ** 18 * HIT_GRID_CELL_BYTES);
+        expect(withoutResponseBytes / 2 ** 20).toBeCloseTo(10, 3);
         expect(resolveHitGridSettings({ cells: 1024, cellSize: undefined })).toEqual({ ...DEFAULT_SPLIT_RC_HIT_GRID, cells: 1024 });
+        expect(resolveHitGridSettings({ changeKeptSamples: 0 }).changeKeptSamples).toBe(0);
+        expect(resolveHitGridSettings({ changeKeptSamples: null }).changeKeptSamples).toBeNull();
         expect(() => resolveHitGridSettings({ cells: 1000 })).toThrow(RangeError);
         expect(() => resolveHitGridSettings({ cellSize: 0 })).toThrow(RangeError);
         expect(() => resolveHitGridSettings({ maxSamples: 0.5 })).toThrow(RangeError);
         expect(() => resolveHitGridSettings({ maxAge: 1.5 })).toThrow(RangeError);
         expect(() => resolveHitGridSettings({ screenSamples: -1 })).toThrow(RangeError);
+        expect(() => resolveHitGridSettings({ changeKeptSamples: -1 })).toThrow(RangeError);
+        expect(() => resolveHitGridSettings({ changeKeptSamples: Number.NaN })).toThrow(RangeError);
     });
 
     it('compiles the settings, the seeds and the record layout into the passes as the CPU has them', () => {
-        const options = { grid: { ...DEFAULT_SPLIT_RC_HIT_GRID, cells: 4096, cellSize: 0.5, maxSamples: 32, maxAge: 120, screenSamples: 1000 }, countsStart: 77 };
+        // Without the response first, so the checks below see the passes as they were before it existed.
+        const options = { grid: { ...DEFAULT_SPLIT_RC_HIT_GRID, cells: 4096, cellSize: 0.5, maxSamples: 32, maxAge: 120, screenSamples: 1000, changeKeptSamples: null }, countsStart: 77 };
         const lookup = splitRcHitGridLookupWgsl(options);
         const update = splitRcHitGridUpdateWgsl(options);
         for (const code of [lookup, update]) {
@@ -365,5 +393,170 @@ describe("Split RC's hit grid: settings and the WGSL twin", () => {
         // A hit adds albedo / π of the cell's irradiance; a training ray's sample is π × its light.
         expect(lookup).toContain('hit.albedo / HIT_GRID_PI * max(irradiance, vec3f(0.0))');
         expect(update).toContain('HIT_GRID_PI * max(radiance, vec3f(0.0))');
+        // Without the response: cells of 10 words, and nothing of the place or the change test in any pass.
+        for (const code of [lookup, update]) {
+            expect(code).toContain(`const HIT_GRID_CELL_WORDS = ${HIT_GRID_CELL_WORDS}u;`);
+            expect(code).not.toMatch(/HIT_GRID_PLACE|hitGridTouchedByChanges|HIT_GRID_CHANGE_KEPT_SAMPLES/);
+        }
+        // With it, the place's layout and the change test's constants, as the CPU has them.
+        const reactingGrid = { ...options.grid, changeKeptSamples: 2 };
+        const reacting = splitRcHitGridUpdateWgsl({ grid: reactingGrid });
+        expect(reacting).toContain(`const HIT_GRID_CELL_WORDS = ${HIT_GRID_CELL_WORDS + HIT_GRID_PLACE_WORDS}u;`);
+        expect(reacting).toContain(`const HIT_GRID_PLACE = ${HIT_GRID_CELL_WORD.place}u;`);
+        expect(reacting).toContain(`const HIT_GRID_PLACE_BITS = ${HIT_GRID_PLACE_COORDINATE_BITS}u;`);
+        expect(reacting).toContain(`const HIT_GRID_GATHER_HALF_ANGLE = ${HIT_GRID_GATHER_HALF_ANGLE};`);
+        expect(reacting).toContain('const HIT_GRID_CHANGE_KEPT_SAMPLES = 2.0;');
+        expect(splitRcHitGridLookupWgsl({ grid: reactingGrid, countsStart: 77 })).toContain(`const HIT_GRID_CELL_WORDS = ${HIT_GRID_CELL_WORDS + HIT_GRID_PLACE_WORDS}u;`);
+        // The default grid reacts, keeping one sample.
+        const defaultUpdate = splitRcHitGridUpdateWgsl({ grid: DEFAULT_SPLIT_RC_HIT_GRID });
+        expect(defaultUpdate).toContain(`const HIT_GRID_CELL_WORDS = ${HIT_GRID_CELL_WORDS + HIT_GRID_PLACE_WORDS}u;`);
+        expect(defaultUpdate).toContain('const HIT_GRID_CHANGE_KEPT_SAMPLES = 1.0;');
+    });
+});
+
+describe("Split RC's hit grid: reacting to scene changes", () => {
+    const reacting = resolveHitGridSettings({ cells: 1024, changeKeptSamples: 1 });
+
+    it("keeps a cell's place in two words and reads it back near the camera, also across the 16 bits' wrap", () => {
+        const cases: HitGridKey[] = [
+            { cell: [0, 0, 0], level: 0, bin: 0 },
+            { cell: [-1, 5, -40000], level: 3, bin: 5 },
+            { cell: [32767, -32768, 12], level: 15, bin: 3 },
+        ];
+        for (const original of cases) {
+            const size = hitGridCellSize(grid, original.level);
+            // A camera within 2^15 cubes of the cell, on either side.
+            for (const shift of [0, 30000, -30000]) {
+                const camera = vec3(original.cell.map((coordinate) => (coordinate + shift + 0.5) * size));
+                expect(hitGridUnpackPlace(hitGridPackPlace(original), grid, camera)).toEqual(original);
+            }
+        }
+        // Each word holds what the GPU's packing puts there: x and y, then z and the key's last hash word.
+        const place = hitGridPackPlace({ cell: [-1, 2, 3], level: 4, bin: 5 });
+        expect(place[0]).toBe((0xffff | (2 << 16)) >>> 0);
+        expect(place[1]).toBe((3 | (((4 << 3) | 5) << 16)) >>> 0);
+        // The table writes the place of the key that claims a cell.
+        const cpuTable = table({ cells: 64 });
+        const surface = key([1.3, 0, -2.2], [0, 1, 0]);
+        cpuTable.add(surface, [1, 1, 1], 'hit', 1);
+        expect(cpuTable.keyAt(cpuTable.find(surface), CAMERA)).toEqual(surface);
+    });
+
+    it('touches every cell of a room a box inside it lies in front of, none with the box straight behind it, all with a change with no bounds', () => {
+        const box = { min: [-0.2, 1, -0.2] as Vec3, max: [0.2, 1.4, 0.2] as Vec3 };
+        // A floor, a ceiling and the four walls of a 6 m room around the box, all facing in.
+        const faces: Array<{ position: Vec3; normal: Vec3 }> = [
+            { position: [2, 0, 1], normal: [0, 1, 0] },
+            { position: [-1, 3, 2], normal: [0, -1, 0] },
+            { position: [-3, 1, 0], normal: [1, 0, 0] },
+            { position: [3, 2, -1], normal: [-1, 0, 0] },
+            { position: [1, 1, -3], normal: [0, 0, 1] },
+            { position: [0, 2, 3], normal: [0, 0, -1] },
+        ];
+        for (const face of faces) expect(hitGridCellTouchedByBox(key(face.position, face.normal), grid, box)).toBe(true);
+        // A surface 3 m from the box along each axis, facing further away: the box lies straight
+        // behind it, inside the 35° the surface cannot see. Turned to face the box, it is touched.
+        const centre: Vec3 = [0, 1.2, 0];
+        for (const face of faces) {
+            const away: Vec3 = [-face.normal[0], -face.normal[1], -face.normal[2]];
+            const behind = vec3(centre.map((coordinate, axis) => coordinate + away[axis] * 3));
+            expect(hitGridCellTouchedByBox(key(behind, away), grid, box), JSON.stringify(away)).toBe(false);
+            expect(hitGridCellTouchedByBox(key(behind, face.normal), grid, box), JSON.stringify(away)).toBe(true);
+        }
+        // Moved sideways out of the back cone, the box is in front of some normal of the direction again.
+        expect(hitGridCellTouchedByBox(key([2.5, -1.8, 0], [0, -1, 0]), grid, box)).toBe(true);
+        expect(hitGridCellTouchedByChanges(key([2, 0, 1], [0, -1, 0]), grid, { boxes: [], everywhere: true })).toBe(true);
+        expect(hitGridCellTouchedByChanges(key([2, 0, 1], [0, -1, 0]), grid, { boxes: [], everywhere: false })).toBe(false);
+    });
+
+    it('never misses a box in front of any surface its cell may hold: random surfaces of the cell, normals of its direction, points of the box', () => {
+        // A small pseudo-random sequence, so the test is the same every run.
+        let state = 12345;
+        const random = (): number => {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+            return state / 2 ** 32;
+        };
+        let checked = 0;
+        for (let trial = 0; trial < 4000; trial++) {
+            // A surface point and a normal of any direction, near the camera's level.
+            const normal = [random() - 0.5, random() - 0.5, random() - 0.5];
+            const length = Math.hypot(normal[0], normal[1], normal[2]);
+            const unit = vec3(normal.map((value) => value / length));
+            const position: Vec3 = [random() * 4 - 2, random() * 3, random() * 4 - 2];
+            const surface = key(position, unit);
+            // A small box somewhere around it.
+            const centre = [random() * 8 - 4, random() * 6 - 1.5, random() * 8 - 4];
+            const half = [random() * 0.3, random() * 0.3, random() * 0.3];
+            const box = { min: vec3(centre.map((value, axis) => value - half[axis])), max: vec3(centre.map((value, axis) => value + half[axis])) };
+            // Whether some point of the box lies in front of this surface: its corner furthest along the normal.
+            const furthest = [0, 1, 2].map((axis) => (unit[axis] > 0 ? box.max[axis] : box.min[axis]));
+            const inFront = (furthest[0] - position[0]) * unit[0] + (furthest[1] - position[1]) * unit[1] + (furthest[2] - position[2]) * unit[2] > 0;
+            if (inFront) {
+                checked += 1;
+                expect(hitGridCellTouchedByBox(surface, grid, box), JSON.stringify({ position, unit, box })).toBe(true);
+            }
+        }
+        expect(checked).toBeGreaterThan(1000);
+    });
+
+    it('cuts the held samples of the cells a change touches before the frame is blended in, keeps their mean, and leaves the others alone', () => {
+        const floorKey = key([0.6, 0, 0.6], [0, 1, 0]);
+        const underside = key([0.6, -0.1, 0.6], [0, -1, 0]);
+        const run = (settings: SplitRcHitGridSettings) => {
+            const cpuTable = new HitGridTable(settings);
+            for (let frame = 1; frame <= 80; frame++) {
+                cpuTable.startFrame();
+                cpuTable.add(floorKey, [2, 2, 2], 'screen', frame);
+                cpuTable.add(underside, [3, 3, 3], 'screen', frame);
+                cpuTable.resolve(frame);
+            }
+            return cpuTable;
+        };
+        // A lamp above the floor changes: its box is in front of the floor and behind the floor's underside.
+        const lampBox = { min: [0.4, 2.4, 0.4] as Vec3, max: [0.8, 2.8, 0.8] as Vec3 };
+        const changes = { boxes: [lampBox], everywhere: false };
+        const cpuTable = run(reacting);
+        const floor = cpuTable.find(floorKey);
+        const below = cpuTable.find(underside);
+        expect(cpuTable.heldSamples[floor]).toBe(64);
+        // A frame with the change and no sample: the cut alone, the mean kept.
+        cpuTable.startFrame();
+        cpuTable.resolve(81, changes, CAMERA);
+        expect(cpuTable.heldSamples[floor]).toBe(1);
+        expect(cpuTable.lookup(floorKey)).toEqual([2, 2, 2]);
+        expect(cpuTable.heldSamples[below]).toBe(64);
+        // The next sample, of the new light, then weighs 1 / 2 where it weighed 1 / 64.
+        cpuTable.startFrame();
+        cpuTable.add(floorKey, [4, 4, 4], 'screen', 82);
+        cpuTable.resolve(82);
+        expect(cpuTable.lookup(floorKey)![0]).toBeCloseTo(3, 6);
+        // With the response off the same change does nothing.
+        const still = run(resolveHitGridSettings({ cells: 1024, changeKeptSamples: null }));
+        still.startFrame();
+        still.resolve(81, changes, CAMERA);
+        expect(still.heldSamples[still.find(floorKey)]).toBe(64);
+        // 0 forgets the cell: the look-up knows nothing there until its next sample.
+        const forgetting = run(resolveHitGridSettings({ cells: 1024, changeKeptSamples: 0 }));
+        forgetting.startFrame();
+        forgetting.resolve(81, changes, CAMERA);
+        expect(forgetting.lookup(floorKey)).toBeNull();
+    });
+
+    it('follows a lamp step at once where the cap alone takes about maxSamples frames', () => {
+        // One sample a frame of a light that steps from 1 to 0 at frame 101, the step's event that frame.
+        const followed = (settings: SplitRcHitGridSettings): number => {
+            const cpuTable = new HitGridTable(settings);
+            const surface = key([0.6, 0, 0.6], [0, 1, 0]);
+            for (let frame = 1; frame <= 400; frame++) {
+                cpuTable.startFrame();
+                cpuTable.add(surface, frame <= 100 ? [1, 1, 1] : [0, 0, 0], 'screen', frame);
+                cpuTable.resolve(frame, frame === 101 ? { boxes: [], everywhere: true } : NO_SPLIT_RC_CHANGES, CAMERA);
+                if (frame > 100 && cpuTable.lookup(surface)![0] <= 0.1) return frame - 100;
+            }
+            return Infinity;
+        };
+        expect(followed(resolveHitGridSettings({ cells: 1024, changeKeptSamples: null }))).toBeGreaterThan(100);
+        expect(followed(reacting)).toBeLessThanOrEqual(10);
+        expect(followed(resolveHitGridSettings({ cells: 1024, maxSamples: 256, changeKeptSamples: 1 }))).toBeLessThanOrEqual(10);
     });
 });

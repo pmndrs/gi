@@ -105,8 +105,13 @@
  * Other settings: `VITE_SPLIT_RC_ACCURACY_WARM_FRAMES` (512),
  * `_MEASURE_FRAMES` (64), `_PATHS` (256), `_BOUNCES` (12), `_STRIDE` (4),
  * `_DDGI=0` to leave DDGI out, `_RC=0` to leave the radiance cache out,
- * `_CYCLES=0` to leave Cycles out (and keep the manifest's light ranges).
- * For hand use under the bench lock.
+ * `_CYCLES=0` to leave Cycles out (and keep the manifest's light ranges),
+ * `_GAPS=keep` to compare the samples in a gap narrower than Split RC's ray
+ * lift as well (`SAMPLE_STATUS.inGap`: left out by default, since the
+ * reference sees into the gap and Split RC's rays start beyond it),
+ * `_LIGHT_SCALE` (1) a factor on every light and glowing material
+ * (`LIGHT_SCALE`; any factor but 1 leaves Cycles out, whose renders are of
+ * the unscaled scene). For hand use under the bench lock.
  */
 
 import { reportGpuTest, summarizeAdapterInfo } from '../../client.ts';
@@ -120,12 +125,28 @@ import { readSplitRcSettings, solverBounceSource } from '../../../../apps/viewer
 import { SplitRcViewerTechnique } from '../../../../apps/viewer/src/techniques/split-rc-technique.ts';
 import { RadianceCacheViewerTechnique } from '../../../../apps/viewer/src/techniques/radiance-cache-technique.ts';
 import type { ShadingModule } from '../../../../packages/core/src/platform/contract/shading-module.ts';
-import { HIT_GRID_CELL_WORD, HIT_GRID_CELL_WORDS, HIT_GRID_HEADER_WORDS } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
+import { HIT_GRID_CELL_WORD, HIT_GRID_HEADER_WORDS, hitGridCellWords } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 import type { CameraBookmark, SceneManifest } from '../../../../scenes/src/manifest.ts';
 import type { AccuracyNumbers } from '../radiance-cache-accuracy/accuracy.ts';
 import { cyclesAtSamples, sceneHasCyclesReference, type CyclesSamples } from './cycles.ts';
-import { againstReference, badValues, blockPixels, luminance, materialRows, matchShares, SAMPLE_STATUS, samplePixel, weightByAlbedo, type MaterialRow, type SampleGrid } from './numbers.ts';
-import { SurfaceReference, type MatchedSamples, type MatchTolerance, type ReferenceIrradiance } from './reference.ts';
+import {
+    againstReference,
+    badValues,
+    blockPixels,
+    distanceRings,
+    luminance,
+    materialRows,
+    matchShares,
+    normalAxisGroups,
+    NORMAL_AXIS_NAMES,
+    SAMPLE_STATUS,
+    samplePixel,
+    weightByAlbedo,
+    type MaterialRow,
+    type SampleGrid,
+} from './numbers.ts';
+import { SurfaceReference, type GapClearance, type MatchedSamples, type MatchTolerance, type ReferenceIrradiance } from './reference.ts';
+import { RAY_ORIGIN_OFFSET } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
 import { ShadingModuleProbe, type ProbeAverages, type ProbePoint } from './shading-probe.ts';
 import { parseCappedBounces, parseViewChoice, pickViews, viewChoiceProblems } from './views.ts';
 
@@ -166,9 +187,42 @@ const STATS_FRAMES = 8;
 /** Pixels between samples, each way: 4 gives 320 × 180 = 57,600 samples. */
 const STRIDE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_STRIDE', 4);
 const WITH_DDGI = textFromEnv('VITE_SPLIT_RC_ACCURACY_DDGI') !== '0';
+/**
+ * A world point (`x,y,z`) to group the samples around by distance, in rings of
+ * `VITE_SPLIT_RC_ACCURACY_RING_WIDTH` metres (1): how the light falls off away
+ * from a doorway, say. None by default.
+ */
+const RINGS_FROM = parsePoint(textFromEnv('VITE_SPLIT_RC_ACCURACY_RINGS_FROM'));
+const RING_WIDTH = numberFromEnv('VITE_SPLIT_RC_ACCURACY_RING_WIDTH', 1);
+/** Rings kept apart within one normal axis's samples; farther ones share the last. */
+const RINGS_PER_AXIS = 64;
+/** With a reference capped at one ray: how many of its brightest samples to list (where a surface sees an emitter directly). */
+const BRIGHTEST_SAMPLES = numberFromEnv('VITE_SPLIT_RC_ACCURACY_BRIGHTEST', 0);
+
+function parsePoint(text: string | null): [number, number, number] | null {
+    if (text === null) return null;
+    const values = text.split(',').map((entry) => Number(entry.trim()));
+    if (values.length !== 3 || !values.every(Number.isFinite)) throw new Error(`VITE_SPLIT_RC_ACCURACY_RINGS_FROM: '${text}' is not a point x,y,z`);
+    return [values[0], values[1], values[2]];
+}
+
+/**
+ * A factor on every light's intensity and every glowing material's
+ * (`VITE_SPLIT_RC_ACCURACY_LIGHT_SCALE`, 1 by default), for light far
+ * brighter or dimmer than the scenes' own: how Split RC's 16-bit light
+ * storage (`splitlight=float16`, pmndrs/gi#148) does at its clamp (65,504)
+ * and below its precision floor (about 6e-5). The sky is left as it is. The
+ * reference traces the same scaled scene, so the comparison holds at any
+ * factor.
+ */
+const LIGHT_SCALE = numberFromEnv('VITE_SPLIT_RC_ACCURACY_LIGHT_SCALE', 1);
 const WITH_RADIANCE_CACHE = textFromEnv('VITE_SPLIT_RC_ACCURACY_RC') !== '0';
-/** Compare with Cycles where a view has a reference (and light the scene as Cycles does); `0` leaves it out. */
-const WITH_CYCLES = textFromEnv('VITE_SPLIT_RC_ACCURACY_CYCLES') !== '0';
+/**
+ * Compare with Cycles where a view has a reference (and light the scene as
+ * Cycles does); `0` leaves it out, and so does a light scale other than 1:
+ * the Cycles renders are of the unscaled scene.
+ */
+const WITH_CYCLES = textFromEnv('VITE_SPLIT_RC_ACCURACY_CYCLES') !== '0' && LIGHT_SCALE === 1;
 /** A material needs this many compared samples for a row of its own: below it the row is mostly the reference's noise. */
 const MIN_MATERIAL_SAMPLES = 100;
 /** Material rows written to the log per view (the data has all of them). */
@@ -178,6 +232,16 @@ const LOGGED_MATERIALS = 12;
  * buffer's error at these distances, well below the gap between a leaf and the wall behind it.
  */
 const MATCH_TOLERANCE: MatchTolerance = { relative: 0.005, absolute: 0.01 };
+/**
+ * Samples in a gap narrower than Split RC's ray lift are left out (`SAMPLE_STATUS.inGap`, `reference.ts`);
+ * `VITE_SPLIT_RC_ACCURACY_GAPS=keep` compares them as well, as the page did before.
+ */
+const KEEP_GAPS = textFromEnv('VITE_SPLIT_RC_ACCURACY_GAPS') === 'keep';
+const GAP_CLEARANCE: GapClearance = {
+    firstLevelLift: KEEP_GAPS ? 0 : SPLIT_RC_SETTINGS.spacing * RAY_ORIGIN_OFFSET,
+    levelDistance: SPLIT_RC_SETTINGS.levelDistance,
+    levels: SPLIT_RC_SETTINGS.levels,
+};
 /** How long the techniques on screen get to start. */
 const START_TIMEOUT_MS = 600000;
 /** How long Split RC gets, once started, to find the platform's mesh trees built. */
@@ -303,6 +367,16 @@ function maskedSum(rgb: Float32Array, mask: Uint8Array): number {
     return sum;
 }
 
+const roundedRow = (row: MaterialRow): Record<string, unknown> => ({
+    slot: row.slot,
+    name: row.name,
+    samples: row.samples,
+    share: round(row.share),
+    albedo: significant(row.albedo, 3),
+    reference: significant(row.reference),
+    techniques: Object.fromEntries(Object.entries(row.techniques).map(([name, numbers]) => [name, { mean: significant(numbers.mean), bias: round(numbers.bias) }])),
+});
+
 const roundedNumbers = (numbers: AccuracyNumbers): Record<string, number> => ({
     bias: round(numbers.bias),
     meanError8: round(numbers.meanError8),
@@ -367,7 +441,7 @@ async function hitGridCells(device: GPUDevice, splitRc: NonNullable<SplitRcViewe
         const held: number[] = [];
         const ages: number[] = [];
         for (let cell = 0; cell < grid.settings.cells; cell++) {
-            const base = HIT_GRID_HEADER_WORDS + cell * HIT_GRID_CELL_WORDS;
+            const base = HIT_GRID_HEADER_WORDS + cell * hitGridCellWords(grid.settings);
             if (words[base + HIT_GRID_CELL_WORD.checksum] === 0) continue;
             held.push(floats[base + HIT_GRID_CELL_WORD.heldSamples]);
             ages.push(solver.frame - words[base + HIT_GRID_CELL_WORD.lastSampled]);
@@ -451,6 +525,36 @@ async function runDdgi(core: ViewerCore, label: string): Promise<{ platform: GIP
     const platform = ddgi.giPlatform;
     if (!platform) throw new Error(`${label}: DDGI runs but has no platform`);
     return { platform, settings: ddgi.describeSettings() };
+}
+
+/**
+ * Multiplies every light's intensity and every material's emissive
+ * intensity in the loaded scene by `factor`, each material once; the GI
+ * platform's copy of the scene follows three's lights and materials. Says
+ * how many of each it changed.
+ */
+function scaleSceneLight(core: ViewerCore, factor: number): { lights: number; glowingMaterials: number } {
+    const scene = core.loaded?.scene;
+    if (!scene) throw new Error('no scene to scale the light of');
+    let lights = 0;
+    const materials = new Set<object>();
+    scene.traverse((object) => {
+        const light = object as { isLight?: boolean; intensity?: number };
+        if (light.isLight && typeof light.intensity === 'number') {
+            light.intensity *= factor;
+            lights++;
+        }
+        const mesh = object as { isMesh?: boolean; material?: unknown };
+        if (!mesh.isMesh) return;
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            const glowing = material as { emissiveIntensity?: number; needsUpdate?: boolean } | undefined;
+            if (!glowing || typeof glowing.emissiveIntensity !== 'number' || materials.has(glowing)) continue;
+            materials.add(glowing);
+            glowing.emissiveIntensity *= factor;
+            glowing.needsUpdate = true;
+        }
+    });
+    return { lights, glowingMaterials: materials.size };
 }
 
 /**
@@ -581,7 +685,7 @@ const data: Record<string, unknown> = {
     splitRcSettings: SPLIT_RC_SETTINGS,
     warmFrames: WARM_FRAMES,
     measureFrames: MEASURE_FRAMES,
-    reference: { paths: PATHS, bounces: BOUNCES, cappedBounces: CAPPED_BOUNCES, backFaces: 'shaded', textureMip: 0, matchTolerance: MATCH_TOLERANCE },
+    reference: { paths: PATHS, bounces: BOUNCES, cappedBounces: CAPPED_BOUNCES, backFaces: 'shaded', textureMip: 0, matchTolerance: MATCH_TOLERANCE, gapClearance: GAP_CLEARANCE },
     stride: STRIDE,
     withDdgi: WITH_DDGI,
     withRadianceCache: WITH_RADIANCE_CACHE,
@@ -625,6 +729,7 @@ try {
     for (const manifest of sceneManifests) {
         core.layout = { left: TECHNIQUE_SPLIT_RC, right: null, giMode: 'on', split: 0.5 };
         await core.loadScene(manifest, () => {});
+        if (LIGHT_SCALE !== 1) data.lightsScaled = { ...(data.lightsScaled as Record<string, unknown>), [manifest.id]: scaleSceneLight(core, LIGHT_SCALE) };
         const bookmarks = pickViews(VIEW_CHOICE, manifest.id, manifest.cameras);
         // Before any technique starts (they copy the lights when they do): unranged where Cycles is the answer.
         if (WITH_CYCLES && (await sceneHasCyclesReference(manifest.id, bookmarks))) {
@@ -655,7 +760,7 @@ try {
                 const grid: SampleGrid = { columns: Math.floor(positions.width / STRIDE), rows: Math.floor(positions.height / STRIDE), stride: STRIDE };
                 const sampleCount = grid.columns * grid.rows;
                 reference ??= await SurfaceReference.create(splitRun.platform);
-                const matched = await reference.match(grid, camera, positions, normals, MATCH_TOLERANCE);
+                const matched = await reference.match(grid, camera, positions, normals, MATCH_TOLERANCE, GAP_CLEARANCE);
                 const mask = new Uint8Array(sampleCount);
                 let normalAway = 0;
                 for (let sample = 0; sample < sampleCount; sample++) {
@@ -743,6 +848,45 @@ try {
                 const halves = againstReference(grid, referenceIrradiance.evenHalf, referenceIrradiance.oddHalf, mask);
                 const names = (slot: number): string | undefined => splitRun.platform.sceneCopy.materialLabelAt(slot);
                 const materials: MaterialRow[] = materialRows({ slots: matched.slots, mask, albedo: matched.albedo, reference: referenceIrradiance.total, techniques: techniqueImages, name: names }, MIN_MATERIAL_SAMPLES);
+                // Breakdowns for finding where a technique's light goes missing: the compared samples grouped
+                // by material, by the axis their normal faces, and (with a point given) by distance from it,
+                // each against the full reference and against every capped one.
+                const referenceLevels = [{ bounces: BOUNCES, irradiance: referenceIrradiance }, ...cappedReferences];
+                const breakdown = (keys: Uint32Array, name: (key: number) => string | undefined) =>
+                    referenceLevels.map(({ bounces, irradiance }) => ({
+                        bounces,
+                        rows: materialRows({ slots: keys, mask, albedo: matched.albedo, reference: irradiance.total, techniques: techniqueImages, name }, MIN_MATERIAL_SAMPLES),
+                    }));
+                const axes = normalAxisGroups(matched.normals);
+                const rings = RINGS_FROM ? distanceRings(matched.positions, RINGS_FROM, RING_WIDTH) : null;
+                const ringName = (ring: number): string => `${ring * RING_WIDTH} to ${(ring + 1) * RING_WIDTH} m`;
+                // Both at once: a normal axis's samples split by distance (key = axis × RINGS_PER_AXIS + ring).
+                const axisRings = rings ? axes.map((axis, sample) => axis * RINGS_PER_AXIS + Math.min(rings[sample], RINGS_PER_AXIS - 1)) : null;
+                const breakdowns = {
+                    materials: breakdown(matched.slots, names),
+                    normalAxis: breakdown(axes, (key) => NORMAL_AXIS_NAMES[key]),
+                    rings: rings ? breakdown(rings, ringName) : null,
+                    normalAxisRings: axisRings ? breakdown(axisRings, (key) => `${NORMAL_AXIS_NAMES[Math.floor(key / RINGS_PER_AXIS)]} ${ringName(key % RINGS_PER_AXIS)}`) : null,
+                };
+                // The samples whose one-ray reference is brightest (VITE_SPLIT_RC_ACCURACY_BRIGHTEST): where a
+                // surface sees an emitter directly, for checking that it can.
+                const brightest: Record<string, unknown>[] = [];
+                const oneRay = cappedReferences.find((capped) => capped.bounces === 1)?.irradiance.total;
+                if (BRIGHTEST_SAMPLES > 0 && oneRay) {
+                    const order = Array.from(mask.keys())
+                        .filter((sample) => mask[sample])
+                        .sort((a, b) => luminance(oneRay[b * 3], oneRay[b * 3 + 1], oneRay[b * 3 + 2]) - luminance(oneRay[a * 3], oneRay[a * 3 + 1], oneRay[a * 3 + 2]));
+                    for (const sample of order.slice(0, BRIGHTEST_SAMPLES)) {
+                        brightest.push({
+                            sample,
+                            pixel: [(sample % grid.columns) * grid.stride + Math.floor(grid.stride / 2), Math.floor(sample / grid.columns) * grid.stride + Math.floor(grid.stride / 2)],
+                            position: Array.from(matched.positions.subarray(sample * 3, sample * 3 + 3), (value) => round(value, 4)),
+                            normal: Array.from(matched.normals.subarray(sample * 3, sample * 3 + 3), (value) => round(value, 3)),
+                            material: names(matched.slots[sample]),
+                            oneRay: round(luminance(oneRay[sample * 3], oneRay[sample * 3 + 1], oneRay[sample * 3 + 2])),
+                        });
+                    }
+                }
 
                 const newErrors = core.gpuErrors.slice(errorsBefore);
                 if (newErrors.length > 0) failures.push(`${label}: device errors: ${newErrors.slice(0, 3).join(' | ')}`);
@@ -758,6 +902,8 @@ try {
                         matchedShare: round(shares.matched),
                         giNearerShare: round(shares.giNearer),
                         giFartherShare: round(shares.giFarther),
+                        // In a gap narrower than Split RC's ray lift, not compared (SAMPLE_STATUS.inGap).
+                        inGapShare: round(shares.inGap),
                         compared: points.length,
                         // Of the compared samples: the G-buffer normal faces away from the side the camera sees.
                         normalAwayShare: round(normalAway / points.length),
@@ -794,15 +940,13 @@ try {
                             },
                         ]),
                     ),
-                    materials: materials.map((row) => ({
-                        slot: row.slot,
-                        name: row.name,
-                        samples: row.samples,
-                        share: round(row.share),
-                        albedo: significant(row.albedo, 3),
-                        reference: significant(row.reference),
-                        techniques: Object.fromEntries(Object.entries(row.techniques).map(([name, numbers]) => [name, { mean: significant(numbers.mean), bias: round(numbers.bias) }])),
-                    })),
+                    materials: materials.map(roundedRow),
+                    // Each grouping against the full reference (its first entry) and each capped one.
+                    breakdowns: Object.fromEntries(
+                        Object.entries(breakdowns).map(([grouping, levels]) => [grouping, levels?.map(({ bounces, rows }) => ({ bounces, rows: rows.map(roundedRow) })) ?? null]),
+                    ),
+                    ringsFrom: RINGS_FROM,
+                    brightestOneRay: brightest,
                     cycles: cyclesResult,
                     deviceErrors: newErrors.length,
                 };
@@ -830,6 +974,22 @@ try {
                         .map(([name, numbers]) => `${name} ${significant(numbers.mean, 3)} (${percent(numbers.bias)})`)
                         .join(', ');
                     log(`  ${row.name}: ${row.samples} samples, albedo ${significant(row.albedo, 2)}, reference ${significant(row.reference, 3)}; ${columns}`);
+                }
+                // One line a group: each technique's bias against the full reference, then against each capped one.
+                for (const [grouping, levels] of Object.entries(breakdowns)) {
+                    if (!levels) continue;
+                    for (const row of levels[0].rows) {
+                        const columns = Object.keys(row.techniques)
+                            .map((name) => {
+                                const biases = levels.map(({ bounces, rows }) => {
+                                    const bias = rows.find((candidate) => candidate.slot === row.slot)?.techniques[name]?.bias ?? Number.NaN;
+                                    return `${bounces}: ${percent(bias)}`;
+                                });
+                                return `${name} ${biases.join(', ')}`;
+                            })
+                            .join('; ');
+                        log(`  ${grouping} ${row.name}: ${row.samples} samples, reference ${significant(row.reference, 3)}; bias against paths of n rays, ${columns}`);
+                    }
                 }
                 logCycles(cyclesResult);
             }

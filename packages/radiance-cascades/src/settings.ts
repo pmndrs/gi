@@ -9,6 +9,8 @@
  * (`examples/cascades/11-radiance-cascades/RealtimeRadianceCascades.js`) says so.
  */
 
+import { DIRECTION_FRAMES, type DirectionFrame } from './directions.ts';
+
 export interface SplitRcSettings {
     /** Probe spacing of the first cascade in the first level of detail, in world units (Δ₀ˢ, Eq. 4). */
     spacing: number;
@@ -39,6 +41,22 @@ export interface SplitRcSettings {
     blendingRadius: number;
     /** Most probes of the first cascade. */
     maxProbes: number;
+    /**
+     * How the directions' layout sits in the world (`DirectionFrame` in
+     * `directions.ts`): `'world'`, the paper's, around world z; or
+     * `'diagonal'`, turned so its pole is on world (1, 1, 1), where a box
+     * room's walls, floors and ceilings no longer face a bin's corner or a
+     * pole. The paper does not discuss it; Chandra's is the paper's.
+     */
+    directionFrame: DirectionFrame;
+    /**
+     * Levels of detail a second-bounce probe is coarser than the surface it
+     * sits on would be if the camera saw it (section 6, Multibounce: the
+     * second bounce "is not directly displayed and so does not need to be as
+     * precise"). The paper's and Chandra's is 2 (`cache.rs:304`). Fewer
+     * means more, smaller probes at the hits; 0 is the pixel's own level.
+     */
+    secondaryLevelsCoarser: number;
 }
 
 export const DEFAULT_SPLIT_RC_SETTINGS: SplitRcSettings = {
@@ -50,7 +68,12 @@ export const DEFAULT_SPLIT_RC_SETTINGS: SplitRcSettings = {
     levels: 16,
     blendingRadius: 1.1,
     maxProbes: 32768,
+    directionFrame: 'world',
+    secondaryLevelsCoarser: 2,
 };
+
+/** The most levels of detail coarser a second-bounce probe may be. */
+export const MAX_SECONDARY_LEVELS_COARSER = 4;
 
 /** The most levels of detail a key can hold, see `keyOf()` in `cells.ts`. */
 export const MAX_LEVELS = 16;
@@ -61,12 +84,13 @@ export const MAX_LEVEL_SPAN_CELLS = 510;
 /** Fills in defaults and rejects settings the storage or the keys can't represent. */
 export function resolveSplitRcSettings(partial: Partial<SplitRcSettings> = {}): SplitRcSettings {
     const settings = { ...DEFAULT_SPLIT_RC_SETTINGS, ...partial };
-    const positive = (name: keyof SplitRcSettings) => {
+    type NumberSetting = { [Name in keyof SplitRcSettings]: SplitRcSettings[Name] extends number ? Name : never }[keyof SplitRcSettings];
+    const positive = (name: NumberSetting) => {
         if (!(settings[name] > 0 && Number.isFinite(settings[name]))) {
             throw new RangeError(`Split RC ${name} must be a positive finite number`);
         }
     };
-    const integer = (name: keyof SplitRcSettings, min: number, max: number) => {
+    const integer = (name: NumberSetting, min: number, max: number) => {
         if (!Number.isInteger(settings[name]) || settings[name] < min || settings[name] > max) {
             throw new RangeError(`Split RC ${name} must be an integer from ${min} to ${max}`);
         }
@@ -77,6 +101,10 @@ export function resolveSplitRcSettings(partial: Partial<SplitRcSettings> = {}): 
     integer('directions', 1, 16);
     integer('levels', 1, MAX_LEVELS);
     integer('maxProbes', 64, 1 << 22);
+    integer('secondaryLevelsCoarser', 0, MAX_SECONDARY_LEVELS_COARSER);
+    if (!DIRECTION_FRAMES.includes(settings.directionFrame)) {
+        throw new RangeError(`Split RC directionFrame must be one of ${DIRECTION_FRAMES.join(', ')}`);
+    }
     if (!(settings.lengthScale > 1 && Number.isFinite(settings.lengthScale))) {
         throw new RangeError('Split RC lengthScale must be greater than 1');
     }

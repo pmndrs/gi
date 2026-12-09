@@ -208,13 +208,13 @@ export function fillProbe(settings: SplitRcSettings, scene: Scene, origin: Vec3,
                 // Midpoints of a raysPerSide × raysPerSide grid inside the bin.
                 const u = (column + ((step % raysPerSide) + 0.5) / raysPerSide) / columns;
                 const v = (row + (Math.floor(step / raysPerSide) + 0.5) / raysPerSide) / finestTheta;
-                const direction = decodeDirection([u, v]);
+                const direction = decodeDirection([u, v], settings.directionFrame);
                 const hit = traceScene(scene, origin, direction);
                 const hitCascade = cascadeOfDistance(settings, PROBE_LEVEL, hit.distance);
                 for (let cascade = 0; cascade < settings.cascades; cascade++) {
                     const deposit = depositFor(cascade, hitCascade);
                     if (deposit === 'nothing') continue;
-                    const bin = sums[cascade][binOf(direction, polarResolution(settings, cascade))];
+                    const bin = sums[cascade][binOf(direction, polarResolution(settings, cascade), settings.directionFrame)];
                     bin.rays += 1;
                     if (deposit === 'passed') {
                         bin.passed += 1;
@@ -327,7 +327,7 @@ const addScaled = (sum: Rgb, value: Rgb, factor: number): void => {
 
 /** A cascade's merged light in the direction of the bin that holds `direction`. A direction no ray reached is black. */
 export function nearestMerged(light: ProbeLight, cascade: number, direction: Vec3): Rgb {
-    return light.merged[cascade][binOf(direction, polarResolution(light.settings, cascade))] ?? [...BLACK];
+    return light.merged[cascade][binOf(direction, polarResolution(light.settings, cascade), light.settings.directionFrame)] ?? [...BLACK];
 }
 
 /**
@@ -340,7 +340,7 @@ export function nearestMerged(light: ProbeLight, cascade: number, direction: Vec
 export function bilinearMerged(light: ProbeLight, cascade: number, direction: Vec3): Rgb {
     const theta = polarResolution(light.settings, cascade);
     const columns = 2 * theta;
-    const [u, v] = encodeDirection(direction);
+    const [u, v] = encodeDirection(direction, light.settings.directionFrame);
     // Bin centres sit at half-integers in bin units, so shift by half a bin to blend between centres.
     const x = u * columns - 0.5;
     const y = v * theta - 0.5;
@@ -375,11 +375,11 @@ export function bilinearMerged(light: ProbeLight, cascade: number, direction: Ve
  */
 export function composeInFront(light: ProbeLight, cascade: number, direction: Vec3, beyond: Rgb): Rgb {
     const { settings } = light;
-    const interval = light.intervals[cascade][binOf(direction, polarResolution(settings, cascade))];
+    const interval = light.intervals[cascade][binOf(direction, polarResolution(settings, cascade), settings.directionFrame)];
     const last = settings.cascades - 1;
     if (interval) return mergeDirection(interval, cascade === last ? null : [{ weight: 1, merged: beyond }])!;
     if (cascade === 0) return [...BLACK];
-    return light.stored[cascade][binOf(direction, polarResolution(settings, cascade - 1))] ?? [...BLACK];
+    return light.stored[cascade][binOf(direction, polarResolution(settings, cascade - 1), settings.directionFrame)] ?? [...BLACK];
 }
 
 /** What a variant read for one cone: the light, and the cascades whose merged light it used. */
