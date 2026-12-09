@@ -14,6 +14,7 @@ import { makeProbeRays, offsetRayOrigin } from './rc-rays.ts';
 import {
     cellMajorOrder,
     directionBin,
+    makeSunShadowRays,
     makeVariantProbeRays,
     meanInstanceBoxesAtOrigins,
     mortonCode,
@@ -215,5 +216,24 @@ describe('bench walks', () => {
     it('make whole kernels with one entry point each', () => {
         for (const mode of ['closest', 'any'] as const) expect(countedKernelWgsl(mode)).toContain('fn benchCounted(');
         for (const tieBreak of TIE_BREAKS) expect(tieBreakKernelWgsl(tieBreak)).toContain('fn benchTieBreak(');
+    });
+});
+
+describe('sun shadow rays (#53)', () => {
+    it('leave only the probes facing the sun, inside its cone, with no end', () => {
+        const probes = sampleProbes();
+        const sun: [number, number, number] = [0, 1, 0];
+        const coneHalfAngle = 0.05;
+        const rays = makeSunShadowRays({ origins: probes.positions, normals: probes.normals, count: probes.count, raysPerProbe: 16, sun, coneHalfAngle, random: createRandom(5) });
+        // The floor and the slope face the sun; the wall (normal -x) does not.
+        expect(rays.length).toBe(2 * 16 * RAY_FLOATS);
+        for (let ray = 0; ray < rays.length / RAY_FLOATS; ray++) {
+            const base = ray * RAY_FLOATS;
+            const probe = ray < 16 ? 0 : 2;
+            expect(Array.from(rays.subarray(base, base + 3))).toEqual(Array.from(probes.positions.subarray(probe * 3, probe * 3 + 3), Math.fround));
+            const cosine = rays[base + 4] * sun[0] + rays[base + 5] * sun[1] + rays[base + 6] * sun[2];
+            expect(cosine).toBeGreaterThanOrEqual(Math.cos(coneHalfAngle) - 1e-6);
+            expect(rays[base + 7]).toBeGreaterThan(1e6);
+        }
     });
 });

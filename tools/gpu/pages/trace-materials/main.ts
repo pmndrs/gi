@@ -36,10 +36,19 @@
  *    against unflagged ones, on the glass scene (pane see-through or opaque)
  *    and the checker wall (cutout or opaque), GPU timestamps when the device
  *    has them.
+ *
+ * Step E's levers (`VITE_GI_TRACE_LEVERS`, ../trace-bench/trace-levers-env.ts)
+ * apply to every platform here. With `merged-statics` (#53), every instance
+ * gets its own copy of its mesh and is marked static, so every instance
+ * merges into a world-space group: parts 1 and 2 then check the walk's
+ * material rules on merged triangles (single-sided, see-through per
+ * instance, cutouts, a mirrored instance) and `gi/triangle-flags` over
+ * merged groups (each triangle's mask from its source instance's mesh)
+ * against the same reference, and every instance must have merged.
  */
 
 import type { FrameInput } from '../../../../packages/core/src/platform/contract/frame.ts';
-import type { InstanceHandle, MaterialHandle, TextureHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
+import type { InstanceHandle, MaterialHandle, MeshHandle, TextureHandle } from '../../../../packages/core/src/platform/contract/handles.ts';
 import type { MaterialDescriptor } from '../../../../packages/core/src/platform/contract/scene.ts';
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import type { CpuStoreLayer } from '../../../../packages/core/src/platform/textures/texture-store-cpu.ts';
@@ -63,6 +72,10 @@ import { buildReferenceScene, traceAnyReference, traceClosestReferenceWithMiss }
 import { assert, runGpuTest } from '../../client.ts';
 import { IDENTITY_MATRIX } from '../trace-bench/gltf-geometry.ts';
 import { createDispatchTimer } from '../trace-bench/dispatch-timer.ts';
+import { pageTraceLevers, traceLeverNames } from '../trace-bench/trace-levers-env.ts';
+
+/** Step E's levers for every platform of the page (`VITE_GI_TRACE_LEVERS`; every lever off when unset). */
+const TRACE_LEVERS = pageTraceLevers();
 
 /** Rays per case for the agreement check. */
 const RAYS_PER_CASE = 50_000;
@@ -88,6 +101,9 @@ const IDLE_FRAME: FrameInput = {
 };
 
 type TreeSource = 'tinybvh' | 'gpu';
+
+/** Merged static groups over every platform the page placed (#53): must be above 0 with the `merged-statics` lever. */
+let mergedGroupsSeen = 0;
 
 /** A case placed on a platform: handles to edit, and the scene-copy slot of each case instance. */
 interface PlacedCase {
@@ -132,6 +148,7 @@ async function placeCase(device: GPUDevice, materialCase: MaterialCase, trees: T
         label: `trace-materials ${materialCase.name}`,
         rayBatches: true,
         meshTrees: trees === 'gpu' ? {} : { gpuFirst: false },
+        traceLevers: TRACE_LEVERS,
     });
     const textureHandles = new Map<CpuStoreLayer, TextureHandle>();
     for (const texture of materialCase.textures ?? []) {
@@ -147,7 +164,8 @@ async function placeCase(device: GPUDevice, materialCase: MaterialCase, trees: T
         }
         return handle;
     };
-    const meshes = materialCase.meshes.map((mesh, meshIndex) => {
+    const createMesh = (meshIndex: number): MeshHandle => {
+        const mesh = materialCase.meshes[meshIndex];
         assert(mesh.indices, `${materialCase.name}: mesh ${meshIndex} is not indexed`);
         const [uvs, uvs1] = materialCase.uvs?.[meshIndex] ?? [null, null];
         return platform.scene.createMesh({
@@ -157,13 +175,20 @@ async function placeCase(device: GPUDevice, materialCase: MaterialCase, trees: T
             uvs1: uvs1 ?? undefined,
             groups: slotRuns(materialCase.triangleSlots[meshIndex]),
         });
-    });
+    };
+    // With the merged-statics lever (#53) every instance gets a mesh of its own (the same geometry, so
+    // the same reference) and is marked static, so every one merges: the trees merge only single-use
+    // meshes, and the cases' shared meshes (single-sided, per-instance materials, a mirrored instance)
+    // are the ones the material rules need to be checked on, through word 11's source instance.
+    const merging = TRACE_LEVERS.mergedStatics === true;
+    const shared = merging ? [] : materialCase.meshes.map((_, meshIndex) => createMesh(meshIndex));
     const caseIndexBySlot = new Map<number, number>();
     const instances = materialCase.instances.map((instance, position) => {
         const handle = platform.scene.createInstance({
-            mesh: meshes[instance.meshIndex],
+            mesh: merging ? createMesh(instance.meshIndex) : shared[instance.meshIndex],
             materials: materials[position].map(handleFor),
             transform: instance.objectToWorld,
+            static: merging,
         });
         caseIndexBySlot.set(platform.sceneCopy.instanceSlot(handle), instance.instanceIndex);
         return handle;
@@ -176,7 +201,11 @@ async function placeCase(device: GPUDevice, materialCase: MaterialCase, trees: T
     frame(device, platform);
     assert(!platform.rays.building, `${materialCase.name}: trees still building`);
     const counts = platform.rays.meshTreeCounts;
-    const meshCount = materialCase.meshes.length;
+    // A merged-away mesh has no tree of its own; each merged group has one, built as any mesh's (#53).
+    const merged = platform.rays.mergedStaticCounts;
+    mergedGroupsSeen += merged.groups;
+    const meshCount = (merging ? materialCase.instances.length : materialCase.meshes.length) - merged.meshesMergedAway + merged.groups;
+    if (merging) assert(merged.instances === materialCase.instances.length, `${materialCase.name}: ${merged.instances} of ${materialCase.instances.length} instances merged`);
     if (trees === 'gpu') assert(counts.onGpuTrees === meshCount, `${materialCase.name}: ${counts.onGpuTrees} of ${meshCount} meshes are on GPU trees`);
     else assert(counts.onTinybvhTrees === meshCount, `${materialCase.name}: ${counts.onTinybvhTrees} of ${meshCount} meshes are on tinybvh trees`);
     const textures = platform.sceneCopy.textureCounts();
@@ -357,6 +386,7 @@ function costRays(count: number, target: { readonly x: readonly [number, number]
 
 await runGpuTest(
     async ({ device, log }) => {
+        log(`trace levers: ${traceLeverNames(TRACE_LEVERS).join(', ') || 'none (the default)'}`);
         const failures: string[] = [];
         const firstHalf = buildMaterialCases(RAYS_PER_CASE);
         const alphaCases = buildAlphaCases(RAYS_PER_CASE, STOCHASTIC_RAYS, STOCHASTIC_ALPHA);
@@ -373,7 +403,7 @@ await runGpuTest(
                 try {
                     const result = compare(materialCase, await trace(device, placed, materialCase.rays), materialCase.materials);
                     const name = `${materialCase.name} (${trees})`;
-                    results[name] = { ...summary(result), flagRewrites: placed.platform.rays.triangleFlagRewrites };
+                    results[name] = { ...summary(result), flagRewrites: placed.platform.rays.triangleFlagRewrites, mergedStatics: placed.platform.rays.mergedStaticCounts };
                     log(`${name}: ${describeAgreement(result)}`);
                     if (result.agreement < MIN_AGREEMENT) failures.push(`${name}: ${(result.agreement * 100).toFixed(3)}% agree (${[...result.closest.examples, ...result.any.examples].slice(0, 3).join('; ')})`);
                     if (result.raysChangedByMaterials < materialCase.rays.length * 0.05) failures.push(`${name}: the materials changed only ${result.raysChangedByMaterials} rays`);
@@ -520,8 +550,9 @@ await runGpuTest(
         }
         timer.dispose();
 
+        if (TRACE_LEVERS.mergedStatics === true && mergedGroupsSeen === 0) failures.push('the merged-statics lever is on, but no case merged an instance');
         assert(failures.length === 0, failures.join('\n'));
-        return { treeSources, agreement: results, changes, cost };
+        return { traceLevers: traceLeverNames(TRACE_LEVERS), treeSources, agreement: results, changes, cost };
     },
     { optionalFeatures: ['subgroups', 'timestamp-query'] },
 );

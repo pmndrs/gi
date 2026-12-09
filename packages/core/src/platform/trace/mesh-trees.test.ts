@@ -737,7 +737,7 @@ describe("step E's trace levers on the platform's trees (pmndrs/gi#99)", () => {
 
     it('are off by default, and the walk the module compiles is the one it was before step E', async () => {
         const { rays } = await hitsWith(undefined);
-        expect(rays.traceLevers).toEqual({ quantizedNodes: false, rayMasks: false });
+        expect(rays.traceLevers).toEqual({ quantizedNodes: false, rayMasks: false, mergedStatics: false });
         const slot = { group: 0, firstBinding: 0 };
         expect(rays.module.code(slot)).toBe(traceModuleWgsl(slot));
         rays.dispose();
@@ -811,5 +811,101 @@ describe("#53: @pmndrs/bvh's merged static instances with gi's instance source",
         expect(() => sceneTrees.setInstance(hidden, { visible: false })).not.toThrow();
         expect(() => sceneTrees.removeInstance(removed)).not.toThrow();
         sceneTrees.dispose();
+    });
+});
+
+describe('#53: the mergedStatics lever on the platform', () => {
+    /**
+     * Four meshes in a row at x = 0, 3, 6, 9: the first three used once each
+     * (marked static), the fourth by two instances (one at x = 9, one far off
+     * at x = 30), so it stays instanced whatever the marks say. The tinybvh
+     * path on the fake GPU (no subgroups: the CPU top level).
+     */
+    async function setUpRow(mergedStatics: boolean) {
+        const gpu = createGpu();
+        const scene = new PlatformScene(gpu.device);
+        const rays = new PlatformRayQueries(gpu.device, scene, { buildIn: 'main', traceLevers: { mergedStatics } });
+        await rays.prepare(new PlatformKernelBuilder(gpu.device, 'test'), { batches: false });
+        const material = scene.createMaterial({});
+        const single = [0, 1, 2].map((index) => scene.createInstance({ mesh: scene.createMesh(grid(index * 3, 1, 6)), materials: [material], transform: IDENTITY, static: true }));
+        const shared = scene.createMesh(grid(9, 1, 6));
+        scene.createInstance({ mesh: shared, materials: [material], transform: IDENTITY, static: true });
+        scene.createInstance({ mesh: shared, materials: [material], transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 21, 0, 0, 1], static: true });
+        const frame = () => {
+            const encoder = gpu.createEncoder();
+            rays.update(encoder, scene.encode(encoder));
+            gpu.submit(encoder);
+        };
+        /** Frames until nothing builds: a group's new version, then the moved instance's own tree, may take a few. */
+        const settle = async () => {
+            for (let pass = 0; pass < 4; pass++) {
+                frame();
+                await rays.whenBuilt();
+            }
+            frame();
+        };
+        await settle();
+        return { scene, rays, single, frame, settle };
+    }
+
+    it('is off by default: the static marks merge nothing', async () => {
+        const { rays } = await setUpRow(false);
+        expect(rays.traceLevers.mergedStatics).toBe(false);
+        expect(rays.mergedStaticCounts).toEqual({ groups: 0, instances: 0, meshesMergedAway: 0, unmerged: 0, regroups: 0 });
+        expect(rays.meshTreeCounts.onTinybvhTrees).toBe(4);
+        rays.dispose();
+    });
+
+    it("merges the single-use meshes' static instances into one group, with the same hits and the same walk", async () => {
+        const instanced = await setUpRow(false);
+        const merged = await setUpRow(true);
+        const slot = { group: 0, firstBinding: 0 };
+        // The walk always reads merged records: the lever changes the trees, not the module.
+        expect(merged.rays.module.code(slot)).toBe(instanced.rays.module.code(slot));
+        const counts = merged.rays.mergedStaticCounts;
+        expect(counts.groups).toBe(1);
+        expect(counts.instances).toBe(3);
+        expect(counts.meshesMergedAway).toBe(3);
+        // The shared mesh keeps its own tree; the group has one.
+        expect(merged.rays.meshTreeCounts.onTinybvhTrees).toBe(2);
+        // A merged hit names its source instance (the scene-copy slot, word 11) and its triangle in that instance's mesh.
+        const hits = hitsDown(merged.rays, 4);
+        expect(hits.filter((hit) => hit === '-1')).toHaveLength(0);
+        expect(hits).toEqual(hitsDown(instanced.rays, 4));
+        instanced.rays.dispose();
+        merged.rays.dispose();
+    });
+
+    it("rewrites a group's triangle flags when it is placed, and when a merged instance's materials change", async () => {
+        const { scene, rays, single, frame } = await setUpRow(true);
+        // Placed: the shared mesh's tree and the group's range, once each.
+        expect(rays.triangleFlagRewrites).toBe(2);
+        // A see-through material on a merged instance: its mesh has no tree of its own, so its group's range is rewritten.
+        scene.setMaterials(single[1], [scene.createMaterial({ blocksLight: false })]);
+        frame();
+        expect(rays.triangleFlagRewrites).toBe(3);
+        rays.dispose();
+    });
+
+    it('takes a merged instance that moves out of its group: it is then traced where it moved to, on its own tree', async () => {
+        const instanced = await setUpRow(false);
+        const merged = await setUpRow(true);
+        // The middle one moves 0.25 along z in both scenes.
+        const moved = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0.25, 1];
+        for (const setup of [instanced, merged]) {
+            setup.scene.setTransform(setup.single[1], moved);
+            await setup.settle();
+        }
+        const counts = merged.rays.mergedStaticCounts;
+        expect(counts.unmerged).toBe(1);
+        expect(counts.regroups).toBe(1);
+        expect(counts.instances).toBe(2);
+        expect(counts.meshesMergedAway).toBe(2);
+        const hits = hitsDown(merged.rays, 4);
+        expect(hits).toEqual(hitsDown(instanced.rays, 4));
+        // The moved one is hit where it moved to: 5 - 0.25 away, not 5.
+        expect(hits.slice(3, 6).every((hit) => hit.endsWith('/4.75000'))).toBe(true);
+        instanced.rays.dispose();
+        merged.rays.dispose();
     });
 });
