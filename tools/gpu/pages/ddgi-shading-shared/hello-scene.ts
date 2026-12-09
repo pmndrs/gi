@@ -15,6 +15,7 @@ import { DDGITechnique } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import type { DDGISettingsInput } from '../../../../packages/ddgi/src/settings.ts';
 import { describeScene, loadManifest, type DescribedScene, type SceneOptions } from '../../../../examples/webgpu/hello/src/scene.ts';
 import { runFrame } from '../ddgi-shared/harness.ts';
+import { pageAtlasPacking } from '../ddgi-shared/page-preset.ts';
 
 export interface HelloScene {
     readonly platform: GIPlatformImpl;
@@ -32,7 +33,8 @@ export async function createHelloScene(
     const platform = new GIPlatformImpl(device, { label: `hello ${sceneId}`, gpuTiming: options.gpuTiming });
     const scene = describeScene(platform.scene, manifest, options);
     const volume = { center: manifest.volume.center, size: manifest.volume.size, spacing: manifest.volume.probeSpacing };
-    const ddgi = platform.addTechnique(new DDGITechnique({ warmUpPasses: 0, ...options.settings, volume }));
+    // The run's atlas packing (VITE_DDGI_ATLAS_PACKING) unless the page sets its own, so the shading pages can run on the tile pool.
+    const ddgi = platform.addTechnique(new DDGITechnique({ warmUpPasses: 0, ...pageAtlasPacking(), ...options.settings, volume }));
     platform.setOutput(ddgi);
     await platform.prepare();
     // A frame with no probe updates places the scene; then wait for the mesh trees and place them.

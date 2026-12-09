@@ -46,9 +46,10 @@ import {
     EXPORT_RESULT_STATE_FLOAT,
     EXPORT_SH_BINDING,
     EXPORT_SH_ENTRY_POINT,
-    EXPORT_SH_WGSL,
     EXPORT_SH_WORKGROUP_SIZE,
+    exportShWgsl,
 } from './wgsl/irradiance-sh.ts';
+import type { AtlasPacking } from './volumes.ts';
 
 /** Coefficients per probe and colour channel: bands 0, 1 and 2. */
 export const L2_SH_COEFFICIENTS = 9;
@@ -237,11 +238,20 @@ interface ExportPipeline {
     readonly directions: GPUBuffer;
 }
 
-/** One pipeline per device, compiled at the first export: the export is rare, and repeated ones shouldn't recompile. */
-const pipelines = new WeakMap<GPUDevice, Promise<ExportPipeline>>();
+/**
+ * One pipeline per device and atlas packing (the kernel is built for the
+ * field's, as the technique's are), compiled at the first export: the
+ * export is rare, and repeated ones shouldn't recompile.
+ */
+const pipelines = new WeakMap<GPUDevice, Map<AtlasPacking, Promise<ExportPipeline>>>();
 
-function exportPipeline(device: GPUDevice): Promise<ExportPipeline> {
-    let pending = pipelines.get(device);
+function exportPipeline(device: GPUDevice, atlasPacking: AtlasPacking): Promise<ExportPipeline> {
+    let byPacking = pipelines.get(device);
+    if (!byPacking) {
+        byPacking = new Map();
+        pipelines.set(device, byPacking);
+    }
+    let pending = byPacking.get(atlasPacking);
     if (!pending) {
         pending = (async (): Promise<ExportPipeline> => {
             const layout = device.createBindGroupLayout({
@@ -256,7 +266,7 @@ function exportPipeline(device: GPUDevice): Promise<ExportPipeline> {
                     { binding: EXPORT_SH_BINDING.results, visibility: SHADER_STAGE_COMPUTE, buffer: { type: 'storage' } },
                 ],
             });
-            const module = device.createShaderModule({ label: 'ddgi export-sh', code: EXPORT_SH_WGSL });
+            const module = device.createShaderModule({ label: 'ddgi export-sh', code: exportShWgsl(atlasPacking) });
             const pipeline = await device.createComputePipelineAsync({
                 label: 'ddgi export-sh',
                 layout: device.createPipelineLayout({ label: 'ddgi export-sh', bindGroupLayouts: [layout] }),
@@ -267,7 +277,7 @@ function exportPipeline(device: GPUDevice): Promise<ExportPipeline> {
             device.queue.writeBuffer(directions, 0, directionData);
             return { layout, pipeline, directions };
         })();
-        pipelines.set(device, pending);
+        byPacking.set(atlasPacking, pending);
     }
     return pending;
 }
@@ -296,7 +306,7 @@ export async function exportIrradianceSH(technique: DDGITechnique, options: Expo
         throw new Error(`@pmndrs/gi: exportIrradianceSH: ${probeCount} probes is more than one dispatch covers on this device`);
     }
 
-    const { layout, pipeline, directions } = await exportPipeline(device);
+    const { layout, pipeline, directions } = await exportPipeline(device, field.atlasPacking);
     const resultBytes = probeCount * EXPORT_RESULT_FLOATS * 4;
     const job = device.createBuffer({ label: 'ddgi export-sh job', size: EXPORT_JOB_BYTES, usage: BUFFER_USAGE.uniform | BUFFER_USAGE.copyDst });
     const results = device.createBuffer({ label: 'ddgi export-sh results', size: resultBytes, usage: BUFFER_USAGE.storage | BUFFER_USAGE.copySrc });

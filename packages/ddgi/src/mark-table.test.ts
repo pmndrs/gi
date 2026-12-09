@@ -423,7 +423,7 @@ describe("ddgi/mark's table", () => {
     });
 
     it("matches the kernel's structs word for word", () => {
-        const wgsl = markKernelWgsl('workgroup');
+        const wgsl = markKernelWgsl('workgroup', 'layer-per-row');
         const members = (name: string) => {
             const body = new RegExp(`struct ${name} \\{([\\s\\S]*?)\\n\\}`).exec(wgsl)?.[1] ?? '';
             return [...body.matchAll(/^\s*(\w+): ([\w<>]+),/gm)].map((match) => ({ name: match[1], type: match[2] }));
