@@ -51,7 +51,8 @@
  * Then, on a second platform made with `gpuTiming` on (the same lever):
  *
  * 5. **DDGI's passes:** after the trees are built, DDGI_WARM_FRAMES frames,
- *    then DDGI_TIMED_FRAMES frames at TIMED_UNITS probes each; per frame the
+ *    then DDGI_TIMED_FRAMES frames at TIMED_UNITS probes each, up to
+ *    DDGI_FRAMES_IN_FLIGHT recorded before waiting; per reported frame the
  *    `ddgi/trace` pass (probe rays, closest hit) and `ddgi/gi-direct` (hit
  *    shading's shadow rays, any hit) from `stats.passes`.
  *
@@ -121,7 +122,15 @@ const UNITS = 64;
 /** Probes a frame for timing DDGI's passes: one round of the deferred trace's 1,024-probe rounds. */
 const TIMED_UNITS = 1024;
 const DDGI_WARM_FRAMES = 10;
-const DDGI_TIMED_FRAMES = 40;
+const DDGI_TIMED_FRAMES = 160;
+/**
+ * Frames recorded before waiting for the GPU, as `volume.start` does. Waiting on every frame left the
+ * RTX idle between frames, so nvidia-smi saw too few loaded samples for the clock rule to judge a hold;
+ * four in flight keep it busy. A frame's pass times come back only if its readback is free, so not every
+ * timed frame reports (MIN_REPORTED_SHARE).
+ */
+const DDGI_FRAMES_IN_FLIGHT = 4;
+const MIN_REPORTED_SHARE = 0.2;
 /** Paused frames after the timed ones, so the last timed frames' timestamps come back. */
 const DDGI_FLUSH_FRAMES = 8;
 /** Frames before each move, for its baseline. */
@@ -635,7 +644,7 @@ async function measureDdgiPasses(device: GPUDevice, manifest: SceneManifest, loa
         for (let index = 0; index < DDGI_WARM_FRAMES + DDGI_TIMED_FRAMES; index++) {
             session.frame({ units: TIMED_UNITS });
             if (index >= DDGI_WARM_FRAMES) timedFrames.push(session.platform.stats.frame);
-            await device.queue.onSubmittedWorkDone();
+            if (index % DDGI_FRAMES_IN_FLIGHT === DDGI_FRAMES_IN_FLIGHT - 1) await device.queue.onSubmittedWorkDone();
             await yieldToCallbacks();
             note();
         }
@@ -647,7 +656,7 @@ async function measureDdgiPasses(device: GPUDevice, manifest: SceneManifest, loa
         }
         const trace = timedFrames.map((frame) => byFrame.get(frame)?.get(TRACE_PASS)).filter((ms): ms is number => ms !== undefined);
         const direct = timedFrames.map((frame) => byFrame.get(frame)?.get(DIRECT_PASS)).filter((ms): ms is number => ms !== undefined);
-        assert(trace.length >= DDGI_TIMED_FRAMES / 2, `${manifest.id} ${mode}: only ${trace.length} of ${DDGI_TIMED_FRAMES} frames reported ${TRACE_PASS}`);
+        assert(trace.length >= DDGI_TIMED_FRAMES * MIN_REPORTED_SHARE, `${manifest.id} ${mode}: only ${trace.length} of ${DDGI_TIMED_FRAMES} frames reported ${TRACE_PASS}`);
         return {
             directLight: session.ddgi.directLight,
             frames: trace.length,
