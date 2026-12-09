@@ -61,7 +61,11 @@ export interface SplitRcViewerSettings {
      * ({@link SplitRcViewerBounceSource}). An experiment, off by default.
      */
     bounceSource: SplitRcViewerBounceSource;
-    /** Whether the history forgets old light where the scene changed (`changeKeptRays` in the solver's history); new, and off by default. */
+    /**
+     * Whether Split RC forgets old light where the scene changed: its history
+     * (`changeKeptRays` in the solver's history) and, with the bounce from the
+     * hit grid, the grid's cells (`hitGridChangeKeptSamples`). On by default.
+     */
     reactToChanges: boolean;
     /** With `reactToChanges`, the rays' worth of history a direction crossing a change keeps. */
     changeKeptRays: number;
@@ -101,8 +105,9 @@ export interface SplitRcViewerSettings {
     /**
      * With the bounce from the hit grid and `reactToChanges`: the samples' worth
      * of its running mean a cell a scene change touches keeps (the solver's
-     * `hitGrid.changeKeptSamples`), or null for no response in the grid. Set by
-     * a link alone (`splitgridkept=1`, `splitgridkept=off`), for measuring.
+     * `hitGrid.changeKeptSamples`, 1 by default), or null for no response in
+     * the grid. Set by a link alone (`splitgridkept=2`, `splitgridkept=off`),
+     * for measuring.
      */
     hitGridChangeKeptSamples: number | null;
 }
@@ -120,8 +125,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     secondBounce: true,
     // The technique's own default: the hash grid is an experiment (docs/radiance-cascades/PLAN.md, "Another source for the bounce").
     bounceSource: 'cascades',
-    // Off until Dennis picks (DECISIONS 2026-11-30: a change to the history stays behind a setting that is off).
-    // On, as the technique's default is (DECISIONS 2026-11-30).
+    // On, as the technique's default is (Dennis's pick, DECISIONS 2026-11-30); with the bounce from the
+    // hit grid it turns the grid's response on too (DECISIONS 2026-12-09).
     reactToChanges: true,
     // The design's start (docs/radiance-cascades/PLAN.md, "Reacting to scene changes").
     changeKeptRays: 1,
@@ -135,7 +140,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     // The solver's own: the cascades' second-bounce probes' size.
     hitGridCellSize: DEFAULT_SPLIT_RC_HIT_GRID.cellSize,
     hitGridMaxSamples: DEFAULT_SPLIT_RC_HIT_GRID.maxSamples,
-    // The solver's own: no response to changes in the grid.
+    // The solver's own: a cell a change touches keeps one sample (DECISIONS 2026-12-09). The link's
+    // `splitgridkept=off` turns the grid's response off; the default writes nothing.
     hitGridChangeKeptSamples: DEFAULT_SPLIT_RC_HIT_GRID.changeKeptSamples,
 };
 

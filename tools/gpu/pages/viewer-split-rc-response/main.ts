@@ -1,15 +1,19 @@
 /**
  * SRC.5, "moving and added geometry": how long old light stays in Split RC
  * after something in the scene jumps, in the viewer's own code (`ViewerCore`
- * and its `split-rc` technique). By default Split RC does not hear about
- * scene changes: the light it saw before the step fades from its history by
- * the solver's decay a frame (0.97 by default, the link's `splitdecay`;
- * directions holding two rays or fewer do not fade at all, `heldRays`, the
- * link's `splitheld`), and its second bounce reads last frame's light. With
- * the link's `splitchanges=1` (SRC.5g) it shortens the history of the
- * directions that look towards a changed box to `changeKeptRays` rays
- * (`splitkept`, 1 by default). Each case records the history its solver was
- * made with (`decay`, `heldRays`, and `changeKeptRays`, null for none).
+ * and its `split-rc` technique). Without a response to scene changes (the
+ * link's `splitchanges=0`) the light Split RC saw before the step fades from
+ * its history by the solver's decay a frame (0.97 by default, the link's
+ * `splitdecay`; directions holding two rays or fewer do not fade at all,
+ * `heldRays`, the link's `splitheld`), and its second bounce reads last
+ * frame's light. With the response, the viewer's default (SRC.5g), it
+ * shortens the history of the directions that look towards a changed box to
+ * `changeKeptRays` rays (`splitkept`, 1 by default), and with the bounce from
+ * the hit grid (`splitsource=hit-grid`) the grid cuts the cells a changed box
+ * touches to `changeKeptSamples` samples too (`splitgridkept`, 1 by default,
+ * `off` for none). Each case records the history its solver was made with
+ * (`decay`, `heldRays`, and `changeKeptRays`, null for none) and the grid's
+ * settings.
  *
  * Each case (`VITE_SPLIT_RC_RESPONSE_CASES`, a comma list of
  * `scene:motion:jump`; jump n is the motion's keyframe n to keyframe n + 1,

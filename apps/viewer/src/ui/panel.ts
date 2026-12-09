@@ -317,7 +317,7 @@ export class Panel {
     private splitRcHitGridCellSize = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridCellSize;
     /** Split RC's `hitGrid.maxSamples`: set by a link alone (`splitgridcap`), with no control, and kept when a control changes. */
     private splitRcHitGridMaxSamples = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridMaxSamples;
-    /** Split RC's `hitGrid.changeKeptSamples`: set by a link alone (`splitgridkept`), with no control, and kept when a control changes. */
+    /** Split RC's `hitGrid.changeKeptSamples` (1 by default, null for no response): set by a link alone (`splitgridkept`), with no control, and kept when a control changes. */
     private splitRcHitGridChangeKeptSamples = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.hitGridChangeKeptSamples;
     private readonly vxgiBounces = h('select');
     private readonly status = h('div', { className: 'status' });

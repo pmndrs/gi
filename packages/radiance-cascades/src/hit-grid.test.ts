@@ -339,20 +339,26 @@ describe("Split RC's hit grid: bounces through its own samples", () => {
 });
 
 describe("Split RC's hit grid: settings and the WGSL twin", () => {
-    it('defaults to 2^18 cells of 40 bytes, 10 MiB, no response to changes; 48 bytes and 12 MiB with it; and checks every setting', () => {
-        expect(DEFAULT_SPLIT_RC_HIT_GRID).toEqual({ cells: 2 ** 18, cellSize: 0.25, maxSamples: 64, maxAge: 240, screenSamples: 16384, changeKeptSamples: null });
+    it('defaults to 2^18 cells of 48 bytes, 12 MiB, reacting to changes keeping one sample; 40 bytes and 10 MiB without the response; and checks every setting', () => {
+        expect(DEFAULT_SPLIT_RC_HIT_GRID).toEqual({ cells: 2 ** 18, cellSize: 0.25, maxSamples: 64, maxAge: 240, screenSamples: 16384, changeKeptSamples: 1 });
         expect(HIT_GRID_CELL_BYTES).toBe(40);
         // The irradiance's three words end the record without the place; the place's two follow it.
         expect(HIT_GRID_CELL_WORD.irradiance + 3).toBe(HIT_GRID_CELL_WORDS);
         expect(HIT_GRID_CELL_WORD.place).toBe(HIT_GRID_CELL_WORDS);
-        expect(hitGridKeepsPlace(DEFAULT_SPLIT_RC_HIT_GRID)).toBe(false);
-        expect(hitGridCellWords(DEFAULT_SPLIT_RC_HIT_GRID)).toBe(10);
+        expect(hitGridKeepsPlace(DEFAULT_SPLIT_RC_HIT_GRID)).toBe(true);
+        expect(hitGridCellWords(DEFAULT_SPLIT_RC_HIT_GRID)).toBe(10 + HIT_GRID_PLACE_WORDS);
         expect(hitGridCellWords({ changeKeptSamples: 0 })).toBe(10 + HIT_GRID_PLACE_WORDS);
-        expect(hitGridBytes(2 ** 18)).toBe(HIT_GRID_HEADER_WORDS * 4 + 2 ** 18 * 40);
-        expect(hitGridBytes(2 ** 18) / 2 ** 20).toBeCloseTo(10, 3);
-        expect(hitGridBytes(2 ** 18, hitGridCellWords({ changeKeptSamples: 1 })) / 2 ** 20).toBeCloseTo(12, 3);
+        expect(hitGridKeepsPlace({ changeKeptSamples: null })).toBe(false);
+        expect(hitGridCellWords({ changeKeptSamples: null })).toBe(10);
+        const defaultBytes = hitGridBytes(2 ** 18, hitGridCellWords(DEFAULT_SPLIT_RC_HIT_GRID));
+        expect(defaultBytes).toBe(HIT_GRID_HEADER_WORDS * 4 + 2 ** 18 * 48);
+        expect(defaultBytes / 2 ** 20).toBeCloseTo(12, 3);
+        const withoutResponseBytes = hitGridBytes(2 ** 18, hitGridCellWords({ changeKeptSamples: null }));
+        expect(withoutResponseBytes).toBe(HIT_GRID_HEADER_WORDS * 4 + 2 ** 18 * HIT_GRID_CELL_BYTES);
+        expect(withoutResponseBytes / 2 ** 20).toBeCloseTo(10, 3);
         expect(resolveHitGridSettings({ cells: 1024, cellSize: undefined })).toEqual({ ...DEFAULT_SPLIT_RC_HIT_GRID, cells: 1024 });
         expect(resolveHitGridSettings({ changeKeptSamples: 0 }).changeKeptSamples).toBe(0);
+        expect(resolveHitGridSettings({ changeKeptSamples: null }).changeKeptSamples).toBeNull();
         expect(() => resolveHitGridSettings({ cells: 1000 })).toThrow(RangeError);
         expect(() => resolveHitGridSettings({ cellSize: 0 })).toThrow(RangeError);
         expect(() => resolveHitGridSettings({ maxSamples: 0.5 })).toThrow(RangeError);
@@ -363,7 +369,8 @@ describe("Split RC's hit grid: settings and the WGSL twin", () => {
     });
 
     it('compiles the settings, the seeds and the record layout into the passes as the CPU has them', () => {
-        const options = { grid: { ...DEFAULT_SPLIT_RC_HIT_GRID, cells: 4096, cellSize: 0.5, maxSamples: 32, maxAge: 120, screenSamples: 1000 }, countsStart: 77 };
+        // Without the response first, so the checks below see the passes as they were before it existed.
+        const options = { grid: { ...DEFAULT_SPLIT_RC_HIT_GRID, cells: 4096, cellSize: 0.5, maxSamples: 32, maxAge: 120, screenSamples: 1000, changeKeptSamples: null }, countsStart: 77 };
         const lookup = splitRcHitGridLookupWgsl(options);
         const update = splitRcHitGridUpdateWgsl(options);
         for (const code of [lookup, update]) {
@@ -386,7 +393,7 @@ describe("Split RC's hit grid: settings and the WGSL twin", () => {
         // A hit adds albedo / π of the cell's irradiance; a training ray's sample is π × its light.
         expect(lookup).toContain('hit.albedo / HIT_GRID_PI * max(irradiance, vec3f(0.0))');
         expect(update).toContain('HIT_GRID_PI * max(radiance, vec3f(0.0))');
-        // No response by default: cells of 10 words, and nothing of the place or the change test in any pass.
+        // Without the response: cells of 10 words, and nothing of the place or the change test in any pass.
         for (const code of [lookup, update]) {
             expect(code).toContain(`const HIT_GRID_CELL_WORDS = ${HIT_GRID_CELL_WORDS}u;`);
             expect(code).not.toMatch(/HIT_GRID_PLACE|hitGridTouchedByChanges|HIT_GRID_CHANGE_KEPT_SAMPLES/);
@@ -400,6 +407,10 @@ describe("Split RC's hit grid: settings and the WGSL twin", () => {
         expect(reacting).toContain(`const HIT_GRID_GATHER_HALF_ANGLE = ${HIT_GRID_GATHER_HALF_ANGLE};`);
         expect(reacting).toContain('const HIT_GRID_CHANGE_KEPT_SAMPLES = 2.0;');
         expect(splitRcHitGridLookupWgsl({ grid: reactingGrid, countsStart: 77 })).toContain(`const HIT_GRID_CELL_WORDS = ${HIT_GRID_CELL_WORDS + HIT_GRID_PLACE_WORDS}u;`);
+        // The default grid reacts, keeping one sample.
+        const defaultUpdate = splitRcHitGridUpdateWgsl({ grid: DEFAULT_SPLIT_RC_HIT_GRID });
+        expect(defaultUpdate).toContain(`const HIT_GRID_CELL_WORDS = ${HIT_GRID_CELL_WORDS + HIT_GRID_PLACE_WORDS}u;`);
+        expect(defaultUpdate).toContain('const HIT_GRID_CHANGE_KEPT_SAMPLES = 1.0;');
     });
 });
 
@@ -520,7 +531,7 @@ describe("Split RC's hit grid: reacting to scene changes", () => {
         cpuTable.resolve(82);
         expect(cpuTable.lookup(floorKey)![0]).toBeCloseTo(3, 6);
         // With the response off the same change does nothing.
-        const still = run(resolveHitGridSettings({ cells: 1024 }));
+        const still = run(resolveHitGridSettings({ cells: 1024, changeKeptSamples: null }));
         still.startFrame();
         still.resolve(81, changes, CAMERA);
         expect(still.heldSamples[still.find(floorKey)]).toBe(64);
@@ -544,7 +555,7 @@ describe("Split RC's hit grid: reacting to scene changes", () => {
             }
             return Infinity;
         };
-        expect(followed(resolveHitGridSettings({ cells: 1024 }))).toBeGreaterThan(100);
+        expect(followed(resolveHitGridSettings({ cells: 1024, changeKeptSamples: null }))).toBeGreaterThan(100);
         expect(followed(reacting)).toBeLessThanOrEqual(10);
         expect(followed(resolveHitGridSettings({ cells: 1024, maxSamples: 256, changeKeptSamples: 1 }))).toBeLessThanOrEqual(10);
     });

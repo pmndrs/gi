@@ -137,6 +137,11 @@ interface Arm {
     readonly hitGrid?: Partial<SplitRcHitGridSettings>;
 }
 
+/**
+ * The grid arms take the grid's own settings, so they judge the grid a host gets: since DECISIONS
+ * 2026-12-09 that grid responds to scene changes (one sample kept). Sections 1 to 6 change nothing in
+ * their scenes, so the response only keeps each cell's place there; section 7 sets it on and off itself.
+ */
 const ARMS = {
     cascades: { name: 'cascades', bounceSource: 'cascades', hitSamples: 0 },
     grid: { name: 'hit grid', bounceSource: 'hit-grid', hitSamples: 0 },

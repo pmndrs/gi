@@ -35,7 +35,8 @@
  *                and the rays at or below which a direction is not faded (techniques/split-rc-settings.ts),
  *                written only when they differ from the defaults. Changing one starts Split RC over.
  *                For measuring, with no control: `splitsource`, `splithits`, `splitgridcell`, `splitgridcap`,
- *                and `splitgridkept` (the hit grid's response to changes; `off` for none)
+ *                and `splitgridkept` (the samples a hit grid cell a change touches keeps, 1 by default;
+ *                `off` turns the grid's response off)
  * - `probecolor` `history` colours DDGI's probe spheres by how settled they are, `irradiance` by each
  *                probe's own light (RTXGI's probe view) (default: by state)
  * - `atlas`      `irradiance` or `distance`: that probe atlas drawn over the picture

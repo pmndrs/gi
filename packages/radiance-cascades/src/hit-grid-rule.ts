@@ -61,9 +61,10 @@
  * still scene settles, then a moving average, so a light change still shows.
  * A cell without a sample for `maxAge` frames is freed.
  *
- * **Reacting to scene changes** (`changeKeptSamples`, off by default). The cap
- * is the only thing that lets a cell follow a change, and a long cap follows
- * slowly (a lamp step: 186 frames to 90% at 64, PROGRESS 2026-12-01). With
+ * **Reacting to scene changes** (`changeKeptSamples`, on by default keeping
+ * one sample; null turns it off). Without it the cap is the only thing that
+ * lets a cell follow a change, and a long cap follows slowly (a lamp step:
+ * 186 frames to 90% at 64, PROGRESS 2026-12-01; 129 with the response). With
  * the setting on, the resolve of a frame with change events (the boxes the
  * history's response reads, `SplitRcChanges`) cuts the held samples of every
  * cell a box may touch to at most that many: its mean stays what it was but
@@ -76,8 +77,9 @@
  * light lit are cut too, not only those inside its reach. To test a cell the
  * resolve needs its place, which the key's hashes do not give back: the
  * record keeps its cube, level and normal direction (`place`, two words,
- * `hitGridPackPlace`), in a grid with the response on only: without it the
- * grid's buffer and passes are what they were before the response existed.
+ * `hitGridPackPlace`), in a grid with the response on only: with it off
+ * (`changeKeptSamples: null`) the grid's buffer and passes are what they were
+ * before the response existed.
  *
  * **Bounces.** The training rays' own hits look up the grid too, so their
  * light holds the grid's bounce there, and the samples they give carry it on:
@@ -94,7 +96,7 @@ import type { SplitRcSettings } from './settings.ts';
 
 /** The hit grid's settings. */
 export interface SplitRcHitGridSettings {
-    /** Cells of the table: a power of two. Each is `HIT_GRID_CELL_BYTES` (40) of GPU memory, 48 with the response to changes. */
+    /** Cells of the table: a power of two. Each is 48 bytes of GPU memory with the response to changes (the default), `HIT_GRID_CELL_BYTES` (40) without it. */
     cells: number;
     /** Side of a cell in metres within Split RC's first level of detail; each further level doubles it. */
     cellSize: number;
@@ -105,7 +107,7 @@ export interface SplitRcHitGridSettings {
     /** Random screen pixels whose shaded irradiance is sampled a frame. */
     screenSamples: number;
     /**
-     * The response to scene changes, or null for none (the default): in a
+     * The response to scene changes (default 1), or null for none: in a
      * frame with change events, a cell a change box may touch
      * (`hitGridCellTouchedByBox`) keeps at most this many samples' worth of
      * its running mean, so the frame's samples outweigh the old light at
@@ -117,15 +119,17 @@ export interface SplitRcHitGridSettings {
 }
 
 /**
- * The defaults. 2^18 cells are 10 MiB (12 MiB with the response to
- * changes). The cell size is the cascades' own second-bounce probes' (see
+ * The defaults. 2^18 cells are 12 MiB with the response to changes, 10 MiB
+ * without it. The cell size is the cascades' own second-bounce probes' (see
  * the file's comment). The cap of 64 samples
  * settles a cell that gets one screen sample a frame in about 64 frames, near
  * Split RC's own history (about 33 frames at its default decay), and keeps a
  * cell that only training rays reach within a few percent of its mean. 240
  * frames is four seconds at 60 frames a second: a cell that only training
  * rays reach, at one sample in tens of frames, is not freed between two of
- * them.
+ * them. Keeping one sample of a cell a change touches follows a lamp step in
+ * 129 frames to 90% instead of 186 (the cascades take 117), for 2 MiB and
+ * about 0.01 ms a frame (DECISIONS 2026-12-09).
  */
 export const DEFAULT_SPLIT_RC_HIT_GRID: Readonly<SplitRcHitGridSettings> = Object.freeze({
     cells: 2 ** 18,
@@ -133,7 +137,7 @@ export const DEFAULT_SPLIT_RC_HIT_GRID: Readonly<SplitRcHitGridSettings> = Objec
     maxSamples: 64,
     maxAge: 240,
     screenSamples: 16384,
-    changeKeptSamples: null,
+    changeKeptSamples: 1,
 });
 
 /** The most cells a table may have: 2^26 cells are 2.5 GiB, more than any device binds. */
@@ -224,10 +228,10 @@ export function hitGridCellWords(grid: Pick<SplitRcHitGridSettings, 'changeKeptS
 
 /**
  * Bytes of the grid's buffer for a table of `cells` cells of `cellWords`
- * words (`hitGridCellWords`): the header and the cells. 10 MiB at the
- * default 2^18 cells, 12 MiB with the place.
+ * words (`hitGridCellWords`): the header and the cells. At the default 2^18
+ * cells, 12 MiB with the place (the default grid), 10 MiB without it.
  */
-export function hitGridBytes(cells: number, cellWords: number = HIT_GRID_CELL_WORDS): number {
+export function hitGridBytes(cells: number, cellWords: number): number {
     return (HIT_GRID_HEADER_WORDS + cells * cellWords) * 4;
 }
 
