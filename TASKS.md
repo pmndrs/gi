@@ -807,7 +807,7 @@ From 2026-11-19 the open follow-ups are GitHub issues on [pmndrs/gi](https://git
 - [#29](https://github.com/pmndrs/gi/issues/29) Area lights on the platform.
 - [#30](https://github.com/pmndrs/gi/issues/30) A public "acceleration structures built" signal.
 - [#31](https://github.com/pmndrs/gi/issues/31) `giRadiance`, the rough-only reflection fallback.
-- [#53](https://github.com/pmndrs/gi/issues/53) Merged static trees. Wired behind the `mergedStatics` trace lever, off by default: review (2026-12-07, `feat/issue-53-merged-statics`; RTX: merged faster in every ray set on Sponza and Bistro interior). Still open: the default (Dennis), the cost of a static object leaving its group, and load time and CPU memory with merging.
+- [#53](https://github.com/pmndrs/gi/issues/53) Merged static trees. Wired behind the `mergedStatics` trace lever, off by default: review (2026-12-07, `feat/issue-53-merged-statics`; RTX: merged faster in every ray set on Sponza and Bistro interior). Costs measured in [#244](https://github.com/pmndrs/gi/issues/244): review (2026-12-10, `measure/issue-244-merged-statics-costs`; a static object's first move stalls one frame by about 120-200 ms on Sponza, 30-40 ms on Bistro interior; merged keeps about 250 MB more CPU arrays on Sponza; DDGI's passes 1.2-1.7x faster). Still open: the default (Dennis; recommended: off until a leave rebuilds less than the whole group).
 
 **Housekeeping and release**
 - [#28](https://github.com/pmndrs/gi/issues/28) The hello example draws cutouts solid and glass opaque. Fixed on branch `hello-alpha-28` (2026-11-29), in review: cutouts alpha-tested, glass blended.
