@@ -26,6 +26,7 @@ import {
     SPLIT_RC_SPACING_CHOICES,
     type SplitRcViewerSettings,
 } from '../techniques/split-rc-settings';
+import { isLowMemoryPreset, withLowMemoryPreset } from '../techniques/split-rc-settings';
 import { h } from './dom';
 import { DEFAULT_HELP, HELP, type HelpKey } from './help-text';
 import { installSideHelp, setHelp } from './side-help';
@@ -298,6 +299,8 @@ export class Panel {
     private readonly radianceCacheSettings = h('div', { className: 'group' });
     private readonly radianceCacheView = h('select');
     private readonly splitRcSettings = h('div', { className: 'group' });
+    /** Split RC's low-memory preset: ticked when its four settings have the preset's values. */
+    private readonly splitRcLowMemory = h('input', { type: 'checkbox' });
     private readonly splitRcSpacing = h('select');
     private readonly splitRcProbes = h('select');
     private readonly splitRcReach = h('select');
@@ -542,6 +545,7 @@ export class Panel {
         withHelp(this.splitRcHeld, 'splitRcHeld');
         this.splitRcSettings.append(
             withHelp(h('p', { className: 'muted small', text: 'Each change starts Split RC over.' }), 'splitRcRestart'),
+            withHelp(h('label', { className: 'inline' }, this.splitRcLowMemory, ' Low memory'), 'splitRcLowMemory'),
             withHelp(h('div', { className: 'label', text: 'Probe spacing near the camera' }), 'splitRcSpacing'),
             this.splitRcSpacing,
             withHelp(h('div', { className: 'label', text: 'Probes (finest cascade)' }), 'splitRcProbes'),
@@ -728,6 +732,15 @@ export class Panel {
         for (const control of [this.splitRcSpacing, this.splitRcProbes, this.splitRcReach, this.splitRcLevels, this.splitRcStride, this.splitRcBounce, this.splitRcSource, this.splitRcChanges, this.splitRcKept, this.splitRcDecay, this.splitRcHeld]) {
             control.addEventListener('change', splitRcChanged);
         }
+        this.splitRcLowMemory.addEventListener('change', () => {
+            // The preset sets four settings at once; unticked, those four go back to the viewer's defaults.
+            const four = this.splitRcLowMemory.checked ? withLowMemoryPreset(DEFAULT_SPLIT_RC_VIEWER_SETTINGS) : DEFAULT_SPLIT_RC_VIEWER_SETTINGS;
+            this.splitRcSpacing.value = String(four.spacing);
+            this.splitRcProbes.value = String(four.maxProbes);
+            this.splitRcStride.value = String(four.rayStride);
+            this.splitRcLightStorage = four.lightStorage;
+            splitRcChanged();
+        });
         const wipeChanged = () =>
             handlers.onWipe(this.wipeToggle.checked, this.wipeLeft.value as TechniqueId, this.wipeRight.value as TechniqueId);
         this.wipeToggle.addEventListener('change', wipeChanged);
@@ -874,6 +887,7 @@ export class Panel {
         this.splitRcHitGridCellSize = state.splitRc.hitGridCellSize;
         this.splitRcHitGridMaxSamples = state.splitRc.hitGridMaxSamples;
         this.splitRcLightStorage = state.splitRc.lightStorage;
+        this.splitRcLowMemory.checked = isLowMemoryPreset(state.splitRc);
         // The rays kept mean something only while Split RC reacts to changes.
         this.splitRcKept.disabled = !state.splitRc.reactToChanges;
         this.wipeToggle.checked = state.wipe !== null;
