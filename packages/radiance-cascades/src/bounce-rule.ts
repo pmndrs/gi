@@ -6,7 +6,7 @@
  */
 
 import { keyOf, secondaryLevel, surfaceCell } from './cells.ts';
-import { binDirection, faceForward, projectLine, type Vec3 } from './directions.ts';
+import { binDirection, faceForward, projectLine, type DirectionFrame, type Vec3 } from './directions.ts';
 import type { Merged } from './merge-rule.ts';
 import { pcg3d, unitFraction } from './sequence.ts';
 import { probeSpacing, type SplitRcSettings } from './settings.ts';
@@ -29,7 +29,7 @@ export function secondaryProbeAt(settings: SplitRcSettings, position: Vec3, norm
  */
 export function hitRay(settings: SplitRcSettings, lane: number, frame: number, position: Vec3, normal: Vec3, ownLevel: number): { origin: Vec3; direction: Vec3 } {
     const [a, b] = pcg3d(lane, frame, BOUNCE_DIRECTION_SALT);
-    const direction = faceForward(projectLine([unitFraction(a), unitFraction(b)]), normal);
+    const direction = faceForward(projectLine([unitFraction(a), unitFraction(b)], settings.directionFrame), normal);
     const lift = probeSpacing(settings, ownLevel, 0) * RAY_ORIGIN_OFFSET;
     return { origin: [position[0] + normal[0] * lift, position[1] + normal[1] * lift, position[2] + normal[2] * lift], direction };
 }
@@ -41,13 +41,14 @@ export function hitRay(settings: SplitRcSettings, lane: number, frame: number, p
  *
  * @param merged The probe's merged light per direction, from the frame before.
  * @param theta The first cascade's polar resolution.
+ * @param frame How the directions' layout sits in the world (the solver's `directionFrame`).
  */
-export function secondaryLight(merged: readonly Merged[], normal: Vec3, theta: number): [number, number, number] {
+export function secondaryLight(merged: readonly Merged[], normal: Vec3, theta: number, frame: DirectionFrame): [number, number, number] {
     const sum = [0, 0, 0];
     let weight = 0;
     merged.forEach((light, bin) => {
         if (!light) return;
-        const from = binDirection(bin, theta);
+        const from = binDirection(bin, theta, frame);
         const cosine = from[0] * normal[0] + from[1] * normal[1] + from[2] * normal[2];
         if (!(cosine > 0)) return;
         for (let channel = 0; channel < 3; channel++) sum[channel] += light[channel] * cosine;

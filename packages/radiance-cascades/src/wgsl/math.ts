@@ -8,7 +8,8 @@
  * compares it with its CPU twin.
  */
 
-import { KEY_OFFSET, SECONDARY_LEVELS_COARSER } from '../cells.ts';
+import { KEY_OFFSET } from '../cells.ts';
+import { DIAGONAL_FRAME_AXES, type DirectionFrame } from '../directions.ts';
 import { R2_INCREMENT } from '../sequence.ts';
 import { intervalScale, type SplitRcSettings } from '../settings.ts';
 
@@ -48,13 +49,94 @@ const SPLIT_RC_BLENDING_OCTAVES = ${wgslFloat(Math.max(Math.log2(settings.blendi
 // The first cascade's ray length over its probe spacing (intervalScale() in settings.ts).
 const SPLIT_RC_INTERVAL_SCALE = ${wgslFloat(intervalScale(settings))};
 const SPLIT_RC_KEY_OFFSET = ${wgslFloat(KEY_OFFSET)};
-// Levels of detail a second-bounce probe is coarser than its surface's own (SECONDARY_LEVELS_COARSER in cells.ts).
-const SPLIT_RC_SECONDARY_LEVELS_COARSER = ${SECONDARY_LEVELS_COARSER};
+// Levels of detail a second-bounce probe is coarser than its surface's own (secondaryLevelsCoarser in settings.ts).
+const SPLIT_RC_SECONDARY_LEVELS_COARSER = ${settings.secondaryLevelsCoarser};
 `;
 }
 
+/**
+ * The direction layout's functions that depend on its frame (`DirectionFrame` in
+ * `directions.ts`): encoding a direction, decoding a point, and drawing a ray's
+ * line. The world frame's are the paper's, as they always were, so its shaders
+ * are the same text as before the frame was a setting. The diagonal frame's
+ * turn every direction into the layout's coordinates first, and every point's
+ * direction back out of them; nothing else in any shader changes, since every
+ * other function reaches the layout through these three.
+ */
+function directionLayoutWgsl(frame: DirectionFrame): { encodeDecode: string; projectLine: string } {
+    if (frame === 'world') {
+        return {
+            encodeDecode: /* wgsl */ `
+fn splitRcEncodeDirection(direction: vec3f) -> vec2f {
+    return vec2f(fract(atan2(direction.y, direction.x) / SPLIT_RC_TWO_PI), (direction.z + 1.0) * 0.5);
+}
+
+fn splitRcDecodeDirection(point: vec2f) -> vec3f {
+    let phi = point.x * SPLIT_RC_TWO_PI;
+    let z = 2.0 * point.y - 1.0;
+    let r = sqrt(max(0.0, 1.0 - z * z));
+    return vec3f(r * cos(phi), r * sin(phi), z);
+}
+`,
+            projectLine: /* wgsl */ `
+// A point of the unit square as a line through the origin: its direction in the half sphere y >= 0.
+fn splitRcProjectLine(point: vec2f) -> vec3f {
+    let phi = point.x * SPLIT_RC_PI;
+    let z = 2.0 * point.y - 1.0;
+    let r = sqrt(max(0.0, 1.0 - z * z));
+    return vec3f(r * cos(phi), r * sin(phi), z);
+}
+`,
+        };
+    }
+    const axis = (index: number) => `vec3f(${DIAGONAL_FRAME_AXES[index].map(wgslFloat32).join(', ')})`;
+    return {
+        encodeDecode: /* wgsl */ `
+// The layout's axes in world coordinates, as the matrix's columns: its pole on world (1, 1, 1)
+// (the 'diagonal' frame, DIAGONAL_FRAME_AXES in directions.ts). The matrix turns the layout's
+// coordinates into the world's; its transpose, the other way.
+const SPLIT_RC_LAYOUT_AXES = mat3x3f(${axis(0)}, ${axis(1)}, ${axis(2)});
+
+// A world direction in the layout's coordinates (toLayout()): a vector times the matrix is its
+// dot product with each column.
+fn splitRcToLayout(direction: vec3f) -> vec3f {
+    return direction * SPLIT_RC_LAYOUT_AXES;
+}
+
+// A direction in the layout's coordinates back in the world's (fromLayout()).
+fn splitRcFromLayout(direction: vec3f) -> vec3f {
+    return SPLIT_RC_LAYOUT_AXES * direction;
+}
+
+fn splitRcEncodeDirection(worldDirection: vec3f) -> vec2f {
+    let direction = splitRcToLayout(worldDirection);
+    return vec2f(fract(atan2(direction.y, direction.x) / SPLIT_RC_TWO_PI), (direction.z + 1.0) * 0.5);
+}
+
+fn splitRcDecodeDirection(point: vec2f) -> vec3f {
+    let phi = point.x * SPLIT_RC_TWO_PI;
+    let z = 2.0 * point.y - 1.0;
+    let r = sqrt(max(0.0, 1.0 - z * z));
+    return splitRcFromLayout(vec3f(r * cos(phi), r * sin(phi), z));
+}
+`,
+        projectLine: /* wgsl */ `
+// A point of the unit square as a line through the origin: its direction in the half sphere y >= 0
+// of the layout's coordinates, so the lines turn with the bins (projectLine() in directions.ts).
+fn splitRcProjectLine(point: vec2f) -> vec3f {
+    let phi = point.x * SPLIT_RC_PI;
+    let z = 2.0 * point.y - 1.0;
+    let r = sqrt(max(0.0, 1.0 - z * z));
+    return splitRcFromLayout(vec3f(r * cos(phi), r * sin(phi), z));
+}
+`,
+    };
+}
+
 /** The functions. They need the constants of {@link splitRcSettingsWgsl} before them. */
-export const SPLIT_RC_MATH_WGSL = /* wgsl */ `
+function splitRcMathFunctionsWgsl(frame: DirectionFrame): string {
+    const layout = directionLayoutWgsl(frame);
+    return /* wgsl */ `
 const SPLIT_RC_PI = 3.141592653589793;
 const SPLIT_RC_TWO_PI = 6.283185307179586;
 
@@ -71,18 +153,7 @@ fn splitRcPolarResolution(cascade: u32) -> u32 {
 }
 
 // ---- directions.ts ----
-
-fn splitRcEncodeDirection(direction: vec3f) -> vec2f {
-    return vec2f(fract(atan2(direction.y, direction.x) / SPLIT_RC_TWO_PI), (direction.z + 1.0) * 0.5);
-}
-
-fn splitRcDecodeDirection(point: vec2f) -> vec3f {
-    let phi = point.x * SPLIT_RC_TWO_PI;
-    let z = 2.0 * point.y - 1.0;
-    let r = sqrt(max(0.0, 1.0 - z * z));
-    return vec3f(r * cos(phi), r * sin(phi), z);
-}
-
+${layout.encodeDecode}
 // Bin of a direction: row × 2Θ + column. A float-to-u32 conversion clamps below at 0, and min()
 // clamps above, so a direction a rounding step outside the square still lands in an edge bin.
 fn splitRcBinOf(direction: vec3f, theta: u32) -> u32 {
@@ -113,15 +184,7 @@ fn splitRcChildBins(bin: u32, theta: u32) -> vec4u {
     let below = first + 4u * theta;
     return vec4u(first, first + 1u, below, below + 1u);
 }
-
-// A point of the unit square as a line through the origin: its direction in the half sphere y >= 0.
-fn splitRcProjectLine(point: vec2f) -> vec3f {
-    let phi = point.x * SPLIT_RC_PI;
-    let z = 2.0 * point.y - 1.0;
-    let r = sqrt(max(0.0, 1.0 - z * z));
-    return vec3f(r * cos(phi), r * sin(phi), z);
-}
-
+${layout.projectLine}
 // Flips a direction to the side of a surface normal.
 fn splitRcFaceForward(direction: vec3f, normal: vec3f) -> vec3f {
     return select(direction, -direction, dot(direction, normal) < 0.0);
@@ -296,8 +359,9 @@ fn splitRcRayPoint(sequenceIndex: u32, jitter: vec2f) -> vec2f {
     return fract(splitRcR2Point(sequenceIndex) + jitter);
 }
 `;
+}
 
 /** Constants and functions together: what every Split RC shader starts with. */
 export function splitRcMathWgsl(settings: SplitRcSettings): string {
-    return splitRcSettingsWgsl(settings) + SPLIT_RC_MATH_WGSL;
+    return splitRcSettingsWgsl(settings) + splitRcMathFunctionsWgsl(settings.directionFrame);
 }

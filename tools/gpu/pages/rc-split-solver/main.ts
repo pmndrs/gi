@@ -40,6 +40,7 @@ import type { SplitRcOptions } from '../../../../packages/radiance-cascades/src/
 import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/radiance-cascades/src/transport.ts';
 import { NO_RAY } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
 import { assert, runGpuTest } from '../../client.ts';
+import { pageSettingsSummary } from '../rc-split-shared/page-settings.ts';
 import { IDENTITY, PlatformSolver, rectangle, soupMesh } from '../rc-split-shared/platform.ts';
 import { asFloats, type Pixel } from '../rc-split-shared/probes.ts';
 import { ShadedScreen } from '../rc-split-shared/shaded.ts';
@@ -322,7 +323,7 @@ await runGpuTest(
         const furnace = await furnaceChecks(device);
         const sky = await skyChecks(device);
         const life = await lifeChecks(device);
-        return { furnace, sky, life, frames: FRAMES, tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE } };
+        return { ranUnder: pageSettingsSummary(), furnace, sky, life, frames: FRAMES, tolerances: { flat: FLAT_TOLERANCE, ceiling: CEILING_TOLERANCE, ceilingMean: CEILING_MEAN_TOLERANCE } };
     },
     // Subgroups when the adapter has them, so the platform builds its trees on the GPU as a host's does.
     { optionalFeatures: ['subgroups' as GPUFeatureName] },
