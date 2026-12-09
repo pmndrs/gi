@@ -174,7 +174,8 @@ export const KEY_INDEX_BITS = Math.ceil(Math.log2(FIXED_RAYS));
 if (KEY_INDEX_BITS > 8) throw new Error(`@pmndrs/gi: ${FIXED_RAYS} fixed rays need ${KEY_INDEX_BITS} key bits; phase B's keys allow 8`);
 const KEY_INDEX_MASK = (1 << KEY_INDEX_BITS) - 1;
 import { MAX_IRRADIANCE_LAYERS } from '../light-groups.ts';
-import { DDGI_COMMON_WGSL } from './common.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiCommonWgsl } from './common.ts';
 import { DDGI_STOCHASTIC_HALF_WGSL } from './half.ts';
 
 /** The default `maxComputeInvocationsPerWorkgroup`. */
@@ -194,6 +195,8 @@ export interface BlendKernelShape {
      * mean weighs them by the sun's light (`DdgiUniforms.sunLight`).
      */
     readonly sunLayer?: number;
+    /** How the atlases are packed (`DDGISettings.atlasPacking`): the tile lookup is built for it (`ddgiAtlasTileWgsl`). */
+    readonly atlasPacking: AtlasPacking;
 }
 
 /** Per-thread reduction into the workgroup atomics, in the two declared forms. */
@@ -267,7 +270,7 @@ export function blendKernelWgsl(shape: BlendKernelShape): string {
     // An enable directive must come before everything else in the module.
     const enable = reduction === 'subgroups' ? 'enable subgroups;\n' : '';
     return /* wgsl */ `${enable}
-${DDGI_COMMON_WGSL}
+${ddgiCommonWgsl(shape.atlasPacking)}
 ${DDGI_STOCHASTIC_HALF_WGSL}
 
 // ---- DDGI blend kernel (packages/ddgi) -------------------------------------------------

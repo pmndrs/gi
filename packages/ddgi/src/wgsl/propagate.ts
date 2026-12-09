@@ -70,7 +70,8 @@ import {
     PROPAGATION_STATE_WORD,
     propagationScratchStrideWords,
 } from '../layout.ts';
-import { DDGI_COMMON_WGSL } from './common.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiCommonWgsl } from './common.ts';
 import { DDGI_STOCHASTIC_HALF_WGSL } from './half.ts';
 import type { PhaseBReduction } from './blend.ts';
 
@@ -104,6 +105,8 @@ export interface PropagateKernelShape {
      * probe's mean weighs them by the sun's light, as the blend does.
      */
     readonly sunLayer?: number;
+    /** How the atlases are packed (`DDGISettings.atlasPacking`): the tile lookup is built for it (`ddgiAtlasTileWgsl`). */
+    readonly atlasPacking: AtlasPacking;
 }
 
 function reserveWgsl(reduction: PropagateReduction): string {
@@ -151,7 +154,7 @@ export function propagateKernelWgsl(shape: PropagateKernelShape): string {
             layersSum += value;`;
     const enable = reduction === 'subgroups' ? 'enable subgroups;\n' : '';
     return /* wgsl */ `${enable}
-${DDGI_COMMON_WGSL}
+${ddgiCommonWgsl(shape.atlasPacking)}
 ${DDGI_STOCHASTIC_HALF_WGSL}
 
 // ---- DDGI propagation kernels (techniques/ddgi) ----------------------------------------

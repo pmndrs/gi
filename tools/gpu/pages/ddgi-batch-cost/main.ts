@@ -95,7 +95,7 @@ import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platfo
 import type { EnvironmentDescriptor } from '../../../../packages/core/src/platform/contract/scene.ts';
 import { DDGITechnique, type DirectLightPath } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import { costOnCurve, SATURATION } from '../../../../packages/core/src/platform/work-budget.ts';
-import { DDGI_TRACE_WGSL, TRACE_WORKGROUP_SIZE } from '../../../../packages/ddgi/src/wgsl/trace.ts';
+import { TRACE_WORKGROUP_SIZE, traceKernelWgsl } from '../../../../packages/ddgi/src/wgsl/trace.ts';
 import { ThreeGI } from '../../../../packages/three/src/three-gi.ts';
 import { loadAllManifests } from '../../../../apps/viewer/src/scene/manifests.ts';
 import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
@@ -1335,7 +1335,8 @@ function techniqueTraceGroup(ddgi: DDGITechnique): GPUBindGroup {
 async function measureTraceBreakdown(device: GPUDevice, scene: SceneUnderTest, log: (line: string) => void): Promise<Record<string, unknown>> {
     const kernels = await Promise.all(
         TRACE_VARIANTS.map(async (variant) => {
-            let code = DDGI_TRACE_WGSL;
+            // One volume (Sponza's), whose tiles are where a layer per row puts them in either packing.
+            let code = traceKernelWgsl('layer-per-row');
             for (const [from, to] of variant.replace) {
                 assert(code.includes(from), `trace variant ${variant.name}: the source no longer contains its replaced text`);
                 code = code.replace(from, to);

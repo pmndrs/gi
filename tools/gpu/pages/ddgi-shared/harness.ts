@@ -21,7 +21,9 @@ import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platfo
 import { DDGITechnique, type DDGIField, type DDGITechniqueOptions } from '../../../../packages/ddgi/src/ddgi-technique.ts';
 import type { DDGISettingsInput } from '../../../../packages/ddgi/src/settings.ts';
 import { decodeIrradiance10Bit, IRRADIANCE_10BIT_STEPS, IRRADIANCE_BYTES_PER_TEXEL, type IrradianceFormat } from '../../../../packages/ddgi/src/layout.ts';
-import { DDGI_SAMPLE_WGSL } from '../../../../packages/ddgi/src/wgsl/sample.ts';
+import { DDGIShadingModule } from '../../../../packages/ddgi/src/shading.ts';
+import type { AtlasPacking } from '../../../../packages/ddgi/src/volumes.ts';
+import { ddgiSampleWgsl } from '../../../../packages/ddgi/src/wgsl/sample.ts';
 import { pageAtlasPacking, pageIrradianceStorage } from './page-preset.ts';
 import { buildProceduralParts, mergeScenes } from '../../../../scenes/src/build-scene.ts';
 import type { CameraBookmark, ManifestLight, SceneManifest } from '../../../../scenes/src/manifest.ts';
@@ -199,9 +201,11 @@ export const FIELD_GROUP: GPUBindGroupLayoutDescriptor = {
  * renderers use (`ddgiSampleVolumes`: every volume, blended by priority; one
  * volume's answer is exactly `ddgiSampleIrradiance`'s). `testField` holds the
  * first volume's four parameters, for the diagnostics that read one volume.
+ * Built for the platform's atlas packing, as DDGI's own kernels are.
  */
-const FIELD_WGSL = /* wgsl */ `
-${DDGI_SAMPLE_WGSL}
+function fieldWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
+${ddgiSampleWgsl(atlasPacking)}
 
 struct TestFieldParameters {
     volumeOrigin: vec4f,
@@ -227,6 +231,17 @@ fn testFieldIrradiance(position: vec3f, normal: vec3f, viewDirection: vec3f) -> 
     return testFieldSample(position, normal, viewDirection).irradiance;
 }
 `;
+}
+
+/**
+ * The atlas packing DDGI's shaders on this platform are built for (its
+ * shading module's), so a test kernel finds tiles where the field put them.
+ * The default packing when the platform's output isn't DDGI.
+ */
+export function platformAtlasPacking(platform: GIPlatformImpl): AtlasPacking {
+    const shading = platform.shading;
+    return shading instanceof DDGIShadingModule ? shading.atlasPacking : 'layer-per-row';
+}
 
 export function fieldBindGroup(device: GPUDevice, layout: GPUBindGroupLayout, field: DDGIField, parameters: GPUBuffer): GPUBindGroup {
     device.queue.writeBuffer(parameters, 0, field.sampleParameters as Float32Array<ArrayBuffer>);
@@ -273,7 +288,7 @@ export class FieldProbe {
             label: 'ddgi test field probe',
             modules: [],
             code: /* wgsl */ `
-${FIELD_WGSL}
+${fieldWgsl(platformAtlasPacking(platform))}
 struct TestPoint { position: vec4f, normal: vec4f, viewDirection: vec4f }
 @group(2) @binding(0) var<storage, read> testPoints: array<TestPoint>;
 @group(2) @binding(1) var<storage, read_write> testResults: array<vec4f>;
@@ -462,7 +477,7 @@ export class TestView {
             label: `ddgi test view (${lookup})`,
             modules: [platform.shade.module],
             code: /* wgsl */ `
-${FIELD_WGSL}
+${fieldWgsl(platformAtlasPacking(platform))}
 ${{ field: '', tracedVisibility: TRACED_VISIBILITY_WGSL, shortRangeOcclusion: SHORT_RANGE_OCCLUSION_WGSL }[lookup]}
 struct TestCamera {
     position: vec4f,

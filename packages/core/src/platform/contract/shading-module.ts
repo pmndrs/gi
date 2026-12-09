@@ -161,9 +161,12 @@ export interface ShadingModule {
     /** Writes all `vec4f` parameters, in order, into `target` for the globals path. */
     writeUniforms(target: Float32Array): void;
     /**
-     * Increments when `code` or `parameters` change shape, meaning the adapter
-     * must rebuild its shader node or plugin. Texture reallocation does not
-     * count: re-read `texture()` each frame instead.
+     * Changes when `code` or `parameters` change shape, meaning the adapter
+     * must rebuild its shader node or plugin. Compare it for equality only: a
+     * technique may build its code a few ways and give each one its own
+     * version, so a version can also go back to an earlier number (DDGI's
+     * atlas packing: 4 or 5). Texture reallocation does not count: re-read
+     * `texture()` each frame instead.
      */
     readonly version: number;
 }

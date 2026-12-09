@@ -32,7 +32,8 @@
  * from its own tile, so an adapter can shade each probe's sphere with it.
  */
 
-import { DDGI_SAMPLE_WGSL } from './sample.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiSampleWgsl } from './sample.ts';
 
 // The coverage numbers live with the volume blend now (volumes.ts); exported here too, where checks found them first.
 export { COVERAGE_FADE_SPACINGS, COVERAGE_FULL_MARGIN_SPACINGS, COVERAGE_FULL_WEIGHT } from '../volumes.ts';
@@ -67,8 +68,14 @@ function wgslColor(color: readonly [number, number, number]): string {
     return `vec3f(${color.map((channel) => channel.toFixed(4)).join(', ')})`;
 }
 
-export const DDGI_SHADING_WGSL = /* wgsl */ `
-${DDGI_SAMPLE_WGSL}
+/**
+ * The module's code for one atlas packing (`ddgiAtlasTileWgsl` says why the
+ * packing is chosen when the code is built): the module publishes the one
+ * for its technique's last `prepare`.
+ */
+export function ddgiShadingWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
+${ddgiSampleWgsl(atlasPacking)}
 // ---- DDGI shading module (packages/ddgi/src/shading.ts) ---------------------------------
 
 const DDGI_DEBUG_VIEW_GI_ONLY: u32 = ${DDGI_DEBUG_VIEW.giOnly}u;
@@ -274,3 +281,4 @@ fn ddgiShadingDebugColor(
     }
 }
 `;
+}

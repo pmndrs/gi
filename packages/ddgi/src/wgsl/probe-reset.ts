@@ -37,7 +37,8 @@
  */
 
 import { PROBE_STATE } from '../layout.ts';
-import { DDGI_ATLAS_TILE_WGSL, DDGI_ROTATE_WGSL } from './sample.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiAtlasTileWgsl, DDGI_ROTATE_WGSL } from './sample.ts';
 
 export const PROBE_RESET_ENTRY_POINT = 'ddgiResetProbes';
 
@@ -59,13 +60,14 @@ export const PROBE_RESET_UNIFORM_WORD = {
     resetStates: 19,
     rotation: 20,
     atlasTiles: 24,
-    atlasTilePool: 26,
 } as const;
-/** 27 words, rounded up to a whole vec4 (WGSL's struct size rule). */
+/** 26 words, rounded up to a whole vec4 (WGSL's struct size rule). */
 export const PROBE_RESET_UNIFORM_WORDS = 28;
 export const PROBE_RESET_UNIFORM_BYTES = PROBE_RESET_UNIFORM_WORDS * 4;
 
-export const DDGI_PROBE_RESET_WGSL = /* wgsl */ `
+/** The kernel, built for the technique's atlas packing (`ddgiAtlasTileWgsl` says why). */
+export function probeResetKernelWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
 // ---- ddgi/reset-probes (packages/ddgi/src/wgsl/probe-reset.ts) -------------------------------------
 
 struct DdgiProbeReset {
@@ -78,11 +80,10 @@ struct DdgiProbeReset {
     resetOffsets: u32,     // 1: every offset goes back to 0
     resetStates: u32,      // 1: every probe classification switched off comes back on, through state 3
     rotation: vec4f,       // the volume's turn into world space about origin, a unit quaternion (DV-09); (0, 0, 0, 1) axis-aligned
-    atlasTiles: vec2i,     // tiles across and down one atlas layer
-    atlasTilePool: u32,    // 1: the atlases are a tile pool (settings.atlasPacking, volumes.ts)
+    atlasTiles: vec2i,     // tiles across and down one atlas layer (read by a tile pool's lookup)
 }
 ${DDGI_ROTATE_WGSL}
-${DDGI_ATLAS_TILE_WGSL}
+${ddgiAtlasTileWgsl(atlasPacking)}
 
 const DDGI_PROBE_RESET_WORKGROUP_SIZE: u32 = ${PROBE_RESET_WORKGROUP_SIZE}u;
 const DDGI_RESET_STATE_OFF_INSIDE_GEOMETRY: u32 = ${PROBE_STATE.offInsideGeometry}u;
@@ -115,7 +116,7 @@ fn ${PROBE_RESET_ENTRY_POINT}(
     // Slot (x, y, z) of index x + nx * (z + nz * y), and where its probe-data texel is (volumes.ts, the same lookup every pass makes).
     let index = i32(probeIndex);
     let slot = vec3i(index % counts.x, index / (counts.x * counts.z), (index / counts.x) % counts.z);
-    let tile = ddgiAtlasTile(slot, counts, ddgiProbeReset.layerBase, ddgiProbeReset.atlasTilePool != 0u, i32(ddgiProbeReset.probeBase), ddgiProbeReset.atlasTiles);
+    let tile = ddgiAtlasTile(slot, counts, ddgiProbeReset.layerBase, i32(ddgiProbeReset.probeBase), ddgiProbeReset.atlasTiles);
     let before = textureLoad(ddgiProbeDataBefore, tile.xz, tile.layer, 0);
 
     let offset = select(before.xyz, vec3f(0.0), ddgiProbeReset.resetOffsets != 0u);
@@ -135,3 +136,4 @@ fn ${PROBE_RESET_ENTRY_POINT}(
     textureStore(ddgiPointsOut, vec2u(pointIndex % pointsWidth, pointIndex / pointsWidth), vec4f(position, f32(state)));
 }
 `;
+}

@@ -35,7 +35,8 @@
 
 import { PROBE_HISTORY_FLAGS_MASK, PROBE_HISTORY_UPDATES, PROBE_HISTORY_WORD, PROBE_HISTORY_WORDS, PROBE_STATE } from '../layout.ts';
 import { ENTERING_URGENCY, ENTERING_WARMING_UPDATES, VALID_EXTENT_STEP_SPACINGS, WARM_PLANE_COLD_SHARE } from '../scroll.ts';
-import { DDGI_ATLAS_TILE_WGSL } from './sample.ts';
+import type { AtlasPacking } from '../volumes.ts';
+import { ddgiAtlasTileWgsl } from './sample.ts';
 
 export const SCROLL_ENTRY_POINTS = { reset: 'ddgiScrollReset', extent: 'ddgiScrollExtent' } as const;
 
@@ -63,9 +64,8 @@ export const SCROLL_UNIFORM_WORD = {
     everySlotEnters: 34,
     extentToTarget: 35,
     atlasTiles: 36,
-    atlasTilePool: 38,
 } as const;
-/** 39 words, rounded up to a whole vec4 (WGSL's struct size rule). */
+/** 38 words, rounded up to a whole vec4 (WGSL's struct size rule). */
 export const SCROLL_UNIFORM_WORDS = 40;
 export const SCROLL_UNIFORM_BYTES = SCROLL_UNIFORM_WORDS * 4;
 
@@ -73,7 +73,9 @@ export const SCROLL_UNIFORM_BYTES = SCROLL_UNIFORM_WORDS * 4;
 export const SCROLL_EXTENT_WORDS = 8;
 export const SCROLL_EXTENT_BYTES = SCROLL_EXTENT_WORDS * 4;
 
-export const DDGI_SCROLL_WGSL = /* wgsl */ `
+/** Both entry points' code, built for the technique's atlas packing (`ddgiAtlasTileWgsl` says why). */
+export function scrollKernelWgsl(atlasPacking: AtlasPacking): string {
+    return /* wgsl */ `
 // ---- ddgi/scroll (packages/ddgi/src/wgsl/scroll.ts) -------------------------------------
 
 struct DdgiScroll {
@@ -89,8 +91,7 @@ struct DdgiScroll {
     probeBase: u32,           // its first point in the points debug view, and its first tile slot in a tile pool
     everySlotEnters: u32,     // 1: a teleport or a reset, every slot starts again
     extentToTarget: u32,      // 1: the extent takes its targets outright (with everySlotEnters, and after prepare)
-    atlasTiles: vec2i,        // tiles across and down one atlas layer
-    atlasTilePool: u32,       // 1: the atlases are a tile pool (settings.atlasPacking, volumes.ts)
+    atlasTiles: vec2i,        // tiles across and down one atlas layer (read by a tile pool's lookup)
 }
 
 const DDGI_SCROLL_WORKGROUP_SIZE: u32 = ${SCROLL_WORKGROUP_SIZE}u;
@@ -130,10 +131,10 @@ fn ddgiScrollSlot(windowProbe: vec3i) -> vec3i {
     return ddgiScrollModulo(windowProbe + ddgiScroll.window.xyz, counts);
 }
 
-${DDGI_ATLAS_TILE_WGSL}
+${ddgiAtlasTileWgsl(atlasPacking)}
 // Where the probe in 'slot' keeps its probe-data texel: the same lookup every other pass makes.
 fn ddgiScrollTile(slot: vec3i) -> DdgiTile {
-    return ddgiAtlasTile(slot, ddgiScroll.counts.xyz, ddgiScroll.layerBase, ddgiScroll.atlasTilePool != 0u, i32(ddgiScroll.probeBase), ddgiScroll.atlasTiles);
+    return ddgiAtlasTile(slot, ddgiScroll.counts.xyz, ddgiScroll.layerBase, i32(ddgiScroll.probeBase), ddgiScroll.atlasTiles);
 }
 
 // ---- 1. the reset ----
@@ -263,3 +264,4 @@ fn ${SCROLL_ENTRY_POINTS.extent}(
     ddgiValidExtent[entry] = next;
 }
 `;
+}
