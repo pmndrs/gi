@@ -49,6 +49,7 @@ import { RADIANCE_CACHE_STORAGE_BUFFERS_PER_STAGE, RadianceCacheTechnique } from
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, type RadianceCacheSettings } from '@pmndrs/gi-cache/settings';
 import { SplitRadianceCascades, splitRcHistoryCutBin, splitRcLargestBindingBytes, splitRcLargestBufferBytes } from '@pmndrs/gi-radiance-cascades/solver';
 import { SplitRcTechnique } from '@pmndrs/gi-radiance-cascades/technique';
+import { SPLIT_RC_LOW_MEMORY } from '@pmndrs/gi-radiance-cascades/presets';
 
 /**
  * WebGPU's flag objects, which a browser defines as globals and Node doesn't. gi's own code never
@@ -659,6 +660,36 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
         expect(whole.path).toBe('fused');
         for (const binding of whole.bindings) expect(binding.offset ?? 0).toBe(0);
         expect(describeOver(whole.pipelines, DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
+    });
+
+    it('Split RC with its low-memory preset on a device with default limits: every buffer one whole binding, nothing asked above the defaults (pmndrs/gi#148)', async () => {
+        const preset = { ...SPLIT_RC_LOW_MEMORY };
+        // Its history (39 MiB) is bound whole on a default device, so the fused kernel needs no extra binding for a cut.
+        expect(splitRcLargestBufferBytes(preset)).toBeLessThan(DEFAULT_BINDING_BYTES);
+        expect(splitRcHistoryCutBin(preset, DEFAULT_BINDING_BYTES)).toBeNull();
+
+        const prepareAt = async (storageBuffersPerStage: number) => {
+            const { device } = createInventoryGpu();
+            Object.assign(device.limits, { maxStorageBufferBindingSize: DEFAULT_BINDING_BYTES, maxBufferSize: DEFAULT_BUFFER_BYTES, maxStorageBuffersPerShaderStage: storageBuffersPerStage, minStorageBufferOffsetAlignment: 256 });
+            const pipelines = recordComputePipelines(device);
+            const platform = new GIPlatformImpl(device);
+            // The technique's defaults beside the preset: the second bounce on.
+            const technique = platform.addTechnique(new SplitRcTechnique(preset));
+            const needs = platform.limitNeeds;
+            await platform.prepare();
+            const path = technique.tracePath;
+            platform.dispose();
+            return { pipelines, needs, path };
+        };
+        const atDefaults = await prepareAt(DEFAULT_STORAGE_BUFFERS_PER_STAGE);
+        expect(atDefaults.needs.maxStorageBufferBindingSize).toBeLessThanOrEqual(DEFAULT_BINDING_BYTES);
+        expect(atDefaults.needs.maxBufferSize).toBeLessThanOrEqual(DEFAULT_BUFFER_BYTES);
+        expect(atDefaults.needs.maxStorageBuffersPerShaderStage).toBeUndefined();
+        // With the bounce on, 8 storage buffers a stage take the separate passes, as at the default settings.
+        expect(atDefaults.path).toBe('separate');
+        expect(describeOver(atDefaults.pipelines, DEFAULT_STORAGE_BUFFERS_PER_STAGE)).toEqual([]);
+        // The history uncut, a device at 9 runs the fused kernel (the default settings need 10 on a default binding size).
+        expect((await prepareAt(SPLIT_RC_FUSED_WITH_BOUNCE)).path).toBe('fused');
     });
 
     it(`the platform's pipelines made after prepare (mesh packing, ray batches, the SH export): at most ${APPLE_STORAGE_BUFFERS_PER_STAGE}`, async () => {

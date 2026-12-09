@@ -144,6 +144,8 @@ export const HELP = {
     // Split radiance cascades (SRC.5d): docs/radiance-cascades/SPEC.md, "Settings".
     splitRcRestart:
         "Split radiance cascades keeps probes only where the picture shows a surface, in four cascades: each one has probes twice as far apart that look four times as far, in four times as many directions. Its settings decide how much memory it takes, so changing one starts it over: the light fills in again from nothing for a second or so.",
+    splitRcLowMemory:
+        "Makes Split RC use about a quarter of the GPU memory, for phones and small graphics cards: about 52 MB instead of 228 MB for a 1280 × 720 picture. It sets four settings at once: probes twice as far apart (12.5 cm), at most 8,192 probes, one ray per 4 × 4 pixels, and the light stored at half precision. It is also a little faster. In most views the bounced light comes out within a few percent of the default settings, with softer small shadows and corners; in big outdoor views such as Bistro's street it runs out of probes and the bounced light is about 7% darker. Untick it to put those four settings back to the defaults.",
     splitRcSpacing:
         'How far apart the finest probes are near the camera. Further away every level of detail doubles it. Smaller shows smaller shadows and corners in the bounced light but needs more probes; if the probes run out, distant parts of the picture go dark. 6.25 cm is the paper\'s.',
     splitRcProbes:

@@ -16,6 +16,7 @@ import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades
 import type { SplitRcBounceSource } from '../../../../packages/radiance-cascades/src/solver.ts';
 import { DEFAULT_SPLIT_RC_HIT_GRID } from '../../../../packages/radiance-cascades/src/hit-grid-rule.ts';
 import { SPLIT_RC_LIGHT_STORAGES, type SplitRcLightStorage } from '../../../../packages/radiance-cascades/src/light-storage.ts';
+import { SPLIT_RC_LOW_MEMORY } from '../../../../packages/radiance-cascades/src/presets.ts';
 
 /**
  * Where the viewer can take Split RC's second bounce from: the solver's
@@ -253,8 +254,9 @@ export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
-    const settings = { ...DEFAULT_SPLIT_RC_VIEWER_SETTINGS };
-    const pick = <T extends number>(name: string, choices: readonly T[]): T | null => {
+    // The preset first, so a setting the link also names itself wins over it.
+    const settings = params.get(SPLIT_RC_PRESET_URL_NAME) === SPLIT_RC_LOW_MEMORY_PRESET ? withLowMemoryPreset(DEFAULT_SPLIT_RC_VIEWER_SETTINGS) : { ...DEFAULT_SPLIT_RC_VIEWER_SETTINGS };
+    const pick =<T extends number>(name: string, choices: readonly T[]): T | null => {
         const text = params.get(name);
         if (text === null || text.trim() === '') return null;
         const value = Number(text);
@@ -316,6 +318,38 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.secondaryLevelsCoarser !== defaults.secondaryLevelsCoarser) params.set('splitbouncelevel', String(settings.secondaryLevelsCoarser));
     if (settings.hitGridChangeKeptSamples !== defaults.hitGridChangeKeptSamples) params.set('splitgridkept', String(settings.hitGridChangeKeptSamples ?? OFF));
     if (settings.lightStorage !== defaults.lightStorage) params.set('splitlight', settings.lightStorage);
+    writeLowMemoryPreset(settings, params);
+}
+
+/** The link's name for a preset of Split RC settings (`splitpreset=low-memory`); not in `SPLIT_RC_URL_NAMES`, which lists settings. */
+export const SPLIT_RC_PRESET_URL_NAME = 'splitpreset';
+/** The low-memory preset's name in a link. */
+export const SPLIT_RC_LOW_MEMORY_PRESET = 'low-memory';
+
+/** The link names of the settings the low-memory preset sets, which a link with `splitpreset=low-memory` leaves out. */
+const LOW_MEMORY_URL_NAMES = ['splitspacing', 'splitprobes', 'splitstride', 'splitlight'] as const;
+
+/**
+ * The settings with the library's low-memory preset applied (`SPLIT_RC_LOW_MEMORY`,
+ * pmndrs/gi#148): 12.5 cm spacing, 8,192 probes, one ray per 4 × 4 pixels and
+ * the light in 16-bit floats. Every other setting is kept.
+ */
+export function withLowMemoryPreset(settings: SplitRcViewerSettings): SplitRcViewerSettings {
+    const { spacing, maxProbes, rayStride, lightStorage } = SPLIT_RC_LOW_MEMORY;
+    return { ...settings, spacing, maxProbes, rayStride, lightStorage };
+}
+
+/** Whether every setting the low-memory preset sets has the preset's value. */
+export function isLowMemoryPreset(settings: SplitRcViewerSettings): boolean {
+    const preset = withLowMemoryPreset(settings);
+    return settings.spacing === preset.spacing && settings.maxProbes === preset.maxProbes && settings.rayStride === preset.rayStride && settings.lightStorage === preset.lightStorage;
+}
+
+/** Writes `splitpreset=low-memory` in place of the preset's own settings when they all have its values, so the link says what it is. */
+function writeLowMemoryPreset(settings: SplitRcViewerSettings, params: URLSearchParams): void {
+    if (!isLowMemoryPreset(settings)) return;
+    for (const name of LOW_MEMORY_URL_NAMES) params.delete(name);
+    params.set(SPLIT_RC_PRESET_URL_NAME, SPLIT_RC_LOW_MEMORY_PRESET);
 }
 
 /**

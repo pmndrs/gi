@@ -3,6 +3,7 @@ import { DEFAULT_URL_STATE, parseUrlState, serializeUrlState } from './url-state
 import { capsaicinCompareValues, RADIANCE_CACHE_COMPARE_TOGGLES } from '../../../../packages/cache/src/compare-toggles';
 import { DEFAULT_SPLIT_RC_HISTORY } from '../../../../packages/radiance-cascades/src/history';
 import { SPLIT_RC_NETWORK_SETTINGS } from '../../../../packages/radiance-cascades/src/platform-network-bounce';
+import { SPLIT_RC_LOW_MEMORY } from '../../../../packages/radiance-cascades/src/presets';
 import {
     bounceCacheFeedback,
     framesAveraged,
@@ -159,6 +160,23 @@ describe('url state', () => {
         expect(serializeUrlState(half)).toBe('technique=split-rc&splitlight=float16');
         expect(parseUrlState('?splitlight=half').splitRc.lightStorage).toBe('float32');
         expect(parseUrlState('?splitlight=float16').sceneSettings).toEqual({});
+    });
+
+    it("reads and writes Split RC's low-memory preset (splitpreset=low-memory) as one name, the library's values", () => {
+        const preset = parseUrlState('?technique=split-rc&splitpreset=low-memory');
+        // The library's preset, field for field; the other settings stay the viewer's defaults.
+        expect(preset.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, ...SPLIT_RC_LOW_MEMORY });
+        expect(preset.sceneSettings).toEqual({});
+        expect(serializeUrlState(preset)).toBe('technique=split-rc&splitpreset=low-memory');
+        // The same four settings written one by one read as the preset and are written back by its name.
+        expect(serializeUrlState(parseUrlState('?splitspacing=0.125&splitprobes=8192&splitlight=float16'))).toBe('splitpreset=low-memory');
+        // A setting the link also names wins over the preset, and the link then says each setting.
+        const moreProbes = parseUrlState('?splitpreset=low-memory&splitprobes=16384');
+        expect(moreProbes.splitRc).toEqual({ ...DEFAULT_URL_STATE.splitRc, ...SPLIT_RC_LOW_MEMORY, maxProbes: 16384 });
+        expect(serializeUrlState(moreProbes)).toBe('splitspacing=0.125&splitprobes=16384&splitlight=float16');
+        // An unknown preset is ignored, and the defaults' link stays empty.
+        expect(parseUrlState('?splitpreset=tiny').splitRc).toEqual(DEFAULT_URL_STATE.splitRc);
+        expect(serializeUrlState(DEFAULT_URL_STATE)).toBe('');
     });
 
     it("keeps Split RC's history settings at the solver's defaults unless the link sets them", () => {

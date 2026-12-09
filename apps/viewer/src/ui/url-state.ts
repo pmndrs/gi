@@ -37,6 +37,9 @@
  *                For measuring, with no control: `splitsource`, `splithits`, `splitgridcell`, `splitgridcap`,
  *                and `splitgridkept` (the samples a hit grid cell a change touches keeps, 1 by default;
  *                `off` turns the grid's response off)
+ * - `splitpreset` `low-memory`: Split RC's low-memory preset (12.5 cm, 8,192 probes, one ray per 4 × 4 pixels,
+ *                16-bit light; pmndrs/gi#148); a Split RC setting the link also names wins over it, and a link
+ *                is written with it whenever all four have the preset's values
  * - `probecolor` `history` colours DDGI's probe spheres by how settled they are, `irradiance` by each
  *                probe's own light (RTXGI's probe view) (default: by state)
  * - `atlas`      `irradiance` or `distance`: that probe atlas drawn over the picture
@@ -79,6 +82,7 @@ import { TEXTURE_COMPRESSIONS, type TextureCompression } from '../scene/texture-
 import { ddgiPreset, isDDGIPresetName, type DDGIPresetName } from '../../../../packages/ddgi/src/presets';
 import { COMPARE_URL_NAMES, readCompareValues, writeCompareValues, type CompareValues } from '../../../../packages/cache/src/compare-toggles';
 import { DEFAULT_SPLIT_RC_VIEWER_SETTINGS, readSplitRcSettings, SPLIT_RC_URL_NAMES, writeSplitRcSettings, type SplitRcViewerSettings } from '../techniques/split-rc-settings';
+import { SPLIT_RC_PRESET_URL_NAME } from '../techniques/split-rc-settings';
 
 /**
  * The wind slider's start, a share of the strongest wind (`MAX_WIND_REACH_M`,
@@ -263,6 +267,7 @@ const URL_KEYS = new Set([
     'assets',
     ...COMPARE_URL_NAMES,
     ...SPLIT_RC_URL_NAMES,
+    SPLIT_RC_PRESET_URL_NAME,
 ]);
 
 const TECHNIQUES: readonly TechniqueId[] = ['none', 'ddgi', 'rc', 'split-rc', 'lpg', 'vxgi', 'cycles'];
