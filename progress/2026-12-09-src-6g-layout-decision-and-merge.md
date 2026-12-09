@@ -25,4 +25,14 @@ Not verified:
 - Diagonal frame together with float16 on the GPU (CPU test only).
 - Windows, NVIDIA, Intel.
 
+Second merge of main, after #241 (the hit grid's change response, on by default):
+- Both sides are kept: `hitGridChangeKeptSamples` / `splitgridkept` sit beside the frame, bounce level and light storage.
+- The CSV and README additions from both sides are kept.
+- `HIT_GRID_WITHOUT_RESPONSE_FINGERPRINT` moved for the branch's one WGSL comment alone. With that line put back, every fingerprint, main's included, passes.
+- The `bounce-res/` hit-grid arms (`AB-hitgrid`) were measured before #241, with the grid not reacting to changes. Their rows stay as history.
+- Verified after this merge (Apple M5 Pro, metal-3, headless Chrome, bench lock):
+  - Lint, typecheck and `pnpm test` pass (173 files, 2,478 tests).
+  - `--filter rc-split` with defaults: the first run had 12 of 13 pass. `rc-split-technique`'s half-covered sky after a resize failed at 8.4% against its 8% limit, the known intermittent of the archive (PROGRESS, 8.5% once in four runs). A rerun passed 13 of 13.
+  - With the diagonal frame: 12 of 13 passed. `rc-split-bounce-energy` failed only because the browser stopped answering (DevTools timeout), and it passed when run again alone.
+
 Next: none of mine. The decision's *Revisit when* names #149.
