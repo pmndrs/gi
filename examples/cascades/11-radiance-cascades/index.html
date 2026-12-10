@@ -35,7 +35,7 @@
         <div id="controls">
             <p id="description">Follow the amber and blue light along the gallery rail.</p>
             <label>Solver <select id="backend"><option value="split">Native WebGPU</option><option value="three">Three.js reference</option></select></label>
-            <label>Scene <select id="scene"><option value="gallery">Lamp gallery</option><option value="door">Sliding shutter</option></select></label>
+            <label>Scene <select id="scene"><option value="gallery">Lamp gallery</option><option value="door">Sliding shutter</option><option value="sponza">Sponza (the Three.js demo's)</option></select></label>
             <label>View <select id="view"><option value="lit">Lit</option><option value="indirect">Indirect only</option><option value="direct">Direct only</option></select></label>
             <label>Camera <select id="camera"><option value="rail">Gallery rail</option><option value="receiver">Inspect sculpture</option></select></label>
             <label>Emitters <select id="cue"><option value="sequence">Scripted sequence</option><option value="amber">Amber only</option><option value="blue">Blue only</option><option value="off">Both off</option></select></label>
@@ -45,6 +45,7 @@
             <label>Sharpness <input id="sharpness" type="range" min="0" max="1" step=".05" value=".3"></label>
             <label>Display size <select id="outputSize"><option value="preview">Up to 960 × 540</option><option value="full">Full viewport</option></select></label>
             <p class="group">Probes and rays <span title="Each of these restarts the solver with empty probes">(restarts)</span></p>
+            <label hidden title="How wide a probe is on the rendered picture at the far edge of each level of detail, as the Three.js demo sizes them. The spacing in metres and the probe budget follow from it and the render size">Probe size <select id="probeSize"><option value="6">6 px</option><option value="8">8 px</option><option value="12" selected>12 px</option><option value="16">16 px</option><option value="24">24 px</option></select></label>
             <label title="Distance between the finest probes, near the camera. Probes sit in the world, so this does not change with the render size">Probe spacing <select id="spacing"><option value="0.05">0.05 m</option><option value="0.075">0.075 m</option><option value="0.1" selected>0.10 m</option><option value="0.15">0.15 m</option><option value="0.2">0.20 m</option><option value="0.3">0.30 m</option></select></label>
             <label title="Most probes the first cascade can hold. Each further cascade holds about a third of the one before">Probe budget <select id="probes"><option>1024</option><option>2048</option><option selected>4096</option><option>8192</option><option>16384</option></select></label>
             <label title="How far from the camera the finest probes reach. Beyond it the spacing doubles, and again at twice the distance">Finest level reaches <select id="levelDistance"><option value="0.75">0.75 m</option><option value="1.5" selected>1.5 m</option><option value="3">3 m</option><option value="6">6 m</option></select></label>

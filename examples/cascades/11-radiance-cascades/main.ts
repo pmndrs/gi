@@ -3,6 +3,7 @@ import { RealtimeRadianceCascades } from './RealtimeRadianceCascades.js';
 import { makePassage, REPLAY_FRAMES, type CameraPose, type LampCue } from './scene.ts';
 
 import { makeDoorChamber, type DoorMode } from './door-scene.ts';
+import { makeSponza, SPONZA_EXPOSURE, SPONZA_FOV_DEGREES, SPONZA_LEVEL_DISTANCE } from './sponza-scene.ts';
 import { createReconstruction, type ReconstructionMode } from './reconstruction.ts';
 import { createSplitAdapter, type RawBackend } from './split-adapter.ts';
 import { frameTimestamps, receiverMeter } from './measurement.ts';
@@ -52,8 +53,10 @@ const backend = select('backend'), scene = select('scene'), door = select('door'
 const resolve = select('resolve'), ratio = select('ratio'), outputSize = select('outputSize');
 // The solver's settings. A solver is created with them, so changing one starts a fresh one.
 const spacing = select('spacing'), probeBudget = select('probes'), levelDistance = select('levelDistance');
-const pixelsPerRay = select('stride'), bounce = select('bounce');
-const solverSettings = [spacing, probeBudget, levelDistance, pixelsPerRay, bounce];
+const pixelsPerRay = select('stride'), bounce = select('bounce'), probeSize = select('probeSize');
+const solverSettings = [spacing, probeBudget, levelDistance, pixelsPerRay, bounce, probeSize];
+/** On Sponza the probes are sized on the picture, as the Three.js demo sizes them, not in metres. */
+const onSponza = scene.value === 'sponza';
 
 /**
  * The rebuilt solver's passes, in the groups the panel shows. A pass in none of them counts as "other".
@@ -81,12 +84,49 @@ if (params.has('sharpness')) sharpness.value = params.get('sharpness')!;
 if (!verify && !params.has('resolve')) resolve.value = 'upscale';
 if (!verify && !params.has('ratio')) ratio.value = '1.5';
 door.closest('label')!.hidden = scene.value !== 'door';
-cue.closest('label')!.hidden = scene.value === 'door';
+cue.closest('label')!.hidden = scene.value !== 'gallery';
+probeSize.closest('label')!.hidden = !onSponza;
+for (const control of [spacing, probeBudget, levelDistance]) control.closest('label')!.hidden = onSponza;
+if (onSponza) {
+    pose.options[0].text = 'Walk the atrium';
+    pose.options[1].text = "The demo's view";
+    document.querySelector('#description')!.textContent = "The Sponza of the Three.js demo, with the demo's settings on both solvers. Switch the solver and watch the same walk.";
+}
 if (scene.value === 'door') {
     pose.options[1].text = 'Inspect receiver';
     document.querySelector('#description')!.textContent = 'The shutter closes over a constant amber lamp. Inspect the opposite wall to watch its indirect light fade and return.';
 }
 const nextFrame = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
+
+/** The display size the page draws at: the window's, or at most 960 × 540 of it. */
+function displaySize(): [width: number, height: number] {
+    const scale = outputSize.value === 'full' ? 1 : Math.min(1, 960 / innerWidth, 540 / innerHeight);
+    return [Math.max(1, Math.floor(innerWidth * scale)), Math.max(1, Math.floor(innerHeight * scale))];
+}
+
+/**
+ * The Three.js demo's settings for Sponza (`probeLayout()` and
+ * `cascadeOptions()` in `pmndrs/upscaler`'s `examples/s5-radiance-cascades`):
+ * a probe is `probeSize` rendered pixels wide at the far edge of each level
+ * of detail, the pool holds 4.5 probes for each such tile of the picture,
+ * the levels blend across their whole width and the history keeps 0.97 a
+ * frame. The demo also splits a cell's probes by the way the surface faces
+ * (`orientations`), which the rebuilt solver does not have: the Three.js arm
+ * keeps it, as the demo runs it, unless the link says `orientations=off`.
+ */
+function demoSponzaOptions(camera: THREE.PerspectiveCamera) {
+    const [displayWidth, displayHeight] = displaySize();
+    const renderScale = resolve.value === 'upscale' ? Number(ratio.value) : 1;
+    const width = displayWidth / renderScale, height = displayHeight / renderScale;
+    const focal = height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const size = Number(probeSize.value);
+    const levelDistance = SPONZA_LEVEL_DISTANCE / 8;
+    return {
+        levelDistance, levels: 11, spacing: (levelDistance * size) / focal,
+        maxProbes: Math.max(4096, Math.ceil(((width * height) / size ** 2) * 4.5)),
+        blendingRadius: 2, qualityDecay: 0.97, orientations: params.get('orientations') !== 'off',
+    };
+}
 
 async function start() {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
@@ -116,17 +156,20 @@ async function start() {
     const canvasContext = renderer.domElement.getContext('webgpu') as GPUCanvasContext;
     const presentedTexture = () => canvasContext.getCurrentTexture();
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
-    const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 40);
+    renderer.toneMappingExposure = onSponza ? SPONZA_EXPOSURE : 1.1;
+    // The demo lights Sponza's picture with a sun and its shadow map.
+    renderer.shadowMap.enabled = onSponza;
+    const camera = onSponza ? new THREE.PerspectiveCamera(SPONZA_FOV_DEGREES, 1, 0.05, 100) : new THREE.PerspectiveCamera(62, 1, 0.05, 40);
     const chamber = scene.value === 'door' ? makeDoorChamber() : null;
-    const passage = chamber ? null : makePassage();
-    const world = chamber ?? passage!;
+    if (onSponza) status.textContent = 'Loading Sponza…';
+    const world = chamber ?? (onSponza ? await makeSponza() : makePassage());
     const stride = Number(pixelsPerRay.value);
     const options = {
         spacing: Number(spacing.value), levelDistance: Number(levelDistance.value), levels: 10, maxProbes: Number(probeBudget.value),
         // `bounce=off` turns the second bounce off, in the port and in the rebuilt solver.
         blendingRadius: 2, orientations: false, rayStride: stride, secondary: bounce.value !== 'off',
         qualityDecay: 0.94, quality: 1, adaptiveLOD: false, adaptiveQuality: false, velocity: false,
+        ...(onSponza ? demoSponzaOptions(camera) : {}),
     };
     const moving = chamber ? [chamber.door.mesh] : [];
     if (verify && params.get('lights') === 'off') {
@@ -180,9 +223,7 @@ async function start() {
     const meter = verify ? receiverMeter(renderer) : null;
     let width = 0, height = 0;
     function resize() {
-        const scale = outputSize.value === 'full' ? 1 : Math.min(1,960 / innerWidth,540 / innerHeight);
-        width = Math.max(1,Math.floor(innerWidth * scale));
-        height = Math.max(1,Math.floor(innerHeight * scale));
+        [width, height] = displaySize();
         reconstruction.configure({ mode:resolve.value as ReconstructionMode, ratio:Number(ratio.value),
             width,height,sharpness:Number(sharpness.value) });
         sharpness.disabled = ratio.disabled = resolve.value !== 'upscale';
@@ -204,6 +245,8 @@ async function start() {
     // frames' pass times by group. Read every so often, off the frame.
     let probeCounts: number[] = [];
     let probeCapacities: number[] = reference?.capacities ?? [];
+    // Cells of each cascade that asked for a probe last frame and got none, its pool being full (the rebuilt solver only).
+    let cellsWithoutProbe: number[] = [];
     let passFrames: Record<string, number>[] = [];
     let readingOut = false;
 
@@ -215,6 +258,7 @@ async function start() {
         const stats = await native!.readStats();
         probeCounts = stats.cascades.map(cascade => cascade.probes);
         probeCapacities = stats.cascades.map(cascade => cascade.capacity);
+        cellsWithoutProbe = stats.cascades.map(cascade => cascade.unassigned);
         passFrames = [...passFrames, ...await native!.takePassTimings()].slice(-PASS_TIME_FRAMES);
     }
 
@@ -256,6 +300,7 @@ async function start() {
         if (probeCounts.length) {
             lines.push(`Probes ${probeCounts.map(count => count.toLocaleString('en')).join(' / ')}`,
                 `   of ${probeCapacities.map(count => count.toLocaleString('en')).join(' / ')}${probeCounts.some((count, n) => count >= probeCapacities[n]) ? ' · a cascade is full' : ''}`);
+            if (cellsWithoutProbe.some(count => count > 0)) lines.push(`   cells left without a probe ${cellsWithoutProbe.map(count => count.toLocaleString('en')).join(' / ')}`);
         }
         if (passFrames.length) {
             const groups = [...PASS_GROUPS, ['other', (pass: string) => !PASS_GROUPS.some(([, has]) => has(pass))] as const];
@@ -309,7 +354,8 @@ async function start() {
     const inspect = () => { reconstruction.resetHistory(); draw(); hud(); };
     for (const control of [pose,cue,view,door]) control.onchange = inspect;
     function reconfigure() { resize(); draw(); hud(); }
-    for (const control of [resolve,ratio,outputSize]) control.onchange = reconfigure;
+    // On Sponza the probes are sized from the render size, so a change of it starts a fresh solver.
+    for (const control of [resolve,ratio,outputSize]) control.onchange = onSponza ? () => replay.click() : reconfigure;
     sharpness.oninput = reconfigure;
     addEventListener('resize',reconfigure);
     play.disabled = step.disabled = replay.disabled = false;
