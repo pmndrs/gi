@@ -83,6 +83,12 @@ const sharpness = document.querySelector<HTMLInputElement>('#sharpness')!;
 if (params.has('sharpness')) sharpness.value = params.get('sharpness')!;
 if (!verify && !params.has('resolve')) resolve.value = 'upscale';
 if (!verify && !params.has('ratio')) ratio.value = '1.5';
+// On Sponza the page opens as the demo does: the whole window, display / render 2, sharpness 0.8.
+if (scene.value === 'sponza') {
+    if (!params.has('ratio')) ratio.value = '2';
+    if (!params.has('sharpness')) sharpness.value = '0.8';
+    if (!params.has('outputSize')) outputSize.value = 'full';
+}
 door.closest('label')!.hidden = scene.value !== 'door';
 cue.closest('label')!.hidden = scene.value !== 'gallery';
 probeSize.closest('label')!.hidden = !onSponza;
@@ -111,8 +117,10 @@ function displaySize(): [width: number, height: number] {
  * of detail, the pool holds 4.5 probes for each such tile of the picture,
  * the levels blend across their whole width and the history keeps 0.97 a
  * frame. The demo also splits a cell's probes by the way the surface faces
- * (`orientations`), which the rebuilt solver does not have: the Three.js arm
- * keeps it, as the demo runs it, unless the link says `orientations=off`.
+ * (`orientations`) and coarsens the levels while the pool is nearly full
+ * (`adaptiveLOD`), neither of which the rebuilt solver has: the Three.js arm
+ * keeps both, as the demo runs it, unless the link says `orientations=off`
+ * or `adaptiveLOD=off`.
  */
 function demoSponzaOptions(camera: THREE.PerspectiveCamera) {
     const [displayWidth, displayHeight] = displaySize();
@@ -125,6 +133,9 @@ function demoSponzaOptions(camera: THREE.PerspectiveCamera) {
         levelDistance, levels: 11, spacing: (levelDistance * size) / focal,
         maxProbes: Math.max(4096, Math.ceil(((width * height) / size ** 2) * 4.5)),
         blendingRadius: 2, qualityDecay: 0.97, orientations: params.get('orientations') !== 'off',
+        // The demo leaves this at the port's default, on: while a cascade is nearly full the levels of detail
+        // coarsen, so no surface is left without a probe. The rebuilt solver has no such step.
+        adaptiveLOD: params.get('adaptiveLOD') !== 'off',
     };
 }
 
@@ -179,7 +190,9 @@ async function start() {
         world.scene.traverse(object => { if (object instanceof THREE.PointLight) pointLights.push(object); });
         for (const light of pointLights) light.removeFromParent();
     }
-    const reference = backend.value === 'three' ? new RealtimeRadianceCascades(options) : null;
+    // On Sponza the Three.js arm is the demo's own file, untouched; the other scenes keep this gallery's patched copy.
+    const Port = onSponza ? (await import('./RealtimeRadianceCascades.demo.js')).RealtimeRadianceCascades : RealtimeRadianceCascades;
+    const reference = backend.value === 'three' ? new Port(options) : null;
     // Measuring only (`portKernels=1` with a verification request): the port's frame is one
     // `renderer.compute(array)` call, which three times as one group. Handing three its kernels
     // one call at a time gives each a timestamp of its own. The kernels, their order and their
