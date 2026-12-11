@@ -61,6 +61,7 @@ import {
     type EnvironmentDescriptor,
     type FrameBudget,
     type IrradianceFormat,
+    type AtlasPacking,
     type GIPlatform,
     type ScreenChannel,
     type ScreenInputsNode,
@@ -154,6 +155,15 @@ export interface DdgiViewerSettings {
      * (otherwise DDGI keeps half floats and warns). Changing it starts DDGI over.
      */
     irradianceStorage: IrradianceFormat;
+    /**
+     * How DDGI packs its probes' tiles in the shared atlases (the setting
+     * `atlasPacking`): a layer per row (the default), or a tile pool, an
+     * experiment that leaves no empty tiles between volumes of different
+     * footprints (PR #233). Same light; it saves memory only with the
+     * camera-following volume on, and costs a little more per lookup.
+     * Changing it starts DDGI over.
+     */
+    atlasPacking: AtlasPacking;
     /** Each group's weight (index = group), live; missing ones are white at 1. */
     groupWeights: GroupWeight[];
     /** The environment layer's weight (the sky and glowing surfaces), live. */
@@ -210,6 +220,7 @@ export const DEFAULT_DDGI_VIEWER_SETTINGS: DdgiViewerSettings = {
     sunLayer: false,
     cameraVolume: false,
     irradianceStorage: 'rgba16float',
+    atlasPacking: 'layer-per-row',
     groupWeights: [],
     environmentWeight: WHITE_WEIGHT,
     showProbes: false,
@@ -225,10 +236,10 @@ export const DEFAULT_DDGI_VIEWER_SETTINGS: DdgiViewerSettings = {
 };
 
 /** The settings that shape DDGI's layers, volumes and tiles, which only a new start can change (`ViewerCore.configureDdgi`). */
-export function layerKey(settings: Pick<DdgiViewerSettings, 'preset' | 'lightGroups' | 'sunLayer' | 'cameraVolume' | 'irradianceStorage'>): string {
+export function layerKey(settings: Pick<DdgiViewerSettings, 'preset' | 'lightGroups' | 'sunLayer' | 'cameraVolume' | 'irradianceStorage' | 'atlasPacking'>): string {
     return (
         `preset ${settings.preset}, groups ${settings.lightGroups}, sun layer ${settings.sunLayer ? 'on' : 'off'}, ` +
-        `camera volume ${settings.cameraVolume ? 'on' : 'off'}, irradiance ${settings.irradianceStorage}`
+        `camera volume ${settings.cameraVolume ? 'on' : 'off'}, irradiance ${settings.irradianceStorage}, atlas ${settings.atlasPacking}`
     );
 }
 
@@ -388,6 +399,7 @@ export class DdgiTechnique extends ScenePassTechnique {
                 lightGroups: this.settings.lightGroups > 0 ? { count: this.settings.lightGroups, weights: [], environmentWeight: [1, 1, 1] } : null,
                 sunLayer: this.settings.sunLayer,
                 irradianceStorage: this.settings.irradianceStorage,
+                atlasPacking: this.settings.atlasPacking,
                 // Several volumes only with the camera's; one volume stays exactly M2's path (the DDGIVolume's own).
                 ...(this.settings.cameraVolume ? { volumes: ddgiVolumes(loaded.manifest, true, loaded.manifest.cameras[0].position) } : {}),
             },
@@ -966,6 +978,16 @@ export class DdgiTechnique extends ScenePassTechnique {
     /** The most updates a probe's history keeps (`hysteresisMaxSamples`): the "settled" end of the history colours. */
     get historyMaxSamples(): number {
         return this.ddgi?.settings.hysteresisMaxSamples ?? 1;
+    }
+
+    /**
+     * DDGI's own GPU memory (its atlases, mostly, and the probes' records),
+     * the "probes" figure of the stats box; null until DDGI is prepared. The
+     * panel shows it beside the atlas packing, the one setting there that
+     * only changes memory.
+     */
+    get probeMemoryBytes(): number | null {
+        return this.ddgi?.field ? this.ddgi.memoryBytes : null;
     }
 
     /** How many probes are in `state` (a `PROBE_STATE` value), from the GPU census; null until it has counted. */

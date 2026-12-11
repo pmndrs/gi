@@ -53,6 +53,8 @@ export interface DdgiPanelSettings {
     followCamera: boolean;
     /** The 10-bit irradiance atlas (DV-05; starts DDGI over when changed). */
     irradiance10Bit: boolean;
+    /** The shared atlas as a tile pool (`atlasPacking: 'tile-pool'`, an experiment; starts DDGI over when changed). */
+    atlasTilePool: boolean;
     probes: boolean;
     probeColor: ProbeColorName;
     debug: DdgiScreenViewName | null;
@@ -278,6 +280,9 @@ export class Panel {
     private readonly showProbes = h('input', { type: 'checkbox' });
     private readonly followCamera = h('input', { type: 'checkbox' });
     private readonly irradiance10Bit = h('input', { type: 'checkbox' });
+    private readonly atlasTilePool = h('input', { type: 'checkbox' });
+    /** DDGI's memory now, under the packing's checkbox: the one figure the packing changes. */
+    private readonly probeMemory = h('div', { className: 'indented value' });
     private readonly probeColor = h('select');
     private readonly probeColorRow = h('div', { className: 'indented' });
     private readonly probeLegend = h('div', { className: 'legend' });
@@ -512,6 +517,8 @@ export class Panel {
             this.budget,
             withHelp(h('label', { className: 'inline' }, this.followCamera, ' Add probes that follow the camera (big scenes)'), 'ddgiFollowCamera'),
             withHelp(h('label', { className: 'inline' }, this.irradiance10Bit, ' Irradiance in 10 bits (half the memory)'), 'ddgiIrradiance10Bit'),
+            withHelp(h('label', { className: 'inline' }, this.atlasTilePool, ' Pack the probe atlas tighter (experiment)'), 'ddgiAtlasTilePool'),
+            withHelp(this.probeMemory, 'ddgiAtlasTilePool'),
             withHelp(h('label', { className: 'inline' }, this.showProbes, ' Show the probes'), 'ddgiProbes'),
             this.probeColorRow,
             this.probeLegend,
@@ -659,6 +666,7 @@ export class Panel {
             budgetMs: Number(this.budget.value),
             followCamera: this.followCamera.checked,
             irradiance10Bit: this.irradiance10Bit.checked,
+            atlasTilePool: this.atlasTilePool.checked,
             probes: this.showProbes.checked,
             probeColor: this.probeColor.value as ProbeColorName,
             debug: view === 'none' ? null : (view as DdgiScreenViewName),
@@ -695,6 +703,7 @@ export class Panel {
         this.showProbes.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         this.followCamera.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         this.irradiance10Bit.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
+        this.atlasTilePool.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         this.screenView.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
         for (const control of [this.probeColor, this.atlas, this.atlasFill, this.change, this.giTextures, this.probeResting, this.hideSceneChanges]) {
             control.addEventListener('change', () => handlers.onDdgiSettings(this.ddgiPanelSettings()));
@@ -827,6 +836,12 @@ export class Panel {
     }
 
     /** A line under the compare controls about the reference image (what it is, or how to make it); null hides it. */
+    /** DDGI's memory now (`DdgiTechnique.probeMemoryBytes`), shown under the atlas packing; null while DDGI isn't running. */
+    setProbeMemory(bytes: number | null): void {
+        this.probeMemory.hidden = bytes === null;
+        this.probeMemory.textContent = bytes === null ? '' : `Probe memory now: ${(bytes / 1e6).toFixed(1)} MB`;
+    }
+
     setReferenceNote(text: string | null): void {
         this.referenceNote.hidden = text === null;
         this.referenceNote.textContent = text ?? '';
@@ -865,6 +880,7 @@ export class Panel {
         this.showProbes.checked = state.ddgi.probes;
         this.followCamera.checked = state.ddgi.followCamera;
         this.irradiance10Bit.checked = state.ddgi.irradiance10Bit;
+        this.atlasTilePool.checked = state.ddgi.atlasTilePool;
         this.screenView.value = state.ddgi.debug ?? 'none';
         this.probeColor.value = state.ddgi.probeColor;
         this.atlas.value = state.ddgi.atlas ?? 'none';

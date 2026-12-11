@@ -60,6 +60,9 @@
  * - `follow`     `camera`: DDGI adds a finer volume of probes that follows the camera (T3.6)
  * - `irradiance` `10bit`: DDGI keeps its irradiance atlas in 10 bits a channel, half the memory (DV-05,
  *                issue #17), where the GPU can store it (`texture-formats-tier1`); starts DDGI over
+ * - `packing`    `pool`: DDGI packs its shared probe atlas as a tile pool (the setting `atlasPacking`,
+ *                `'tile-pool'`, an experiment, PR #233), which saves memory only with two volumes of
+ *                different footprints (`follow=camera`); starts DDGI over
  * - `wind`       the wind strength for a swaying tree, in percent of the strongest (default 60)
  * - `textures`   how model textures are kept on the GPU: `uncompressed`, or `compressed`; absent is
  *                `all-compressed` (BC7/BC5 for every texture; GI reads the compressed mips since M4's
@@ -177,6 +180,8 @@ export interface ViewerUrlState {
     followCamera: boolean;
     /** DDGI's 10-bit irradiance atlas (`irradiance=10bit`, the setting `irradianceStorage`). */
     irradiance10Bit: boolean;
+    /** DDGI's shared atlas as a tile pool (`packing=pool`, the setting `atlasPacking: 'tile-pool'`). */
+    atlasTilePool: boolean;
     /** The wind strength, 0 to 1 (the link writes percent). */
     windStrength: number;
     /** Reach in metres for many unranged shadowless lights (render/scene-lighting.ts); null is the viewer's default. */
@@ -223,6 +228,7 @@ export const DEFAULT_URL_STATE: ViewerUrlState = {
     scenario: null,
     followCamera: false,
     irradiance10Bit: false,
+    atlasTilePool: false,
     windStrength: DEFAULT_WIND_STRENGTH,
     lightReach: null,
     textures: 'all-compressed',
@@ -261,6 +267,7 @@ const URL_KEYS = new Set([
     'scenario',
     'follow',
     'irradiance',
+    'packing',
     'wind',
     'reach',
     'textures',
@@ -360,6 +367,7 @@ export function parseUrlState(search: string): ViewerUrlState {
     if (scenario && /^[a-z0-9-]+$/.test(scenario)) state.scenario = scenario;
     state.followCamera = params.get('follow') === 'camera';
     state.irradiance10Bit = params.get('irradiance') === '10bit';
+    state.atlasTilePool = params.get('packing') === 'pool';
     const wind = finiteNumber(params.get('wind'));
     if (wind !== null) state.windStrength = Math.min(1, Math.max(0, wind / 100));
     const reach = finiteNumber(params.get('reach'));
@@ -407,6 +415,7 @@ export function serializeUrlState(state: ViewerUrlState): string {
     if (state.scenario) params.set('scenario', state.scenario);
     if (state.followCamera) params.set('follow', 'camera');
     if (state.irradiance10Bit) params.set('irradiance', '10bit');
+    if (state.atlasTilePool) params.set('packing', 'pool');
     if (state.windStrength !== DEFAULT_URL_STATE.windStrength) params.set('wind', String(Math.round(state.windStrength * 100)));
     if (state.lightReach !== null) params.set('reach', String(state.lightReach));
     if (state.textures !== DEFAULT_URL_STATE.textures) params.set('textures', state.textures);

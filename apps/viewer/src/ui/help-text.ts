@@ -199,6 +199,8 @@ export const HELP = {
     cabinetClear: 'Takes every added cabinet away again.',
     ddgiIrradiance10Bit:
         "Keeps DDGI's probe light in 10 bits a colour instead of 16, which halves the memory of its biggest texture. Compare it with the box off: dark areas can look a little grainier or show steps in smooth gradients. Needs a GPU that can write 10-bit textures; without one, DDGI stays at 16 bits and the console says so. Turning it on or off starts DDGI over (a few seconds).",
+    ddgiAtlasTilePool:
+        "An experiment in how DDGI stores its probes' light. With two sets of probes of different sizes (turn on \"Add probes that follow the camera\"), the default leaves empty space in its textures; this packs them with no gaps, which saves memory (about 19 MB of 122 on Bistro exterior). The light should look the same: compare with the box off, near the edge of the probes that follow the camera too. Each look-up of the probes costs a little more GPU time. With the scene's probes alone it changes nothing. The line below shows DDGI's memory now. Turning it on or off starts DDGI over (a few seconds).",
     ddgiFollowCamera:
         "Adds a second, finer set of DDGI probes, 1.5 m apart (32 by 12 by 32 of them, about 46 m across), that moves with the camera in front of the scene's own probes, which fill in beyond it. Meant for big outdoor scenes like Bistro, whose own probes are 4 m apart. Probes that come in ahead of the camera fade in over a few seconds. Turning it on or off starts DDGI over (a few seconds).",
 } as const;

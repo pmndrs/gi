@@ -471,6 +471,7 @@ export class ViewerApp {
             sunLayer: this.url.timeOfDay !== null && (this.lighting?.timeOfDay.available ?? false),
             cameraVolume: this.url.followCamera,
             irradianceStorage: this.url.irradiance10Bit ? 'rgb10a2unorm' : 'rgba16float',
+            atlasPacking: this.url.atlasTilePool ? 'tile-pool' : 'layer-per-row',
             groupWeights: this.groupWeights,
             environmentWeight: this.environmentWeight,
         };
@@ -503,6 +504,7 @@ export class ViewerApp {
                 budgetMs: this.url.budgetMs,
                 followCamera: this.url.followCamera,
                 irradiance10Bit: this.url.irradiance10Bit,
+                atlasTilePool: this.url.atlasTilePool,
                 probes: this.url.probes,
                 probeColor: this.url.probeColor,
                 debug: this.url.debug,
@@ -590,6 +592,7 @@ export class ViewerApp {
                     budgetMs: settings.preset !== this.url.preset ? presetBudgetMs(settings.preset) : settings.budgetMs,
                     followCamera: settings.followCamera,
                     irradiance10Bit: settings.irradiance10Bit,
+                    atlasTilePool: settings.atlasTilePool,
                     probes: settings.probes,
                     probeColor: settings.probeColor,
                     debug: settings.debug,
@@ -1044,6 +1047,7 @@ export class ViewerApp {
         this.automation.scenario = this.url.scenario;
         this.core.ddgi?.setOverlayTopInset(this.statsBoxCoverShare());
         if (this.url.probes) this.panel.setProbeLegend(this.probeLegend());
+        this.panel.setProbeMemory(this.core.ddgi?.probeMemoryBytes ?? null);
         this.alignWithReference();
         this.panel.setReferenceNote(this.referenceNote());
         // The reference loads in the background; its label follows.
