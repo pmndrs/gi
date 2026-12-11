@@ -19,6 +19,14 @@ export interface SplitTreeOptions {
      * `meshTrees` option for tools, which `createGI` does not offer).
      */
     meshTrees?: 'tinybvh';
+    /**
+     * Measuring only: every mesh that is not in the moving list is marked as
+     * never moving (`userData.giStatic`) and the platform's merged-statics
+     * trace lever is turned on, so those meshes share one tree, as the
+     * Three.js port's whole scene does. Off by default on the platform
+     * (pmndrs/gi#244: a merged object's first move rebuilds the whole tree).
+     */
+    mergeStatics?: boolean;
 }
 
 /**
@@ -87,7 +95,17 @@ export async function createSplitAdapter(
     const { device } = backend;
     const passTimer = timePasses && device.features.has('timestamp-query') ? new GpuTimer(device) : null;
     await passTimer?.ready;
-    const gi: GIPlatform = trees.meshTrees === 'tinybvh' ? new GIPlatformImpl(device, { meshTrees: { gpuFirst: false } }) : createGI(device);
+    if (trees.mergeStatics) {
+        scene.traverse((object) => {
+            if ((object as THREE.Mesh).isMesh && !movingMeshes.includes(object as THREE.Mesh)) object.userData.giStatic = true;
+        });
+    }
+    const gi: GIPlatform = trees.meshTrees === 'tinybvh' || trees.mergeStatics
+        ? new GIPlatformImpl(device, {
+            ...(trees.meshTrees === 'tinybvh' ? { meshTrees: { gpuFirst: false } } : {}),
+            ...(trees.mergeStatics ? { traceLevers: { mergedStatics: true } } : {}),
+        })
+        : createGI(device);
     const settings: Partial<SplitRcTechniqueSettings> = { ...options, changeKeptRays: null };
     const technique = gi.addTechnique(passTimer ? new TimedSplitRcTechnique(settings, passTimer) : new SplitRcTechnique(settings));
     gi.setOutput(technique);
@@ -154,6 +172,10 @@ export async function createSplitAdapter(
             return built;
         },
         /** Which of the technique's two paths traces the rays: one fused kernel, or the separate passes. */
+        /** With the merged-statics lever: how many meshes share a tree, from the platform's tracer. */
+        get mergedStatics() {
+            return (gi as GIPlatformImpl).rays?.mergedStaticCounts ?? null;
+        },
         get tracePath() {
             return technique.tracePath;
         },

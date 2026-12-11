@@ -1,0 +1,5 @@
+{
+    "description": "Example 11's Sponza (the Three.js demo's, with the demo's settings) on the rebuilt Split RC solver and on the Three.js port, timed the same way on both: the whole frame on the GPU and the solver alone, on a still view and on the scripted walk, back to back and at the display's rate. Measures; asserts only that every frame was timed and each arm ran what was asked. Needs the built examples site (`PAGES_BASE=/gi/ pnpm examples:build`).",
+    "manual": true,
+    "timeoutMs": 900000
+}

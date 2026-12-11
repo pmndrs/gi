@@ -1,0 +1,6 @@
+# Example 11's two panel times were not the same work (2026-12-11)
+
+- Until 2026-12-11 example 11's panel showed "GPU frame span" for the rebuilt solver (the whole frame: G-buffer, shadow map, solver, upscaler) and "RC compute" for the Three.js port (its solver's kernels only). Read side by side they made the rebuilt solver look about 2 ms slower than it is. Both arms now show "Whole frame on the GPU" and "Solver alone". Any speed judgement taken from the panel before that date compared different work.
+- The demo's Sponza (example 11, `scene=sponza`) reaches the platform as three meshes, so merging static meshes into one tree changes nothing measurable there. The 1.3 to 1.8 times that merging gave on Sponza in `trace-levers` was on the viewer's Sponza of 132 meshes.
+- On that scene at 960 × 540 rendered, three quarters of the rebuilt solver's GPU time is its two trace kernels (about 1.8 ms each on the M5 Pro for the first and the second bounce); every other pass together is about 1.3 ms.
+- `rc-split-sponza-timing` is the page for this comparison. Before running it, check `pgrep -fl "bench/runner/run[.]ts"`: the pathtracer project's GPU jobs do not take this repo's lock, and a run that overlapped them read 4 to 20 times slower.

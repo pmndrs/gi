@@ -233,7 +233,9 @@ async function start() {
         !verify || params.get('passes') === '1',
         // Measuring only (`trees=tinybvh` with a verification request): every mesh's tree from tinybvh,
         // the platform's fallback, against the default (the GPU's H-PLOC builder).
-        { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined });
+        // (`statics=merged`, also outside verification so it can be looked at): the fixed meshes share one tree,
+        // as the port's scene does.
+        { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined, mergeStatics: params.get('statics') === 'merged' });
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;
@@ -298,7 +300,8 @@ async function start() {
         chamber?.door.update(frame,door.value as DoorMode);
         rc.mode.value = view.value === 'indirect' ? 1 : 0;
         rc.intensity.value = view.value === 'direct' ? 0 : 1;
-        const sample = !verify && !reference && !samplingQueue && device.features.has('timestamp-query') && renderedFrames % 30 === 0
+        // The whole frame is timed the same way on both arms, so the panel's two times can be set side by side.
+        const sample = !verify && !samplingQueue && device.features.has('timestamp-query') && renderedFrames % 30 === 0
             ? frameTimestamps(device,1,presentedTexture) : null;
         sample?.begin(0);
         reconstruction.render();
@@ -331,7 +334,7 @@ async function start() {
                 Object.entries(frame).reduce((sum, [pass, ms]) => sum + (has(pass) ? ms : 0), 0);
             // At the display's rate a light frame lets the GPU lower its clock, so these read higher than
             // the timing page's back-to-back numbers (NOTES).
-            lines.push(`Solver passes ${median(passFrames.map(frame => sumOf(frame, () => true))).toFixed(2)} ms of GPU at this frame rate`,
+            lines.push('Solver passes, ms of GPU at this frame rate',
                 ...groups.map(([label, has]) => `   ${label} ${median(passFrames.map(frame => sumOf(frame, has))).toFixed(2)}`));
         }
         return lines.join('\n');
@@ -339,10 +342,12 @@ async function start() {
     function hud() {
         play.textContent = playing ? 'Pause' : 'Play';
         const mean = intervals.length ? intervals.reduce((a, b) => a + b, 0) / intervals.length : 0;
-        const value = reference ? computeMs : queueMs;
-        const ms = value === null ? '—' : `${value.toFixed(2)} ms`;
+        // The same two times on both arms: the whole frame (G-buffer, shadow map, solver, upscaler), and the
+        // solver alone (the port's kernels as three times them; the rebuilt solver's passes added up).
+        const show = (value: number | null) => (value === null ? '—' : `${value.toFixed(2)} ms`);
+        const solverMs = reference ? computeMs : passFrames.length ? median(passFrames.map(frame => Object.values(frame).reduce((sum, ms) => sum + ms, 0))) : null;
         status.textContent = `Frame ${frame} / ${REPLAY_FRAMES - 1} · ${lamp} · ${playing ? 'playing' : 'paused'}`;
-        metrics.textContent = `${reconstruction.renderWidth}×${reconstruction.renderHeight} → ${width}×${height} · 1 ray / ${stride * stride} px\nSolver storage ${(rc.memory / 2 ** 20).toFixed(1)} MiB\n${reference ? 'RC compute' : 'GPU frame span'} ${ms}\nFrame interval ${mean ? mean.toFixed(2) + ' ms' : '—'}\n${readouts()}`;
+        metrics.textContent = `${reconstruction.renderWidth}×${reconstruction.renderHeight} → ${width}×${height} · 1 ray / ${stride * stride} px\nSolver storage ${(rc.memory / 2 ** 20).toFixed(1)} MiB\nWhole frame on the GPU ${show(queueMs)}\nSolver alone ${show(solverMs)}\nFrame interval ${mean ? mean.toFixed(2) + ' ms' : '—'}\n${readouts()}`;
     }
     function advance() { frame = (frame + 1) % REPLAY_FRAMES; }
     /**
@@ -534,7 +539,7 @@ async function start() {
                     pixels: ctx.getImageData(0, 0, capture.width, capture.height).data, width:capture.width, height:capture.height, frame, renderedFrames, computeMs,
                     // `treesBuiltBy`: the rebuilt solver's ray tracing trees by builder, and `tracePath` which of the
                     // technique's paths traces its rays; the port builds and traces its own.
-                    occupancy: request.occupancy ? { peakProbes, capacities, probeBytes: rc.memory, treesBuiltBy: native?.treesBuiltBy, tracePath: native?.tracePath } : undefined,
+                    occupancy: request.occupancy ? { peakProbes, capacities, probeBytes: rc.memory, treesBuiltBy: native?.treesBuiltBy, tracePath: native?.tracePath, mergedStatics: native?.mergedStatics } : undefined,
                     measurement: measured ? {
                         // Query-pool objects exist only after Three has instrumented a pass.
                         threeTimestampPools: Object.values((renderer.backend as unknown as { timestampQueryPool: Record<string, unknown> }).timestampQueryPool).filter(Boolean).length,
