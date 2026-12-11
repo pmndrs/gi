@@ -1,6 +1,6 @@
 # Split Radiance Cascades: goals
 
-**Draft, 2026-12-10. Not agreed yet: Dennis edits and confirms.** Once confirmed, each bar below becomes a decision in `docs/decisions/`, and [PLAN.md](PLAN.md) is reordered to follow the steps here.
+**Draft, 2026-12-10, with Dennis's answers of 2026-12-11 worked in. Not yet confirmed as a whole.** Once confirmed, each bar below becomes a decision in `docs/decisions/`, and [PLAN.md](PLAN.md) is reordered to follow the steps here.
 
 ## Why this page exists
 
@@ -10,7 +10,9 @@ So the goal is restated here in terms a person can check by looking.
 
 ## The goal
 
-We have our own WebGPU code and our own ray tracer. **Split RC in `@pmndrs/gi` must not be slower, worse-looking or harder to use than the Three.js demo.** Where it is, that is a defect, whatever the other checks say.
+We have our own WebGPU code and our own ray tracer. **The minimum: Split RC in `@pmndrs/gi` is not slower, worse-looking or harder to use than the Three.js demo.** Where it is, that is a defect, whatever the other checks say.
+
+**The target: clearly faster than the demo** at the same picture (Dennis, 2026-12-11). Level with the port passes the minimum and is not yet the goal.
 
 ## The reference
 
@@ -26,9 +28,13 @@ Each is judged on example 11's Sponza walk, both solvers on the same settings, t
 | --- | --- | --- |
 | 1. Looks, in motion | No more noise, smear, dark patches or popping than the port while the camera walks and turns. | Dennis's eye first. A number may support the verdict; it never replaces it. |
 | 2. Looks, standing still | At least as clean and as correct as the port. | Dennis's eye, then the accuracy page against the path tracer. |
-| 3. Speed | The whole frame takes no longer than the port's. | Frame time on the page, both arms measured in one sitting on a quiet machine. |
+| 3. Speed | Minimum: the whole frame takes no longer than the port's. Target: clearly shorter. | Frame time on the page, both arms measured in one sitting on a quiet machine. |
 | 4. Memory | No more GPU memory than the port at the same settings. | The page's storage readout. |
 | 5. Ease of use | The settings a new user gets look right without tuning, at any window size and with the upscaler on. | Open the viewer on Sponza and Bistro with no link settings and look. |
+
+**Device:** the Apple M5 Pro for now. The Windows machine (RTX 3060, Intel) is tried after the bars hold on the Mac (Dennis, 2026-12-11).
+
+**Frame rate:** the aim is 60 frames a second for the whole picture. It is an aim, not a pass mark: if neither the port nor ours reaches it on a scene, missing it is not a failure there (Dennis, 2026-12-11).
 
 A change that helps one bar and hurts another is put to Dennis with both arms to look at. It is not settled by a number alone.
 
@@ -43,16 +49,21 @@ Each step ends with something Dennis can look at, and the next does not start un
 1. **Look.** Dennis runs the two example 11 links in motion and says where ours falls short. *Built; waiting on Dennis.*
 2. **Match the port on the demo's Sponza.** Fix what step 1 finds, in the solver if the solver is behind, until bars 1 to 4 hold on that page. The port's one feature we lack (probes split by which way a surface faces) is decided here: build it, or show it is not needed.
 3. **Bring the viewer's defaults in line.** Today they give each probe about a tenth of the rays the demo does, and the probe pool is 96% full on a still Sponza view. Likely changes: probes sized on the screen, a wider blend between levels, a pool sized from the picture. Bar 5 is the test.
-4. **Big scenes.** Intel's Sponza and Bistro in the viewer, in motion, with the upscaler. The port cannot load these as they are, so here the bar is Dennis's eye and a frame-time budget he sets.
+4. **Big scenes.** Intel's Sponza and Bistro in the viewer, in motion, with the upscaler. The port cannot load these as they are, so here the bar is Dennis's eye and the 60 frames a second aim above.
 5. **Only if needed: the authors' program on Windows** as a third reference, where the port and ours disagree and it is unclear which is right.
 
 ## Not in scope here
 
 New bounce sources, the low-memory preset, reflections and other "better than the paper" experiments wait until steps 1 to 3 are done, unless one of them is the fix a step needs.
 
-## Open questions for Dennis
+## Sponza for sharing: its own piece of work
 
-- Is "no worse than the port" the right bar, or should bars 1 and 3 ask for a margin (for example, clearly faster)?
-- Bar 5: which devices count? The M5 Pro only, or also the RTX 3060 and the Intel adapter?
-- Step 4: what frame-time budget for Split RC on Sponza and Bistro at 1280 × 720?
-- Should the hosted viewer be able to open Sponza? A compressed copy of Intel's Sponza is already on the examples site for example X3; the viewer would need a small change to read it.
+Sponza is the scene people use, so a Sponza that can be opened from a link matters beyond this comparison. It is likely a separate sprint, not a step here (Dennis, 2026-12-11). What is known:
+
+- The demo's flat-colour Sponza is small and public, and example 11 reads it from the demo's address.
+- A compressed copy of Intel's Sponza is on the examples site for example X3; the hosted viewer cannot open it yet.
+- Toji also publishes a Sponza for sharing. Which Sponza is the long-term one is undecided.
+
+## Still open
+
+- How much faster counts as "clearly faster"? A figure, or Dennis's call when he sees the two frame times.
