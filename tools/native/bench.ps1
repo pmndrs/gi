@@ -65,6 +65,13 @@
 .PARAMETER HideUi
   Start with the harness settings panel hidden (no ImGui windows are built each frame).
 
+.PARAMETER BenchmarkFrames
+  Frames the harness's benchmark records (fork ini option app.benchmarkFrames, fork commit after
+  abcb0dc). 0 (the default) leaves the harness's own 1024. Fewer frames make the full-load section
+  short enough for the RTX 3060 Laptop's clock rule: at 1024 frames plus warm-up, Sponza loads the
+  card for about 25 s and it throttles thermally within the first 5 s (issue #24, 2026-12-12).
+  Its rows get benchmark_frames as always (read from the harness's CSV).
+
 .PARAMETER NoAppend
   Run and print, but leave bench/results/native.csv alone.
 
@@ -91,6 +98,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9._-]*$')][string]$Label = '',
     [switch]$SkipConverged,
     [switch]$HideUi,
+    [ValidateRange(0, 100000)][int]$BenchmarkFrames = 0,
     [switch]$NoAppend
 )
 $ErrorActionPreference = 'Stop'
@@ -214,7 +222,8 @@ try {
             $runDir = Get-HarnessRunDir $sceneId $Api "-bench$Tag"
             $config = New-HarnessIni -Manifest $manifest -SceneFile $sceneFile -OutputDir $runDir -Gpu $Gpu `
                 -Width $Width -Height $Height -Vsync 0 -Clean -Camera $Camera -Rays $Rays -AutoBench -WarmupFrames $WarmupFrames `
-                -UpdateEveryFrame:(-not $SkipConverged) -ProbeSpacing $ProbeSpacing -GridRule $GridRule -HideUi:$HideUi
+                -UpdateEveryFrame:(-not $SkipConverged) -ProbeSpacing $ProbeSpacing -GridRule $GridRule -HideUi:$HideUi `
+                -AppLines $(if ($BenchmarkFrames -gt 0) { @("app.benchmarkFrames=$BenchmarkFrames") } else { @() })
             Write-Host "Probe grid: $($config.Grid.Counts -join ' x ') = $($config.Grid.Total) probes, $Rays rays per probe, probes updated $(if ($SkipConverged) { 'until converged (upstream)' } else { 'every frame' })"
             $iniPath = "$runDir/$sceneId.ini"
             [System.IO.File]::WriteAllText($iniPath, $config.Text)
@@ -230,7 +239,7 @@ try {
             for ($attempt = 1; $attempt -le $Attempts -and -not (Test-Path -LiteralPath $csvPath); $attempt++) {
                 Use-BenchLock -What "native bench $sceneId ($Api)" -Action {
                     Write-Host "The harness is started MINIMIZED for timing (no window in your way)."
-                    Write-Host "Timing $sceneId, attempt $attempt ($WarmupFrames warm-up frames, then 1024 recorded)..."
+                    Write-Host "Timing $sceneId, attempt $attempt ($WarmupFrames warm-up frames, then $(if ($BenchmarkFrames -gt 0) { $BenchmarkFrames } else { 1024 }) recorded)..."
                     $script:launched = Get-Date
                     $run = $null
                     try {
@@ -323,6 +332,7 @@ try {
             if ($isSweep) { $fixed['sweep'] = 1 }
             if ($GridRule -eq 'ddgi') { $fixed['grid_ddgi'] = 1 }
             if ($Label) { $fixed['label'] = $Label }
+            if ($HideUi) { $fixed['hide_ui'] = 1 }
             foreach ($key in $fixed.Keys) { $rows.Add(@($key, $fixed[$key])) }
             # Passes that clean mode switches off are left out (always 0)
             $skipped = @('Path Tracing', 'DDGI Probe Vis', 'DDGI Texture Vis', 'RTAO')

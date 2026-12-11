@@ -1,0 +1,11 @@
+## 2026-12-12 · #169 · full RTX test:gpu suite, partial (59 of 128 pages) · agent (Sonnet 5.5)
+
+Did: `node tools/reference/bench-lock.ts run --no-cool-wait --what "169 full rtx" -- node tools/gpu/run.ts --gpu nvidia --json ...` on main plus today's timing commits (branch timing/windows-sweep-2026-12-12). Built `examples/dist` first (`PAGES_BASE=/gi/ pnpm examples:build`, PowerShell). The run was stopped by hand at the 60 minute box (51 min of it in the suite), so the --json file was never written; the results below come from the console log. Correctness only, no timings.
+Verified: adapter vendor=nvidia architecture=ampere (RTX 3060 Laptop), start 51 C, Chrome via the project runner. 59 of 128 pages ran in alphabetical order: 59 PASS, 0 FAIL.
+- All ddgi-* (33), device, hit-shading-* (5), m4-see-through-walls, platform-* (4): PASS, each under 53 s.
+- `examples-site`: PASS (190.6 s). This is the #169 examples-site check on RTX.
+- radiance-cache-* (14 of 30) PASS, seconds: bounces 94, cell-cost 183, cell-shading 354, cells 5, cells-in-use 3, change-noise 1039 (17 min), cut 8, ddgi-bounce 493, denoiser-change 20, depth-motion 43, hash-grid 2, image 7, mac-limits 6, near-field 13.
+- `radiance-cache-depth-motion` passed: it was one of the two "buffers mapped during frames" failures of 2026-12-06, so the PR #230 fix holds for it.
+Not verified: the other 16 radiance-cache pages (neural-tail, overflow, probe-mask, probes, scenes, ssgi-cost, stability, stability-sharc, surface-light, switch-off, temporal, three, trees-building, viewer, world-cache, world-cache-sharc), so `radiance-cache-probe-mask`, the other earlier failure, is still unchecked. The remaining non-radiance pages after "radiance-cache-*" alphabetically (about 55) were not reached. Intel UHD was not run at all.
+Numbers: durations above, in seconds, from the console log.
+Next: finish the suite with `--filter` in pieces (e.g. `radiance-cache-neural-tail,...` one long page per run, since change-noise alone is 17 min and the whole suite is over 2 h on this card), including the post-radiance pages; then Intel with `--gpu intel --filter radiance-cache` and a longer `--timeout`. The bench lock was left stale (owner killed); `bench-lock.ts` clears it on the next run.
