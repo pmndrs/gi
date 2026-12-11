@@ -51,13 +51,13 @@ const device = await adapter.requestDevice({
 device.addEventListener('uncapturederror', (event) => console.error('WebGPU error:', event.error.message));
 ```
 
-**Ask for the adapter's limits, not WebGPU's defaults.** A WebGPU device starts with small limits unless you ask for more. The one that matters most is the largest storage buffer a shader can bind: 128 MiB by default. The platform keeps each table of the scene in one buffer, and a big scene outgrows that: the ray tracer's triangle records take about 276 MB for Sponza with its curtains and 136 MB for Bistro's exterior. `requiredLimits(adapter)` asks for the adapter's own maximum binding and buffer sizes (about 2 GiB on the laptop GPUs we test), every storage buffer per shader stage it has, the most texture layers, and the compute limits the kernels need. It never asks for more than the adapter has, so `requestDevice` can't fail because of it. Don't plan your adapter, or your scenes, around the 128 MiB default.
+**Ask for the adapter's limits, not WebGPU's defaults.** A WebGPU device starts with small limits unless you ask for more. The one that matters most is the largest storage buffer a shader can bind: 128 MiB by default. The platform keeps each table of the scene in one buffer, and a big scene outgrows that: the ray tracer's triangle records take about 276 MB for Sponza with its curtains and 136 MB for Bistro's exterior. `requiredLimits(adapter)` asks for the adapter's own maximum binding and buffer sizes (about 2 GiB on the laptop GPUs we test), every storage buffer per shader stage it has, the most texture layers, the workgroup memory size and the colour-attachment bytes per sample (a scene pass that writes the screen inputs needs more than WebGPU's default 32), and the compute limits the kernels need. It never asks for more than the adapter has, so `requestDevice` can't fail because of it. Don't plan your adapter, or your scenes, around the 128 MiB default.
 
 If a scene still needs more than the device allows, the platform throws a `GILimitError` that names the limit, the size it needed and what the device has. It never fails silently.
 
 **If your engine makes the device**, give it these limits. three.js takes a device you made (`new WebGPURenderer({ device })`) or `requiredLimits` in its options; the three adapter's `createGIRenderer` does this. Babylon takes them in its `deviceDescriptor`.
 
-**`optionalFeatures(adapter)`** lists features worth having, where the adapter has them: `subgroups` (faster kernels; deforming meshes need it), `timestamp-query` (GPU timings, which a budget in milliseconds needs), `float32-filterable`, `texture-formats-tier1` (half the memory for one of DDGI's textures), and texture compression (`texture-compression-bc`, `-etc2`, `-astc`) so compressed textures reach GI.
+**`optionalFeatures(adapter)`** lists features worth having, where the adapter has them: `subgroups` (faster kernels; deforming meshes need it), `timestamp-query` (GPU timings, which a budget in milliseconds needs), `float32-filterable`, `texture-formats-tier1` (half the memory for one of DDGI's textures), `shader-f16` (half-precision maths where a kernel offers it, with f32 as the fallback), and texture compression (`texture-compression-bc`, `-etc2`, `-astc`) so compressed textures reach GI.
 
 **Errors and loss:**
 
@@ -114,7 +114,7 @@ for (const instance of data.instances) {
 What to know:
 
 - **Indices:** a triangle list, 16- or 32-bit. A mesh without an index buffer gets `0, 1, 2, ...` from the adapter.
-- **Groups** are runs of triangles (`start` and `count` in indices, a `materialSlot`). Pass every slot your engine's mesh uses: the instance's `materials` list is indexed by slot. Without `groups`, the whole mesh uses slot 0. (Until M5 the hello example passed slot 0 only, so a glass pane in a wall blocked light like the wall.)
+- **Groups** are runs of triangles (`start` and `count` in indices, a `materialSlot`). Pass every slot your engine's mesh uses: the instance's `materials` list is indexed by slot. Without `groups`, the whole mesh uses slot 0. 
 - **A second uv set** (`uvs1`) is for textures that read uv channel 1. Send it only when a material uses it: on Sponza it costs 16 MB.
 - **Objects that should only receive GI.** Characters and small props usually shouldn't block or bounce light for GI. Create them with `contributesToGI: false`: they still receive GI through your shading, and the platform still knows where they are, so DDGI wakes the probes around them as they move.
 - **Hidden objects:** `visible: false`, or `setVisible` later (step 6). A hidden instance keeps its data and costs rays nothing.
@@ -127,7 +127,7 @@ The platform has a small material model on purpose. Each adapter maps its engine
 - **emission** = `emissive` × `emissiveIntensity` × the emissive texture, as radiance (the same units as lights, step 5).
 - **alpha** = `opacity` × the albedo texture's alpha. What alpha does to rays is the `alphaMode`:
   - `'opaque'`: nothing; every hit stands.
-  - `'cutout'`: alpha below `alphaCutoff` is a hole (foliage, fences; glTF `MASK`). With `alphaCutoff` above 0 and no mode, the mode is `'cutout'`.
+  - `'cutout'`: alpha below `alphaCutoff` is a hole (foliage, fences; glTF `MASK`). `alphaCutoff` defaults to 0.5 in this mode. With `alphaCutoff` above 0 and no mode, the mode is `'cutout'`.
   - `'stochastic'`: a ray passes with probability 1 − alpha, so many rays see the right average of a see-through surface (decals; glTF `BLEND`).
 - **`blocksLight: false`** lets light straight through: glass. The surface neither shadows nor bounces.
 - **`doubleSided`** defaults to true, and should usually stay true even when your engine draws one side only. Rays that hit the back of a wall are how probes find out they are inside it.
@@ -336,9 +336,9 @@ let color = emission + albedo / PI * irradiance;
 
 ## Step 10: check your adapter
 
-- **The same image as hello.** Describe one scene through both and render it: the images should match. The `three-neutrality` GPU page does this for three; on the Apple M5 Pro the two Cornell boxes' means differ by less than a millionth.
+- **The same image as hello.** Describe one scene through both and render it: the images should match. The repository's `three-neutrality` GPU test page does this for three. On an Apple M5 Pro the two Cornell boxes' mean colours differ by less than a millionth.
 - **No recompiles:** `gi.stats.recompiles` stays 0 while you add, move and remove things.
-- **The furnace:** a closed room with white walls lit only by its own glow comes out evenly lit. If it doesn't, albedo, emission or units are off (`ddgi-furnace`, and `ddgi-textured-furnace` for textures).
+- **The furnace:** a closed room with white walls lit only by its own glow comes out evenly lit. If it doesn't, albedo, emission or units are off (the repository's `ddgi-furnace` GPU test page does this, and `ddgi-textured-furnace` does it with textures).
 - **Stats:** `gi.stats` gives memory by part, each GPU pass's time, and DDGI's counters (`ddgi.counters`: probes updated, rays traced, ...).
 
 ## Next steps
