@@ -15,7 +15,7 @@ export async function snippet(): Promise<void> {
     const preparing = gi.prepare();
     const threeGI = new ThreeGI(gi, scene, { preparing, budget: { units: 256 } }); // DDGI's probes a frame
     await preparing;
-    
+
     // DDGI's own warm-up first, so the cache's later bounces don't start from a black field.
     while (under.warmingUp) {
         threeGI.update(camera, 0);

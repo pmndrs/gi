@@ -11,7 +11,7 @@ export async function snippet(): Promise<void> {
     gi.setOutput(cache);
     await gi.prepare(); // throws GILimitError naming the limit on a device that is too small
     // ...describe the scene through gi.scene, as in the adapter guide...
-    
+
     // Every frame: the world-space work, your depth and normal pass, then the screen stage.
     gi.encode(encoder, { deltaTime, budget: { units: 0 }, camera: frameCamera });
     // ...draw depth, world-space normals and motion into your own textures...
