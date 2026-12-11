@@ -98,6 +98,15 @@
  *    not the target): frames until within 5% of the settled value, and until
  *    95% of the step; GI-1.2's rays against the fallback (cap 4).
  *
+ * **Quick and full forms** (2026-12-12, `tools/gpu/page-form.ts`): the full form above took 8
+ * minutes on the RTX 3060 Laptop, most of it in sections 8 and 9, which are measurements (they fail
+ * only on NaN, infinite or negative rays) and read the cache back every frame. By default the page
+ * runs a quick form: sections 1-7 as they are, every gate with its tolerance and its 600 frames
+ * (`ACCURACY_FRAMES` says why not fewer), then section 8 on one case, the furnace's sun
+ * doubled with the fallback at its default cap, so a light change through DDGI's field is still
+ * checked for bad values. `VITE_RC_DDGI_BOUNCE_FULL=1` (or `VITE_GPU_FULL=1`) runs the full form,
+ * with `--timeout 3600000`.
+ *
  * Correctness only, no timing (radiance-cache-ddgi-bounce-cost times it).
  * Through the lock:
  * `node tools/reference/bench-lock.ts run --no-cool-wait -- pnpm test:gpu --filter radiance-cache-ddgi-bounce --gpu nvidia`.
@@ -120,6 +129,7 @@ import { SceneSync } from '../../../../packages/three/src/scene-sync.ts';
 import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
+import { pageForm } from '../../page-form.ts';
 import { describeScene, loadManifest, releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 import { readSecondBounceLandings } from '../radiance-cache-world-cache/second-bounce-landings.ts';
@@ -155,7 +165,15 @@ const EXPECTED = {
     stripsEveryBounce: (FURNACE.albedo * STRIPS.fill * FLOOR_DIRECT) / (1 - FURNACE.albedo ** 2 * STRIPS.fill),
 } as const;
 
-/** DDGI for the accuracy sections: a fixed hysteresis so the field settles in 600 frames, every probe each frame. */
+/** Quick or full (see the file's comment). */
+const FORM = pageForm('VITE_RC_DDGI_BOUNCE_FULL');
+/**
+ * DDGI for the accuracy sections: a fixed hysteresis so the field settles in 600 frames, every
+ * probe each frame. The quick form keeps the 600: at 400 frames (2026-12-12, RTX) the strips read
+ * 1.0069 and 1.0138 of their answer (cases 5 and 6) where 600 read 0.9949 and 0.9994 (one run
+ * each, so not settled yet or a spread that large): either way fewer frames don't keep the margins
+ * the tolerances were set on.
+ */
 const ACCURACY_FRAMES = 600;
 const DDGI_ACCURACY: Partial<Omit<DDGISettings, 'volume' | 'volumes'>> = { adaptiveHysteresis: false, hysteresis: 0.97, warmUpPasses: 0 };
 /** Probes updated a frame: every probe of the furnace's volume (1,875) and two-room's (1,134). */
@@ -800,13 +818,16 @@ try {
         noFallback = await runNoFallback(device, failures);
     }
     const lag: Record<string, unknown> = {};
-    for (const { label, scene } of SECTIONS === 'accuracy' ? [] : LAG_SCENES) {
-        for (const { label: settingsLabel, settings, ddgiUnits } of LAG_SETTINGS) {
+    // The quick form's one lag case: the furnace, the fallback at its default cap (see the file's comment).
+    const lagScenes = FORM === 'full' ? LAG_SCENES : LAG_SCENES.slice(0, 1);
+    const lagSettings = FORM === 'full' ? LAG_SETTINGS : LAG_SETTINGS.filter(({ label }) => label === 'fallback (indirect cap 4)');
+    for (const { label, scene } of SECTIONS === 'accuracy' ? [] : lagScenes) {
+        for (const { label: settingsLabel, settings, ddgiUnits } of lagSettings) {
             const name = `8 ${label}, ${settingsLabel}`;
             lag[name] = await runLag(device, { name, scene, settings, ddgiUnits }, failures);
         }
     }
-    if (SECTIONS !== 'accuracy') {
+    if (SECTIONS !== 'accuracy' && FORM === 'full') {
         lag['9 sponza, sun doubled, gi1-rays'] = await runSponzaLag(device, 'gi1-rays', { secondBounce: 'gi1-rays' }, failures);
         lag['9 sponza, sun doubled, fallback (cap 4), DDGI 256 probes a frame'] = await runSponzaLag(device, 'fallback', { secondBounce: 'fallback' }, failures);
     }
@@ -814,7 +835,7 @@ try {
     reportGpuTest({
         status: failures.length === 0 && deviceErrors.length === 0 ? 'pass' : 'fail',
         message: failures.length === 0 ? undefined : failures.join(' | '),
-        data: { width: WIDTH, height: HEIGHT, expected: Object.fromEntries(Object.entries(EXPECTED).map(([key, value]) => [key, round(value)])), accuracy, noFallback, lag },
+        data: { form: FORM, width: WIDTH, height: HEIGHT, expected: Object.fromEntries(Object.entries(EXPECTED).map(([key, value]) => [key, round(value)])), accuracy, noFallback, lag },
         adapter: summarizeAdapterInfo(device.adapterInfo, device.features),
         deviceErrors,
         startTime,

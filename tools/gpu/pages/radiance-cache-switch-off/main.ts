@@ -36,6 +36,11 @@
  * own pace is about 17, both off 87), and no slower than both off after the switch-on;
  * every mean finite; no device errors.
  *
+ * **Quick and full forms** (2026-12-12, `tools/gpu/page-form.ts`): the five runs took 3 minutes
+ * on the RTX 3060 Laptop. By default the page runs the two the gates read (both toggles on, both
+ * off), each with its full converge and after-switch frames; `VITE_RC_SWITCH_OFF_FULL=1` (or
+ * `VITE_GPU_FULL=1`) adds each toggle alone and the world cache alone, which are recorded only.
+ *
  * `node tools/reference/bench-lock.ts run --no-cool-wait -- pnpm test:gpu --filter radiance-cache-switch-off --gpu nvidia`
  */
 
@@ -46,6 +51,7 @@ import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platfo
 import { halfBitsToFloat } from '../../../../packages/cache/src/capsaicin-math.ts';
 import type { RadianceCacheSettings } from '../../../../packages/cache/src/settings.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
+import { pageForm } from '../../page-form.ts';
 import { describeScene, loadManifest, releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
 import { PAGE_COMPARE_VALUES, pageRadianceCache } from '../radiance-cache-probes/compare-env.ts';
 import { readTexture } from '../radiance-cache-probes/readback.ts';
@@ -246,7 +252,11 @@ try {
     releaseDeviceOnPageHide(device);
     deviceErrors = watchDevice(device);
     const runs: Record<string, Run> = {};
-    for (const [name, settings] of Object.entries(RUNS)) runs[name] = await measure(device, settings);
+    // The quick form runs only the two runs the gates read (see the file's comment).
+    const form = pageForm('VITE_RC_SWITCH_OFF_FULL');
+    for (const [name, settings] of Object.entries(RUNS)) {
+        if (form === 'full' || name === GATED_RUN || name === BASELINE_RUN) runs[name] = await measure(device, settings);
+    }
     await drainDevice(device);
     const failures: string[] = [];
     if (badValues > 0) failures.push(`${badValues} stage means not finite or negative`);
@@ -258,7 +268,7 @@ try {
     reportGpuTest({
         status: failures.length === 0 && deviceErrors.length === 0 ? 'pass' : 'fail',
         message: failures.length === 0 ? undefined : failures.join(' | '),
-        data: { width: WIDTH, height: HEIGHT, compare: PAGE_COMPARE_VALUES, gate: { run: GATED_RUN, switchOffFrames: SWITCH_OFF_GATE }, runs },
+        data: { form, width: WIDTH, height: HEIGHT, compare: PAGE_COMPARE_VALUES, gate: { run: GATED_RUN, switchOffFrames: SWITCH_OFF_GATE }, runs },
         adapter: summarizeAdapterInfo(device.adapterInfo, device.features),
         deviceErrors,
         startTime,

@@ -1,4 +1,4 @@
 {
-    "description": "RC4.1: frame-to-frame relative change of the radiance cache irradiance (mean and p95 per pixel) on cornell-box, two-room and Sponza, camera still and slowly moving, screen-probe history on and off, after convergence; RC4.2: with the probe filter and SSGI, the filter alone, and neither (RC4.1); RC4.3: raw and through the GI denoiser (clamp on and off), with the error against a converged reference. A measurement, not a gate: only NaN, infinite or negative values fail.",
-    "timeoutMs": 3600000
+    "description": "RC4.1: frame-to-frame relative change of the radiance cache irradiance (mean and p95 per pixel) on cornell-box, two-room and Sponza, camera still and slowly moving, screen-probe history on and off, after convergence; RC4.2: with the probe filter and SSGI, the filter alone, and neither (RC4.1); RC4.3: raw and through the GI denoiser (clamp on and off), with the error against a converged reference. A measurement, not a gate: only NaN, infinite or negative values fail. Quick form by default (640 x 360, 10 measured frames, a 16-frame reference, jitter on only, no sky-off run); VITE_RC_STABILITY_FULL=1 runs the full form (--timeout 3600000).",
+    "timeoutMs": 900000
 }

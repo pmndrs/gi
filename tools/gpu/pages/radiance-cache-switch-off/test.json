@@ -1,4 +1,4 @@
 {
-    "description": "P6.5b: the radiance cache after dark-room's lamp is switched off, then on: each history stage's mean read back per frame (probe rays, probe atlas, probe filter, interpolated and denoised irradiance) at the defaults, with probeChangeResetAll, with cellChangeResetIndirect 'replace', both, and the world cache alone. Gates on both toggles: within 5% of the step 40 frames after the switch-off, no slower than the defaults after the switch-on; finite means, no device errors.",
-    "timeoutMs": 1200000
+    "description": "P6.5b: the radiance cache after dark-room's lamp is switched off, then on: each history stage's mean read back per frame (probe rays, probe atlas, probe filter, interpolated and denoised irradiance) at the defaults, with probeChangeResetAll, with cellChangeResetIndirect 'replace', both, and the world cache alone. Gates on both toggles: within 5% of the step 40 frames after the switch-off, no slower than the defaults after the switch-on; finite means, no device errors. Quick form by default (the two runs the gates read); VITE_RC_SWITCH_OFF_FULL=1 adds the three recorded runs.",
+    "timeoutMs": 600000
 }

@@ -86,6 +86,17 @@ try {
 
 `expectFailure: true` marks a self-test of the runner: in a full run it passes only if the runner catches a failure. `expectMessage` (required in practice, or any failure counts) is a substring that one failure reason must contain, or a regular expression written as `/pattern/flags`. Use self-tests sparingly; `wgsl-error` is the model.
 
+### Quick and full forms
+
+A whole test effort on the laptop stops at about an hour, so a page should finish in about a minute. The radiance-cache pages that took 5 to 17 minutes on the RTX run a quick form by default: the same gates and thresholds on fewer frames, cases or rounds, or a smaller screen, as each page's header explains. The full form is behind an environment variable, per page or for every page at once, and needs a longer `--timeout` than the page's `test.json`, which fits the quick form:
+
+```
+VITE_RC_CHANGE_NOISE_FULL=1 pnpm test:gpu --filter radiance-cache-change-noise --timeout 3600000
+VITE_GPU_FULL=1 pnpm test:gpu --filter radiance-cache --timeout 3600000
+```
+
+A page asks with `pageForm('VITE_<PAGE>_FULL')` (`page-form.ts`) and puts the answer in its data as `form`, so a quick run's numbers aren't taken for the full run's. Quote the full form's numbers in PROGRESS or a decision.
+
 ## `--json <file>`: results for other tools
 
 Writes the whole run as JSON (`RunSummary` in `contract.ts`): `{ schema, startedAt, gpuRequested, adapter, ok, totalMs, error, pages: [{ name, outcome, acceptable, durationMs, reasons, data, adapter, screenshot }], selfTests, browserReplacements: [{ afterPage, reason }] }`. Benchmark tasks take `pages[].data` from it and turn it into CSV rows, with no copying from the console. The file is written even when the run fails.
