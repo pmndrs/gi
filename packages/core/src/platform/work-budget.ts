@@ -214,10 +214,29 @@ function modelAround(curve: readonly CurvePoint[], units: number): UnitCostModel
  *   that keeps the GPU loaded so its clocks stay up. A filler is at most this
  *   share of the observed frame interval, and all of them together at most
  *   this many GPU ms. Counted in the stats.
- * - `maxFrames`: a burst still running after this many frames gives up
+ * - `maxFrames`: a burst still running after this many frames (the
+ *   ramp's not counted) gives up
  *   (timings aren't arriving, or never agree) and reports itself not
  *   calibrated; the hand-out is then the best estimate from the sizes it did
  *   settle, or the technique's floor when there are none (WorkBudget).
+ * - `rampSeconds`: before the burst measures anything, while the host runs
+ *   frames back to back (`deltaTime` 0, its loading screen), it hands out
+ *   its first size for this long by the host's clock, and those frames'
+ *   timings don't count. Why (issue #22): a warm-up that waits for the GPU
+ *   every few frames (DDGI's, as `volume.start` and the batch-cost page run
+ *   it) leaves the GPU in a lower clock state, and GPU-bound frames raise it
+ *   only after about half a second to a second. On the RTX 3060 Laptop the
+ *   SM clock sat at 1,282-1,342 MHz for the first 0.45-0.6 s of the
+ *   calibration, then rose to 1,780-1,980 MHz. A burst (80-110 frames, a few
+ *   tenths of a second) measured in that state agrees with itself, so the
+ *   settle test can't see it, and read Bistro exterior and Sponza 12-25%
+ *   slow. Frames with time between them (a live host) end the ramp: the
+ *   GPU isn't loaded back to back then, so waiting wouldn't raise its clocks.
+ * - `rampMaxFrames`: the ramp also ends after this many frames, so a host
+ *   can bound the whole calibration in frames (ramp + `maxFrames` + twice
+ *   `confirmFrames`). Bistro's ramp takes about 200 frames on the RTX; a
+ *   scene whose first size runs in under 2 ms a frame (Cornell box) stops
+ *   here before the second is up, and its batch is mostly fixed cost anyway.
  * - `confirmFrames`, `confirmJudgedFrames`, `confirmTolerance`: after the
  *   burst, while the host still runs frames back to back (`deltaTime` 0,
  *   its loading screen), the chosen batch is timed for `confirmFrames`
@@ -227,7 +246,11 @@ function modelAround(curve: readonly CurvePoint[], units: number): UnitCostModel
  *   right after the warm-up read the GPU 15-20% off, either way, while one
  *   a few seconds later matched the sustained cost within 5% (budget v2
  *   rework). The GPU settles over seconds, which agreeing timings a few
- *   frames apart can't see.
+ *   frames apart can't see. The tolerance is the burst's own
+ *   `verifyTolerance` (it was 10% until issue #22): with 10%, a batch the
+ *   confirmation found 9% cheap was kept, and the ±10% budget check then had
+ *   1% left for anything else (Bistro exterior's budget read 17% under in
+ *   two of three quiet runs whose confirmations had passed).
  * - `guardShare`: a burst whose batch comes out under this share of the
  *   previous calibration's on the same device and scene (solved for the
  *   same share and cap) is measured once more, and the second result is
@@ -251,9 +274,11 @@ export const CALIBRATION = {
     fillerFrameShare: 0.5,
     fillerMaxMs: 1000,
     maxFrames: 400,
+    rampSeconds: 1,
+    rampMaxFrames: 500,
     confirmFrames: 300,
     confirmJudgedFrames: 100,
-    confirmTolerance: 0.1,
+    confirmTolerance: 0.05,
     guardShare: 0.5,
 } as const;
 
@@ -271,8 +296,10 @@ export interface Calibration {
     readonly curve: readonly CurvePoint[];
     /** The most units the technique can use (all its probes, `maxProbesPerFrame`), as far as the burst found. */
     readonly capacity: number;
-    /** Burst frames it took. */
+    /** Burst frames it took, after the ramp. */
     readonly frames: number;
+    /** Frames of the clock ramp before the burst measured (CALIBRATION `rampSeconds`); 0 without one. */
+    readonly rampFrames: number;
     /** The spread of the timings the chosen batch's cost was taken from (convergence). */
     readonly spread: number;
     /** Filler frames and their estimated GPU ms. */
@@ -301,6 +328,7 @@ export interface Calibration {
  * picks, timed until each size's timings agree.
  *
  * Frame by frame (what {@link next} hands out):
+ * 0. `firstUnits` for `rampSeconds` of back-to-back frames, untimed (the clock ramp).
  * 1. `firstUnits`, until its timings agree.
  * 2. Down (or up) by `ladderStep` until two settled sizes sit on either side
  *    of the share.
@@ -326,8 +354,13 @@ export class CalibrationBurst {
     private verifying = false;
     private verifyRoundsUsed = 0;
     private frames = 0;
-    /** Timings of frames before this one are from before the burst. */
+    /** Timings of frames before this one are from before the burst (or its ramp). */
     private firstFrame: number | undefined;
+    /** The clock ramp (CALIBRATION `rampSeconds`) is still running: timings don't count yet. */
+    private ramping = true;
+    /** The host's clock at the ramp's first frame, ms. */
+    private rampStartedAtMs: number | undefined;
+    private rampFrames = 0;
     private readonly frameSeconds: number[] = [];
     private fillerThisFrame = false;
     private fillerFrames = 0;
@@ -354,9 +387,27 @@ export class CalibrationBurst {
         return this.finished;
     }
 
-    /** Units to hand out in burst frame `frame` (the platform's frame number). */
-    next(frame: number, deltaTime: number): number {
+    /**
+     * Units to hand out in burst frame `frame` (the platform's frame number).
+     * `timeMs`: the host's clock (`performance.now()`), which times the
+     * clock ramp; without it there is no ramp.
+     */
+    next(frame: number, deltaTime: number, timeMs?: number): number {
         this.firstFrame ??= frame;
+        if (this.ramping) {
+            // The clock ramp: back-to-back frames of the first size until rampSeconds have passed (or rampMaxFrames).
+            if (!(deltaTime > 0) && timeMs !== undefined) {
+                this.rampStartedAtMs ??= timeMs;
+                const rampMs = timeMs - this.rampStartedAtMs;
+                if (rampMs < CALIBRATION.rampSeconds * 1000 && this.rampFrames < CALIBRATION.rampMaxFrames) {
+                    this.rampFrames++;
+                    return this.probe;
+                }
+            }
+            // Over (or no ramp at all): only the timings from this frame on count.
+            this.ramping = false;
+            this.firstFrame = frame;
+        }
         this.frames++;
         if (deltaTime > 0 && Number.isFinite(deltaTime)) this.frameSeconds.push(deltaTime);
         if (this.frames > CALIBRATION.maxFrames && !this.finished) {
@@ -388,7 +439,9 @@ export class CalibrationBurst {
     add(sample: CostSample): void {
         if (this.finished || this.firstFrame === undefined || sample.frame < this.firstFrame) return;
         if (!(sample.units > 0) || !(sample.ms >= 0)) return;
+        // The ramp's timings are logged (they show the clock rising) but measure nothing.
         this.samples.push(sample);
+        if (this.ramping) return;
         if (this.settled.has(sample.units)) return;
         let list = this.pending.get(sample.units);
         if (!list) {
@@ -496,6 +549,7 @@ export class CalibrationBurst {
             curve,
             capacity: this.capacity,
             frames: this.frames,
+            rampFrames: this.rampFrames,
             spread: this.settled.get(limited)?.spread ?? Math.max(0, ...curve.map((point) => point.spread)),
             fillerFrames: this.fillerFrames,
             fillerMs: this.fillerMs,
@@ -747,6 +801,8 @@ export interface BudgetFrameInput {
     readonly timed: boolean;
     /** The mesh trees are still being built: the first calibration waits (rays don't see those meshes yet). */
     readonly sceneSettling?: boolean;
+    /** The host's clock when the frame was encoded (`performance.now()`, ms): times the calibration's clock ramp (CALIBRATION `rampSeconds`). Absent: no ramp. */
+    readonly timeMs?: number;
 }
 
 /**
@@ -891,7 +947,7 @@ export class WorkBudget {
             }
             const burst = this.burst;
             if (burst) {
-                const units = burst.next(input.frame, input.deltaTime);
+                const units = burst.next(input.frame, input.deltaTime, input.timeMs);
                 if (!burst.result) return this.handOut('calibrating', capped(units), 0);
                 // A burst that gave up finishes inside `next`: on to the hand-out below.
                 if (!this.finishBurst(burst.result)) return this.handOut('calibrating', capped(units), 0);
@@ -1115,6 +1171,7 @@ function proportionalCalibration(shareMs: number, cap: number | undefined, msPer
         curve: [point],
         capacity: Number.POSITIVE_INFINITY,
         frames: 0,
+        rampFrames: 0,
         spread: 0,
         fillerFrames: 0,
         fillerMs: 0,
