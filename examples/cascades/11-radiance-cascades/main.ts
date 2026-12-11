@@ -55,7 +55,11 @@ const resolve = select('resolve'), ratio = select('ratio'), outputSize = select(
 // The solver's settings. A solver is created with them, so changing one starts a fresh one.
 const spacing = select('spacing'), probeBudget = select('probes'), levelDistance = select('levelDistance');
 const pixelsPerRay = select('stride'), bounce = select('bounce'), probeSize = select('probeSize');
-const solverSettings = [spacing, probeBudget, levelDistance, pixelsPerRay, bounce, probeSize];
+// Where a ray's hit gets the sun's light from: a traced shadow ray, or the renderer's shadow map.
+const sunAtHits = select('sunAtHits');
+// Each solver starts on its own default: the rebuilt solver traces, the Three.js port reads the map.
+if (!params.has('sunAtHits')) sunAtHits.value = backend.value === 'three' ? 'shadowMap' : 'traced';
+const solverSettings = [spacing, probeBudget, levelDistance, pixelsPerRay, bounce, probeSize, sunAtHits];
 /** On Sponza the probes are sized on the picture, as the Three.js demo sizes them, not in metres. */
 const onSponza = scene.value === 'sponza';
 
@@ -93,6 +97,7 @@ if (scene.value === 'sponza') {
 door.closest('label')!.hidden = scene.value !== 'door';
 cue.closest('label')!.hidden = scene.value !== 'gallery';
 probeSize.closest('label')!.hidden = !onSponza;
+sunAtHits.closest('label')!.hidden = !onSponza;
 for (const control of [spacing, probeBudget, levelDistance]) control.closest('label')!.hidden = onSponza;
 if (onSponza) {
     pose.options[0].text = 'Walk the atrium';
@@ -183,9 +188,8 @@ async function start() {
         blendingRadius: 2, orientations: false, rayStride: stride, secondary: bounce.value !== 'off',
         qualityDecay: 0.94, quality: 1, adaptiveLOD: false, adaptiveQuality: false, velocity: false,
         ...(onSponza ? demoSponzaOptions(camera) : {}),
-        // Measuring only (`shadowMap=off` with a verification request): the port traces a shadow ray to the
-        // sun from every hit, as the rebuilt solver does, in place of reading the sun's shadow map there.
-        ...(verify && params.get('shadowMap') === 'off' ? { useShadowMap: false } : {}),
+        // The port's own switch for the same choice (it reads the map by default).
+        useShadowMap: sunAtHits.value === 'shadowMap',
     };
     const moving = chamber ? [chamber.door.mesh] : [];
     if (verify && params.get('lights') === 'off') {
@@ -259,7 +263,9 @@ async function start() {
         // (`statics=merged`, also outside verification so it can be looked at): the fixed meshes share one tree,
         // as the port's scene does.
         { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined, mergeStatics: params.get('statics') === 'merged',
-            quantizedNodes: verify && params.get('nodes') === 'quantized' });
+            quantizedNodes: verify && params.get('nodes') === 'quantized',
+            // Only Sponza has a sun with a shadow map.
+            sunShadowMap: onSponza && sunAtHits.value === 'shadowMap' });
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;
@@ -563,7 +569,7 @@ async function start() {
                     pixels: ctx.getImageData(0, 0, capture.width, capture.height).data, width:capture.width, height:capture.height, frame, renderedFrames, computeMs,
                     // `treesBuiltBy`: the rebuilt solver's ray tracing trees by builder, and `tracePath` which of the
                     // technique's paths traces its rays; the port builds and traces its own.
-                    occupancy: request.occupancy ? { peakProbes, capacities, probeBytes: rc.memory, treesBuiltBy: native?.treesBuiltBy, tracePath: native?.tracePath, mergedStatics: native?.mergedStatics } : undefined,
+                    occupancy: request.occupancy ? { peakProbes, capacities, probeBytes: rc.memory, treesBuiltBy: native?.treesBuiltBy, tracePath: native?.tracePath, mergedStatics: native?.mergedStatics, sunShadowMapInUse: native?.sunShadowMapInUse } : undefined,
                     measurement: measured ? {
                         // Query-pool objects exist only after Three has instrumented a pass.
                         threeTimestampPools: Object.values((renderer.backend as unknown as { timestampQueryPool: Record<string, unknown> }).timestampQueryPool).filter(Boolean).length,

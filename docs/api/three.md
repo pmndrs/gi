@@ -321,6 +321,7 @@ The extra submit is needed because three r187 records into its own command encod
 | `environment` | A platform environment to use instead of the scene's (the viewer's sky files, say). |
 | `sky` | A pmndrs/sky `Sky`, used as GI's sky. Its `exposure` becomes `sunIlluminance`. |
 | `renderer` | Your `WebGPURenderer`. With it, skinned meshes that contribute to GI are posed on the GPU (see "Deforming meshes" under [What is mirrored](#what-is-mirrored)). |
+| `sunShadowMap` | Read the sun at a GI ray's hit from three's own shadow map where the map covers the hit, and trace a shadow ray only elsewhere. Default: no, every hit traces, which is exact. Faster and a little less exact ([the numbers, and how to compare](../notes/2026-12-11-tracing-sun-shadow-map.md)). Needs `renderer` and a platform made with `createGI(device, { sunShadowMap: true })`. Reads one orthographic shadow map of the brightest directional light; a cascaded map is not read, and everything traces. Can be switched later (`threeGI.sunShadowMap`), and `threeGI.sunShadowMapInUse` says whether a map is being read. |
 | `objectsPerFrame`, `editChecksPerFrame`, `lightsPerFrame` | How much of the scene is checked each frame (see [How changes are found, and how late](#how-changes-are-found-and-how-late)). |
 | `updateMatrixWorld` | Update world matrices in every `update` (see the end of that section). Default: no. |
 | `updateOnRender` | Run `update` from the GI light's render-time update (see [above](#the-render-time-update)). Default: no. Can be switched later. |

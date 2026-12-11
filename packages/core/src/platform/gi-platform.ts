@@ -43,7 +43,7 @@ import type {
     TextureDescriptor,
 } from './contract/scene.ts';
 import type { SceneChanges } from './contract/scene-copy.ts';
-import type { BounceSource } from './contract/shade.ts';
+import type { BounceSource, SunShadowMap } from './contract/shade.ts';
 import type { ShadingModule } from './contract/shading-module.ts';
 import type { GIStats, MemoryReport, PassTiming } from './contract/stats.ts';
 import type { SurfaceLightLookup } from './contract/surface-light.ts';
@@ -221,6 +221,7 @@ export class GIPlatformImpl implements GIPlatform {
         this.shade = new PlatformHitShading(ownDevice, this.kernels, this.sceneCopy.module, this.rays.module, this.textures, {
             label: this.label,
             warn: (message) => this.warnOnce(message),
+            sunShadowMap: options.sunShadowMap,
         });
 
         // Not `device.lost.then(...)` with a callback that captures the platform: a promise
@@ -269,6 +270,10 @@ export class GIPlatformImpl implements GIPlatform {
     }
 
     /** Detaches and disposes the technique (a technique is attached to one platform for its whole life). */
+    setSunShadowMap(map: SunShadowMap | null): void {
+        this.shade.setSunShadowMap(map);
+    }
+
     removeTechnique(technique: GITechnique): void {
         this.forgetBudgets();
         const entry = this.find(technique);

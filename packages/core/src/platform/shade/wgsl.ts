@@ -61,6 +61,26 @@ export const SHADE_MODULE_ENTRIES: readonly ModuleBindingEntry[] = [
  * rays a probe stands for 1/256 of the sphere, a cone sqrt(4π / 256) = 0.22
  * radians wide. Techniques with their own rays pass theirs to `giSurfaceAtCone`.
  */
+/**
+ * The module's bindings with the sun's shadow map compiled in
+ * (`ShadeModuleOptions.sunShadowMap`): the same, then the map's depth texture.
+ */
+export const SHADE_MODULE_ENTRIES_WITH_SUN_SHADOW_MAP: readonly ModuleBindingEntry[] = [
+    ...SHADE_MODULE_ENTRIES,
+    { visibility: SHADER_STAGE_COMPUTE, texture: { sampleType: 'depth', viewDimension: '2d' } },
+];
+
+/** What changes the module's text and bindings. Fixed for a platform's life. */
+export interface ShadeModuleOptions {
+    /**
+     * Compiles in the host's shadow map of the sun (`GIPlatformOptions.sunShadowMap`):
+     * one more texture binding, five more uniform fields, and a lookup in
+     * `giShadeVisibility` before the shadow ray. Off, the module's text and
+     * bindings are exactly what they were without the option.
+     */
+    readonly sunShadowMap?: boolean;
+}
+
 export const DEFAULT_CONE_SPREAD = Math.sqrt((4 * Math.PI) / 256);
 
 /**
@@ -91,12 +111,93 @@ export const SHADE_UNIFORM_LAYOUT = {
     byteLength: SKY_HARMONICS_LAYOUT.byteLength + 64,
 } as const;
 
+/**
+ * The uniforms' extra fields with the sun's shadow map compiled in, after
+ * `SHADE_UNIFORM_LAYOUT`'s (which keep their places): the matrix from world
+ * space to the map, the direction towards the map's light, whether a map is
+ * handed over, the map's size in texels, how far a hit moves off its surface
+ * before the lookup, and the sign of the depth comparison.
+ */
+export const SUN_SHADOW_UNIFORM_LAYOUT = {
+    worldToMap: SHADE_UNIFORM_LAYOUT.byteLength,
+    direction: SHADE_UNIFORM_LAYOUT.byteLength + 64,
+    active: SHADE_UNIFORM_LAYOUT.byteLength + 76,
+    size: SHADE_UNIFORM_LAYOUT.byteLength + 80,
+    normalOffset: SHADE_UNIFORM_LAYOUT.byteLength + 88,
+    depthSign: SHADE_UNIFORM_LAYOUT.byteLength + 92,
+    /** The whole struct with these fields. */
+    byteLength: SHADE_UNIFORM_LAYOUT.byteLength + 96,
+} as const;
+
+/** `GiShadeUniforms`' fields for the sun's shadow map (`SUN_SHADOW_UNIFORM_LAYOUT`). */
+const SUN_SHADOW_UNIFORMS_WGSL = /* wgsl */ `
+    // The host's shadow map of the sun (HitShading.setSunShadowMap). World space to the map:
+    // xy / w in [0, 1] across the map, (0, 0) the corner of its first texel; z / w the depth as stored.
+    sunShadowWorldToMap: mat4x4f,
+    // Unit, towards the light the map was drawn for: the lookup serves the directional light
+    // that shines from there, and no other.
+    sunShadowDirection: vec3f,
+    // 1 while the host has handed a map over.
+    sunShadowActive: u32,
+    sunShadowSize: vec2f,          // texels
+    // How far a hit moves off its surface before the lookup, world units: about a texel of the map,
+    // in place of a depth bias.
+    sunShadowNormalOffset: f32,
+    // 1: a larger stored depth is farther from the light; -1: reversed depth.
+    sunShadowDepthSign: f32,`;
+
+/**
+ * The lookup in the sun's shadow map: four depth comparisons blended by hand
+ * (a compute kernel cannot use a comparison sampler's filtering), after the
+ * Three.js port of Split RC's `_sunVisibility`.
+ */
+const SUN_SHADOW_LOOKUP_WGSL = /* wgsl */ `// Is the map's texel at 'texel' (clamped to the map) lit at 'depth'?
+fn giShadeSunShadowTexelLit(texel: vec2i, depth: f32) -> f32 {
+    let last = vec2i(giShade.sunShadowSize) - vec2i(1);
+    let stored = textureLoad(giSunShadowMap, clamp(texel, vec2i(0), last), 0);
+    return select(0.0, 1.0, (stored - depth) * giShade.sunShadowDepthSign >= 0.0);
+}
+
+// The sun's visibility at a point from the host's shadow map, from 0 to 1, or a negative number
+// where the map does not cover the point (the caller traces a shadow ray there).
+fn giShadeSunShadowMapVisibility(position: vec3f, normal: vec3f) -> f32 {
+    let clip = giShade.sunShadowWorldToMap * vec4f(position + normal * giShade.sunShadowNormalOffset, 1.0);
+    if (!(clip.w > 0.0)) {
+        return -1.0;
+    }
+    let place = clip.xyz / clip.w;
+    if (any(place < vec3f(0.0)) || any(place > vec3f(1.0))) {
+        return -1.0;
+    }
+    let texel = place.xy * giShade.sunShadowSize - vec2f(0.5);
+    let corner = vec2i(floor(texel));
+    let weight = fract(texel);
+    let top = mix(giShadeSunShadowTexelLit(corner, place.z), giShadeSunShadowTexelLit(corner + vec2i(1, 0), place.z), weight.x);
+    let bottom = mix(giShadeSunShadowTexelLit(corner + vec2i(0, 1), place.z), giShadeSunShadowTexelLit(corner + vec2i(1, 1), place.z), weight.x);
+    return mix(top, bottom, weight.y);
+}
+
+`;
+
+/** `giShadeVisibility`'s use of the lookup, before its shadow ray. */
+const SUN_SHADOW_USE_WGSL = /* wgsl */ `
+    // The sun's shadow map, where the host handed one over and it covers this point: no ray.
+    // The light is known by its direction, as the host cannot see the light table's order.
+    if (giShade.sunShadowActive != 0u && light.kind == GI_LIGHT_DIRECTIONAL && dot(lightSample.direction, giShade.sunShadowDirection) > 0.99999) {
+        let mapped = giShadeSunShadowMapVisibility(origin, raySide);
+        if (mapped >= 0.0) {
+            return mapped;
+        }
+    }`;
+
 // The sky's bit in a group mask (1 << LIGHT_GROUP_COUNT) and its light index, from the contract.
 import { DIRECT_SKY_LIGHT, DIRECT_SKY_LIGHT_BIT } from '../contract/shade.ts';
 export { DIRECT_SKY_LIGHT, DIRECT_SKY_LIGHT_BIT };
 
 /** The module's source, with its bindings at `slot`. */
-export function shadeModuleWgsl(slot: BindingSlot): string {
+export function shadeModuleWgsl(slot: BindingSlot, options: ShadeModuleOptions = {}): string {
+    const sunShadowMap = options.sunShadowMap === true;
+    const sunShadowMapBinding = slot.firstBinding + 4;
     const group = slot.group;
     const uniformsBinding = slot.firstBinding;
     const radianceMapBinding = slot.firstBinding + 1;
@@ -141,7 +242,7 @@ struct GiShadeUniforms {
     lightGridCells: vec3u,
     lightGridOutsideCell: u32,
     // 1: hits read their materials' textures (the sampleTextures setting); 0: flat colours, as before M4.
-    sampleTextures: u32,
+    sampleTextures: u32,${sunShadowMap ? SUN_SHADOW_UNIFORMS_WGSL : ''}
 }
 
 @group(${group}) @binding(${uniformsBinding}) var<uniform> giShade: GiShadeUniforms;
@@ -151,7 +252,9 @@ struct GiShadeUniforms {
 @group(${group}) @binding(${samplerBinding}) var giSkySampler: sampler;
 // The light grid's picks, R per cell: (light index, its share at a hit as f32 bits).
 @group(${group}) @binding(${lightGridBinding}) var giLightGridPicks: texture_2d<u32>;
-
+${sunShadowMap ? `// The host's shadow map of the sun (HitShading.setSunShadowMap); a 1 x 1 texture until one is handed over.
+@group(${group}) @binding(${sunShadowMapBinding}) var giSunShadowMap: texture_depth_2d;
+` : ''}
 const GI_SHADE_PI: f32 = 3.14159265358979;
 const GI_SHADE_INV_PI: f32 = 0.318309886183791;
 const GI_SHADE_INV_TWO_PI: f32 = 0.159154943091895;
@@ -430,10 +533,10 @@ fn giShadeTangents(n: vec3f) -> mat2x3f {
 // shadows skip the ray. Lights with a size (a directional light's angular
 // radius, a point or spot light's radius) aim at a random point of it, so
 // many samples average to a soft shadow.
-fn giShadeVisibility(light: GiLight, lightIndex: u32, lightSample: GiShadeLightSample, origin: vec3f, random: vec2f) -> f32 {
+${sunShadowMap ? SUN_SHADOW_LOOKUP_WGSL : ''}fn giShadeVisibility(light: GiLight, lightIndex: u32, lightSample: GiShadeLightSample, origin: vec3f, random: vec2f${sunShadowMap ? ', raySide: vec3f' : ''}) -> f32 {
     if (!light.castsShadows) {
         return 1.0;
-    }
+    }${sunShadowMap ? SUN_SHADOW_USE_WGSL : ''}
     let blocked = giTraceAny(giShadeShadowRay(light, lightIndex, lightSample, origin, random));
     return select(1.0, 0.0, blocked);
 }
@@ -651,7 +754,7 @@ fn giDirectSplitIrradiance(surface: GiSurface, groupMask: u32, sunApart: bool, r
             }
             scale = share * picks * weightSum / (picksPerHit * weight);
         }
-        let contribution = lightSample.irradiance * (scale * giShadeVisibility(light, index, lightSample, origin, random));
+        let contribution = lightSample.irradiance * (scale * giShadeVisibility(light, index, lightSample, origin, random${sunShadowMap ? ', raySide' : ''}));
         // Selects, not an array indexed by the group: a private array indexed
         // at run time goes to local memory, which is slow (NOTES).
         totals.group0 += select(vec3f(0.0), contribution, light.group == 0u && !isSun);

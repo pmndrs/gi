@@ -29,6 +29,12 @@ export interface SplitTreeOptions {
     mergeStatics?: boolean;
     /** Measuring only: the platform's quantized-nodes trace lever, 32-byte tree nodes in place of 64-byte ones. */
     quantizedNodes?: boolean;
+    /**
+     * A ray's hit reads the sun from three's shadow map where the map covers
+     * it, and traces a shadow ray only elsewhere (the platform's
+     * `sunShadowMap` option and `ThreeGI`'s). Off, every hit traces.
+     */
+    sunShadowMap?: boolean;
 }
 
 /**
@@ -102,17 +108,20 @@ export async function createSplitAdapter(
             if ((object as THREE.Mesh).isMesh && !movingMeshes.includes(object as THREE.Mesh)) object.userData.giStatic = true;
         });
     }
+    const sunShadowMap = trees.sunShadowMap === true;
     const gi: GIPlatform = trees.meshTrees === 'tinybvh' || trees.mergeStatics || trees.quantizedNodes
         ? new GIPlatformImpl(device, {
             ...(trees.meshTrees === 'tinybvh' ? { meshTrees: { gpuFirst: false } } : {}),
             traceLevers: { mergedStatics: trees.mergeStatics === true, quantizedNodes: trees.quantizedNodes === true },
+            sunShadowMap,
         })
-        : createGI(device);
+        : createGI(device, { sunShadowMap });
     const settings: Partial<SplitRcTechniqueSettings> = { ...options, changeKeptRays: null };
     const technique = gi.addTechnique(passTimer ? new TimedSplitRcTechnique(settings, passTimer) : new SplitRcTechnique(settings));
     gi.setOutput(technique);
     const preparing = gi.prepare();
-    const threeGI = new ThreeGI(gi, scene, { preparing, editChecksPerFrame: MATERIAL_CHECKS_PER_FRAME });
+    // The renderer is given only with the shadow map, which is read from it; nothing else here needs it.
+    const threeGI = new ThreeGI(gi, scene, { preparing, editChecksPerFrame: MATERIAL_CHECKS_PER_FRAME, ...(sunShadowMap ? { renderer, sunShadowMap: true } : {}) });
     threeGI.light.layers.set(GI_LIGHT_LAYER);
     await preparing;
     await waitForTrees(gi, threeGI);
@@ -177,6 +186,10 @@ export async function createSplitAdapter(
         /** With the merged-statics lever: how many meshes share a tree, from the platform's tracer. */
         get mergedStatics() {
             return (gi as GIPlatformImpl).rays?.mergedStaticCounts ?? null;
+        },
+        /** Whether the last frame's rays read the sun from three's shadow map (false while every hit traces). */
+        get sunShadowMapInUse() {
+            return threeGI.sunShadowMapInUse;
         },
         get tracePath() {
             return technique.tracePath;

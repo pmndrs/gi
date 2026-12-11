@@ -8,7 +8,7 @@ import { SH_COEFFICIENT_COUNT } from '../sky/spherical-harmonics.ts';
 import { createTextureSamplingModule, TEXTURE_SAMPLING_ENTRIES, textureSamplingWgsl } from '../textures/texture-sampling-wgsl.ts';
 import { SKY_CHANGE_MODULE_ENTRIES, SKY_RADIANCE_SH_BYTES, skyChangeModuleWgsl } from './sky-change.ts';
 import { DEFAULT_HIT_SHADING_SETTINGS, PlatformHitShading } from './hit-shading.ts';
-import { DIRECT_SKY_LIGHT, DIRECT_SKY_LIGHT_BIT, SHADE_MODULE_ENTRIES, SHADE_UNIFORM_LAYOUT, shadeModuleWgsl } from './wgsl.ts';
+import { DIRECT_SKY_LIGHT, DIRECT_SKY_LIGHT_BIT, SHADE_MODULE_ENTRIES, SHADE_MODULE_ENTRIES_WITH_SUN_SHADOW_MAP, SHADE_UNIFORM_LAYOUT, shadeModuleWgsl, SUN_SHADOW_UNIFORM_LAYOUT } from './wgsl.ts';
 import { LIGHT_GROUP_COUNT } from '../contract/scene.ts';
 
 /** Just enough of a GPUDevice to construct hit shading in Node. */
@@ -264,5 +264,118 @@ describe('the sky source checks', () => {
         const lifted = liftSunAboveMinimum([3, -1, 4]);
         expect(Math.asin(lifted[1]) * (180 / Math.PI)).toBeGreaterThanOrEqual(5);
         expect(Math.atan2(lifted[2], lifted[0])).toBeCloseTo(Math.atan2(4, 3), 12);
+    });
+});
+
+describe("the sun's shadow map at a ray's hit (GIPlatformOptions.sunShadowMap)", () => {
+    const scene = stubModule('gi-scene', SCENE_MODULE_ENTRIES, SCENE_MODULE_ENTRIES.length);
+    const rays = stubModule('gi-rays', [], 3);
+
+    /** A device that keeps what is written to its buffers, and names each texture view after its texture. */
+    function recordingDevice() {
+        const writes: { offset: number; data: ArrayBuffer }[] = [];
+        const device = {
+            ...fakeDevice(),
+            createTexture: (descriptor: GPUTextureDescriptor) => ({ ...descriptor, createView: () => ({ of: descriptor.label }), destroy() {} }),
+            queue: {
+                writeBuffer(_buffer: GPUBuffer, offset: number, data: ArrayBuffer | ArrayBufferView) {
+                    // A copy of the bytes, so a later write to the same array cannot change what was recorded.
+                    const bytes = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
+                    writes.push({ offset, data: bytes.slice().buffer });
+                },
+                writeTexture() {},
+            },
+        } as unknown as GPUDevice;
+        return { device, writes };
+    }
+
+    function hostMap(label: string, width = 4096, height = 2048): GPUTexture {
+        return { label, width, height, createView: () => ({ of: label }) } as unknown as GPUTexture;
+    }
+
+    const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+    it('leaves the module exactly as it was when the option is off', () => {
+        const slot = { group: 0, firstBinding: 7 };
+        expect(shadeModuleWgsl(slot, { sunShadowMap: false })).toBe(shadeModuleWgsl(slot));
+        expect(shadeModuleWgsl(slot)).not.toContain('SunShadow');
+        const shade = new PlatformHitShading(fakeDevice(), NO_KERNELS, scene, rays, TEXTURES);
+        expect(shade.module.entries).toBe(SHADE_MODULE_ENTRIES);
+        expect(() => shade.setSunShadowMap(null)).toThrow(/sunShadowMap: true/);
+    });
+
+    it('adds one depth texture and no buffer, and looks the sun up before its shadow ray', () => {
+        const code = shadeModuleWgsl({ group: 0, firstBinding: 7 }, { sunShadowMap: true });
+        expect(code).toContain('@group(0) @binding(11) var giSunShadowMap: texture_depth_2d;');
+        const visibility = code.slice(code.indexOf('fn giShadeVisibility('), code.indexOf('fn giShadeShadowRay('));
+        expect(visibility.indexOf('giShadeSunShadowMapVisibility(')).toBeGreaterThan(0);
+        expect(visibility.indexOf('giShadeSunShadowMapVisibility(')).toBeLessThan(visibility.indexOf('giTraceAny('));
+        // Only a directional light, and only while a map is handed over.
+        expect(visibility).toContain('giShade.sunShadowActive != 0u && light.kind == GI_LIGHT_DIRECTIONAL');
+        for (const match of code.matchAll(/^(?:fn|struct|const|var<[^>]*>|var)\s+([A-Za-z_]\w*)/gm)) {
+            expect(match[1].toLowerCase().startsWith('gi'), match[1]).toBe(true);
+        }
+        const shade = new PlatformHitShading(fakeDevice(), NO_KERNELS, scene, rays, TEXTURES, { sunShadowMap: true });
+        expect(shade.module.entries).toBe(SHADE_MODULE_ENTRIES_WITH_SUN_SHADOW_MAP);
+        expect(shade.module.entries).toHaveLength(5);
+        expect(shade.module.entries[4].texture?.sampleType).toBe('depth');
+        expect(shade.module.storageBufferCount).toBe(0);
+        expect(declaredStorageBuffers(shade.module)).toBe(0);
+        expect(shade.module.resources()).toHaveLength(5);
+    });
+
+    it("keeps the uniforms' new fields after the old ones, on WGSL's alignment", () => {
+        // mat4x4f and vec3f align to 16 bytes, vec2f to 8; the struct's size is a multiple of 16.
+        expect(SUN_SHADOW_UNIFORM_LAYOUT.worldToMap).toBe(SHADE_UNIFORM_LAYOUT.byteLength);
+        expect(SUN_SHADOW_UNIFORM_LAYOUT.worldToMap % 16).toBe(0);
+        expect(SUN_SHADOW_UNIFORM_LAYOUT.direction % 16).toBe(0);
+        expect(SUN_SHADOW_UNIFORM_LAYOUT.active).toBe(SUN_SHADOW_UNIFORM_LAYOUT.direction + 12);
+        expect(SUN_SHADOW_UNIFORM_LAYOUT.size % 8).toBe(0);
+        expect(SUN_SHADOW_UNIFORM_LAYOUT.byteLength % 16).toBe(0);
+    });
+
+    it('binds the host map while it has one, and writes its numbers only when they change', () => {
+        const { device, writes } = recordingDevice();
+        const shade = new PlatformHitShading(device, NO_KERNELS, scene, rays, TEXTURES, { sunShadowMap: true, label: 'gi' });
+        const before = shade.module.version;
+        expect(shade.module.resources()[4]).toEqual({ of: 'gi no sun shadow map' });
+
+        const map = { texture: hostMap('sun map'), worldToMap: IDENTITY, direction: [0, 2, 0] as const, normalOffset: 0.01 };
+        shade.setSunShadowMap(map);
+        expect(shade.module.resources()[4]).toEqual({ of: 'sun map' });
+        expect(shade.module.version).toBe(before + 1);
+        expect(writes).toHaveLength(1);
+        expect(writes[0].offset).toBe(SUN_SHADOW_UNIFORM_LAYOUT.worldToMap);
+        const floats = new Float32Array(writes[0].data);
+        expect(Array.from(floats.subarray(0, 16))).toEqual(IDENTITY);
+        // The direction is made unit; then active, the map's size, the offset and the depth sign.
+        expect(Array.from(floats.subarray(16, 19))).toEqual([0, 1, 0]);
+        expect(new Uint32Array(writes[0].data)[19]).toBe(1);
+        expect(Array.from(floats.subarray(20, 22))).toEqual([4096, 2048]);
+        expect(floats[22]).toBeCloseTo(0.01, 6);
+        expect(floats[23]).toBe(1);
+
+        // The same map again: nothing written, no new bind groups.
+        shade.setSunShadowMap({ ...map });
+        expect(writes).toHaveLength(1);
+        expect(shade.module.version).toBe(before + 1);
+
+        // Reversed depth flips the comparison.
+        shade.setSunShadowMap({ ...map, reversedDepth: true });
+        expect(new Float32Array(writes[1].data)[23]).toBe(-1);
+
+        // Taken away: the uniforms say "no map", and the module binds its own 1 x 1 texture again.
+        shade.setSunShadowMap(null);
+        expect(new Uint32Array(writes[2].data)[19]).toBe(0);
+        expect(shade.module.resources()[4]).toEqual({ of: 'gi no sun shadow map' });
+        expect(shade.module.version).toBe(before + 2);
+    });
+
+    it('refuses a map it cannot use', () => {
+        const shade = new PlatformHitShading(fakeDevice(), NO_KERNELS, scene, rays, TEXTURES, { sunShadowMap: true });
+        const map = { texture: hostMap('sun map'), worldToMap: IDENTITY, direction: [0, 1, 0] as const, normalOffset: 0.01 };
+        expect(() => shade.setSunShadowMap({ ...map, worldToMap: [1, 2, 3] })).toThrow(/16 numbers/);
+        expect(() => shade.setSunShadowMap({ ...map, direction: [0, 0, 0] })).toThrow(/direction/);
+        expect(() => shade.setSunShadowMap({ ...map, normalOffset: Number.NaN })).toThrow(/finite/);
     });
 });

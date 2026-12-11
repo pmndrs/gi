@@ -31,7 +31,7 @@
 
 import type { FrameInput, FrameScreen } from './frame';
 import type { SceneApi } from './scene';
-import type { HitShadingSettings } from './shade';
+import type { HitShadingSettings, SunShadowMap } from './shade';
 import type { ShadingModule } from './shading-module';
 import type { GIStats } from './stats';
 import type { GITechnique, ScreenChannelNeed } from './technique';
@@ -77,6 +77,16 @@ export interface GIPlatformOptions {
      * (`ddgiPreset(name).textureLayerSize`). Fixed for the platform's life.
      */
     readonly textureLayerSize?: 64 | 128 | 256;
+    /**
+     * Compile the sun's shadow map into hit shading, so `setSunShadowMap`
+     * can hand one over: a ray's hit then reads the sun's visibility from the
+     * host's map where the map covers it, and traces a shadow ray only
+     * elsewhere. Off by default: hits trace every shadow ray, which is exact.
+     * On, every tracing kernel binds one more texture (no buffer), and
+     * nothing else changes until a map is handed over. Fixed for the
+     * platform's life. The trade is in `SunShadowMap`.
+     */
+    readonly sunShadowMap?: boolean;
 }
 
 export interface GIPlatform {
@@ -85,6 +95,16 @@ export interface GIPlatform {
     readonly isReady: boolean;
 
     readonly scene: SceneApi;
+
+    /**
+     * Hands hit shading the host's shadow map of the sun, or takes it away
+     * with `null`. Call it whenever the map, its matrix or its light changes
+     * (every frame is fine: nothing is uploaded when nothing changed). It
+     * takes effect in the next `encode`.
+     *
+     * @throws Error on a platform made without `sunShadowMap: true`.
+     */
+    setSunShadowMap(map: SunShadowMap | null): void;
 
     /** Attach a technique. Several may be attached; one feeds `shading`. */
     addTechnique<T extends GITechnique>(technique: T): T;

@@ -65,7 +65,8 @@ const ARMS: { name: string; backend: Backend; mergedStatics?: boolean; portKerne
     { name: 'port, no sun or textures', backend: 'three', extra: { sun: 'off', textures: 'off' } },
     // The port tracing a shadow ray to the sun from every hit, as the rebuilt solver does, in place of
     // reading the sun's shadow map there (its `useShadowMap`, on in the demo).
-    { name: 'port, sun by shadow rays', backend: 'three', extra: { shadowMap: 'off' } },
+    { name: 'port, sun by shadow rays', backend: 'three', extra: { sunAtHits: 'traced' } },
+    { name: 'rebuilt, sun by shadow map', backend: 'split', extra: { sunAtHits: 'shadowMap' } },
     // The platform's quantized tree nodes (32 bytes a node in place of 64).
     { name: 'rebuilt, quantized nodes', backend: 'split', extra: { nodes: 'quantized' } },
 ];
@@ -116,6 +117,8 @@ interface ArmRun {
     tracePath?: string | null;
     /** With `mergedStatics`: how many of the scene's meshes share a tree. */
     mergedStatics?: unknown;
+    /** Whether the rebuilt solver's rays read the sun from the renderer's shadow map in the measured frames. */
+    sunShadowMapInUse?: boolean;
 }
 
 const progress = document.querySelector('output')!;
@@ -166,6 +169,7 @@ async function runArm(arm: (typeof ARMS)[number], view: (typeof VIEWS)[number], 
             arm: arm.name, view: view.name, round, renderSize, backToBack, atDisplayRate,
             probes: after.occupancy?.peakProbes ?? [], capacities: after.occupancy?.capacities ?? [], tracePath: after.occupancy?.tracePath,
             mergedStatics: (after.occupancy as { mergedStatics?: unknown } | undefined)?.mergedStatics,
+            sunShadowMapInUse: (after.occupancy as { sunShadowMapInUse?: boolean } | undefined)?.sunShadowMapInUse,
         };
     } finally {
         const unloaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }));
