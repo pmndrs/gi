@@ -9,10 +9,12 @@
  * pose and three matching views of the receiver. Prints browser errors.
  *
  *   PAGES_BASE=/gi/ pnpm examples:build
- *   node tools/examples/screenshots.ts [--out <dir>] [--filter <path substring>]
+ *   node tools/examples/screenshots.ts [--out <dir>] [--filter <path substring>] [--gpu nvidia|intel]
  *   node tools/examples/screenshots.ts --filter cascades/11-radiance-cascades
  *   node tools/examples/screenshots.ts --compare-backends --out docs/radiance-cascades/images
  *   Default output: bench/screenshots/t5.6 (gitignored).
+ *   Without --gpu, Chrome picks the GPU (the NVIDIA on the dev laptop); --gpu intel
+ *   pins the Intel UHD and, as in the GPU test runner, turns off Dawn's blob cache.
  *
  * The GPU page is the check; this is for eyes. Run it under the bench lock.
  */
@@ -24,9 +26,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CdpClient } from '../gpu/cdp.ts';
-import { findBrowser, removeProfile, startChrome } from '../gpu/chrome.ts';
+import { discoverGpuLuid, findBrowser, removeProfile, startChrome, withoutBlobCacheFor } from '../gpu/chrome.ts';
 import { installShutdownHandlers, registerCleanup, runCleanups } from '../gpu/cleanup.ts';
-import { EXAMPLES_SITE_BASE, EXAMPLES_SITE_FILES } from '../gpu/contract.ts';
+import { EXAMPLES_SITE_BASE, EXAMPLES_SITE_FILES, type GpuChoice } from '../gpu/contract.ts';
 import { startTestSite } from '../gpu/server.ts';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -133,8 +135,11 @@ async function main(): Promise<number> {
         out: { type: 'string', default: join(repoRoot, 'bench', 'screenshots', 't5.6') },
         filter: { type: 'string', default: '' },
         'compare-backends': { type: 'boolean', default: false },
+        gpu: { type: 'string' },
     } });
     const out = resolve(values.out);
+    if (values.gpu !== undefined && values.gpu !== 'nvidia' && values.gpu !== 'intel') throw new Error('--gpu must be nvidia or intel');
+    const gpu: GpuChoice | null = values.gpu ?? null;
 
     const site = await startTestSite();
     const closeSite = registerCleanup(() => site.close());
@@ -151,8 +156,13 @@ async function main(): Promise<number> {
         : [...pages, ...EXTRA_PAGES].filter((page) => page.includes(values.filter));
     if (selected.length === 0) throw new Error(`No example matched --filter "${values.filter}".`);
 
+    // Only Intel needs pinning: headless Chrome gives the discrete NVIDIA GPU by default.
+    const luid = gpu === 'intel' ? await discoverGpuLuid('intel') : null;
     const profileDir = mkdtempSync(join(tmpdir(), 'ddgi-examples-chrome-'));
-    const chrome = startChrome(findBrowser(null), { profileDir, luid: null, withoutGpu: false });
+    // Every example is a GI page opened in the same browser: on the Intel UHD, without Dawn's
+    // blob cache, as in the GPU test runner (pmndrs/gi#7).
+    const withoutBlobCache = withoutBlobCacheFor(gpu);
+    const chrome = startChrome(findBrowser(null), { profileDir, luid, withoutGpu: false, withoutBlobCache });
     let cdp: CdpClient | null = null;
     const closeChrome = registerCleanup(async () => {
         cdp?.close();

@@ -16,6 +16,7 @@ import {
     findBrowser,
     removeProfile,
     startChrome,
+    withoutBlobCacheFor,
 } from './chrome.ts';
 import { registerCleanup, shutdownSignal, throwIfShuttingDown } from './cleanup.ts';
 import {
@@ -120,7 +121,7 @@ export class BrowserSession {
         const profileDir = mkdtempSync(join(tmpdir(), 'ddgi-gpu-chrome-'));
         // On the Intel UHD, pages share no compiled pipelines: the cache that would carry them
         // from one page to the next made later pages hang the GPU (pmndrs/gi#7, chrome.ts).
-        const withoutBlobCache = options.gpu === 'intel';
+        const withoutBlobCache = withoutBlobCacheFor(options.gpu);
         // Pages that check what the heap keeps ask for gc() (test.json `exposeGc`), and so do runs
         // that measure the heap (GPU_TEST_EXPOSE_GC=1; chrome.ts, exposeGc).
         const exposeGc = options.exposeGc === true || process.env[EXPOSE_GC_ENV] === '1';

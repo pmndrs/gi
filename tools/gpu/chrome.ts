@@ -73,7 +73,7 @@ export interface ChromeLaunchOptions {
      * (`DXGI_ERROR_DEVICE_HUNG`, a TDR); with the cache off, every page builds
      * its own pipelines, as when it runs alone, and the hang is gone
      * (pmndrs/gi#7, docs/notes/2026-12-07-webgpu-intel-hang-blob-cache.md).
-     * Default false: the cache stays on.
+     * Default false: the cache stays on. Callers set it with {@link withoutBlobCacheFor}.
      */
     withoutBlobCache?: boolean;
     /**
@@ -85,6 +85,21 @@ export interface ChromeLaunchOptions {
      * environment (`GPU_TEST_EXPOSE_GC=1`); default false.
      */
     exposeGc?: boolean;
+}
+
+/**
+ * Whether Chrome started for `gpu` runs with Dawn's blob cache off: only on the
+ * Intel UHD (`--gpu intel`). The one place this rule lives, shared by the GPU test
+ * runner and every other tool that starts Chrome for GPU work (the contact sheet,
+ * the examples and hello screenshots), so they all behave the same way
+ * (docs/decisions/2026-12-07-intel-runs-without-blob-cache.md).
+ *
+ * NVIDIA (and no `--gpu`, which headless Chrome gives the NVIDIA on the dev laptop)
+ * keeps the cache: the RTX has never hung this way, and turning it off there would
+ * change the warm compile times that quiet timing runs see.
+ */
+export function withoutBlobCacheFor(gpu: GpuChoice | null): boolean {
+    return gpu === 'intel';
 }
 
 /** The environment variable that turns on {@link ChromeLaunchOptions.exposeGc}. */

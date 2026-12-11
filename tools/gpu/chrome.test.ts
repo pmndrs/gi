@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { browserCandidates, buildChromeArgs, findGpuLuid, parseGpuLuidLines } from './chrome.ts';
+import { browserCandidates, buildChromeArgs, findGpuLuid, parseGpuLuidLines, withoutBlobCacheFor } from './chrome.ts';
 
 const DEVICES = [
     'PCI\\VEN_10DE&DEV_2520&SUBSYS_130C1043&REV_A1\\4&1200BD89&0&0008|80901',
@@ -50,6 +50,13 @@ describe('buildChromeArgs', () => {
         const toggle = '--enable-dawn-features=disable_blob_cache';
         expect(buildChromeArgs(base)).not.toContain(toggle);
         expect(buildChromeArgs({ ...base, withoutBlobCache: true })).toContain(toggle);
+    });
+
+    it('turns the blob cache off for the Intel only, for the runner and the other tools alike', () => {
+        expect(withoutBlobCacheFor('intel')).toBe(true);
+        expect(withoutBlobCacheFor('nvidia')).toBe(false);
+        // No --gpu: headless Chrome gives the NVIDIA, which keeps its cache.
+        expect(withoutBlobCacheFor(null)).toBe(false);
     });
 
     it('exposes gc() and exact heap numbers only when asked (pmndrs/gi#244)', () => {
