@@ -37,7 +37,7 @@
             <label>Solver <select id="backend"><option value="split">Native WebGPU</option><option value="three">Three.js reference</option></select></label>
             <label>Scene <select id="scene"><option value="gallery">Lamp gallery</option><option value="door">Sliding shutter</option><option value="sponza">Sponza (the Three.js demo's)</option></select></label>
             <label>View <select id="view"><option value="lit">Lit</option><option value="indirect">Indirect only</option><option value="direct">Direct only</option></select></label>
-            <label>Camera <select id="camera"><option value="rail">Gallery rail</option><option value="receiver">Inspect sculpture</option></select></label>
+            <label>Camera <select id="camera"><option value="rail">Gallery rail</option><option value="receiver">Inspect sculpture</option><option value="free">Free (drag, W A S D)</option></select></label>
             <label>Emitters <select id="cue"><option value="sequence">Scripted sequence</option><option value="amber">Amber only</option><option value="blue">Blue only</option><option value="off">Both off</option></select></label>
             <label>Shutter <select id="door"><option value="sequence">Scripted travel</option><option value="open">Open</option><option value="closed">Closed</option></select></label>
             <label>Presentation <select id="resolve"><option value="native">Native</option><option value="taa">Native + TAA</option><option value="upscale">Temporal upscale</option></select></label>
@@ -51,6 +51,7 @@
             <label title="How far from the camera the finest probes reach. Beyond it the spacing doubles, and again at twice the distance">Finest level reaches <select id="levelDistance"><option value="0.75">0.75 m</option><option value="1.5" selected>1.5 m</option><option value="3">3 m</option><option value="6">6 m</option></select></label>
             <label title="Rendered pixels that share one ray a frame. Rays follow the render size, so a larger display / render ratio also means fewer rays">Pixels per ray <select id="stride"><option value="1">1</option><option value="2" selected>4 (2 × 2)</option><option value="3">9 (3 × 3)</option><option value="4">16 (4 × 4)</option></select></label>
             <label title="Light that bounced more than once. It traces as many rays again">Second bounce <select id="bounce"><option value="on">On</option><option value="off">Off</option></select></label>
+            <p id="freeHelp" hidden>Drag to look around, wheel to zoom, right-drag to pan. W A S D or the arrows walk, Q and E go down and up, Shift goes faster. Click the picture first so the keys reach it.</p>
             <div class="row"><button id="play" disabled>Pause</button><button id="step" disabled>Step</button><button id="replay" disabled title="Restart from frame zero with fresh probe history">Replay</button></div>
             <output id="status" role="status">Starting WebGPU…</output>
             <output id="metrics" aria-live="off"></output>

@@ -34,7 +34,13 @@ Each is judged on example 11's Sponza walk, both solvers on the same settings, t
 
 **Device:** the Apple M5 Pro for now. The Windows machine (RTX 3060, Intel) is tried after the bars hold on the Mac (Dennis, 2026-12-11).
 
-**Frame rate:** the aim is 60 frames a second for the whole picture. It is an aim, not a pass mark: if neither the port nor ours reaches it on a scene, missing it is not a failure there (Dennis, 2026-12-11).
+**Frame rate and "clearly faster"** (Dennis, 2026-12-11). The aim is always 60 frames a second for the whole picture, and what "clearly faster" means depends on where the two arms stand:
+
+- *Both below about 30:* the comparison is not worth scoring. The job is to reach a usable rate first.
+- *In between:* clearly faster is a jump a person notices, such as 40 against 55.
+- *The port at 60 or above:* we hold 60 too, and clearly faster is visible headroom: a shorter frame for the same picture.
+
+60 is an aim, not a pass mark: where neither the port nor ours reaches it on a scene, missing it is not a failure there.
 
 A change that helps one bar and hurts another is put to Dennis with both arms to look at. It is not settled by a number alone.
 
@@ -66,4 +72,4 @@ Sponza is the scene people use, so a Sponza that can be opened from a link matte
 
 ## Still open
 
-- How much faster counts as "clearly faster"? A figure, or Dennis's call when he sees the two frame times.
+- The port has two things the rebuilt solver lacks, both on in the comparison: it coarsens the levels of detail while the probe pool is nearly full (`adaptiveLOD`), and it splits a cell's probes by which way the surface faces (`orientations`). Step 2 decides each: build it, or show it is not needed.

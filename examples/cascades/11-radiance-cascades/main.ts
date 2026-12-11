@@ -7,6 +7,7 @@ import { makeSponza, SPONZA_EXPOSURE, SPONZA_FOV_DEGREES, SPONZA_LEVEL_DISTANCE 
 import { createReconstruction, type ReconstructionMode } from './reconstruction.ts';
 import { createSplitAdapter, type RawBackend } from './split-adapter.ts';
 import { frameTimestamps, receiverMeter } from './measurement.ts';
+import { createFreeCamera } from './free-camera.ts';
 
 type View = 'lit' | 'indirect' | 'direct';
 interface VerifyOptions {
@@ -284,7 +285,8 @@ async function start() {
             .finally(() => { pendingTiming = null; });
     }
     function draw(readTiming = true) {
-        world.pose(camera, frame, pose.value as CameraPose);
+        // The free camera is moved by hand; the scene's own routes pose it from the frame number.
+        if (pose.value !== 'free') world.pose(camera, frame, pose.value as CameraPose);
         lamp = world.light(frame, cue.value as LampCue);
         chamber?.door.update(frame,door.value as DoorMode);
         rc.mode.value = view.value === 'indirect' ? 1 : 0;
@@ -365,7 +367,18 @@ async function start() {
     scene.onchange = backend.onchange = () => replay.click();
     for (const control of solverSettings) control.onchange = () => replay.click();
     const inspect = () => { reconstruction.resetHistory(); draw(); hud(); };
-    for (const control of [pose,cue,view,door]) control.onchange = inspect;
+    for (const control of [cue,view,door]) control.onchange = inspect;
+    const freeCamera = createFreeCamera(camera, renderer.domElement);
+    const freeHelp = document.querySelector<HTMLElement>('#freeHelp')!;
+    function useCamera() {
+        const free = pose.value === 'free';
+        // The free camera starts from the scene's fixed view (on Sponza, the demo's opening view).
+        if (free && !freeCamera.enabled) world.pose(camera, frame, 'receiver');
+        freeCamera.setEnabled(free);
+        freeHelp.hidden = !free;
+    }
+    pose.onchange = () => { useCamera(); inspect(); };
+    useCamera();
     function reconfigure() { resize(); draw(); hud(); }
     // On Sponza the probes are sized from the render size, so a change of it starts a fresh solver.
     for (const control of [resolve,ratio,outputSize]) control.onchange = onSponza ? () => replay.click() : reconfigure;
@@ -528,9 +541,11 @@ async function start() {
         } });
     }
     renderer.setAnimationLoop((now: number) => {
-        if (!playing || failed) return;
+        // The free camera keeps drawing while paused, so the picture can be walked with the lights held still.
+        if ((!playing && !freeCamera.enabled) || failed) return;
         try {
-            advance();
+            freeCamera.update(lastTime > 0 ? (now - lastTime) / 1000 : 0);
+            if (playing) advance();
             draw();
             if (lastTime > 0) {
                 intervals.push(now - lastTime);
