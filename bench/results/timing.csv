@@ -18977,3 +18977,702 @@ date,commit,device,browser,scene,metric,value
 2026-12-11,cdca04cc,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/start_temp_c,59
 2026-12-11,cdca04cc,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/thermal_share,0
 2026-12-11,cdca04cc,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/timing_valid,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/probes_in_volume,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/probes,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/load_files_ms,215.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/load_fetch_parse_ms,10.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/load_three_compile_ms,158.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/load_three_first_draw_ms,46.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/scene_shown_from_load_ms,215.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/prepare_ms,1700
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_wait_ms,1659.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/scene_copy_while_compiling_ms,7.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/scene_copy_cpu_ms,17.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/staging_after_copy_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/staging_before_first_encode_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/staging_after_first_encode_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_frame_ms,9.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/trees_ms,12.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_trees_wait_ms,5.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/trees_placed_frame_ms,6.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_step_ms,61.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_draw_ms,612.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/three_gi_compile_ms,599.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/three_gi_compile_wait_ms,599.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/three_gi_compile_when_light_joins,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/gpu_first_trees,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/gpu_tree_build_ms,7.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/meshes_on_gpu_trees_at_first_gi,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/meshes_on_tinybvh_trees_at_first_gi,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/gpu_trees_refused,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_step_from_load_ms,1998.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_shown_from_load_ms,2611
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_pass_from_load_ms,2611
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/settled_from_load_ms,2810.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_step_from_creation_ms,1783.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_shown_from_creation_ms,2395.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_pass_from_creation_ms,2395.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/settled_from_creation_ms,2594.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/warmup_ms,872.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/warmup_steps,16
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/warmup_passes,16
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibrated_from_load_ms,4538.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_ms,1728.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_steps,739
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_frames,15
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibrated_probes,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_fixed_ms,0.0726
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_us_per_probe,0.99
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_spread,0.0094
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_sizes,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_filler_frames,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_confirm_factor,1.2075
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_confirm_measured,1.2152
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_confirm_frames_timed,100
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_started_epoch_ms,1797010215276
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_ended_epoch_ms,1797010217004
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/confirmation_list/rays traced,351424
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/confirmation_list/hits lit by gi/direct,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/confirmation_list/probes updated at priority,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/confirmation_list/probes owed updates,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/confirmation_list/feedback requests,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/pipelines_compiled,58
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/ddgi/trace (deferred direct light, subgroups),1677.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/ddgi/mark (subgroups),1286.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/ddgi/blend (subgroups),1101
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/gi/direct,1068
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/ddgi/propagate (subgroups),797.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/mesh trees hplocClimb,664.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/sky partial sums,218.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/sky SH sum,218.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/sky resample,218.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/sky resample (unfilterable),218.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/budget_ms,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/calibrated_probes,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/probes_run,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/all_probes_fit,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/floor_binds,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/floor_probes,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frame_interval_ms_median,2.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/update_ms_median,1.5043
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/update_ms_p05,1.4664
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/update_ms_p95,1.5319
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/update_over_budget_share,-0.2479
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/timed_frames,393
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/probes_median,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/probes_p05,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/probes_p95,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frames_stepped_down,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frames_calibrating,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frames_rate_unknown,469
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frames_judged,600
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frames_per_second_known,357.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/floor_probes_at_60hz,8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/probes_per_frame_at_60hz,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/sweep_s_at_60hz,0.02
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/calibration_fixed_ms,0.0726
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/calibration_us_per_probe,0.99
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/started_epoch_ms,1797010217026
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/ended_epoch_ms,1797010219290
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_median,1.5411
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_p05,1.5029
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_p95,1.5708
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_median_first_half,1.5432
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_median_second_half,1.5401
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_median_rate_unknown,1.6372
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_on_curve,1.7841
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_over_curve,0.8638
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/schedule,0.0236
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/trace,0.7281
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/gi-direct,0.0543
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/blend,0.7004
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/write,0.0205
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/propagate,0.0113
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/census,0.002
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/list/rays traced,351424
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/list/hits lit by gi/direct,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/list/probes updated at priority,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/list/probes owed updates,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/list/feedback requests,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/gi_direct_ms_median,0.0543
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/gi_direct_hits_per_probe,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/gi_direct_mhits_per_s,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/set,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/timing_valid,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/start_temp_c,52
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/thermal_share,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/issue15_run,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/probes_in_volume,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/probes,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/load_files_ms,191.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/load_fetch_parse_ms,7.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/load_three_compile_ms,141.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/load_three_first_draw_ms,42.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/scene_shown_from_load_ms,191.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/prepare_ms,1583.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_wait_ms,1556.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/scene_copy_while_compiling_ms,4.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/scene_copy_cpu_ms,18.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/staging_after_copy_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/staging_before_first_encode_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/staging_after_first_encode_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_frame_ms,14.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/trees_ms,16.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_trees_wait_ms,6.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/trees_placed_frame_ms,10.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_step_ms,85.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_draw_ms,689.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/three_gi_compile_ms,682.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/three_gi_compile_wait_ms,682.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/three_gi_compile_when_light_joins,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/gpu_first_trees,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/gpu_tree_build_ms,9.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/meshes_on_gpu_trees_at_first_gi,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/meshes_on_tinybvh_trees_at_first_gi,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/gpu_trees_refused,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_step_from_load_ms,1891.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_shown_from_load_ms,2580.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_pass_from_load_ms,2580.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/settled_from_load_ms,2813.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_step_from_creation_ms,1699.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_gi_shown_from_creation_ms,2389.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/first_pass_from_creation_ms,2389.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/settled_from_creation_ms,2622.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/warmup_ms,1007.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/warmup_steps,16
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/warmup_passes,16
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibrated_from_load_ms,4505.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_ms,1691.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_steps,799
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_frames,16
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibrated_probes,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_fixed_ms,0.0608
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_us_per_probe,0.892
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_spread,0.0092
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_sizes,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_filler_frames,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_confirm_factor,1.1051
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_confirm_measured,1.1148
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_confirm_frames_timed,100
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_started_epoch_ms,1797010233765
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/calibration_ended_epoch_ms,1797010235456
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/confirmation_list/rays traced,351424
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/confirmation_list/hits lit by gi/direct,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/confirmation_list/probes updated at priority,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/confirmation_list/probes owed updates,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/confirmation_list/feedback requests,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/pipelines_compiled,58
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/ddgi/trace (deferred direct light, subgroups),1562.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/ddgi/mark (subgroups),1171
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/gi/direct,1005
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/ddgi/blend (subgroups),1003.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/ddgi/propagate (subgroups),759.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/mesh trees hplocClimb,604.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/sky partial sums,176.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/sky SH sum,176.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/sky resample,176.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/startup/compile_ms/sky resample (unfilterable),176.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/budget_ms,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/calibrated_probes,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/probes_run,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/all_probes_fit,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/floor_binds,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/floor_probes,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frame_interval_ms_median,2.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/update_ms_median,1.5247
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/update_ms_p05,1.4797
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/update_ms_p95,1.5616
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/update_over_budget_share,-0.2376
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/timed_frames,389
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/probes_median,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/probes_p05,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/probes_p95,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frames_stepped_down,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frames_calibrating,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frames_rate_unknown,471
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frames_judged,600
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/frames_per_second_known,357.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/floor_probes_at_60hz,8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/probes_per_frame_at_60hz,1728
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/sweep_s_at_60hz,0.02
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/calibration_fixed_ms,0.0608
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/calibration_us_per_probe,0.892
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/started_epoch_ms,1797010235472
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/ended_epoch_ms,1797010237759
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_median,1.5622
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_p05,1.5176
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_p95,1.5995
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_median_first_half,1.5483
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_median_second_half,1.5718
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_median_rate_unknown,1.5575
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_ms_on_curve,1.6023
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/technique_over_curve,0.975
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/schedule,0.0244
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/trace,0.7383
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/gi-direct,0.0543
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/blend,0.7096
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/write,0.0205
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/propagate,0.0113
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/census,0.002
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/list/rays traced,351424
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/list/hits lit by gi/direct,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/list/probes updated at priority,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/list/probes owed updates,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/list/feedback requests,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/gi_direct_ms_median,0.0543
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/gi_direct_hits_per_probe,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,cornell-box,batch_cost/deferred/v2_budget2ms/gi_direct_mhits_per_s,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/set,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/timing_valid,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/start_temp_c,57
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/thermal_share,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/issue15_run,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/probes_in_volume,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/probes,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/load_files_ms,150.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/load_fetch_parse_ms,3.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/load_three_compile_ms,105.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/load_three_first_draw_ms,41.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/scene_shown_from_load_ms,150.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/prepare_ms,1635.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_wait_ms,1603.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/scene_copy_while_compiling_ms,6.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/scene_copy_cpu_ms,24.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/staging_after_copy_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/staging_before_first_encode_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/staging_after_first_encode_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_frame_ms,18.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/trees_ms,16
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_trees_wait_ms,4.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/trees_placed_frame_ms,11.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_step_ms,82.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_draw_ms,651.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/three_gi_compile_ms,641.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/three_gi_compile_wait_ms,641.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/three_gi_compile_when_light_joins,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/gpu_first_trees,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/gpu_tree_build_ms,9.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/meshes_on_gpu_trees_at_first_gi,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/meshes_on_tinybvh_trees_at_first_gi,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/gpu_trees_refused,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_step_from_load_ms,1902.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_shown_from_load_ms,2553.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_pass_from_load_ms,2553.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/settled_from_load_ms,2820.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_step_from_creation_ms,1751.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_shown_from_creation_ms,2402.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_pass_from_creation_ms,2402.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/settled_from_creation_ms,2670.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/warmup_ms,1000.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/warmup_steps,16
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/warmup_passes,16
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibrated_from_load_ms,4563.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_ms,1742.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_steps,754
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_frames,14
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibrated_probes,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_fixed_ms,-1.8894
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_us_per_probe,3.338
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_spread,0.0183
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_sizes,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_filler_frames,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_confirm_factor,0.9342
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_confirm_measured,0.9394
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_confirm_frames_timed,100
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_started_epoch_ms,1797010332633
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_ended_epoch_ms,1797010334376
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/confirmation_list/rays traced,250208
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/confirmation_list/hits lit by gi/direct,196404
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/confirmation_list/probes updated at priority,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/confirmation_list/probes owed updates,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/confirmation_list/feedback requests,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/pipelines_compiled,58
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/ddgi/trace (deferred direct light, subgroups),1613
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/ddgi/mark (subgroups),1181.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/gi/direct,1029.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/ddgi/blend (subgroups),1013.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/ddgi/propagate (subgroups),768.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/mesh trees hplocClimb,663.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/sky partial sums,222.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/sky SH sum,222.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/sky resample,222.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/sky resample (unfilterable),222.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/budget_ms,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/calibrated_probes,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/probes_run,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/all_probes_fit,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/floor_binds,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/floor_probes,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frame_interval_ms_median,2.75
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/update_ms_median,1.5724
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/update_ms_p05,1.492
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/update_ms_p95,1.6353
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/update_over_budget_share,-0.2138
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/timed_frames,446
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/probes_median,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/probes_p05,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/probes_p95,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frames_stepped_down,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frames_calibrating,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frames_rate_unknown,450
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frames_judged,600
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frames_per_second_known,370.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/floor_probes_at_60hz,5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/probes_per_frame_at_60hz,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/sweep_s_at_60hz,0.02
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/calibration_fixed_ms,-1.8894
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/calibration_us_per_probe,3.338
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/started_epoch_ms,1797010334394
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/ended_epoch_ms,1797010336763
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_median,1.6074
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_p05,1.5258
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_p95,1.6722
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_median_first_half,1.5954
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_median_second_half,1.6425
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_median_rate_unknown,1.6311
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_on_curve,1.6855
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_over_curve,0.9537
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/schedule,0.0213
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/trace,0.7127
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/gi-direct,0.2918
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/blend,0.5509
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/write,0.0174
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/propagate,0.0123
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/census,0.002
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/list/rays traced,250208
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/list/hits lit by gi/direct,196414
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/list/probes updated at priority,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/list/probes owed updates,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/list/feedback requests,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/gi_direct_ms_median,0.2918
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/gi_direct_hits_per_probe,183.28
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/gi_direct_mhits_per_s,672.62
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/set,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/timing_valid,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/start_temp_c,58
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/thermal_share,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/issue15_run,3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/probes_in_volume,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/probes,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/load_files_ms,146.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/load_fetch_parse_ms,2.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/load_three_compile_ms,102.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/load_three_first_draw_ms,41.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/scene_shown_from_load_ms,146.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/prepare_ms,1626.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_wait_ms,1591.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/scene_copy_while_compiling_ms,7.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/scene_copy_cpu_ms,15.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/staging_after_copy_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/staging_before_first_encode_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/staging_after_first_encode_mb,4.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_frame_ms,8.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/trees_ms,14.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_trees_wait_ms,8.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/trees_placed_frame_ms,6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_step_ms,58.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_draw_ms,417.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/three_gi_compile_ms,409.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/three_gi_compile_wait_ms,409.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/three_gi_compile_when_light_joins,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/gpu_first_trees,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/gpu_tree_build_ms,10.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/meshes_on_gpu_trees_at_first_gi,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/meshes_on_tinybvh_trees_at_first_gi,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/gpu_trees_refused,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_step_from_load_ms,1854.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_shown_from_load_ms,2272.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_pass_from_load_ms,2272.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/settled_from_load_ms,2512.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_step_from_creation_ms,1708.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_gi_shown_from_creation_ms,2125.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/first_pass_from_creation_ms,2125.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/settled_from_creation_ms,2366.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/warmup_ms,716.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/warmup_steps,16
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/warmup_passes,16
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibrated_from_load_ms,4269
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_ms,1756.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_steps,722
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_frames,16
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibrated_probes,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_fixed_ms,-1.8047
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_us_per_probe,3.296
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_spread,0.0108
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_sizes,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_filler_frames,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_confirm_factor,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_confirm_measured,1.0232
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_confirm_frames_timed,100
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_started_epoch_ms,1797010354827
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/calibration_ended_epoch_ms,1797010356583
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/confirmation_list/rays traced,250208
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/confirmation_list/hits lit by gi/direct,196413
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/confirmation_list/probes updated at priority,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/confirmation_list/probes owed updates,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/confirmation_list/feedback requests,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/pipelines_compiled,58
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/ddgi/trace (deferred direct light, subgroups),1607.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/ddgi/mark (subgroups),1237.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/ddgi/blend (subgroups),1079.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/gi/direct,1073.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/ddgi/propagate (subgroups),783.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/mesh trees hplocClimb,648
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/sky partial sums,205.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/sky SH sum,205.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/sky resample,205.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/startup/compile_ms/sky resample (unfilterable),205.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/budget_ms,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/calibrated_probes,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/probes_run,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/all_probes_fit,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/floor_binds,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/floor_probes,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frame_interval_ms_median,2.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/update_ms_median,1.5729
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/update_ms_p05,1.5247
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/update_ms_p95,1.6087
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/update_over_budget_share,-0.2136
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/timed_frames,426
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/probes_median,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/probes_p05,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/probes_p95,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frames_stepped_down,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frames_calibrating,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frames_rate_unknown,462
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frames_judged,600
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/frames_per_second_known,357.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/floor_probes_at_60hz,5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/probes_per_frame_at_60hz,1071
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/sweep_s_at_60hz,0.02
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/calibration_fixed_ms,-1.8047
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/calibration_us_per_probe,3.296
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/started_epoch_ms,1797010356606
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/ended_epoch_ms,1797010358898
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_median,1.6086
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_p05,1.5585
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_p95,1.6466
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_median_first_half,1.6137
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_median_second_half,1.6036
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_median_rate_unknown,1.7055
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_ms_on_curve,1.7253
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/technique_over_curve,0.9323
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/schedule,0.021
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/trace,0.7107
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/gi-direct,0.2929
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/blend,0.5519
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/write,0.0164
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/propagate,0.0123
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/census,0.002
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/list/rays traced,250208
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/list/hits lit by gi/direct,196411
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/list/probes updated at priority,5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/list/probes owed updates,5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/list/feedback requests,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/gi_direct_ms_median,0.2929
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/gi_direct_hits_per_probe,183.39
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,two-room,batch_cost/deferred/v2_budget2ms/gi_direct_mhits_per_s,670.66
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/set,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/timing_valid,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/start_temp_c,59
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/thermal_share,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/issue15_run,4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/probes_in_volume,19425
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/probes,19425
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/load_files_ms,2234.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/load_fetch_parse_ms,1418.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/load_three_compile_ms,762.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/load_three_first_draw_ms,53.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/scene_shown_from_load_ms,2234.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/prepare_ms,1590.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/compile_wait_ms,913.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/scene_copy_while_compiling_ms,655.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/scene_copy_cpu_ms,759.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/staging_after_copy_mb,197.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/staging_before_first_encode_mb,197.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/staging_after_first_encode_mb,197.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/first_gi_frame_ms,104.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/trees_ms,388.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/first_trees_wait_ms,350.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/trees_placed_frame_ms,37.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/first_gi_step_ms,66.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/first_gi_draw_ms,917.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/three_gi_compile_ms,902
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/three_gi_compile_wait_ms,902
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/three_gi_compile_when_light_joins,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/gpu_first_trees,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/gpu_tree_build_ms,353.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/meshes_on_gpu_trees_at_first_gi,449
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/meshes_on_tinybvh_trees_at_first_gi,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/gpu_trees_refused,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/first_gi_step_from_load_ms,4384.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/first_gi_shown_from_load_ms,5301.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/first_pass_from_load_ms,5370.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/settled_from_load_ms,6527.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/first_gi_step_from_creation_ms,2149.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/first_gi_shown_from_creation_ms,3067
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/first_pass_from_creation_ms,3135.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/settled_from_creation_ms,4292.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/warmup_ms,2209.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/warmup_steps,76
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/warmup_passes,16.03
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibrated_from_load_ms,8481.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_ms,1954.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_steps,611
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_frames,76
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibrated_probes,506
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_fixed_ms,0.237
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_us_per_probe,3.483
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_spread,0.1127
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_sizes,3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_filler_frames,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_confirm_factor,0.923
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_confirm_measured,0.9214
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_confirm_frames_timed,100
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_started_epoch_ms,1797010386105
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/calibration_ended_epoch_ms,1797010388059
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/confirmation_list/rays traced,66048
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/confirmation_list/hits lit by gi/direct,17970.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/confirmation_list/probes updated at priority,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/confirmation_list/probes owed updates,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/confirmation_list/feedback requests,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/pipelines_compiled,58
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/compile_ms/ddgi/trace (deferred direct light, subgroups),1565.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/compile_ms/ddgi/mark (subgroups),1185.9
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/compile_ms/ddgi/blend (subgroups),1056
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/compile_ms/gi/direct,1028.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/compile_ms/ddgi/propagate (subgroups),792.6
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/compile_ms/gi/pack-mesh,677.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/compile_ms/sky SH sum,676.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/compile_ms/sky resample,676.8
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/compile_ms/sky partial sums,676.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/startup/compile_ms/sky resample (unfilterable),676.7
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/budget_ms,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/calibrated_probes,506
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/probes_run,506
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/all_probes_fit,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/floor_binds,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/floor_probes,15
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/frame_interval_ms_median,3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/update_ms_median,1.8524
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/update_ms_p05,1.6998
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/update_ms_p95,2.0173
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/update_over_budget_share,-0.0738
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/timed_frames,481
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/probes_median,506
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/probes_p05,506
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/probes_p95,506
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/frames_stepped_down,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/frames_calibrating,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/frames_rate_unknown,429
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/frames_judged,600
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/frames_per_second_known,333.3
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/floor_probes_at_60hz,81
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/probes_per_frame_at_60hz,506
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/sweep_s_at_60hz,0.65
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/calibration_fixed_ms,0.237
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/calibration_us_per_probe,3.483
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/started_epoch_ms,1797010388080
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/ended_epoch_ms,1797010390565
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/technique_ms_median,1.9016
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/technique_ms_p05,1.7479
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/technique_ms_p95,2.0659
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/technique_ms_median_first_half,1.857
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/technique_ms_median_second_half,1.939
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/technique_ms_median_rate_unknown,1.8692
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/technique_ms_on_curve,1.9994
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/technique_over_curve,0.9511
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/schedule,0.0333
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/trace,1.2308
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/gi-direct,0.4291
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/blend,0.1802
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/write,0.0102
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/propagate,0.0123
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/pass_ms_median/ddgi/census,0.0031
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/list/rays traced,72192
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/list/hits lit by gi/direct,19570.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/list/probes updated at priority,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/list/probes owed updates,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/list/feedback requests,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/gi_direct_ms_median,0.4291
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/gi_direct_hits_per_probe,40.74
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,sponza,batch_cost/deferred/v2_budget2ms/gi_direct_mhits_per_s,48.05
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/set,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/timing_valid,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/start_temp_c,58
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/thermal_share,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/issue15_run,2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/budgets/objectsPerFrame,64
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/ms,253.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/totalMs,394.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/report/created,450
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/report/destroyed,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/report/transforms,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/report/visibility,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/report/materials,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/report/meshes,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/report/lights,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/report/lightsChecked,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/report/walked,596
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/report/hot,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/firstSync/report/poses,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/counts/meshes,449
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/counts/materials,50
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/counts/textures,55
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/counts/objects,449
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/counts/instances,449
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/counts/lights,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/objectsInScene,596
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/detection/framesUntilFirstMoveSentUnmarked,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/detection/framesUntilFirstMoveSentMarked,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/detection/boundFrames,10
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/detection/objectsPerFrame,64
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/threeUpdateMatrixWorldMs,0.068
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/syncMs/median,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/syncMs/p95,0.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/syncMs/mean,0.0518333
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/syncMs/medianOf300,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/emptyIntervalMs/median,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/emptyIntervalMs/p95,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/emptyIntervalMs/mean,0.000666667
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/matrixWorldMs/median,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/matrixWorldMs/p95,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/matrixWorldMs/mean,0.00316667
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/encodeMs/median,0.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/encodeMs/p95,0.5
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/encodeMs/mean,0.227333
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/changesSentPerFrame/median,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/changesSentPerFrame/p95,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/frames/changesSentPerFrame/mean,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/batched/meanMsPerSync,0.007
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/batched/repeats/0,0.009
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/batched/repeats/1,0.007
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/batched/repeats/2,0.006
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/batched/repeats/3,0.0075
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/still/batched/repeats/4,0.0065
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/syncMs/median,0.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/syncMs/p95,0.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/syncMs/mean,0.0583333
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/syncMs/medianOf300,0.1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/emptyIntervalMs/median,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/emptyIntervalMs/p95,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/emptyIntervalMs/mean,0.001
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/matrixWorldMs/median,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/matrixWorldMs/p95,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/matrixWorldMs/mean,0.00183333
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/encodeMs/median,0.2
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/encodeMs/p95,0.4
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/encodeMs/mean,0.200333
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/changesSentPerFrame/median,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/changesSentPerFrame/p95,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/frames/changesSentPerFrame/mean,0.996667
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/batched/meanMsPerSync,0.007
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/batched/repeats/0,0.01
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/batched/repeats/1,0.007
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/batched/repeats/2,0.0065
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/batched/repeats/3,0.0065
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,sponza+curtains,issue15/adapter/moving/batched/repeats/4,0.007
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,all,note/timing_valid,1
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,all,note/start_temp_c,57
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,all,note/thermal_share,0
+2026-12-11,6dc247dd,RTX 3060 Laptop,Chrome headless,all,note/issue15_run,1
