@@ -69,6 +69,12 @@
  * solver frames on both paths with the bounce on, pass by pass, back to
  * back and alternating. The timings measure and never fail.
  *
+ * **Quick and full forms** (2026-12-12, `tools/gpu/page-form.ts`): by default the page runs every
+ * check above and leaves out the timings (the trace kernel, whole frames on both paths at 4,096 and
+ * at the paper's 32,768 probes, the light storage's four swapped runs, and the frames over the cut
+ * history), which never fail and took the page past its timeout on the Intel UHD (520 s).
+ * `VITE_RC_SPLIT_TECHNIQUE_FULL=1` (or `VITE_GPU_FULL=1`) runs them too, with `--timeout 1800000`.
+ *
  * `pnpm test:gpu --filter rc-split-technique`
  */
 
@@ -84,6 +90,7 @@ import { SplitRcTechnique } from '../../../../packages/radiance-cascades/src/tec
 import { RESULT_BYTES, RESULT_FLOAT } from '../../../../packages/radiance-cascades/src/transport.ts';
 import { NO_RAY } from '../../../../packages/radiance-cascades/src/wgsl/rays.ts';
 import { assert, drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
+import { pageForm } from '../../page-form.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
 import { lifeChecks, treesBuildingChecks } from './life-checks.ts';
 import { bounceChecks, directLightChecks, transportChecks } from './light-checks.ts';
@@ -118,6 +125,11 @@ import { downPageView, type DownView, type ScreenStorage, type Vector } from './
 
 /** Frames of rays before the box is checked. */
 const FRAMES = 10;
+/** Quick (no timings) or full (see the file's comment). */
+const FORM = pageForm('VITE_RC_SPLIT_TECHNIQUE_FULL');
+/** What a timing the quick form leaves out reports. */
+const NOT_TIMED = { skipped: 'quick form: VITE_RC_SPLIT_TECHNIQUE_FULL=1 times it' } as const;
+
 const SETTINGS: SplitRcOptions = { spacing: 0.0625, levelDistance: 4, levels: 4, maxProbes: 1024 };
 
 /** Pixels along each side of the screen. */
@@ -699,7 +711,13 @@ async function cutHistoryFusedChecks() {
         await drainDevice(device);
         assert(errorsOnThisDevice.length === 0, `GPU errors on the device with the default binding size: ${errorsOnThisDevice.join(' | ')}`);
         // Both paths' passes over the cut history, to set beside the same on the whole binding (frameTimingPaperProbes). Needs 10 storage buffers for the fused kernel with the bounce.
-        const frameTiming = storageBuffers >= FUSED_STORAGE_BUFFERS.withBounce + 1 ? await timeFrames(device, { ...PAPER_PROBES, secondBounce: true }) : { skipped: `the fused kernel with the bounce and the cut needs ${FUSED_STORAGE_BUFFERS.withBounce + 1} storage buffers a stage` };
+        const fitsWithBounce = storageBuffers >= FUSED_STORAGE_BUFFERS.withBounce + 1;
+        let frameTiming: Awaited<ReturnType<typeof timeFrames>> | { skipped: string } = NOT_TIMED;
+        if (FORM === 'full') {
+            frameTiming = fitsWithBounce
+                ? await timeFrames(device, { ...PAPER_PROBES, secondBounce: true })
+                : { skipped: `the fused kernel with the bounce and the cut needs ${FUSED_STORAGE_BUFFERS.withBounce + 1} storage buffers a stage` };
+        }
         await drainDevice(device);
         assert(errorsOnThisDevice.length === 0, `GPU errors on the device with the default binding size, timing: ${errorsOnThisDevice.join(' | ')}`);
         return { storageBuffersAllowed: storageBuffers, furnaceWithoutBounce: withoutBounce, furnaceWithBounce: withBounce, frameTiming };
@@ -756,19 +774,20 @@ try {
     assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
     const defaultLimits = await defaultLimitsChecks();
     const cutHistoryFused = await cutHistoryFusedChecks();
-    const timing = await timeTraces(device);
+    const timing = FORM === 'full' ? await timeTraces(device) : NOT_TIMED;
     await drainDevice(device);
-    const frameTiming = await timeFrames(device);
+    const frameTiming = FORM === 'full' ? await timeFrames(device) : NOT_TIMED;
     await drainDevice(device);
     // The same at the paper's probe count: the history at 157 MiB, in one binding on this device.
-    const frameTimingPaperProbes = await timeFrames(device, { ...PAPER_PROBES, secondBounce: true });
+    const frameTimingPaperProbes = FORM === 'full' ? await timeFrames(device, { ...PAPER_PROBES, secondBounce: true }) : NOT_TIMED;
     await drainDevice(device);
-    const lightStorageTiming = await timeLightStorage(device);
+    const lightStorageTiming = FORM === 'full' ? await timeLightStorage(device) : NOT_TIMED;
     await drainDevice(device);
     assert(deviceErrors.length === 0, `GPU errors: ${deviceErrors.join(' | ')}`);
     reportGpuTest({
         status: 'pass',
         data: {
+            form: FORM,
             storageBuffersAllowed,
             results,
             shadingByHand,

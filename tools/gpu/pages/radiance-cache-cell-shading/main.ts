@@ -80,6 +80,23 @@
  *    and the furnace's lag after its sun doubles (recorded).
  *    `VITE_RC_CELL_SHADING_ONLY=shared` runs section 7 alone.
  *
+ * **Quick and full forms** (2026-12-12, `tools/gpu/page-form.ts`): the full form took 6 minutes
+ * on the RTX 3060 Laptop, nearly all of it in frames: about 35 scenes of 150-260 frames each at
+ * 1280 × 720, every one a gate, and a radiance cache frame there costs 40-55 ms on that card. By
+ * default the page runs a quick form with every section, gate, threshold and frame count, which
+ * reads the rays back on fewer frames (`readsRays`; it saved little, 354 s to 339 s on a hot card)
+ * and leaves out the lags no gate reads. The lit plane reads the rays every frame up to
+ * `QUICK_DENSE_FRAMES` (it converged by frame 14 at worst) and every 5th frame after, as the
+ * furnace section always has; the lit-count check still reads the counters every frame. The lags
+ * read the rays every frame up to `QUICK_DENSE_FRAMES` (the slowest gated lag, per hit, was 37) and
+ * every 5th frame of the settled window (150-200), as the multibounce lag already skipped frames
+ * 60-149; a lag past `QUICK_DENSE_FRAMES` reads as 151 or more (the first frame read after the
+ * gap), longer than any lag the full form saw, which fails the gates on E9 and the budgets rather
+ * than passing them. The lags left out are budgeted 5k after either light and the budgets after
+ * the point light. A quick form near a minute needs fewer or cheaper scenes, which is a design
+ * call (PROGRESS 2026-12-12, quick page defaults). `VITE_RC_CELL_SHADING_FULL=1`
+ * (or `VITE_GPU_FULL=1`) reads every frame and runs every lag, with `--timeout 3600000`.
+ *
  * Correctness and measurement, no timing (the cost is
  * radiance-cache-cell-shading-cost). Through the lock:
  * `node tools/reference/bench-lock.ts run --no-cool-wait -- pnpm test:gpu --filter radiance-cache-cell-shading --gpu nvidia`.
@@ -103,6 +120,7 @@ import { MULTIBOUNCE_MISS_CELL } from '../../../../packages/cache/src/world-cach
 import { multibounceSettledIndirect } from '../../../../packages/cache/src/world-cache/multibounce-cpu.ts';
 import { WORLD_CACHE_PROBE_RAY_BYTES, WORLD_CACHE_PROBE_RAYS_HEADER_BYTES } from '../../../../packages/cache/src/world-cache/world-cache.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
+import { pageForm } from '../../page-form.ts';
 import { releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 import { readSecondBounceLandings } from '../radiance-cache-world-cache/second-bounce-landings.ts';
@@ -145,6 +163,20 @@ const LAG_WITHIN = 0.05;
 const PAST_CHANGES_FRAMES = 32;
 /** E9's lag gate under a single light: a change is followed within this many frames. */
 const E9_LAG_FRAMES = 3;
+
+/** Quick or full (see the file's comment). */
+const FORM = pageForm('VITE_RC_CELL_SHADING_FULL');
+/** The quick form reads the rays on every frame up to this one (after a change, or from an empty cache). */
+const QUICK_DENSE_FRAMES = 60;
+/**
+ * Whether frame `frame` (1-based from the start of a check or the change) reads the probe rays
+ * back. Full: every frame. Quick: every frame up to QUICK_DENSE_FRAMES, every 5th frame from
+ * `sparseFrom` on (for the lags, the settled window), and the `last`.
+ */
+function readsRays(frame: number, last: number, sparseFrom = QUICK_DENSE_FRAMES): boolean {
+    if (FORM === 'full' || frame <= QUICK_DENSE_FRAMES || frame === last) return true;
+    return frame >= sparseFrom && (frame - sparseFrom) % 5 === 0;
+}
 
 /** The lit count against the frame's target, min(candidates, budget): the thinned bin can fall a little short. */
 function litCountOk(lit: number, target: number): boolean {
@@ -400,8 +432,8 @@ async function litPlane(device: GPUDevice, mode: Mode, fail: (message: string) =
         for (let frame = 1; frame <= LIT_PLANE_FRAMES; frame++) {
             scenario.frame();
             const counters = await readCounters(device, scenario.cache);
-            const state = await readRays(device, scenario);
-            const stats = hitRayStats(state, LIT_RADIANCE);
+            // The counters every frame; the rays every frame or, in the quick form, on `readsRays`' frames.
+            const stats = readsRays(frame, LIT_PLANE_FRAMES) ? hitRayStats(await readRays(device, scenario), LIT_RADIANCE) : null;
             shadowRaysMean += counters[HASH_GRID_COUNTER.visibilityRayCount] / LIT_PLANE_FRAMES;
             if (typeof mode === 'number') {
                 const candidates = counters[HASH_GRID_COUNTER.cellCandidateCount];
@@ -410,6 +442,7 @@ async function litPlane(device: GPUDevice, mode: Mode, fail: (message: string) =
                 const lit = Math.min(counters[HASH_GRID_COUNTER.cellShadedCount], target);
                 if (target !== Math.min(candidates, mode) || !litCountOk(lit, target)) fail(`lit plane ${modeName(mode)} frame ${frame}: ${lit} cells lit of ${candidates} candidates (target ${target})`);
             }
+            if (stats === null) continue;
             if (stats.within === stats.hits) {
                 if (convergedAt < 0) convergedAt = frame;
             } else convergedAt = -1;
@@ -588,15 +621,22 @@ async function lag(device: GPUDevice, mode: Mode, light: 'sun' | 'point'): Promi
         for (let frame = 0; frame < LAG_CONVERGE_FRAMES; frame++) scenario.frame();
         const before = hitRayStats(await readRays(device, scenario)).mean;
         scenario.platform.scene.updateLight(scenario.lights[0], { intensity: 2 * descriptor.intensity });
+        // NaN marks a frame the quick form doesn't read (`readsRays`).
         const means: number[] = [];
         for (let frame = 0; frame < LAG_FRAMES; frame++) {
             scenario.frame();
-            means.push(hitRayStats(await readRays(device, scenario)).mean);
+            if (readsRays(frame + 1, LAG_FRAMES, LAG_SETTLED_FROM + 1)) means.push(hitRayStats(await readRays(device, scenario)).mean);
+            else {
+                means.push(NaN);
+                if (frame % 8 === 7) await device.queue.onSubmittedWorkDone();
+            }
         }
-        const settled = means.slice(LAG_SETTLED_FROM).reduce((sum, value) => sum + value, 0) / (LAG_FRAMES - LAG_SETTLED_FROM);
-        // The first frame after the change from which every later frame is within 5% of the settled mean.
+        const settledFrames = means.slice(LAG_SETTLED_FROM).filter((value) => !Number.isNaN(value));
+        const settled = settledFrames.reduce((sum, value) => sum + value, 0) / settledFrames.length;
+        // The first frame after the change from which every later frame read is within 5% of the settled mean.
         let lagFrames = LAG_FRAMES;
         for (let frame = LAG_FRAMES - 1; frame >= 0; frame--) {
+            if (Number.isNaN(means[frame])) continue;
             if (Math.abs(means[frame] / settled - 1) > LAG_WITHIN) break;
             lagFrames = frame + 1;
         }
@@ -652,10 +692,13 @@ async function multibounceLag(device: GPUDevice, mode: Mode): Promise<Record<str
         const means: number[] = [];
         for (let frame = 0; frame < LAG_FRAMES; frame++) {
             scenario.frame();
-            if (frame < 60 || frame >= LAG_SETTLED_FROM) means.push(nearCeilingStats(await readRays(device, scenario), 2 * CEILING_INDIRECT).mean);
-            else means.push(NaN);
+            if (frame < 60 || (frame >= LAG_SETTLED_FROM && readsRays(frame + 1, LAG_FRAMES, LAG_SETTLED_FROM + 1))) means.push(nearCeilingStats(await readRays(device, scenario), 2 * CEILING_INDIRECT).mean);
+            else {
+                means.push(NaN);
+                if (frame % 8 === 7) await device.queue.onSubmittedWorkDone();
+            }
         }
-        const settledFrames = means.slice(LAG_SETTLED_FROM);
+        const settledFrames = means.slice(LAG_SETTLED_FROM).filter((value) => !Number.isNaN(value));
         const settled = settledFrames.reduce((sum, value) => sum + value, 0) / settledFrames.length;
         let frames = LAG_FRAMES;
         for (let frame = 59; frame >= 0; frame--) {
@@ -884,22 +927,38 @@ async function sharedZeroBudget(device: GPUDevice, fail: (message: string) => vo
     return tally;
 }
 
+/** Wall-clock seconds each part of the page took, to see where its time goes. */
+const seconds: Record<string, number> = {};
+let partStart = performance.now();
+/** Ends the part that started at the last call (or the page's start) as `name`. */
+function partDone(name: string): void {
+    const now = performance.now();
+    seconds[name] = Number(((now - partStart) / 1000).toFixed(1));
+    partStart = now;
+}
+
 /** Sections 1 to 6 (lever E8 and experiment E9). */
 async function sectionsOneToSix(device: GPUDevice, modes: readonly Mode[], data: Record<string, unknown>, fail: (message: string) => void): Promise<void> {
     const lit: Record<string, unknown> = {};
     for (const mode of modes) lit[modeName(mode)] = await litPlane(device, mode, fail);
     data.litPlane = lit;
+    partDone('litPlane');
 
     data.queue = await queue(device, fail);
+    partDone('queue');
 
     const furnaces: Record<string, unknown> = {};
     for (const mode of ['per-hit', 'per-hit+E9', 'per-hit+E9 keep 3', 20000] as const) furnaces[modeName(mode)] = await furnace(device, mode, 'furnace', fail);
     furnaces[`strips ${modeName(20000)}`] = await furnace(device, 20000, 'strips', fail);
     data.furnace = furnaces;
+    partDone('furnace');
 
     const lags: Record<string, Record<string, Record<string, number>>> = { sun: {}, point: {} };
-    for (const light of ['sun', 'point'] as const) for (const mode of modes) lags[light][modeName(mode)] = await lag(device, mode, light);
+    // The quick form leaves out the lags no gate reads: 5k after either light, the budgets after the point light.
+    const lagModes = (light: 'sun' | 'point'): readonly Mode[] => (FORM === 'full' ? modes : modes.filter((mode) => typeof mode !== 'number' || (light === 'sun' && mode !== 5000)));
+    for (const light of ['sun', 'point'] as const) for (const mode of lagModes(light)) lags[light][modeName(mode)] = await lag(device, mode, light);
     data.lag = lags;
+    partDone('lag');
     const perHitSunLag = lags.sun['per-hit'].framesToWithin5Percent;
     // E9 (the change reset alone, per hit) follows a single light's change within E9_LAG_FRAMES (dropping the
     // history; keeping 3 samples, faster than per hit without it), and a light switched off as quickly.
@@ -913,6 +972,7 @@ async function sectionsOneToSix(device: GPUDevice, modes: readonly Mode[], data:
     const offLags: Record<string, Record<string, number>> = {};
     for (const mode of ['per-hit', 'per-hit+E9', 'per-hit+E9 keep 3', 20000] as const) offLags[modeName(mode)] = await lagToZero(device, mode);
     data.lagToZero = offLags;
+    partDone('lagToZero');
     // E9 follows a light switched off faster than per hit (Capsaicin's step-down, 16 frames), and so
     // does E8 at 20k: its changed cells start over from their next sample, which, with no light to
     // draw, is a sample of 0 (register D63, P6.2's fix 3; a cell marked dark instead, as before the
@@ -924,6 +984,7 @@ async function sectionsOneToSix(device: GPUDevice, modes: readonly Mode[], data:
     const bounceLags: Record<string, Record<string, number>> = {};
     for (const mode of ['per-hit', 'per-hit+E9', 'per-hit+E9 keep 3'] as const) bounceLags[modeName(mode)] = await multibounceLag(device, mode);
     data.multibounceLag = bounceLags;
+    partDone('multibounceLag');
     for (const mode of ['per-hit+E9', 'per-hit+E9 keep 3'] as const) {
         if (bounceLags[mode].framesToWithin5Percent >= bounceLags['per-hit'].framesToWithin5Percent) fail(`lag: the second bounce follows the furnace's sun in ${bounceLags[mode].framesToWithin5Percent} frames with ${mode}, ${bounceLags['per-hit'].framesToWithin5Percent} per hit`);
     }
@@ -950,7 +1011,7 @@ try {
         if (failures.length < 24) failures.push(message);
     };
     const modes: Mode[] = ['per-hit', 'per-hit+E9', 'per-hit+E9 keep 3', ...BUDGETS];
-    const data: Record<string, unknown> = { litRadiance: LIT_RADIANCE, ceilingIndirect: CEILING_INDIRECT, stripsIndirect: STRIPS_INDIRECT };
+    const data: Record<string, unknown> = { form: FORM, litRadiance: LIT_RADIANCE, ceilingIndirect: CEILING_INDIRECT, stripsIndirect: STRIPS_INDIRECT };
 
     // 7. The shared-cell bounce (#54), first: VITE_RC_CELL_SHADING_ONLY=shared runs it alone.
     const shared: Record<string, unknown> = {};
@@ -964,7 +1025,9 @@ try {
     shared.zeroBudget = await sharedZeroBudget(device, fail);
     shared.multibounceLag = await multibounceLag(device, sharedMode);
     data.sharedCell = shared;
+    partDone('sharedCell');
     if (!onlyShared) await sectionsOneToSix(device, modes, data, fail);
+    data.seconds = seconds;
 
     await drainDevice(device);
     reportGpuTest({

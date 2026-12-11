@@ -50,6 +50,19 @@
  * `VITE_RC_COMPARE` runs it at compare toggles (RC4.5, radiance-cache-probes/compare-env.ts),
  * for example Capsaicin's empty-cell rule: `VITE_RC_COMPARE=emptyCellFill=capsaicin`.
  *
+ * **Quick and full forms** (2026-12-12, `tools/gpu/page-form.ts`): the full form above took 14
+ * minutes on the RTX 3060 Laptop (and 14 more as `radiance-cache-stability-sharc`). The page is a
+ * measurement whose only gates are NaN, infinite or negative E, a configuration that measured no
+ * pixel, and a moving camera up against a wall; the quick form, the default, keeps every scene and
+ * every one of the eight configurations, so each gate still sees each scene, camera, history and
+ * denoiser setting, on fewer and cheaper frames: 10 measured frames a configuration (40 in the
+ * full form), a 16-frame reference (64), the interpolation jitter on only (the product; the full
+ * form adds it off), without the Sponza run with the sky light off (RC3.4's comparison), and at
+ * 640 × 360 (a quarter of the pixels to render, read back and compare). Its numbers are noisier
+ * and are not RC4.1's: quote the full form's (`VITE_RC_STABILITY_FULL=1`, or `VITE_GPU_FULL=1`,
+ * with `--timeout 3600000`). The converge frames stay (30, and 90 for the denoiser's history), so
+ * what is measured is still the settled state.
+ *
  * Through the lock, one page at a time:
  * `node tools/reference/bench-lock.ts run --no-cool-wait --what "rc4.1 stability" -- pnpm test:gpu --filter radiance-cache-stability --gpu nvidia`.
  */
@@ -66,18 +79,22 @@ import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
+import { pageForm } from '../../page-form.ts';
 import { describeScene, loadManifest, releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
 import { PAGE_COMPARE_VALUES, pageRadianceCache } from '../radiance-cache-probes/compare-env.ts';
 import { readTexture } from '../radiance-cache-probes/readback.ts';
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 
-const WIDTH = 1280;
-const HEIGHT = 720;
+/** Quick or full (see the file's comment). */
+const FORM = pageForm('VITE_RC_STABILITY_FULL');
+/** 1280 × 720; the quick form 640 × 360 (see the file's comment). */
+const WIDTH = FORM === 'full' ? 1280 : 640;
+const HEIGHT = FORM === 'full' ? 720 : 360;
 /** Frames before the warm world cache is measured on, then frames per configuration to settle, then to measure. */
 const WARM_FRAMES = Number(new URLSearchParams(location.search).get('warm') ?? 60);
 const CONVERGE_FRAMES = 30;
 const DENOISED_CONVERGE_FRAMES = 90;
-const MEASURE_FRAMES = 40;
+const MEASURE_FRAMES = FORM === 'full' ? 40 : 10;
 /** The moving camera: metres and degrees per frame (0.5 m/s and 3 degrees/s at 60 frames a second). */
 // 0.25 m/s since RC4.3's review: at 0.5 m/s two-room's camera reached a wall in the last
 // measured frames. Every moving frame also checks the camera isn't up against a surface.
@@ -86,7 +103,9 @@ const SLIDE_PER_FRAME = 0.25 / 60;
 const NEAR_SHARE_LIMIT = 0.05;
 const NEAR_LIMIT = 0.3;
 /** Still frames averaged (raw, jitter and history on) into the converged reference. */
-const REFERENCE_FRAMES = 64;
+const REFERENCE_FRAMES = FORM === 'full' ? 64 : 16;
+/** The interpolation jitter on (the product) and off; the quick form measures it on only. */
+const JITTERS: readonly boolean[] = FORM === 'full' ? [true, false] : [true];
 const TURN_PER_FRAME = 3 / 60;
 /** Camera motion and screen-probe history, each measured with the interpolation jitter on and off. */
 const CONFIGURATIONS = [
@@ -393,7 +412,7 @@ async function measureScene(
         }
         const referenceFloor = (DARK_FLOOR * referenceMean) / Math.max(referenceCount, 1);
         const results: Record<string, Measurement> = {};
-        for (const jitter of [true, false]) {
+        for (const jitter of JITTERS) {
             for (const [motion, history, term] of configurations) {
                 const denoised = term !== 'raw';
                 technique.settings.interpolationJitter = (PAGE_COMPARE_VALUES.interpolationJitter as boolean | undefined) ?? jitter;
@@ -492,13 +511,17 @@ try {
     deviceErrors = watchDevice(device);
     const scenes: Record<string, Record<string, Measurement>> = {};
     const failures: string[] = [];
+    /** Wall-clock seconds a scene took, to see where the page's time goes. */
+    const seconds: Record<string, number> = {};
     for (const [id, loader] of [['cornell-box', 'manifest'], ['two-room', 'manifest'], ['sponza', 'viewer']] as const) {
+        const sceneStart = performance.now();
         scenes[id] = await measureScene(device, id, loader);
+        seconds[id] = Number(((performance.now() - sceneStart) / 1000).toFixed(1));
     }
     // RC3.4: the noise the sky light adds indoors. Its weight is the sky's unshadowed irradiance,
     // so in Sponza's colonnade most of its draws hit a blocked sky: Sponza still, with the sky
     // light off, against the run above.
-    scenes['sponza (sky light off)'] = await measureScene(device, 'sponza', 'viewer', false, CONFIGURATIONS.filter(([motion]) => motion === 'still'));
+    if (FORM === 'full') scenes['sponza (sky light off)'] = await measureScene(device, 'sponza', 'viewer', false, CONFIGURATIONS.filter(([motion]) => motion === 'still'));
     for (const id of Object.keys(scenes)) {
         for (const [name, measurement] of Object.entries(scenes[id])) {
             if (measurement.bad > 0) failures.push(`${id}, ${name}: ${measurement.bad} pixels' E is NaN, infinite or negative`);
@@ -509,7 +532,7 @@ try {
     reportGpuTest({
         status: failures.length === 0 && deviceErrors.length === 0 ? 'pass' : 'fail',
         message: failures.length === 0 ? undefined : failures.join(' | '),
-        data: { worldCache: WORLD_CACHE, width: WIDTH, height: HEIGHT, convergeFrames: CONVERGE_FRAMES, measureFrames: MEASURE_FRAMES, secondBounce: SECOND_BOUNCE, indirectCap: INDIRECT_CAP, compare: PAGE_COMPARE_VALUES, scenes },
+        data: { form: FORM, worldCache: WORLD_CACHE, width: WIDTH, height: HEIGHT, convergeFrames: CONVERGE_FRAMES, measureFrames: MEASURE_FRAMES, referenceFrames: REFERENCE_FRAMES, seconds, secondBounce: SECOND_BOUNCE, indirectCap: INDIRECT_CAP, compare: PAGE_COMPARE_VALUES, scenes },
         adapter: summarizeAdapterInfo(device.adapterInfo, device.features),
         deviceErrors,
         startTime,
