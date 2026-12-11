@@ -25,12 +25,24 @@
 **Not verified.**
 
 - The second GPU run, with the one-tree arm, overlapped GPU jobs of another project on this Mac (the pathtracer's `bench/runner/run.ts`, which does not take this repo's lock): it took 248.8 s and most of its rows read 20 to 120 ms. Only its rows that match the first run are quoted. The numbers above are therefore one run.
-- The port timed kernel by kernel: the arm is written and has not run.
 - The changed panel has not been looked at in a browser.
 - Windows.
 
+**Third run, the port timed kernel by kernel (same day).** The pathtracer's jobs were still running, so about half of this run's rows are spoiled (10 to 40 ms). The rows below are the ones that read like the clean first run; treat them as one more sample, not a settled result. GPU ms, back to back:
+
+| | Rebuilt | Port |
+|---|---|---|
+| Tracing both bounces, with the add to the probes | 3.6 to 4.0 (two fused kernels) | about 3.1 to 3.2 (`Trace` 1.1 to 1.2, `TraceSecondary` 1.2, four `Accumulate` kernels 0.75) |
+| Every other solver pass | about 1.3 | about 0.7 (four `Merge` 0.36, `Irradiance` 0.12, two `Gather` 0.12) |
+| Solver alone | 4.8 to 5.4 | 3.8 to 4.1 |
+| Whole frame | 7.1 to 7.7 | 6.0 to 6.2 |
+
+- So there is no single slow thing. The rebuilt solver is about 1.2 times the port in tracing (about 0.5 ms) and about twice the port in the small passes (about 0.6 ms). Timing every pass adds 0.2 to 0.3 ms to the rebuilt solver's whole frame and nothing to the port's (NOTES, 2026-11-28), so part of the whole-frame gap is the measuring.
+- One tree for the fixed meshes read about 10% less tracing in the walk's two rounds (3.24 and 3.37 ms against 3.61 and 4.28), a small gain at most.
+
 **Next.**
 
-- Rerun the page when the GPU is quiet, with the port kernel by kernel, to set its tracing beside our 3.6 ms. The port's solver time leaves out its per-pixel gather (NOTES, 2026-12-02), so whole frames stay the comparison.
+- A rerun on a quiet GPU, with the pass timers off on both arms (`passes=0`), for the whole-frame gap without the measuring in it.
+- The small passes are the new finding: history, merge, shading, probes and making rays take 1.3 ms where the port's equivalents take 0.7.
 - Then the tracing itself: the two trace kernels are where a saving has to come from. What is already known (NOTES, 2026-11-28): our nearest-hit walk measured 1.23 times the port's on the same rays on the gallery, mostly unexplained.
 - Why the rebuilt solver's whole frame moved 6.5 to 8.9 ms between rounds on the same view.
