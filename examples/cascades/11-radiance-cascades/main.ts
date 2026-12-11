@@ -119,9 +119,10 @@ function displaySize(): [width: number, height: number] {
  * the levels blend across their whole width and the history keeps 0.97 a
  * frame. The demo also splits a cell's probes by the way the surface faces
  * (`orientations`) and coarsens the levels while the pool is nearly full
- * (`adaptiveLOD`), neither of which the rebuilt solver has: the Three.js arm
- * keeps both, as the demo runs it, unless the link says `orientations=off`
- * or `adaptiveLOD=off`.
+ * (`adaptiveLOD`). The rebuilt solver has the second (`adaptiveLevels`) and
+ * not the first: the Three.js arm keeps both, as the demo runs it, unless
+ * the link says `orientations=off` or `adaptiveLOD=off`, and the last turns
+ * it off on both arms.
  */
 function demoSponzaOptions(camera: THREE.PerspectiveCamera) {
     const [displayWidth, displayHeight] = displaySize();
@@ -221,6 +222,8 @@ async function start() {
     const native = reference ? null : await createSplitAdapter(renderer,world.scene,moving,{
         spacing: options.spacing, levelDistance: options.levelDistance, levels: options.levels, maxProbes: options.maxProbes,
         blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride, secondBounce: options.secondary,
+        // The port's adaptive level of detail, as the rebuilt solver has it: on where the port's is.
+        adaptiveLevels: options.adaptiveLOD,
         // Measuring only (`trace=separate` or `trace=fused` with a verification request): forces the
         // technique's trace path, so the fused kernel's work can be timed pass by pass on the separate
         // passes. Left out, the technique takes the path the device allows, as everywhere else.
@@ -261,15 +264,19 @@ async function start() {
     let probeCapacities: number[] = reference?.capacities ?? [];
     // Cells of each cascade that asked for a probe last frame and got none, its pool being full (the rebuilt solver only).
     let cellsWithoutProbe: number[] = [];
+    // Octaves the levels of detail are coarser than the settings', with the adaptive level of detail on.
+    let levelBias = 0;
     let passFrames: Record<string, number>[] = [];
     let readingOut = false;
 
     async function readOut() {
         if (reference) {
             probeCounts = await reference.readStats(renderer);
+            levelBias = reference.lodBias;
             return;
         }
         const stats = await native!.readStats();
+        levelBias = stats.levelBias;
         probeCounts = stats.cascades.map(cascade => cascade.probes);
         probeCapacities = stats.cascades.map(cascade => cascade.capacity);
         cellsWithoutProbe = stats.cascades.map(cascade => cascade.unassigned);
@@ -315,6 +322,7 @@ async function start() {
         if (probeCounts.length) {
             lines.push(`Probes ${probeCounts.map(count => count.toLocaleString('en')).join(' / ')}`,
                 `   of ${probeCapacities.map(count => count.toLocaleString('en')).join(' / ')}${probeCounts.some((count, n) => count >= probeCapacities[n]) ? ' · a cascade is full' : ''}`);
+            if (levelBias > 0) lines.push(`   probes ${(2 ** levelBias).toFixed(2)} × larger, the pool being nearly full`);
             if (cellsWithoutProbe.some(count => count > 0)) lines.push(`   cells left without a probe ${cellsWithoutProbe.map(count => count.toLocaleString('en')).join(' / ')}`);
         }
         if (passFrames.length) {

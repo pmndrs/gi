@@ -598,19 +598,20 @@ describe('Split RC shader text', () => {
     it('lays the probe storage out as ranges one after another', () => {
         const layout = splitRcLayout(resolveSplitRcSettings());
         const storage = probeStorageLayout(layout);
-        const ranges = [storage.tableKeys, storage.tableSlots, storage.probes, storage.freeList, storage.counters];
+        const ranges = [storage.tableKeys, storage.tableSlots, storage.probes, storage.freeList, storage.counters, storage.levelBias];
         expect(ranges.map(range => range.words)).toEqual([
             layout.tableEntries * 2,
             layout.tableEntries * 2,
             layout.slots * PROBE_WORDS,
             layout.slots,
             countersPerFrame(layout) * 2,
+            1,
         ]);
         expect(storage.tableKeys.start).toBe(0);
         for (let index = 1; index < ranges.length; index++) {
             expect(ranges[index].start).toBe(ranges[index - 1].start + ranges[index - 1].words);
         }
-        expect(storage.words).toBe(storage.counters.start + storage.counters.words);
+        expect(storage.words).toBe(storage.levelBias.start + storage.levelBias.words);
         const constants = splitRcLayoutWgsl(layout);
         expect(constants).toContain(`SPLIT_RC_PROBES_START = ${storage.probes.start}u;`);
         expect(constants).toContain(`SPLIT_RC_COUNTERS_START = ${storage.counters.start}u;`);

@@ -677,12 +677,12 @@ describe("Split RC bounce source: its own hit grid ('hit-grid')", () => {
  * the printed value in `FINGERPRINTS`, in the same commit.
  */
 const FINGERPRINTS: Record<string, string> = {
-    'second bounce off': 'b8b8faf6552b1f2d1622e6b90a2c89dfa765c8f325c10421f5349ee26a5dfa90',
-    'cascades, fused': '53553b4e17e48876c880593fecf2fcc9451c27dfc02384bb4297940143c6fefa',
-    'cascades, separate passes': '3390231951fa97445a6c2f23963f9868075bd66a77890879226f80e47f21117f',
-    'world cache': '4875a2290663f5ec81e95f4d792da7783c5561048a3e4c11146c80cd98e4f253',
-    network: '252029b0ab3654efbf1f1f0852a4cf1b77a8d607b6c2559a82db05e36639e4ed',
-    'network with 4,096 training rays': '0728d072b05df9c7a12bc95779acc0ee9e36f3662744d42f8e07516c05fd5830',
+    'second bounce off': 'c0655df2905898f9d3593edf41791ae15f0ee28a286400e68c78156f994dead6',
+    'cascades, fused': '49dfcb8c9936bebb4ba517c74929c0e56fdaebe52cd6b89fde47f5d01d2b9eb4',
+    'cascades, separate passes': '7c1f34988e4278d8744eba8c90ae99971f6a741020a569b5482cb9e925a5f46a',
+    'world cache': '075158e17337d571abf930a9999cb088de226493417cace170b0b31c44c96e2a',
+    network: '354c306b58f8ac39ed172eeb49485457a4a543c22d1f769a87d609f3228e51e7',
+    'network with 4,096 training rays': '797dfbe7ca2efc42bdd5bac9b8d9708329c687b893d36f2037c7d5bfae893b64',
 };
 
 /**
@@ -695,9 +695,11 @@ const FINGERPRINTS: Record<string, string> = {
  * since), with this test run on it; the branch's code with the response off gives the same. It moved
  * once since, for one comment line in the shaders' shared math (`wgsl/math.ts`: the bounce probes'
  * level names the `secondaryLevelsCoarser` setting), as `FINGERPRINTS` did; with that line as it was,
- * the old value e4d00564… still comes out.
+ * the old value e4d00564… still comes out. It moved again, with `FINGERPRINTS`, for the level-of-detail
+ * bias (`adaptiveLevels`, 2026-12-11): the shared head gained the bias's word, constant and function, and
+ * the probe storage one word; the value before was ef832bbe….
  */
-const HIT_GRID_WITHOUT_RESPONSE_FINGERPRINT = 'ef832bbeaf0da20060248511d48da2656f17fe032e9e2d792c1bd9b630526a2c';
+const HIT_GRID_WITHOUT_RESPONSE_FINGERPRINT = '45606eea693f982fe686973efddc33b45fdc5e392db62e91358c967d95e3a231';
 
 describe("Split RC's hit grid without the response to changes: as before the response existed", () => {
     it('compiles and makes what the grid compiled and made before the response', async () => {

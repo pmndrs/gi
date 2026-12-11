@@ -165,6 +165,8 @@ export interface SplitRcSurfaceLightStats {
 export interface SplitRcProbeStats {
     /** The frame the numbers are from. */
     frame: number;
+    /** Octaves the levels of detail were coarser in that frame (`adaptiveLevels`); 0 with it off. */
+    levelBias: number;
     cascades: SplitRcCascadeStats[];
     /** Null unless the store was made with `surfaceLightCounts` (the bounce source `'world-cache'`). */
     surfaceLight: SplitRcSurfaceLightStats | null;
@@ -453,9 +455,9 @@ export class SplitRcProbes {
      */
     async readStats(): Promise<SplitRcProbeStats> {
         const frame = this.frameNumber;
-        const { counters, surfaceLightCounts } = this.storageLayout;
-        // The surface light's counts come straight after the counters, so one copy reads both.
-        const copiedWords = counters.words + (surfaceLightCounts?.words ?? 0);
+        const { counters, levelBias, surfaceLightCounts } = this.storageLayout;
+        // The level bias and the surface light's counts come straight after the counters, so one copy reads all three.
+        const copiedWords = counters.words + levelBias.words + (surfaceLightCounts?.words ?? 0);
         const readback = this.device.createBuffer({
             label: 'Split RC counters readback',
             size: copiedWords * 4,
@@ -471,9 +473,10 @@ export class SplitRcProbes {
             // The counters of a frame are at the half its number's lowest bit names, like its tables.
             const base = (frame & 1) * (counters.words / 2);
             const counter = (kind: number, cascade: number) => words[base + kind * cascadeCount + cascade];
-            const countsBase = counters.words;
+            const countsBase = counters.words + levelBias.words;
             return {
                 frame,
+                levelBias: new Float32Array(words.buffer, words.byteOffset + counters.words * 4, 1)[0],
                 cascades: this.layout.cascades.map(({ capacity }, cascade) => ({
                     probes: counter(COUNTER.probes, cascade),
                     capacity,

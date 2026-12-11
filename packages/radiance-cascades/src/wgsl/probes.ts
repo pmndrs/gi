@@ -13,9 +13,9 @@
  * `probes.ts` owns the buffers and runs the passes.
  */
 
-import { KEY_LEVEL_BITS } from '../cells.ts';
+import { KEY_LEVEL_BITS, LEVEL_BIAS_FALL, LEVEL_BIAS_FULL, LEVEL_BIAS_LEAST_RISE, LEVEL_BIAS_ROOMY, LEVEL_BIAS_TARGET } from '../cells.ts';
 import type { SplitRcLayout } from '../layout.ts';
-import { wgslUintArray } from './math.ts';
+import { wgslFloat, wgslUintArray } from './math.ts';
 
 /** A table entry's slot, or a lookup's answer, when the key has no probe. */
 export const NO_SLOT = 0xffffffff;
@@ -183,6 +183,7 @@ export interface SplitRcStorageRange {
  * | `probes`     | `slots` × `PROBE_WORDS`        | the probe records of all cascades, fields at `PROBE_WORD` |
  * | `freeList`   | `slots`                        | per cascade, the slots that held no probe last frame |
  * | `counters`   | 2 × `countersPerFrame(layout)` | two frames of `COUNTER`s, swapping like the tables |
+ * | `levelBias`  | 1                              | the level-of-detail bias in octaves, an f32's bits (`adaptiveLevels`); 0 with it off |
  * | `surfaceLightCounts` | `SURFACE_LIGHT_COUNT_WORDS`, or none | this frame's `SURFACE_LIGHT_COUNT`s; only in a store made for the bounce source `'world-cache'` |
  *
  * Every word is an atomic because the keys, the counters and some record
@@ -196,6 +197,8 @@ export interface SplitRcProbeStorageLayout {
     probes: SplitRcStorageRange;
     freeList: SplitRcStorageRange;
     counters: SplitRcStorageRange;
+    /** One word: this frame's level-of-detail bias (`nextLevelBias()` in `cells.ts`). */
+    levelBias: SplitRcStorageRange;
     /** Null in a store made without them, so the default storage is word for word what it was. */
     surfaceLightCounts: SplitRcStorageRange | null;
     /** Words of the whole storage. */
@@ -233,9 +236,10 @@ export function probeStorageLayout(layout: SplitRcLayout, options: SplitRcProbeS
     const probes = range(layout.slots * PROBE_WORDS);
     const freeList = range(layout.slots);
     const counters = range(countersPerFrame(layout) * 2);
+    const levelBias = range(1);
     // Last, so every other range starts where it does without them, and so do the shaders' constants.
     const surfaceLightCounts = options.surfaceLightCounts ? range(SURFACE_LIGHT_COUNT_WORDS) : null;
-    return { tableKeys, tableSlots, probes, freeList, counters, surfaceLightCounts, words: next };
+    return { tableKeys, tableSlots, probes, freeList, counters, levelBias, surfaceLightCounts, words: next };
 }
 
 /** The bind groups of the rebuild passes. Group 0 is the probe storage in every Split RC pass. */
@@ -269,6 +273,8 @@ const SPLIT_RC_TABLE_SLOTS_START = ${storage.tableSlots.start}u;
 const SPLIT_RC_PROBES_START = ${storage.probes.start}u;
 const SPLIT_RC_FREE_LIST_START = ${storage.freeList.start}u;
 const SPLIT_RC_COUNTERS_START = ${storage.counters.start}u;
+// The one word of the level-of-detail bias: an f32's bits.
+const SPLIT_RC_LEVEL_BIAS_WORD = ${storage.levelBias.start}u;
 // Per cascade: entries of its hash table (a power of two) and its first entry within one frame's tables.
 const SPLIT_RC_TABLE_SIZE = ${of((cascade) => cascade.tableSize)};
 const SPLIT_RC_TABLE_OFFSET = ${of((cascade) => cascade.tableOffset)};
@@ -332,6 +338,16 @@ const SPLIT_RC_MAX_TABLE_STEPS = ${MAX_TABLE_STEPS}u;
 // written with atomicLoad and atomicStore: WGSL's atomics are relaxed, so they promise no ordering a
 // plain load and store did not.
 @group(${group}) @binding(${PROBE_GROUP_BINDING.storage}) var<storage, read_write> splitRcStorage: array<atomic<u32>>;
+
+// Octaves every level of detail is coarser this frame: what a pass hands the level functions of the
+// math. The rebuild's first pass sets it (adaptLevelBias); every later pass of the frame reads the
+// same value. A constant 0 with adaptiveLevels off, so those shaders read nothing.
+fn splitRcLevelBias() -> f32 {
+    if (!SPLIT_RC_ADAPTIVE_LEVELS) {
+        return 0.0;
+    }
+    return bitcast<f32>(atomicLoad(&splitRcStorage[SPLIT_RC_LEVEL_BIAS_WORD]));
+}
 
 // Whether the frame brings scene changes (SplitRcFrame.changeCount and changeEverywhere). The same
 // for every thread of a pass.
@@ -592,9 +608,33 @@ fn requestProbe(cascade: u32, key: u32) {
     }
 }
 
+// Moves the level-of-detail bias by how full the pools were last frame (nextLevelBias() in cells.ts,
+// which explains the numbers). A cascade wanted the probes it had and the ones it had no slot for.
+// One thread runs it, before any pass of the frame reads the bias.
+fn adaptLevelBias() {
+    var fullness = 0.0;
+    for (var cascade = 0u; cascade < ${cascades}u; cascade++) {
+        let had = atomicLoad(&splitRcStorage[SPLIT_RC_COUNTERS_START + counterIndex(COUNTER_PROBES, cascade, true)]);
+        let missed = atomicLoad(&splitRcStorage[SPLIT_RC_COUNTERS_START + counterIndex(COUNTER_UNASSIGNED, cascade, true)]);
+        fullness = max(fullness, f32(had + missed) / f32(SPLIT_RC_CAPACITY[cascade]));
+    }
+    var bias = bitcast<f32>(atomicLoad(&splitRcStorage[SPLIT_RC_LEVEL_BIAS_WORD]));
+    if (fullness > ${wgslFloat(LEVEL_BIAS_FULL)}) {
+        let rise = max(log2(fullness / ${wgslFloat(LEVEL_BIAS_TARGET)}) / 4.0, ${wgslFloat(LEVEL_BIAS_LEAST_RISE)});
+        bias = min(bias + rise, f32(SPLIT_RC_LEVELS - 1));
+    } else if (fullness < ${wgslFloat(LEVEL_BIAS_ROOMY)}) {
+        bias = max(bias - ${wgslFloat(LEVEL_BIAS_FALL)}, 0.0);
+    }
+    atomicStore(&splitRcStorage[SPLIT_RC_LEVEL_BIAS_WORD], bitcast<u32>(bias));
+}
+
 // 1. Empties this frame's tables and zeroes its counters. Last frame's stay, at the other half.
+// Its first thread also sets the frame's level-of-detail bias, from last frame's counters.
 @compute @workgroup_size(${PROBE_WORKGROUP_SIZE})
 fn clearTables(@builtin(global_invocation_id) id: vec3u) {
+    if (SPLIT_RC_ADAPTIVE_LEVELS && id.x == 0u) {
+        adaptLevelBias();
+    }
     let half = splitRcFrame.frame & 1u;
     if (id.x < SPLIT_RC_TABLE_ENTRIES) {
         atomicStore(&splitRcStorage[SPLIT_RC_TABLE_KEYS_START + half * SPLIT_RC_TABLE_ENTRIES + id.x], SPLIT_RC_EMPTY_KEY);
@@ -643,7 +683,7 @@ fn pixelRequests(pixel: vec2u) -> vec2u {
     if (!surface.valid) {
         return keys;
     }
-    let levels = splitRcLevelsOf(surface.position, splitRcFrame.camera, 0.0);
+    let levels = splitRcLevelsOf(surface.position, splitRcFrame.camera, splitRcLevelBias());
     for (var i = 0u; i < 2u; i++) {
         if (levels.weight[i] > 0.0) {
             let level = levels.level[i];

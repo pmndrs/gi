@@ -119,7 +119,7 @@ struct SecondaryProbe {
 
 fn secondaryProbeAt(position: vec3f, normal: vec3f) -> SecondaryProbe {
     var probe: SecondaryProbe;
-    probe.level = splitRcSecondaryLevel(position, splitRcFrame.camera);
+    probe.level = splitRcSecondaryLevel(position, splitRcFrame.camera, splitRcLevelBias());
     probe.valid = probe.level >= 0;
     if (probe.valid) {
         probe.key = splitRcKeyOf(splitRcSurfaceCell(position, normal, probe.level, 0u), probe.level);

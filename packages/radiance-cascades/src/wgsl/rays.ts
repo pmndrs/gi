@@ -264,7 +264,7 @@ fn laneRay(lane: u32) -> LaneRay {
     }
     // A pixel that blends two levels of detail draws its ray in the finer one (rayLevel() in
     // cells.ts). The deposit puts the ray into the probes of both.
-    ray.level = splitRcRayLevel(splitRcLevelsOf(ray.surface.position, splitRcFrame.camera, 0.0));
+    ray.level = splitRcRayLevel(splitRcLevelsOf(ray.surface.position, splitRcFrame.camera, splitRcLevelBias()));
     if (ray.level < 0) {
         return ray;
     }
