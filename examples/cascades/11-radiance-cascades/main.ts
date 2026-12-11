@@ -183,6 +183,9 @@ async function start() {
         blendingRadius: 2, orientations: false, rayStride: stride, secondary: bounce.value !== 'off',
         qualityDecay: 0.94, quality: 1, adaptiveLOD: false, adaptiveQuality: false, velocity: false,
         ...(onSponza ? demoSponzaOptions(camera) : {}),
+        // Measuring only (`shadowMap=off` with a verification request): the port traces a shadow ray to the
+        // sun from every hit, as the rebuilt solver does, in place of reading the sun's shadow map there.
+        ...(verify && params.get('shadowMap') === 'off' ? { useShadowMap: false } : {}),
     };
     const moving = chamber ? [chamber.door.mesh] : [];
     if (verify && params.get('lights') === 'off') {
@@ -191,6 +194,26 @@ async function start() {
         const pointLights: THREE.PointLight[] = [];
         world.scene.traverse(object => { if (object instanceof THREE.PointLight) pointLights.push(object); });
         for (const light of pointLights) light.removeFromParent();
+    }
+    if (verify && params.get('sun') === 'off') {
+        // Measuring only: without the sun neither solver traces its shadow ray from a hit.
+        const suns: THREE.DirectionalLight[] = [];
+        world.scene.traverse(object => { if (object instanceof THREE.DirectionalLight) suns.push(object); });
+        for (const sun of suns) sun.removeFromParent();
+    }
+    if (verify && params.get('textures') === 'off') {
+        // Measuring only: every material loses its textures and its cut-outs, so a hit reads no
+        // texture and no triangle is see-through, in either solver.
+        world.scene.traverse(object => {
+            const mesh = object as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            for (const material of [mesh.material].flat() as THREE.MeshStandardMaterial[]) {
+                material.map = material.alphaMap = material.emissiveMap = material.normalMap = material.roughnessMap = material.metalnessMap = null;
+                material.alphaTest = 0;
+                material.transparent = false;
+                material.needsUpdate = true;
+            }
+        });
     }
     // On Sponza the Three.js arm is the demo's own file, untouched; the other scenes keep this gallery's patched copy.
     const Port = onSponza ? (await import('./RealtimeRadianceCascades.demo.js')).RealtimeRadianceCascades : RealtimeRadianceCascades;
@@ -235,7 +258,8 @@ async function start() {
         // the platform's fallback, against the default (the GPU's H-PLOC builder).
         // (`statics=merged`, also outside verification so it can be looked at): the fixed meshes share one tree,
         // as the port's scene does.
-        { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined, mergeStatics: params.get('statics') === 'merged' });
+        { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined, mergeStatics: params.get('statics') === 'merged',
+            quantizedNodes: verify && params.get('nodes') === 'quantized' });
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;

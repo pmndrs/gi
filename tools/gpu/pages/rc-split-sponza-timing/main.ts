@@ -55,6 +55,19 @@ const ARMS: { name: string; backend: Backend; mergedStatics?: boolean; portKerne
     { name: 'port, no point lights', backend: 'three', extra: { lights: 'off' } },
     // The platform's trees from tinybvh, its fallback builder, in place of the GPU's H-PLOC.
     { name: 'rebuilt, tinybvh trees', backend: 'split', extra: { trees: 'tinybvh' } },
+    // The suspects inside the trace, each taken away from both arms where it can be (2026-12-11):
+    // the sun's shadow ray from every hit, and the materials' textures and cut-outs.
+    { name: 'rebuilt, no sun', backend: 'split', extra: { sun: 'off' } },
+    { name: 'port, no sun', backend: 'three', extra: { sun: 'off' } },
+    { name: 'rebuilt, no textures', backend: 'split', extra: { textures: 'off' } },
+    { name: 'port, no textures', backend: 'three', extra: { textures: 'off' } },
+    { name: 'rebuilt, no sun or textures', backend: 'split', extra: { sun: 'off', textures: 'off' } },
+    { name: 'port, no sun or textures', backend: 'three', extra: { sun: 'off', textures: 'off' } },
+    // The port tracing a shadow ray to the sun from every hit, as the rebuilt solver does, in place of
+    // reading the sun's shadow map there (its `useShadowMap`, on in the demo).
+    { name: 'port, sun by shadow rays', backend: 'three', extra: { shadowMap: 'off' } },
+    // The platform's quantized tree nodes (32 bytes a node in place of 64).
+    { name: 'rebuilt, quantized nodes', backend: 'split', extra: { nodes: 'quantized' } },
 ];
 /** `VITE_RC_SPONZA_ARMS`: arm names separated by | to run, in place of all of them. */
 const WANTED = (import.meta.env.VITE_RC_SPONZA_ARMS as string | undefined)?.split('|').map((name) => name.trim()).filter(Boolean);

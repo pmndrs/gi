@@ -27,6 +27,8 @@ export interface SplitTreeOptions {
      * (pmndrs/gi#244: a merged object's first move rebuilds the whole tree).
      */
     mergeStatics?: boolean;
+    /** Measuring only: the platform's quantized-nodes trace lever, 32-byte tree nodes in place of 64-byte ones. */
+    quantizedNodes?: boolean;
 }
 
 /**
@@ -100,10 +102,10 @@ export async function createSplitAdapter(
             if ((object as THREE.Mesh).isMesh && !movingMeshes.includes(object as THREE.Mesh)) object.userData.giStatic = true;
         });
     }
-    const gi: GIPlatform = trees.meshTrees === 'tinybvh' || trees.mergeStatics
+    const gi: GIPlatform = trees.meshTrees === 'tinybvh' || trees.mergeStatics || trees.quantizedNodes
         ? new GIPlatformImpl(device, {
             ...(trees.meshTrees === 'tinybvh' ? { meshTrees: { gpuFirst: false } } : {}),
-            ...(trees.mergeStatics ? { traceLevers: { mergedStatics: true } } : {}),
+            traceLevers: { mergedStatics: trees.mergeStatics === true, quantizedNodes: trees.quantizedNodes === true },
         })
         : createGI(device);
     const settings: Partial<SplitRcTechniqueSettings> = { ...options, changeKeptRays: null };
