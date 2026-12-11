@@ -158,7 +158,11 @@ export async function createSplitAdapter(
     const albedo = texture(target.textures[2], screenUV);
     const beauty = texture(target.texture, screenUV);
     const diffuse = irradiance.rgb.mul(albedo.rgb, intensity, 1 / Math.PI);
-    const composite: THREE.Node = vec4(select(mode.equal(1), diffuse, beauty.rgb.add(diffuse)), 1);
+    // The bounce light alone (mode 1) keeps the sky where no surface was drawn, as the Three.js port's
+    // composite does, so the two pictures differ only by their bounce light. The G-buffer is cleared
+    // to the far depth, which is 0 on a reversed depth buffer.
+    const isSky = renderer.reversedDepthBuffer === true ? depthNode.r.lessThanEqual(0) : depthNode.r.greaterThanEqual(1);
+    const composite: THREE.Node = vec4(select(mode.equal(1).and(isSky.not()), diffuse, beauty.rgb.add(diffuse)), 1);
 
     /** Points the composite at the technique's irradiance texture, if the technique has replaced it. */
     function followIrradiance() {

@@ -24,18 +24,35 @@ import { waitForRailControl } from '../rc-rail/frame.ts';
 /** The display's size; the picture is rendered at half of it each way, as the demo does. */
 const WIDTH = 1920;
 const HEIGHT = 1080;
-/** Frames a view is held before its picture is taken: the probes' history has settled well before. */
-const SETTLE_FRAMES = 300;
+/**
+ * Frames a view is held before its picture is taken: the probes' history has settled well before.
+ * `VITE_RC_SUN_SETTLE` holds it for another number, to see whether a picture is still changing.
+ */
+const SETTLE_FRAMES = Number(import.meta.env.VITE_RC_SUN_SETTLE ?? 300);
 /** Frames after switching what the picture shows, for the upscaler's history to follow. */
 const SWITCH_FRAMES = 40;
 
 /** Where the camera stands: the demo's opening view, and three places on the scripted walk, each held still. */
-const VIEWS = [
+const ALL_VIEWS = [
     { name: 'opening view', camera: 'receiver', frame: 0 },
     { name: 'walk, frame 90', camera: 'rail', frame: 90 },
     { name: 'walk, frame 270', camera: 'rail', frame: 270 },
     { name: 'walk, frame 450', camera: 'rail', frame: 450 },
 ] as const;
+
+/** Names separated by | from a build-time variable, for looking at part of the page's work. */
+function wanted(variable: string | undefined): string[] | null {
+    const names = variable?.split('|').map((name) => name.trim()).filter(Boolean);
+    return names?.length ? names : null;
+}
+
+/** `VITE_RC_SUN_VIEWS`: the views to run, in place of all four (the screenshot then shows them larger). */
+const WANTED_VIEWS = wanted(import.meta.env.VITE_RC_SUN_VIEWS as string | undefined);
+const VIEWS = WANTED_VIEWS ? ALL_VIEWS.filter((view) => WANTED_VIEWS.includes(view.name)) : ALL_VIEWS;
+/** `VITE_RC_SUN_ARMS`: the arms to run, in place of all six. Comparisons that miss an arm are left out. */
+const WANTED_ARMS = wanted(import.meta.env.VITE_RC_SUN_ARMS as string | undefined);
+/** `VITE_RC_SUN_EXTRA`: more of the example's address for every arm, as `key=value&key=value` (`sun=off&bounce=off`). */
+const EXTRA = Object.fromEntries(new URLSearchParams((import.meta.env.VITE_RC_SUN_EXTRA as string | undefined) ?? ''));
 
 const SHOWN = ['lit', 'indirect'] as const;
 type Shown = (typeof SHOWN)[number];
@@ -113,7 +130,7 @@ function key(view: string, shown: Shown): string {
 async function runArm(arm: (typeof ARMS)[number]): Promise<ArmPictures> {
     const frame = document.createElement('iframe');
     frame.style.cssText = `width:${WIDTH}px;height:${HEIGHT}px;border:0;display:block;`;
-    const query = new URLSearchParams({ verify: '1', scene: 'sponza', backend: arm.backend, resolve: 'upscale', camera: 'receiver', sunAtHits: arm.sunAtHits });
+    const query = new URLSearchParams({ verify: '1', scene: 'sponza', backend: arm.backend, resolve: 'upscale', camera: 'receiver', sunAtHits: arm.sunAtHits, ...EXTRA });
     frame.src = new URL(`${EXAMPLES_SITE_BASE}11-radiance-cascades/?${query}`, location.origin).href;
     document.body.append(frame);
     try {
@@ -139,15 +156,21 @@ async function runArm(arm: (typeof ARMS)[number]): Promise<ArmPictures> {
     }
 }
 
-/** Lays out, for each view, the bounce light traced, from the shadow map, and their difference times 8 about mid grey. */
-function show(traced: ArmPictures, mapped: ArmPictures): void {
+/**
+ * `VITE_RC_SUN_SHOW`: which two arms the screenshot lays out, as `first|second|lit or indirect`, in
+ * place of the rebuilt solver's traced and shadow-map bounce light. For looking at any other pair.
+ */
+const SHOW = (import.meta.env.VITE_RC_SUN_SHOW as string | undefined)?.split('|').map((part) => part.trim());
+
+/** Lays out, for each view, the first picture, the second, and their difference times 8 about mid grey. */
+function show(traced: ArmPictures, mapped: ArmPictures, shown: Shown = 'indirect'): void {
     const cellHeight = Math.floor(window.innerHeight / VIEWS.length);
     const cellWidth = Math.min(Math.floor(window.innerWidth / 3), Math.floor((cellHeight * WIDTH) / HEIGHT));
     const grid = document.createElement('div');
     grid.style.cssText = `display:grid;grid-template-columns:repeat(3, ${cellWidth}px);`;
     for (const view of VIEWS) {
-        const first = traced.pictures[key(view.name, 'indirect')];
-        const second = mapped.pictures[key(view.name, 'indirect')];
+        const first = traced.pictures[key(view.name, shown)];
+        const second = mapped.pictures[key(view.name, shown)];
         const delta = new Uint8ClampedArray(first.pixels.length);
         for (let index = 0; index < delta.length; index += 4) {
             for (let channel = 0; channel < 3; channel++) delta[index + channel] = 128 + 8 * (second.pixels[index + channel] - first.pixels[index + channel]);
@@ -174,9 +197,12 @@ try {
     const gpuAdapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (gpuAdapter) adapter = summarizeAdapter(gpuAdapter);
     const arms = {} as Record<ArmName, ArmPictures>;
-    for (const arm of ARMS) arms[arm.name] = await runArm(arm);
-    assert(arms['rebuilt, shadow map'].sunShadowMapInUse === true, 'the rebuilt solver was asked to read the shadow map and did not');
-    assert(arms['rebuilt, traced'].sunShadowMapInUse === false, 'the rebuilt solver was asked to trace and read the shadow map');
+    for (const arm of ARMS) {
+        if (!WANTED_ARMS || WANTED_ARMS.includes(arm.name)) arms[arm.name] = await runArm(arm);
+    }
+    // With the sun switched off by `VITE_RC_SUN_EXTRA` there is no map to read.
+    if (arms['rebuilt, shadow map'] && EXTRA.sun !== 'off') assert(arms['rebuilt, shadow map'].sunShadowMapInUse === true, 'the rebuilt solver was asked to read the shadow map and did not');
+    if (arms['rebuilt, traced']) assert(arms['rebuilt, traced'].sunShadowMapInUse === false, 'the rebuilt solver was asked to trace and read the shadow map');
 
     const pairs: [string, ArmName, ArmName][] = [
         ['rebuilt: two traced runs (the floor)', 'rebuilt, traced', 'rebuilt, traced again'],
@@ -187,13 +213,15 @@ try {
         ['traced: rebuilt to port', 'rebuilt, traced', 'port, traced'],
     ];
     for (const [name, first, second] of pairs) {
+        if (!arms[first] || !arms[second]) continue;
         comparisons[name] = {};
         for (const view of VIEWS) {
             for (const shown of SHOWN) comparisons[name][key(view.name, shown)] = difference(arms[first].pictures[key(view.name, shown)], arms[second].pictures[key(view.name, shown)]);
         }
     }
     progress.remove();
-    show(arms['rebuilt, traced'], arms['rebuilt, shadow map']);
+    if (SHOW?.length === 3) show(arms[SHOW[0] as ArmName], arms[SHOW[1] as ArmName], SHOW[2] as Shown);
+    else if (arms['rebuilt, traced'] && arms['rebuilt, shadow map']) show(arms['rebuilt, traced'], arms['rebuilt, shadow map']);
     reportGpuTest({ status: 'pass', data, adapter, startTime });
 } catch (error) {
     progress.remove();

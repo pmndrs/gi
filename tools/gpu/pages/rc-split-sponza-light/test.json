@@ -1,0 +1,5 @@
+{
+    "description": "Example 11's Sponza on the rebuilt Split RC solver and on the Three.js port: how much bounce light each puts at the middle of the picture, in linear light, on four held views, with the light's parts switched off one at a time (the second bounce, the sun, the port's probes split by surface direction, adaptive level of detail). Measures; asserts only that each arm ran what was asked. Needs the built examples site (`PAGES_BASE=/gi/ pnpm examples:build`).",
+    "manual": true,
+    "timeoutMs": 900000
+}

@@ -1,0 +1,16 @@
+## 2026-12-11 · SRC.5 · why our picture and the port's differed on the walk's views · main session (Claude Fable 5.2)
+
+Did: followed up the difference seen while measuring the sun's shadow map (8 to 11 display levels on average on two of the walk's views, one patch by 188). Three causes, none of them a fault in the rebuilt solver:
+1. The bounce-only view was not the same picture. The port's composite draws the sky where there is no surface, ours drew black. That was the 188-level patch and most of the average. Fixed in `examples/cascades/11-radiance-cascades/split-adapter.ts`: ours now draws the sky there too.
+2. The port is slow to settle after the camera jumps, and my page jumped from view to view with 340 frames at each. At the curtain view (walk frame 90) the port read 126.8 after the opening view against 121.6 from a fresh start; held for 1,500 to 2,000 frames it reads 122.3 to 122.7 either way. The rebuilt solver reads 121.9 to 122.4 in every case. Adaptive level of detail is not the cause (the same +4 to +5 with it off).
+3. What is left once both have settled follows which way surfaces face and the spill round the glowing curtains: it is the port's probes split by surface direction (`orientations`), which the rebuilt solver does not have. With that switched off in the port most of it goes.
+- GPU pages: `rc-split-sponza-sun` can now run chosen views and arms, hold a view longer, add to the example's address and lay out any pair (`VITE_RC_SUN_VIEWS`, `_ARMS`, `_SETTLE`, `_EXTRA`, `_SHOW`); new `rc-split-sponza-light` meters each solver's bounce light in linear light with parts switched off.
+
+Verified: `pnpm typecheck`, `pnpm lint`, `pnpm vitest run examples`. On the GPU, Apple M5 Pro (metal-3), headless Chrome through the bench lock, built examples site: every run below. A pathtracer job shared the GPU; these are pictures, not timings.
+
+Not verified: which of the two is closer to the truth on the pattern in 3 (no reference render of this scene). Motion: all views were held still. Windows. The example's changed bounce-only view was not looked at in a browser by a person.
+
+Numbers (lit picture as displayed, levels of 0 to 255, rebuilt to port, both tracing the sun, 1,500 frames held): mean shift −0.1, +0.4, −2.5, −0.5 on the opening view and walk frames 90, 270, 450; mean difference a pixel 1.9 to 2.7; 3.7 to 5.1% of pixels more than 8 levels apart; worst 32 px patch 12 to 15. With the port's `orientations` off: mean shift −0.8, −0.6, −1.5, −0.2; mean difference 0.7 to 1.5; 0.01 to 0.35% of pixels over 8. Two runs of one solver differ by 0.07 to 0.2. In linear light at the middle of the picture, on the two views with no sky in it, port over rebuilt is 0.96 to 1.03 for every part of the light (sun, sky and curtains, with and without the second bounce).
+`rc-split-sponza-light` at 300 frames: the port with its direction split on and adaptive level of detail off fills its pool (16,044 probes) and reads 24% darker on the opening view.
+
+Next: whether to build probes split by surface direction is Dennis's call (it is on the board as a todo); it needs a reference render of this Sponza to say which picture is closer. Any eye test that jumps the camera should let the port settle, or it is judged mid-change.
