@@ -160,13 +160,17 @@ const SPONZA_BOXES: readonly Box[] = [
     box([OPEN_X[0], VAULT, ATRIUM_Z[1]], [OPEN_X[1], TOP, 7]),
 ];
 
-/** Sponza from the site's copy, lit as its manifest says. Throws if it can't be loaded. */
-export async function loadSponza(renderer: THREE.WebGPURenderer, onProgress: (share: number) => void): Promise<Place> {
+/**
+ * Sponza from the site's copy, lit as its manifest says. Throws if it can't be loaded.
+ * `files` are the copy's two parts; the page loads the site's own, and the
+ * `x3-frame-time` GPU page passes other builds of the copy to time them.
+ */
+export async function loadSponza(renderer: THREE.WebGPURenderer, onProgress: (share: number) => void, files: readonly string[] = SPONZA_FILES): Promise<Place> {
     const manifest = sponzaManifest as unknown as SceneManifest;
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    const shares = SPONZA_FILES.map(() => 0);
+    const shares = files.map(() => 0);
     const parts = await Promise.all(
-        SPONZA_FILES.map((url, index) =>
+        files.map((url, index) =>
             loader.loadAsync(url, (event) => {
                 if (!event.lengthComputable) return;
                 shares[index] = event.loaded / event.total;
