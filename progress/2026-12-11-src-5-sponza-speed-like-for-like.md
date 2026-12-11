@@ -1,5 +1,7 @@
 # 2026-12-11 · SRC.5 · Speed on example 11's Sponza, timed the same way on both solvers
 
+**Superseded the same day** by `2026-12-11-src-5-sponza-speed-clean-run.md`: the numbers below came from runs another project's GPU jobs disturbed. Read that entry for the numbers.
+
 **Did.**
 
 - Example 11's panel showed different work for the two solvers: the rebuilt solver's whole frame ("GPU frame span") against the port's solver alone ("RC compute"). Dennis's 9 ms against 7.2 ms was those two. The panel now shows the same two lines on both: "Whole frame on the GPU" and "Solver alone".

@@ -39,7 +39,7 @@ type Backend = 'split' | 'three';
  * `mergedStatics`: the rebuilt solver with the scene's fixed meshes in one tree (the example's
  * `statics=merged`, the platform's merged-statics trace lever), as the port's scene is.
  */
-const ARMS: { name: string; backend: Backend; mergedStatics?: boolean; portKernels?: boolean }[] = [
+const ARMS: { name: string; backend: Backend; mergedStatics?: boolean; portKernels?: boolean; separateTrace?: boolean; extra?: Record<string, string> }[] = [
     { name: 'rebuilt', backend: 'split' },
     { name: 'port', backend: 'three' },
     // The demo's Sponza is three meshes, so one tree changes little here (2026-12-11); kept to show it.
@@ -47,7 +47,18 @@ const ARMS: { name: string; backend: Backend; mergedStatics?: boolean; portKerne
     // The port's kernels timed one by one (the example's `portKernels=1`), to set its tracing beside ours.
     // Its solver's total is the kernels added up, and its frame is split into more submits than the port's own.
     { name: 'port, kernel by kernel', backend: 'three', portKernels: true },
+    // The rebuilt solver's rays traced, lit and deposited by separate passes (the example's `trace=separate`),
+    // to see what each part of the fused kernel costs. Slower in total than the fused kernel.
+    { name: 'rebuilt, separate passes', backend: 'split', separateTrace: true },
+    // Without the scene's point lights (the example's `lights=off`): what their shadow rays and sampling cost each arm.
+    { name: 'rebuilt, no point lights', backend: 'split', extra: { lights: 'off' } },
+    { name: 'port, no point lights', backend: 'three', extra: { lights: 'off' } },
+    // The platform's trees from tinybvh, its fallback builder, in place of the GPU's H-PLOC.
+    { name: 'rebuilt, tinybvh trees', backend: 'split', extra: { trees: 'tinybvh' } },
 ];
+/** `VITE_RC_SPONZA_ARMS`: arm names separated by | to run, in place of all of them. */
+const WANTED = (import.meta.env.VITE_RC_SPONZA_ARMS as string | undefined)?.split('|').map((name) => name.trim()).filter(Boolean);
+const RUN_ARMS = WANTED ? ARMS.filter((arm) => WANTED.includes(arm.name)) : ARMS;
 /** The demo's opening view held still, and the scripted walk of the atrium. */
 const VIEWS = [
     { name: 'still', camera: 'receiver', advance: false },
@@ -100,7 +111,7 @@ async function runArm(arm: (typeof ARMS)[number], view: (typeof VIEWS)[number], 
     progress.textContent = `Round ${round + 1}: Sponza on the ${arm.name} solver, ${view.name}…`;
     const frame = document.createElement('iframe');
     frame.style.cssText = `width:${WIDTH}px;height:${HEIGHT}px;border:0;display:block;`;
-    const query = new URLSearchParams({ verify: '1', scene: 'sponza', backend: arm.backend, resolve: 'upscale', camera: view.camera, passes: '1', ...(arm.mergedStatics ? { statics: 'merged' } : {}), ...(arm.portKernels ? { portKernels: '1' } : {}) });
+    const query = new URLSearchParams({ verify: '1', scene: 'sponza', backend: arm.backend, resolve: 'upscale', camera: view.camera, passes: '1', ...(arm.mergedStatics ? { statics: 'merged' } : {}), ...(arm.portKernels ? { portKernels: '1' } : {}), ...(arm.separateTrace ? { trace: 'separate' } : {}), ...arm.extra });
     frame.src = new URL(`${EXAMPLES_SITE_BASE}11-radiance-cascades/?${query}`, location.origin).href;
     document.body.append(frame);
     try {
@@ -162,7 +173,7 @@ try {
     for (let round = 0; round < ROUNDS; round++) {
         for (const view of VIEWS) {
             // The arm that runs first changes every round, so neither always runs on the cooler GPU.
-            for (let turn = 0; turn < ARMS.length; turn++) runs.push(await runArm(ARMS[(turn + round) % ARMS.length], view, round));
+            for (let turn = 0; turn < RUN_ARMS.length; turn++) runs.push(await runArm(RUN_ARMS[(turn + round) % RUN_ARMS.length], view, round));
         }
     }
     progress.remove();
