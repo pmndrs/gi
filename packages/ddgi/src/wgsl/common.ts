@@ -7,7 +7,7 @@
  * as the sampling code is (`ddgiSampleWgsl`).
  */
 
-import { IRRADIANCE_10BIT_STEPS, IRRADIANCE_ENCODING_GAMMA, PROBE_HISTORY_FLAG, UPDATE_LIST_NO_PROBE } from '../layout.ts';
+import { IRRADIANCE_10BIT_STEPS, IRRADIANCE_ENCODING_GAMMA, PROBE_HISTORY_FLAG, PROBE_HISTORY_QUIET_RUN, UPDATE_LIST_NO_PROBE } from '../layout.ts';
 import { FIXED_RAYS, MAX_RAYS_PER_PROBE, OUT_OF_VIEW_WEIGHT, RESTING_QUIET_UPDATES } from '../settings.ts';
 import type { AtlasPacking } from '../volumes.ts';
 import { ddgiSampleWgsl } from './sample.ts';
@@ -134,18 +134,25 @@ const DDGI_NO_PROBE: u32 = ${UPDATE_LIST_NO_PROBE}u;
 // change, taking one in, waiting for its keys; PROBE_HISTORY_FLAG in layout.ts).
 const DDGI_RESTING_QUIET_UPDATES: u32 = ${RESTING_QUIET_UPDATES}u;
 const DDGI_REST_BLOCKING_FLAGS: u32 = ${PROBE_HISTORY_FLAG.marked | PROBE_HISTORY_FLAG.awaitingChange | PROBE_HISTORY_FLAG.takingChange | PROBE_HISTORY_FLAG.waitingForKeys}u;
+// The history's quietRun word (PROBE_HISTORY_QUIET_RUN in layout.ts): the
+// run's quiet updates in the low half, the stored light it began with in the high.
+const DDGI_QUIET_COUNT_MASK: u32 = ${PROBE_HISTORY_QUIET_RUN.countMask}u;
+const DDGI_QUIET_START_LIGHT_SHIFT: u32 = ${PROBE_HISTORY_QUIET_RUN.startLightShift}u;
 
 // Whether a probe rests this frame (DV-02, issue #16; RESTING_* in
 // settings.ts), from its history record: nothing owed, no change marked or
 // being taken in, not woken, and a quiet run of at least
 // DDGI_RESTING_QUIET_UPDATES updates spanning at least restQuietFrames
 // (a run whose start lies ahead, as the feedback rule sets it, spans none).
+// The blend starts a run again when the probe's light moved by more than
+// RESTING_SETTLED_SHARE since it began (ddgiNextQuietRun), so a run that
+// spans the quiet time is one over which the light has settled.
 // The round robin passes a resting probe over until restRecheckFrames have
 // passed since it was last listed (ddgi/schedule-fill), and its re-check
 // keeps the history length it rested with (ddgi/blend). The scheduler and the
 // blend both ask this of the same record in the same frame (nothing writes
 // the record between them), so they agree on which updates are re-checks.
-fn ddgiProbeRests(owed: u32, flags: u32, pendingChange: f32, wakeUntil: u32, quietUpdates: u32, quietSinceFrame: u32) -> bool {
+fn ddgiProbeRests(owed: u32, flags: u32, pendingChange: f32, wakeUntil: u32, quietRun: u32, quietSinceFrame: u32) -> bool {
     if (ddgi.restRecheckFrames == 0u) {
         return false;
     }
@@ -153,6 +160,7 @@ fn ddgiProbeRests(owed: u32, flags: u32, pendingChange: f32, wakeUntil: u32, qui
         return false;
     }
     // Frames compare modulo 2^32, as the frame counter wraps: signed, so a start ahead spans less than 0.
+    let quietUpdates = quietRun & DDGI_QUIET_COUNT_MASK;
     return quietUpdates >= DDGI_RESTING_QUIET_UPDATES && bitcast<i32>(ddgi.frame - quietSinceFrame) >= i32(ddgi.restQuietFrames);
 }
 

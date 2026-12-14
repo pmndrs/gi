@@ -129,7 +129,7 @@ function scenarioInput(scenario: Scenario): { history: Uint32Array<ArrayBuffer>;
         if (scenario === 'resting' || scenario === 'restart') {
             // A quiet run long enough, begun long enough ago, for two probes in three; one in seven last listed before its re-check.
             if (restsInScenario(probe)) {
-                history[base + PROBE_HISTORY_WORD.quietUpdates] = RESTING_QUIET_UPDATES;
+                history[base + PROBE_HISTORY_WORD.quietRun] = RESTING_QUIET_UPDATES;
                 history[base + PROBE_HISTORY_WORD.quietSinceFrame] = FRAME - 2 * RESTING.quietFrames;
             }
             if (recheckDueInScenario(probe)) history[base + PROBE_HISTORY_WORD.scheduleAndFlags] = ((FRAME - RESTING.recheckFrames - 1) & 0xffffff) << 8;
@@ -351,7 +351,7 @@ await runGpuTest(
                 if (restingCount !== expectedResting) failures.push(`${scenario}: ${restingCount} probes counted resting, ${expectedResting} expected`);
                 if (resting && !(length < UPDATE_COUNT)) failures.push(`resting: the list holds all ${UPDATE_COUNT} entries`);
                 if (scenario === 'restart') {
-                    const quiet = Array.from({ length: grid.probeCount }, (_, probe) => first.run.history[probe * PROBE_HISTORY_WORDS + PROBE_HISTORY_WORD.quietUpdates]);
+                    const quiet = Array.from({ length: grid.probeCount }, (_, probe) => first.run.history[probe * PROBE_HISTORY_WORDS + PROBE_HISTORY_WORD.quietRun]);
                     if (quiet.some((updates) => updates !== 0)) failures.push('restart: a quiet run was left as it was');
                 }
             } else if (scenario !== 'global') {
