@@ -97,6 +97,20 @@
  * call (PROGRESS 2026-12-12, quick page defaults). `VITE_RC_CELL_SHADING_FULL=1`
  * (or `VITE_GPU_FULL=1`) reads every frame and runs every lag, with `--timeout 3600000`.
  *
+ * Since 2026-12-15 (issue 169) the quick form also runs some sections on a 640 × 360 screen
+ * (`QUICK_SCREEN`, a quarter of the pixels; a frame costs about a quarter as much), with the cell
+ * size left at 32 projected pixels, so each cell gets as many probe rays a frame as at 1280 × 720:
+ * the queue (2), the lags (5, 6), and the shared-cell bounce's cold cache, miss, zero budget and lag
+ * (7a, 7b, 7e). Their answers matched the full screen's (lag frames within a few, the queue's rank
+ * 0.495-0.502 either way). The rest keeps 1280 × 720 (`FULL_SCREEN`) because its answer moved on the
+ * smaller screen (RTX 3060, 2026-12-12): the furnace per hit read 0.989 of ρ² E / π with 32-pixel
+ * cells (twice as wide in metres, so far floor columns reach the ceiling sooner) and 0.974 with
+ * 16-pixel ones (a quarter of the samples per cell), against 0.992 and a 1% gate; the landings in
+ * tiles under 2 m fell under the 1,000 the gate needs; on the lit plane a few floor cells at the
+ * wall's foot read 3-8% low from about frame 20 (per hit converged at frame 60-70, not 1; 5k at 150,
+ * not 14); the shared-cell furnace, strips and bypass moved by about 0.3%. So the lit plane (1), the
+ * furnace and strips (3, 4) and the shared-cell furnaces and bypass (7c, 7d) stay at 1280 × 720.
+ *
  * Correctness and measurement, no timing (the cost is
  * radiance-cache-cell-shading-cost). Through the lock:
  * `node tools/reference/bench-lock.ts run --no-cool-wait -- pnpm test:gpu --filter radiance-cache-cell-shading --gpu nvidia`.
@@ -125,8 +139,25 @@ import { releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 import { readSecondBounceLandings } from '../radiance-cache-world-cache/second-bounce-landings.ts';
 
-const WIDTH = 1280;
-const HEIGHT = 720;
+/** Quick or full (see the file's comment). */
+const FORM = pageForm('VITE_RC_CELL_SHADING_FULL');
+
+interface ScreenSize {
+    readonly width: number;
+    readonly height: number;
+}
+/** The full form's screen, and the quick form's for the sections whose answers depend on it (see the file's comment). */
+const FULL_SCREEN: ScreenSize = { width: 1280, height: 720 };
+/** The quick form's screen for the other sections: a quarter of the pixels. */
+const QUICK_SCREEN: ScreenSize = { width: 640, height: 360 };
+/** The screen of every scenario in the full form, and in the quick form of the sections that don't keep FULL_SCREEN. */
+const PAGE_SCREEN = FORM === 'full' ? FULL_SCREEN : QUICK_SCREEN;
+/**
+ * The world cache's cell size in projected pixels (`hashGridCacheCellSize`, GI-1.2's default, gi1.h:58),
+ * the same on either screen: a cell then gets as many probe rays a frame on 640 × 360 as on 1280 × 720
+ * (it is twice as wide in metres), which is what the sections run there judge.
+ */
+const CELL_SIZE_PIXELS = 32;
 const CORNER_CAMERA: PageCamera = { position: [0, 2, 6], target: [0, 1, 0], fovYDeg: 60, near: 0.05, far: 1000 };
 const ALBEDO = 0.5;
 const SUN_INTENSITY = 8;
@@ -164,8 +195,6 @@ const PAST_CHANGES_FRAMES = 32;
 /** E9's lag gate under a single light: a change is followed within this many frames. */
 const E9_LAG_FRAMES = 3;
 
-/** Quick or full (see the file's comment). */
-const FORM = pageForm('VITE_RC_CELL_SHADING_FULL');
 /** The quick form reads the rays on every frame up to this one (after a change, or from an empty cache). */
 const QUICK_DENSE_FRAMES = 60;
 /**
@@ -305,11 +334,12 @@ interface Scenario {
     readonly cache: HashGridCache;
     readonly lights: readonly LightHandle[];
     readonly camera: PageCamera;
+    readonly screen: ScreenSize;
     frame(): void;
     dispose(): void;
 }
 
-async function startScenario(device: GPUDevice, name: string, kind: SceneKind, lights: readonly LightDescriptor[], settings: Partial<RadianceCacheSettings>): Promise<Scenario> {
+async function startScenario(device: GPUDevice, name: string, kind: SceneKind, lights: readonly LightDescriptor[], settings: Partial<RadianceCacheSettings>, screenSize: ScreenSize): Promise<Scenario> {
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-cell-shading ${name}` });
     const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
     platform.setOutput(technique);
@@ -317,10 +347,11 @@ async function startScenario(device: GPUDevice, name: string, kind: SceneKind, l
     describe(platform, kind);
     const handles = lights.map((light) => platform.scene.createLight(light));
     const camera = kind === 'corner' ? CORNER_CAMERA : kind === 'ceiling only' ? CEILING_ONLY_CAMERA : kind === 'furnace level' ? FURNACE_LEVEL_CAMERA : FURNACE.camera;
-    const screen = await PageScreen.create(platform, device, WIDTH, HEIGHT);
+    const { width, height } = screenSize;
+    const screen = await PageScreen.create(platform, device, width, height);
     const frame = (): void => {
         const encoder = device.createCommandEncoder({ label: `radiance-cache-cell-shading ${name}` });
-        const input: FrameInput = { deltaTime: 1 / 60, budget: { units: 0 }, camera: frameCamera(camera, WIDTH, HEIGHT) };
+        const input: FrameInput = { deltaTime: 1 / 60, budget: { units: 0 }, camera: frameCamera(camera, width, height) };
         platform.encode(encoder, input);
         screen.encode(encoder, camera);
         platform.encodeScreen(encoder, screen.screen);
@@ -341,6 +372,7 @@ async function startScenario(device: GPUDevice, name: string, kind: SceneKind, l
         cache,
         lights: handles,
         camera,
+        screen: screenSize,
         frame,
         dispose() {
             screen.dispose();
@@ -424,7 +456,7 @@ function hitRayStats(state: RayState, expected?: number): { mean: number; hits: 
 // ---- 1. The lit plane converges ---------------------------------------------------------------------
 
 async function litPlane(device: GPUDevice, mode: Mode, fail: (message: string) => void): Promise<Record<string, number>> {
-    const scenario = await startScenario(device, `lit plane ${modeName(mode)}`, 'corner', [CORNER_SUN], settingsFor(mode, false));
+    const scenario = await startScenario(device, `lit plane ${modeName(mode)}`, 'corner', [CORNER_SUN], settingsFor(mode, false), FULL_SCREEN);
     try {
         let convergedAt = -1;
         let candidatesMax = 0;
@@ -465,7 +497,7 @@ function sampleKey(visibilityIndex: number, frameIndex: number): number {
 
 async function queue(device: GPUDevice, fail: (message: string) => void): Promise<Record<string, number>> {
     const budget = BUDGETS[0];
-    const scenario = await startScenario(device, 'queue', 'corner', [CORNER_SUN], settingsFor(budget, false));
+    const scenario = await startScenario(device, 'queue', 'corner', [CORNER_SUN], settingsFor(budget, false), PAGE_SCREEN);
     const tally = { frames: 0, candidates: 0, lit: 0, rankSum: 0, rankCells: 0, keyMismatches: 0, frameOneNotNew: 0, orderViolations: 0 };
     try {
         for (let frame = 1; frame <= QUEUE_FRAMES; frame++) {
@@ -547,8 +579,8 @@ async function queue(device: GPUDevice, fail: (message: string) => void): Promis
 
 // ---- 3 and 4. The furnace and the strips --------------------------------------------------------------
 
-function nearCeilingStats(state: RayState, expected: number, camera: PageCamera = FURNACE.camera): { mean: number; rays: number; off: number } {
-    const cellSize = hashGridCacheCellSizeConstant(verticalFieldOfView(frameCamera(camera, WIDTH, HEIGHT).projection), WIDTH, HEIGHT, 32);
+function nearCeilingStats(state: RayState, expected: number, camera: PageCamera, screen: ScreenSize): { mean: number; rays: number; off: number } {
+    const cellSize = hashGridCacheCellSizeConstant(verticalFieldOfView(frameCamera(camera, screen.width, screen.height).projection), screen.width, screen.height, CELL_SIZE_PIXELS);
     let sum = 0;
     let rays = 0;
     const values: number[] = [];
@@ -566,19 +598,19 @@ function nearCeilingStats(state: RayState, expected: number, camera: PageCamera 
 
 async function furnace(device: GPUDevice, mode: Mode, kind: 'furnace' | 'strips' | 'furnace level', fail: (message: string) => void): Promise<Record<string, number>> {
     const expected = kind === 'strips' ? STRIPS_INDIRECT : CEILING_INDIRECT;
-    const scenario = await startScenario(device, `${kind} ${modeName(mode)}`, kind, [FURNACE_SUN], settingsFor(mode, true));
+    const scenario = await startScenario(device, `${kind} ${modeName(mode)}`, kind, [FURNACE_SUN], settingsFor(mode, true), FULL_SCREEN);
     try {
         let convergedAt = -1;
         for (let frame = 1; frame <= FURNACE_FRAMES; frame++) {
             scenario.frame();
             // Read every 5th frame (and the last): the furnace converges over tens of frames.
             if (frame % 5 !== 0 && frame !== FURNACE_FRAMES) continue;
-            const stats = nearCeilingStats(await readRays(device, scenario), expected, scenario.camera);
+            const stats = nearCeilingStats(await readRays(device, scenario), expected, scenario.camera, scenario.screen);
             if (Math.abs(stats.mean / expected - 1) <= 0.01) {
                 if (convergedAt < 0) convergedAt = frame;
             } else convergedAt = -1;
         }
-        const final = nearCeilingStats(await readRays(device, scenario), expected, scenario.camera);
+        const final = nearCeilingStats(await readRays(device, scenario), expected, scenario.camera, scenario.screen);
         const name = `${kind} ${modeName(mode)}`;
         if (final.rays === 0) fail(`${name}: no near ceiling ray`);
         if (kind !== 'strips') {
@@ -590,7 +622,7 @@ async function furnace(device: GPUDevice, mode: Mode, kind: 'furnace' | 'strips'
             if (scenario.cache.secondBounceInUse !== 'shared-cell') fail(`${name}: the second bounce in use is ${scenario.cache.secondBounceInUse}, not shared-cell`);
             return { convergedWithin1PercentAtFrame: convergedAt, meanOverExpected: Number((final.mean / expected).toFixed(5)), nearRays: final.rays, nearRaysOff: final.off };
         }
-        const landings = await readSecondBounceLandings(device, scenario.technique, scenario.cache, { camera: FURNACE.camera, width: WIDTH, height: HEIGHT, ceilingY: FURNACE.ceilingY });
+        const landings = await readSecondBounceLandings(device, scenario.technique, scenario.cache, { camera: FURNACE.camera, width: scenario.screen.width, height: scenario.screen.height, ceilingY: FURNACE.ceilingY });
         // The analytic gate (LANDING_TOLERANCE); `nearRaysOff` is recorded only (see there).
         const nearLandings = landings.nearFloorLandings;
         if (nearLandings.entries < 1000) fail(`${name}: only ${nearLandings.entries} second bounces land on the floor in tiles under ${NEAR_TILE_SIZE} m`);
@@ -616,7 +648,7 @@ async function furnace(device: GPUDevice, mode: Mode, kind: 'furnace' | 'strips'
 
 async function lag(device: GPUDevice, mode: Mode, light: 'sun' | 'point'): Promise<Record<string, number>> {
     const descriptor = light === 'sun' ? CORNER_SUN : CORNER_POINT;
-    const scenario = await startScenario(device, `lag ${light} ${modeName(mode)}`, 'corner', [descriptor], settingsFor(mode, false));
+    const scenario = await startScenario(device, `lag ${light} ${modeName(mode)}`, 'corner', [descriptor], settingsFor(mode, false), PAGE_SCREEN);
     try {
         for (let frame = 0; frame < LAG_CONVERGE_FRAMES; frame++) scenario.frame();
         const before = hitRayStats(await readRays(device, scenario)).mean;
@@ -660,7 +692,7 @@ async function lag(device: GPUDevice, mode: Mode, light: 'sun' | 'point'): Promi
  * its ray reads 0 at once whatever the cells hold.
  */
 async function lagToZero(device: GPUDevice, mode: Mode): Promise<Record<string, number>> {
-    const scenario = await startScenario(device, `off ${modeName(mode)}`, 'corner', [CORNER_SUN], settingsFor(mode, true));
+    const scenario = await startScenario(device, `off ${modeName(mode)}`, 'corner', [CORNER_SUN], settingsFor(mode, true), PAGE_SCREEN);
     try {
         for (let frame = 0; frame < LAG_CONVERGE_FRAMES; frame++) scenario.frame();
         const before = hitRayStats(await readRays(device, scenario)).mean;
@@ -684,15 +716,15 @@ async function lagToZero(device: GPUDevice, mode: Mode): Promise<Record<string, 
 
 /** The furnace's sun doubled: frames until the near ceiling rays (the second bounce alone) stay within 5% of where they settle. */
 async function multibounceLag(device: GPUDevice, mode: Mode): Promise<Record<string, number>> {
-    const scenario = await startScenario(device, `multibounce lag ${modeName(mode)}`, 'furnace', [FURNACE_SUN], settingsFor(mode, true));
+    const scenario = await startScenario(device, `multibounce lag ${modeName(mode)}`, 'furnace', [FURNACE_SUN], settingsFor(mode, true), PAGE_SCREEN);
     try {
         for (let frame = 0; frame < LAG_CONVERGE_FRAMES; frame++) scenario.frame();
-        const before = nearCeilingStats(await readRays(device, scenario), CEILING_INDIRECT).mean;
+        const before = nearCeilingStats(await readRays(device, scenario), CEILING_INDIRECT, scenario.camera, scenario.screen).mean;
         scenario.platform.scene.updateLight(scenario.lights[0], { intensity: 2 * FURNACE.sunIntensity });
         const means: number[] = [];
         for (let frame = 0; frame < LAG_FRAMES; frame++) {
             scenario.frame();
-            if (frame < 60 || (frame >= LAG_SETTLED_FROM && readsRays(frame + 1, LAG_FRAMES, LAG_SETTLED_FROM + 1))) means.push(nearCeilingStats(await readRays(device, scenario), 2 * CEILING_INDIRECT).mean);
+            if (frame < 60 || (frame >= LAG_SETTLED_FROM && readsRays(frame + 1, LAG_FRAMES, LAG_SETTLED_FROM + 1))) means.push(nearCeilingStats(await readRays(device, scenario), 2 * CEILING_INDIRECT, scenario.camera, scenario.screen).mean);
             else {
                 means.push(NaN);
                 if (frame % 8 === 7) await device.queue.onSubmittedWorkDone();
@@ -773,7 +805,7 @@ function onCeiling(hit: Vec3): boolean {
  */
 async function sharedColdCache(device: GPUDevice, fail: (message: string) => void): Promise<Record<string, number>> {
     const mode: SharedMode = { shared: SHARED_BUDGET };
-    const scenario = await startScenario(device, `cold ${modeName(mode)}`, 'furnace', [FURNACE_SUN], settingsFor(mode, true));
+    const scenario = await startScenario(device, `cold ${modeName(mode)}`, 'furnace', [FURNACE_SUN], settingsFor(mode, true), PAGE_SCREEN);
     try {
         scenario.frame();
         if (scenario.cache.secondBounceInUse !== 'shared-cell') fail(`shared cold cache: the second bounce in use is ${scenario.cache.secondBounceInUse}`);
@@ -809,7 +841,7 @@ async function sharedColdCache(device: GPUDevice, fail: (message: string) => voi
  */
 async function sharedMiss(device: GPUDevice, fail: (message: string) => void): Promise<Record<string, number>> {
     const mode: SharedMode = { shared: SHARED_BUDGET };
-    const scenario = await startScenario(device, `miss ${modeName(mode)}`, 'ceiling only', [], settingsFor(mode, true));
+    const scenario = await startScenario(device, `miss ${modeName(mode)}`, 'ceiling only', [], settingsFor(mode, true), PAGE_SCREEN);
     const tally = { ceilingCells: 0, lit: 0, indirectNotZero: 0, uncounted: 0, directLit: 0 };
     try {
         for (let frame = 1; frame <= 5; frame++) {
@@ -846,8 +878,9 @@ async function sharedMiss(device: GPUDevice, fail: (message: string) => void): P
  */
 async function sharedBypass(device: GPUDevice, fail: (message: string) => void): Promise<Record<string, number>> {
     const mode: SharedMode = { shared: 0, minCellSize: BYPASS_MIN_CELL_SIZE };
-    const scenario = await startScenario(device, `bypass ${modeName(mode)}`, 'furnace', [FURNACE_SUN], settingsFor(mode, true));
-    const cellSize = hashGridCacheCellSizeConstant(verticalFieldOfView(frameCamera(FURNACE.camera, WIDTH, HEIGHT).projection), WIDTH, HEIGHT, 32);
+    const scenario = await startScenario(device, `bypass ${modeName(mode)}`, 'furnace', [FURNACE_SUN], settingsFor(mode, true), FULL_SCREEN);
+    const { width, height } = scenario.screen;
+    const cellSize = hashGridCacheCellSizeConstant(verticalFieldOfView(frameCamera(FURNACE.camera, width, height).projection), width, height, CELL_SIZE_PIXELS);
     const tally = { bypassRays: 0, bypassSum: 0, kept: 0, throughCellRays: 0, throughCellLit: 0, nonFinite: 0 };
     try {
         for (let frame = 1; frame <= BYPASS_FRAMES; frame++) {
@@ -892,8 +925,9 @@ async function sharedBypass(device: GPUDevice, fail: (message: string) => void):
  */
 async function sharedZeroBudget(device: GPUDevice, fail: (message: string) => void): Promise<Record<string, number>> {
     const mode: SharedMode = { shared: 0 };
-    const scenario = await startScenario(device, `zero ${modeName(mode)}`, 'furnace', [FURNACE_SUN], settingsFor(mode, true));
-    const cellSize = hashGridCacheCellSizeConstant(verticalFieldOfView(frameCamera(FURNACE.camera, WIDTH, HEIGHT).projection), WIDTH, HEIGHT, 32);
+    const scenario = await startScenario(device, `zero ${modeName(mode)}`, 'furnace', [FURNACE_SUN], settingsFor(mode, true), PAGE_SCREEN);
+    const { width, height } = scenario.screen;
+    const cellSize = hashGridCacheCellSizeConstant(verticalFieldOfView(frameCamera(FURNACE.camera, width, height).projection), width, height, CELL_SIZE_PIXELS);
     const tally = { frames: 0, hitRays: 0, litRays: 0, nonFinite: 0, litCounts: 0, shortRays: 0 };
     try {
         for (let frame = 1; frame <= 20; frame++) {
@@ -1011,7 +1045,7 @@ try {
         if (failures.length < 24) failures.push(message);
     };
     const modes: Mode[] = ['per-hit', 'per-hit+E9', 'per-hit+E9 keep 3', ...BUDGETS];
-    const data: Record<string, unknown> = { form: FORM, litRadiance: LIT_RADIANCE, ceilingIndirect: CEILING_INDIRECT, stripsIndirect: STRIPS_INDIRECT };
+    const data: Record<string, unknown> = { form: FORM, fullScreen: FULL_SCREEN, pageScreen: PAGE_SCREEN, litRadiance: LIT_RADIANCE, ceilingIndirect: CEILING_INDIRECT, stripsIndirect: STRIPS_INDIRECT };
 
     // 7. The shared-cell bounce (#54), first: VITE_RC_CELL_SHADING_ONLY=shared runs it alone.
     const shared: Record<string, unknown> = {};
