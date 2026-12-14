@@ -18,7 +18,8 @@
  * calibrates first, and nothing rests while it does (`TechniqueFrame.calibrating`).
  *
  * VITE_DDGI_SCENES (default sponza), VITE_DDGI_RESTING_ORDER (default
- * off,on; give on,off to swap), VITE_DDGI_UNITS (default 512).
+ * off,on; give on,off to swap, or off,on,on,off to interleave: a variant run
+ * again is reported as `<variant>_2`), VITE_DDGI_UNITS (default 512).
  * For hand use under the bench lock; `manual` in test.json.
  */
 
@@ -33,8 +34,12 @@ const SCENES = String(env.VITE_DDGI_SCENES ?? 'sponza').split(',');
 const ORDER = String(env.VITE_DDGI_RESTING_ORDER ?? 'off,on').split(',') as Array<'off' | 'on'>;
 const UNITS = Number(env.VITE_DDGI_UNITS ?? 512);
 const FRAMES_PER_SECOND = 60;
-/** Still time before timing: the resting still time, then 10 s for the probes to come to rest. */
-const STILL_SECONDS = RESTING_STILL_SECONDS + 10;
+/**
+ * Still time before timing: the resting still time, then 40 s for the probes to come to rest (10 s
+ * before the settle test of issue #16: probes now rest only once their light has settled, which on
+ * two-room's bounce-lit room takes 30-60 s after the warm-up). VITE_DDGI_RESTING_STILL_SECONDS overrides it.
+ */
+const STILL_SECONDS = env.VITE_DDGI_RESTING_STILL_SECONDS ? Number(env.VITE_DDGI_RESTING_STILL_SECONDS) : RESTING_STILL_SECONDS + 40;
 const TIMED_FRAMES = 600;
 /** Frames queued at once, so the GPU never waits for the CPU (as ddgi-batch-cost runs its budget section). */
 const FRAMES_IN_FLIGHT = 2;
@@ -142,8 +147,10 @@ await runThreePage(async ({ device, data, log }) => {
                 probes_listed_median: median(listed),
                 probes_resting_median: median(resting),
             };
-            byVariant[variant] = result;
-            log(`${id} resting ${variant}: GI GPU ms median ${result.gi_gpu_ms_median} (p05 ${result.gi_gpu_ms_p05}, p95 ${result.gi_gpu_ms_p95}) over ${samples.length} frames; probes listed ${result.probes_listed_median}, resting ${result.probes_resting_median} of ${scene.probeCount}`);
+            // A variant run again (an interleaved order) keeps both results.
+            const key = variant in byVariant ? `${variant}_2` : variant;
+            byVariant[key] = result;
+            log(`${id} resting ${key}: GI GPU ms median ${result.gi_gpu_ms_median} (p05 ${result.gi_gpu_ms_p05}, p95 ${result.gi_gpu_ms_p95}) over ${samples.length} frames; probes listed ${result.probes_listed_median}, resting ${result.probes_resting_median} of ${scene.probeCount}`);
             scene.dispose();
             await device.queue.onSubmittedWorkDone();
         }

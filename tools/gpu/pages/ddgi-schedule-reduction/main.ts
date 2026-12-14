@@ -26,6 +26,8 @@
  *   re-check isn't due, list the rest exactly as the CPU twin does, move its
  *   cursor as far as with nothing resting, count the resting probes, and
  *   fill the entries after the list's length with UPDATE_LIST_NO_PROBE.
+ *   The probes it passed over, and only those, have their history's clock
+ *   set to this frame's (they count as updated for the fade, issue #16).
  * - `restart`: the same records in a frame whose scene changes restart every
  *   quiet run: nothing rests, the list is the plain round robin's, and every
  *   record's quiet run is 0 afterwards.
@@ -70,6 +72,8 @@ const VOLUME = { center: [0, 0, 0] as [number, number, number], size: [39, 19, 2
 /** Sponza's calibrated batch at 2 ms on the RTX (T2.0's worktree: 293): the list the kernels fill. */
 const UPDATE_COUNT = 293;
 const FRAME = 1234;
+/** The technique's clock in this frame (a resting probe passed over takes it as its last update's time). */
+const CLOCK_SECONDS = 20.5;
 /**
  * Timed frames per round (one query set: 2 timestamps a frame, at most 4,096
  * queries), and rounds. Frames go to the GPU FRAMES_PER_SUBMIT at a time so
@@ -154,6 +158,7 @@ function uniformData(cursorStride: number, scenario: Scenario): ArrayBuffer {
     floats.set(grid.rotation, UNIFORM_WORD.volumeRotation);
     words[UNIFORM_WORD.updateCount] = UPDATE_COUNT;
     words[UNIFORM_WORD.frame] = FRAME;
+    floats[UNIFORM_WORD.clockSeconds] = CLOCK_SECONDS;
     words[UNIFORM_WORD.priorityCount] = priorityCount(UPDATE_COUNT, DEFAULT_PRIORITY_SHARE);
     words[UNIFORM_WORD.scrambleStride] = cursorStride;
     if (scenario === 'resting' || scenario === 'restart') {
@@ -350,6 +355,11 @@ await runGpuTest(
                 if (cpu.cursorProbe !== still.cursorProbe) failures.push(`${scenario}: the CPU twin's cursor moved differently with probes resting`);
                 if (restingCount !== expectedResting) failures.push(`${scenario}: ${restingCount} probes counted resting, ${expectedResting} expected`);
                 if (resting && !(length < UPDATE_COUNT)) failures.push(`resting: the list holds all ${UPDATE_COUNT} entries`);
+                // A resting probe passed over counts as updated now for its history's fade; no other record's clock moves.
+                const passed = new Set(cpu.restingPassed);
+                const clocks = new Float32Array(first.run.history.buffer, first.run.history.byteOffset, first.run.history.length);
+                const wrongClocks = Array.from({ length: grid.probeCount }, (_, probe) => probe).filter((probe) => clocks[probe * PROBE_HISTORY_WORDS + PROBE_HISTORY_WORD.lastUpdateSeconds] !== (passed.has(probe) ? CLOCK_SECONDS : 0));
+                if (wrongClocks.length > 0) failures.push(`${scenario}: ${wrongClocks.length} records' clocks are wrong (only the ${passed.size} resting probes passed over should read ${CLOCK_SECONDS} s)`);
                 if (scenario === 'restart') {
                     const quiet = Array.from({ length: grid.probeCount }, (_, probe) => first.run.history[probe * PROBE_HISTORY_WORDS + PROBE_HISTORY_WORD.quietRun]);
                     if (quiet.some((updates) => updates !== 0)) failures.push('restart: a quiet run was left as it was');

@@ -27,9 +27,13 @@
  * probes nearest the crate, the mean of their relative differences.
  *
  * Judged (scenarios with reported changes, at 7.7 s and 33 s; both cameras):
- * resting on is within the noise when its block error is at most
- * NOISE_MULTIPLE times the noise run's plus NOISE_FLOOR, and so is its image
- * mean's difference. The hidden change and the 60 s sample are reported only.
+ * resting on's block error must be at most NOISE_MULTIPLE times the noise
+ * run's plus TOLERANCE, and so must its image mean's difference. Each sample
+ * also says whether it is within the noise itself (NOISE_FLOOR instead of
+ * TOLERANCE): resting leaves a slow drift of bounce light below the settle
+ * test's reach, a few tenths of a percent, which the noise run doesn't have
+ * (docs/decisions/2026-12-15-ddgi-resting-settle-test.md). The hidden change,
+ * the still scene, and the 0 s and 60 s samples are reported only.
  *
  * VITE_RESTING_PICTURE_SCENARIOS picks scenarios (comma-separated; default all).
  * `pnpm test:gpu --filter ddgi-resting-picture --gpu nvidia` (or intel).
@@ -62,6 +66,8 @@ const NOISE_SHIFT_FRAMES = 7;
 /** Within the noise: at most this many times the noise run's difference, plus the floor (the image's share). */
 const NOISE_MULTIPLE = 2;
 const NOISE_FLOOR = 0.002;
+/** The page's bar: what resting may add to the noise run's difference (#212 measured 5-8% before the settle test). */
+const TOLERANCE = 0.01;
 const WIDTH = 160;
 const HEIGHT = 96;
 const BLOCK = 8;
@@ -306,7 +312,7 @@ await runGpuTest(
             console.log(line);
         };
         const failures: string[] = [];
-        const results: Record<string, unknown> = { scene: SCENE, units: UNITS, sampleFrames: SAMPLE_FRAMES, noiseMultiple: NOISE_MULTIPLE, noiseFloor: NOISE_FLOOR };
+        const results: Record<string, unknown> = { scene: SCENE, units: UNITS, sampleFrames: SAMPLE_FRAMES, noiseMultiple: NOISE_MULTIPLE, noiseFloor: NOISE_FLOOR, tolerance: TOLERANCE };
         for (const scenario of SCENARIOS) {
             const off = await run(device, scenario, 'off');
             const noise = await run(device, scenario, 'noise');
@@ -319,23 +325,26 @@ await runGpuTest(
             for (const [sampleIndex, sampleFrame] of SAMPLE_FRAMES.entries()) {
                 const judged = JUDGED.has(scenario) && JUDGED_SAMPLE_FRAMES.includes(sampleFrame);
                 const onSample = on.samples[sampleIndex];
-                log(`  ${(sampleFrame / FRAMES_PER_SECOND).toFixed(1)} s: resting on lists ${onSample.listed.toFixed(1)} probes a frame (batch ${UNITS}), ${onSample.resting} resting`);
+                if (sampleFrame > 0) log(`  ${(sampleFrame / FRAMES_PER_SECOND).toFixed(1)} s: resting on lists ${onSample.listed.toFixed(1)} probes a frame (batch ${UNITS}), ${onSample.resting} resting`);
                 const nearestOn = nearestDifference(on.samples[sampleIndex].nearest, off.samples[sampleIndex].nearest);
                 const nearestNoise = nearestDifference(noise.samples[sampleIndex].nearest, off.samples[sampleIndex].nearest);
                 for (const [cameraIndex, cameraName] of CAMERAS.entries()) {
                     const reference = off.samples[sampleIndex].images[cameraIndex];
                     const restingOn = compareImages(on.samples[sampleIndex].images[cameraIndex], reference);
                     const noiseRun = compareImages(noise.samples[sampleIndex].images[cameraIndex], reference);
-                    const blockBar = NOISE_MULTIPLE * noiseRun.blockError + NOISE_FLOOR;
-                    const meanBar = NOISE_MULTIPLE * Math.abs(noiseRun.meanDifference) + NOISE_FLOOR;
-                    const within = restingOn.blockError <= blockBar && Math.abs(restingOn.meanDifference) <= meanBar;
-                    rows.push({ frame: sampleFrame, camera: cameraName, judged, within, on: restingOn, noise: noiseRun, blockBar, meanBar, nearestOn, nearestNoise });
+                    const withinBars = (floor: number) =>
+                        restingOn.blockError <= NOISE_MULTIPLE * noiseRun.blockError + floor && Math.abs(restingOn.meanDifference) <= NOISE_MULTIPLE * Math.abs(noiseRun.meanDifference) + floor;
+                    const within = withinBars(NOISE_FLOOR);
+                    const passes = withinBars(TOLERANCE);
+                    const blockBar = NOISE_MULTIPLE * noiseRun.blockError + TOLERANCE;
+                    const meanBar = NOISE_MULTIPLE * Math.abs(noiseRun.meanDifference) + TOLERANCE;
+                    rows.push({ frame: sampleFrame, camera: cameraName, judged, within, passes, on: restingOn, noise: noiseRun, blockBar, meanBar, nearestOn, nearestNoise });
                     log(
                         `  ${(sampleFrame / FRAMES_PER_SECOND).toFixed(1)} s, ${cameraName}: resting on mean ${percent(restingOn.meanDifference)}, blocks ${percent(restingOn.blockError)}; ` +
                             `noise mean ${percent(noiseRun.meanDifference)}, blocks ${percent(noiseRun.blockError)}; ` +
-                            `nearest probes on ${percent(nearestOn)}, noise ${percent(nearestNoise)}${judged ? (within ? '; within the noise' : '; OUTSIDE the noise') : ''}`,
+                            `nearest probes on ${percent(nearestOn)}, noise ${percent(nearestNoise)}; ${within ? 'within the noise' : 'outside the noise'}${judged ? (passes ? ', passes' : ', FAILS the page') : ''}`,
                     );
-                    if (judged && !within) {
+                    if (judged && !passes) {
                         failures.push(
                             `${scenario} at ${(sampleFrame / FRAMES_PER_SECOND).toFixed(1)} s (${cameraName}): resting on is ${percent(restingOn.meanDifference)} in mean and ${percent(restingOn.blockError)} in blocks from resting off ` +
                                 `(bars ${percent(meanBar)} and ${percent(blockBar)})`,

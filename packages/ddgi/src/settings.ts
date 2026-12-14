@@ -740,6 +740,27 @@ export const RESTING_QUIET_UPDATES = 4;
 export const RESTING_QUIET_SECONDS = ADAPTIVE_MEMORY_SECONDS;
 export const RESTING_STILL_SECONDS = 20;
 export const RESTING_RECHECK_SECONDS = FLOOR_SWEEP_SECONDS;
+/**
+ * The settle test (issue #16, after #212; wgsl/blend.ts `ddgiNextQuietRun`):
+ * a quiet run brings its probe to rest only if the probe's stored light
+ * moved by at most this share of it over the run (at least
+ * RESTING_QUIET_SECONDS), else the run starts again. The still time is one
+ * wait for the whole field; this one waits per probe for as long as its own
+ * light is still moving. Two-room's dark room after its crate starts to
+ * glow still moved 15% in the 5 s before the 20 s mark and 5% before 33 s,
+ * which the still time let rest: 33 s after the change it was 7.8% dark
+ * (Intel UHD; #212 measured 5.4% on the RTX). Resting on against off, the
+ * test view's mean 33 s after a change, two-room at 64 a frame (Intel UHD;
+ * the saving is the probes listed a frame on a still scene 90 s after the warm-up):
+ * - 1%: crate glow −0.2% dark room, −0.4% lit; lamp halved +1.3%, +0.8%; 10 of 64 listed;
+ * - 0.5%: −0.2%, −0.4%; +0.3%, +0.6%; 17 of 64;
+ * - 0.25%: −0.1%, −0.4%; +0.1%, +0.2%; 29 of 64.
+ * A still probe's stored light moves 0.8% in 5 s at the median from its
+ * noise alone (two-room's 450 dark-room probes at 64 a frame), so below
+ * 0.5% most of the saving goes to waiting out noise. The light that moves
+ * slower than the test can see stays behind: a few tenths of a percent,
+ * growing slowly while the scene stays still (decision 2026-12-15).
+ */
 export const RESTING_SETTLED_SHARE = 0.005;
 
 /** The resting rule's spans in frames, at `framesPerSecond` (the kernels and the technique count frames; at least 1 each). */

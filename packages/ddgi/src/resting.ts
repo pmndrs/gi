@@ -31,6 +31,17 @@
  *   the field there takes it in over passes, as the whole field does after a
  *   reported change, so its next quiet run starts only
  *   RESTING_STILL_SECONDS - RESTING_QUIET_SECONDS later.
+ *
+ * Which probes rest, once that is allowed, the GPU decides per probe from its
+ * own record, with no readback: a quiet run must span RESTING_QUIET_SECONDS
+ * and the probe's stored light must have moved by at most
+ * RESTING_SETTLED_SHARE over it (the settle test, `ddgiNextQuietRun` in
+ * wgsl/blend.ts). The still time alone isn't enough: after a big change in a
+ * room lit by bounces, the light there is still building long after 20 s
+ * (#212: two-room's dark room 5.4% short at 33 s). A resting probe that the
+ * round robin passes over counts as updated for its history's fade
+ * (`ddgiPassOverRestingProbe` in wgsl/schedule.ts), so a woken probe takes a
+ * change in at the pace it would with resting off.
  */
 
 import type { SceneChanges } from '@pmndrs/gi-core/platform/contract/scene-copy';

@@ -436,10 +436,10 @@ Through three, use `volume.resetProbes(what)` ([three.md](three.md)).
 
 ## Resting probes (DDGI)
 
-`ddgi.settings.probeResting = true` turns on resting probes. It is live and **off by default**. Once the scene has been still for 20 s, probes whose light has settled are passed over and only re-checked every 4 s. A still scene then costs a fraction of the update budget. It takes effect on the next frame.
+`ddgi.settings.probeResting = true` turns on resting probes. It is live and **off by default**. Once the scene has been still for 20 s, probes whose light has settled are passed over and only re-checked every 4 s. A probe has settled when its stored light moved by at most 0.5% over at least 5 s, so after a change, probes whose light is still building stay awake for as long as that takes. A still scene then costs a fraction of the update budget (about a quarter on two-room). It takes effect on the next frame.
 
 - Any change the host reports that can alter light (`SceneChanges` regions, global changes, lights) wakes every probe.
-- **The trade:** light that is still building up through bounces stops where it is when the probes rest. After a big change in a dark room, it can sit a few percent dark. A change the host doesn't report (an emissive texture animated on the GPU, a mesh moved without telling GI) reaches probes away from it only at their re-checks.
+- **The trade:** light that builds up through bounces more slowly than the settle test can see stops where it is when the probes rest. On two-room that is a few tenths of a percent, up to about 1% a minute after a big change (resting on against off, the picture's mean). A change the host doesn't report (an emissive texture animated on the GPU, a mesh moved without telling GI) reaches probes away from it only at their re-checks.
 - Nothing rests while `feedback` or `adaptiveHysteresis` is off.
 - The counters "probes listed" and "probes resting" show it working.
 - It is off by default because the trade is one to judge by eye. The platform tells a technique when it is measuring the budget (`TechniqueFrame.calibrating`), and DDGI lets no probe rest then.
