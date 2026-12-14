@@ -1145,7 +1145,12 @@ fn ddgiNextQuietRun(history: DdgiProbeHistory, quiet: bool) -> DdgiProbeHistory 
         next.quietRun = ddgiQuietRunWord(1u, light);
         return next;
     }
-    next.quietRun = ddgiQuietRunWord(min(quietUpdates + 1u, DDGI_RESTING_QUIET_UPDATES), startLight);
+    // The run reaches DDGI_RESTING_QUIET_UPDATES (which lets the probe rest)
+    // only at an update that spans the quiet time and passed the test: the
+    // scheduler decides before this frame's blend, so a run counted full
+    // before the test would rest untested until its next re-check.
+    let full = select(DDGI_RESTING_QUIET_UPDATES - 1u, DDGI_RESTING_QUIET_UPDATES, spansQuietTime);
+    next.quietRun = ddgiQuietRunWord(min(quietUpdates + 1u, full), startLight);
     return next;
 }
 

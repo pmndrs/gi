@@ -38,6 +38,14 @@
  *    STILL_SETTLE_FRAMES frames for the last move's marks to run out: the
  *    same numbers, for comparison.
  *
+ * Resting probes (issue #16, `probeResting`), a correctness comparison rather than a timing:
+ * `VITE_MOVING_RESTING=1` turns resting on after `start`; `VITE_MOVING_STILL_SECONDS` makes the
+ * still section that long (default STILL_FRAMES' 3 s; resting needs 20 s of stillness first);
+ * `VITE_MOVING_SHIFT_FRAMES` runs that many still frames before the door starts (a second run
+ * with other ray noise, for the noise between two runs). With any of them, `data.field_light`
+ * holds every probe's stored light (the mean of its mean's r, g and b) at the end of the moving
+ * section and at FIELD_LIGHT_STILL_SECONDS into the still one, for comparing runs.
+ *
  * `VITE_MOVING_CYCLES=2` runs two door cycles. One is the default: the
  * RTX 3060 Laptop throttles within about 15 s of load after a warm start, and
  * a run of two cycles (19 s with the start) was INVALID that way.
@@ -57,6 +65,8 @@ import { assert } from '../../client.ts';
 import { yieldToCallbacks } from '../ddgi-shared/viewer-scene.ts';
 import { runThreePage } from '../three-shared/harness.ts';
 import { fullBrowserVersion } from '../trace-bench/run.ts';
+import type { DDGITechnique } from '../../../../packages/ddgi/src/ddgi-technique.ts';
+import { readHistory } from '../ddgi-shared/response.ts';
 
 const env = import.meta.env as Record<string, string | undefined>;
 
@@ -73,7 +83,14 @@ const DOOR_CYCLE_SECONDS = 10;
 const MOVING_CYCLES = env.VITE_MOVING_CYCLES ? Number(env.VITE_MOVING_CYCLES) : 1;
 const MOVING_FRAMES = Math.round(MOVING_CYCLES * DOOR_CYCLE_SECONDS * FRAMES_PER_SECOND);
 const STILL_SETTLE_FRAMES = 60;
-const STILL_FRAMES = 180;
+/** The resting comparison (the file comment). */
+const RESTING_ON = env.VITE_MOVING_RESTING === '1';
+const STILL_SECONDS_ASKED = env.VITE_MOVING_STILL_SECONDS ? Number(env.VITE_MOVING_STILL_SECONDS) : null;
+const SHIFT_FRAMES = env.VITE_MOVING_SHIFT_FRAMES ? Number(env.VITE_MOVING_SHIFT_FRAMES) : 0;
+const RECORD_FIELD_LIGHT = RESTING_ON || STILL_SECONDS_ASKED !== null || SHIFT_FRAMES > 0;
+/** When the still section's field light is recorded: #212's 7.7 s and 33 s after the last move. */
+const FIELD_LIGHT_STILL_SECONDS = [7.7, 33] as const;
+const STILL_FRAMES = STILL_SECONDS_ASKED !== null ? Math.round(STILL_SECONDS_ASKED * 60) : 180;
 /** Frames with no timing at the end of a section, so the last frames' read-backs land. */
 const TAIL_FRAMES = 4;
 /** Below this share of frames timed, the section's numbers can't be trusted to hold a spike. */
@@ -185,6 +202,20 @@ await runThreePage(
         const startMs = performance.now() - startedAt;
         const platform = volume.platform;
         assert(platform, 'volume.start made no platform');
+        const technique = platform.outputTechnique as DDGITechnique | undefined;
+        if (RESTING_ON) {
+            assert(technique?.settings, 'no DDGI technique to turn resting on');
+            technique.settings.probeResting = true;
+        }
+        /** Every probe's stored light now (the mean of its mean's r, g and b), 5 digits. */
+        const fieldLight = async (): Promise<number[]> => {
+            const field = technique?.field;
+            assert(field, 'no DDGI field');
+            const history = await readHistory(device, field);
+            return history.map((record) => Number(((record.mean[0] + record.mean[1] + record.mean[2]) / 3).toPrecision(5)));
+        };
+        const fieldLightSamples: Record<string, number[]> = {};
+        data.resting = { on: RESTING_ON, shift_frames: SHIFT_FRAMES, still_frames: STILL_FRAMES };
         const probeCount = (platform.outputTechnique as { field?: { grid: { probeCount: number } } } | undefined)?.field?.grid.probeCount ?? 0;
         data.start = { ms: round(startMs, 1), probes: probeCount };
         log(`started in ${round(startMs, 1)} ms (warm-up and calibration at ${BUDGET_MS} ms), ${probeCount} probes`);
@@ -274,6 +305,9 @@ await runThreePage(
                 });
         };
 
+        // A second run with other ray noise: the same frames, later (DDGI's ray directions turn with the frame).
+        if (SHIFT_FRAMES > 0) await runFrames(SHIFT_FRAMES, () => ({ seconds: 0, phase: 'still' }), false);
+
         // 2. Moving: the example's loop from its first frame (the door swings open from shut at once,
         // and the box jumps from the origin to its path, as in the example).
         const recompilesBefore = platform.stats.recompiles;
@@ -297,8 +331,24 @@ await runThreePage(
 
         // 3. Still: nothing moves; the last move's marks run out first.
         const lastSeconds = (MOVING_FRAMES - 1) / FRAMES_PER_SECOND;
+        if (RECORD_FIELD_LIGHT) fieldLightSamples.moving_end = await fieldLight();
         await runFrames(STILL_SETTLE_FRAMES, () => ({ seconds: lastSeconds, phase: 'still' }), false);
-        const still = await runFrames(STILL_FRAMES, () => ({ seconds: lastSeconds, phase: 'still' }), false);
+        const still: FrameRecord[] = [];
+        let stillDone = 0;
+        // In parts, so the field light can be read at FIELD_LIGHT_STILL_SECONDS after the last move.
+        for (const seconds of RECORD_FIELD_LIGHT ? FIELD_LIGHT_STILL_SECONDS : []) {
+            const until = Math.min(STILL_FRAMES, Math.round(seconds * FRAMES_PER_SECOND) - STILL_SETTLE_FRAMES);
+            if (until <= stillDone) continue;
+            still.push(...(await runFrames(until - stillDone, () => ({ seconds: lastSeconds, phase: 'still' }), false)));
+            stillDone = until;
+            fieldLightSamples[`still_${seconds}s`] = await fieldLight();
+        }
+        if (stillDone < STILL_FRAMES) still.push(...(await runFrames(STILL_FRAMES - stillDone, () => ({ seconds: lastSeconds, phase: 'still' }), false)));
+        if (RECORD_FIELD_LIGHT) {
+            data.field_light = fieldLightSamples;
+            const counters = still.at(-1)?.counters ?? {};
+            data.resting = { ...(data.resting as object), still_end_listed: counters['ddgi/probes listed'], still_end_resting: counters['ddgi/probes resting'] };
+        }
         const stillSummary = summarize(still);
         data.still = stillSummary;
         log(

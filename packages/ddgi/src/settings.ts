@@ -740,7 +740,7 @@ export const RESTING_QUIET_UPDATES = 4;
 export const RESTING_QUIET_SECONDS = ADAPTIVE_MEMORY_SECONDS;
 export const RESTING_STILL_SECONDS = 20;
 export const RESTING_RECHECK_SECONDS = FLOOR_SWEEP_SECONDS;
-export const RESTING_SETTLED_SHARE = 0.01;
+export const RESTING_SETTLED_SHARE = 0.005;
 
 /** The resting rule's spans in frames, at `framesPerSecond` (the kernels and the technique count frames; at least 1 each). */
 export function restingFrames(framesPerSecond: number): { readonly quietFrames: number; readonly stillFrames: number; readonly recheckFrames: number } {

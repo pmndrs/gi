@@ -49,9 +49,14 @@ const UNITS = 64;
 const FRAMES_PER_SECOND = 60;
 /** Still frames before the change: the still time, then 10 s, so the field rests at the change. */
 const STILL_FRAMES = (RESTING_STILL_SECONDS + 10) * FRAMES_PER_SECOND;
-/** Frames after the change's first frame: #212's 7.7 s (ddgi-resting's watch) and 33 s, and 60 s (reported only). */
-const SAMPLE_FRAMES = [460, 1960, 3600] as const;
+/**
+ * Frames after the change's first frame: 0 (just before the change: what resting left of the still
+ * scene), #212's 7.7 s (ddgi-resting's watch) and 33 s, and 60 s. Only 7.7 s and 33 s are judged.
+ */
+const SAMPLE_FRAMES = [0, 460, 1960, 3600] as const;
 const JUDGED_SAMPLE_FRAMES: readonly number[] = [460, 1960];
+/** The probes listed a frame are averaged over this many frames before each sample (the saving). */
+const LISTED_WINDOW_FRAMES = 120;
 /** The noise run's change comes this many frames later: other ray directions, the same scene. */
 const NOISE_SHIFT_FRAMES = 7;
 /** Within the noise: at most this many times the noise run's difference, plus the floor (the image's share). */
@@ -72,8 +77,8 @@ const MOVED_INSTANCE = 'crate-red';
 const MOVE: readonly [number, number] = [-0.6, -0.8];
 const MOVE_FRAMES = 60;
 
-type ScenarioName = 'lamp-halved' | 'crate-glow' | 'crate-glow-hidden' | 'crate-moved';
-const ALL_SCENARIOS: readonly ScenarioName[] = ['lamp-halved', 'crate-glow', 'crate-glow-hidden', 'crate-moved'];
+type ScenarioName = 'lamp-halved' | 'crate-glow' | 'crate-glow-hidden' | 'crate-moved' | 'still';
+const ALL_SCENARIOS: readonly ScenarioName[] = ['lamp-halved', 'crate-glow', 'crate-glow-hidden', 'crate-moved', 'still'];
 const SCENARIOS = env.VITE_RESTING_PICTURE_SCENARIOS ? (String(env.VITE_RESTING_PICTURE_SCENARIOS).split(',') as ScenarioName[]) : ALL_SCENARIOS;
 const JUDGED: ReadonlySet<ScenarioName> = new Set(['lamp-halved', 'crate-glow', 'crate-moved']);
 
@@ -106,6 +111,9 @@ interface Sample {
     readonly images: Float32Array[];
     /** The stored mean (average of r, g, b) of the probes nearest the crate. */
     readonly nearest: number[];
+    /** Probes listed a frame over the LISTED_WINDOW_FRAMES before the sample, and resting at it. */
+    readonly listed: number;
+    readonly resting: number;
 }
 
 interface Run {
@@ -142,7 +150,9 @@ async function run(device: GPUDevice, scenario: ScenarioName, mode: Mode): Promi
     // The change, in its first frame (a move goes on for MOVE_FRAMES frames, one transform a frame).
     hidden.on = scenario === 'crate-glow-hidden';
     let moveFrame: ((frame: number) => void) | null = null;
-    if (scenario === 'lamp-halved') {
+    if (scenario === 'still') {
+        // Nothing changes: the samples show what resting does to a still scene, and what it saves.
+    } else if (scenario === 'lamp-halved') {
         scene.platform.scene.updateLight(scene.lights[0], { intensity: scene.manifest.lights[0].intensity * 0.5 });
     } else if (scenario === 'crate-glow' || scenario === 'crate-glow-hidden') {
         const material = scene.materials[scene.data.materials.findIndex((entry) => entry.name === GLOW_MATERIAL)];
@@ -163,19 +173,28 @@ async function run(device: GPUDevice, scenario: ScenarioName, mode: Mode): Promi
     }
 
     const samples: Sample[] = [];
+    const listedByFrame: number[] = [];
     let listedSum = 0;
     let frame = 0;
     for (const sampleFrame of SAMPLE_FRAMES) {
         while (frame < sampleFrame) {
             if (moveFrame && frame > 0 && frame < MOVE_FRAMES) moveFrame(frame + 1);
             await runFrames(device, scene.platform, 1, UNITS);
-            listedSum += scene.ddgi.counters['probes listed'] ?? 0;
+            const listed = scene.ddgi.counters['probes listed'] ?? 0;
+            listedByFrame.push(listed);
+            listedSum += listed;
             frame++;
         }
         const images: Float32Array[] = [];
         for (const camera of cameras) images.push((await view.render(field, camera, WIDTH, HEIGHT)).indirect);
         const history = await readHistory(device, field);
-        samples.push({ frame: sampleFrame, images, nearest: nearest.map((probe) => (history[probe].mean[0] + history[probe].mean[1] + history[probe].mean[2]) / 3) });
+        samples.push({
+            frame: sampleFrame,
+            images,
+            nearest: nearest.map((probe) => (history[probe].mean[0] + history[probe].mean[1] + history[probe].mean[2]) / 3),
+            listed: mean(listedByFrame.slice(-LISTED_WINDOW_FRAMES)),
+            resting: scene.ddgi.counters['probes resting'] ?? 0,
+        });
     }
     const restingAtEnd = scene.ddgi.counters['probes resting'] ?? 0;
     scene.platform.dispose();
@@ -299,6 +318,8 @@ await runGpuTest(
             );
             for (const [sampleIndex, sampleFrame] of SAMPLE_FRAMES.entries()) {
                 const judged = JUDGED.has(scenario) && JUDGED_SAMPLE_FRAMES.includes(sampleFrame);
+                const onSample = on.samples[sampleIndex];
+                log(`  ${(sampleFrame / FRAMES_PER_SECOND).toFixed(1)} s: resting on lists ${onSample.listed.toFixed(1)} probes a frame (batch ${UNITS}), ${onSample.resting} resting`);
                 const nearestOn = nearestDifference(on.samples[sampleIndex].nearest, off.samples[sampleIndex].nearest);
                 const nearestNoise = nearestDifference(noise.samples[sampleIndex].nearest, off.samples[sampleIndex].nearest);
                 for (const [cameraIndex, cameraName] of CAMERAS.entries()) {
@@ -322,7 +343,8 @@ await runGpuTest(
                     }
                 }
             }
-            results[scenario] = { listedOff: off.listedMean, listedOn: on.listedMean, restingAtChange: on.restingAtChange, restingAtEnd: on.restingAtEnd, rows };
+            const listedAtSamples = on.samples.map((sample) => ({ frame: sample.frame, listed: sample.listed, resting: sample.resting }));
+            results[scenario] = { listedOff: off.listedMean, listedOn: on.listedMean, restingAtChange: on.restingAtChange, restingAtEnd: on.restingAtEnd, listedAtSamples, rows };
         }
         assert(failures.length === 0, failures.join('; '));
         return results;
