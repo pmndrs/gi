@@ -323,6 +323,8 @@ export class Panel {
     private splitRcAdaptiveLevels = false;
     /** Split RC's `bounceFromScreenProbes`: set by a link alone (`splitscreenbounce`), with no control, and kept when a control changes. */
     private splitRcBounceFromScreenProbes = false;
+    /** Split RC's `blendingRadius`: set by a link alone (`splitblend`), with no control, and kept when a control changes. */
+    private splitRcBlendingRadius = DEFAULT_SPLIT_RC_VIEWER_SETTINGS.blendingRadius;
     /** Split RC's `hitSamples`: set by a link alone (`splithits`), with no control, and kept when a control changes. */
     private splitRcHitSamples = 0;
     /** Split RC's `hitGrid.cellSize`: set by a link alone (`splitgridcell`), with no control, and kept when a control changes. */
@@ -744,6 +746,7 @@ export class Panel {
                 skipRepeatedRequests: this.splitRcSkipRepeatedRequests,
                 adaptiveLevels: this.splitRcAdaptiveLevels,
                 bounceFromScreenProbes: this.splitRcBounceFromScreenProbes,
+                blendingRadius: this.splitRcBlendingRadius,
                 hitSamples: this.splitRcHitSamples,
                 hitGridCellSize: this.splitRcHitGridCellSize,
                 hitGridMaxSamples: this.splitRcHitGridMaxSamples,
@@ -916,6 +919,7 @@ export class Panel {
         this.splitRcSkipRepeatedRequests = state.splitRc.skipRepeatedRequests;
         this.splitRcAdaptiveLevels = state.splitRc.adaptiveLevels;
         this.splitRcBounceFromScreenProbes = state.splitRc.bounceFromScreenProbes;
+        this.splitRcBlendingRadius = state.splitRc.blendingRadius;
         this.splitRcHitSamples = state.splitRc.hitSamples;
         this.splitRcHitGridCellSize = state.splitRc.hitGridCellSize;
         this.splitRcHitGridMaxSamples = state.splitRc.hitGridMaxSamples;
