@@ -93,7 +93,7 @@ import { assert, drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice }
 import { pageForm } from '../../page-form.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
 import { lifeChecks, treesBuildingChecks } from './life-checks.ts';
-import { bounceChecks, directLightChecks, transportChecks } from './light-checks.ts';
+import { bounceChecks, BOX_FROM_ABOVE_AS_THE_PAPER, BOX_FROM_ABOVE_SETTLED, BOX_VIEW_FROM_ABOVE, directLightChecks, transportChecks } from './light-checks.ts';
 import { pathChecks } from './path-checks.ts';
 import {
     CEILING,
@@ -754,6 +754,11 @@ try {
         transportWithoutSubgroups: await noSubgroupsTransportChecks(),
         boxWithBounce: await bounceChecks(device, FIRST_STORAGE, true),
         boxWithoutBounce: await bounceChecks(device, FIRST_STORAGE, false),
+        // pmndrs/gi#157: looking straight down, the floor has no second-bounce probe.
+        boxFromAbove: await bounceChecks(device, FIRST_STORAGE, true, {}, { name: 'from above', view: BOX_VIEW_FROM_ABOVE, ...BOX_FROM_ABOVE_AS_THE_PAPER }),
+        boxFromAboveScreenProbes: await bounceChecks(device, FIRST_STORAGE, true, { bounceFromScreenProbes: true }, { name: 'from above, reading the screen\'s probes', view: BOX_VIEW_FROM_ABOVE, ...BOX_FROM_ABOVE_SETTLED }),
+        boxFromAboveScreenProbesSeparate: await bounceChecks(device, FIRST_STORAGE, true, { bounceFromScreenProbes: true, fusedTrace: false }, { name: 'from above, reading the screen\'s probes, separate passes', view: BOX_VIEW_FROM_ABOVE, ...BOX_FROM_ABOVE_SETTLED }),
+        boxScreenProbes: await bounceChecks(device, FIRST_STORAGE, true, { bounceFromScreenProbes: true }),
         directLight: await directLightChecks(device, FIRST_STORAGE),
         otherStorage: { name: OTHER_STORAGE.name, boxWithBounce: await bounceChecks(device, OTHER_STORAGE, true), directLight: await directLightChecks(device, OTHER_STORAGE) },
     };

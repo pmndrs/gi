@@ -30,7 +30,7 @@ import { assert } from '../../client.ts';
 import { readLanes } from '../rc-split-shared/lanes.ts';
 import { readTexture } from '../radiance-cache-probes/readback.ts';
 import { IDENTITY, readIrradiance, rectangle, soupMesh, startRun } from './run.ts';
-import { lookPageView, pixelPoint, UNORM_NORMAL_LEAN, type DownView, type ScreenStorage, type Vector } from './screen.ts';
+import { lookPageView, pixelPoint, UNORM_NORMAL_LEAN, type DownView, type PageView, type ScreenStorage, type Vector } from './screen.ts';
 
 const SIDE = 48;
 
@@ -311,13 +311,43 @@ export const BOX_SETTINGS: SplitRcOptions = { spacing: 0.0625, levelDistance: 4,
  */
 export const BOX_VIEW = lookPageView({ position: [0.02, 1.03, 0.04], target: [-1.5, 0, -1.5], fovYDeg: 90, side: SIDE, far: 4 });
 
-/** @param extra Settings on top of the box's, such as forcing a path (`fusedTrace`). */
-export async function bounceChecks(device: GPUDevice, storage: ScreenStorage, secondBounce: boolean, extra: SplitRcOptions = {}) {
-    const what = `${storage.name}: the glowing, reflecting box ${secondBounce ? 'with' : 'without'} the second bounce`;
+/**
+ * The same box from the middle of its ceiling, straight down: the screen
+ * shows the floor alone, so no pixel's ray lands on the floor and it gets no
+ * second-bounce probe (see `BOX_VIEW`). The screen is 2 × 1.9 × tan 37° =
+ * 2.86 m of the floor's 3 m wide: nearly all of it, because the part of the
+ * floor that is off screen has no probe of any kind.
+ */
+export const BOX_VIEW_FROM_ABOVE = lookPageView({ position: [0, 1.9, 0], target: [0, 0, 0], fovYDeg: 74, side: SIDE, far: 4 });
+
+/**
+ * From above as the paper has it: the floor's rays find second-bounce probes
+ * on the walls and the ceiling, but the rays from those hits that land on the
+ * floor find none, so every bounce after the second is cut there. Measured
+ * 1.850 to 1.859 times the glow where 2.002 is exact (M5 Pro, 2026-12-14).
+ */
+export const BOX_FROM_ABOVE_AS_THE_PAPER = { least: 1.8, most: 1.9 };
+/** From above with `bounceFromScreenProbes`: the settled light within rc-split-bounce's limit, as from the corner. Measured 2.0003. */
+export const BOX_FROM_ABOVE_SETTLED = { least: settledBoxLight(true) * (1 - BOUNCE_TOLERANCE), most: settledBoxLight(true) * (1 + BOUNCE_TOLERANCE) };
+
+/** Another view of the box, with the range its middle pixels must lie in, as multiples of the glow. */
+export interface BoxLook {
+    name: string;
+    view: PageView;
+    least: number;
+    most: number;
+}
+
+/**
+ * @param extra Settings on top of the box's, such as forcing a path (`fusedTrace`).
+ * @param look Another view than `BOX_VIEW`, with its own range in place of the settled light's tolerance.
+ */
+export async function bounceChecks(device: GPUDevice, storage: ScreenStorage, secondBounce: boolean, extra: SplitRcOptions = {}, look?: BoxLook) {
+    const what = `${storage.name}: the glowing, reflecting box ${look ? `${look.name} ` : ''}${secondBounce ? 'with' : 'without'} the second bounce`;
     const settings = { ...BOX_SETTINGS, secondBounce, ...extra };
     const run = await startRun(device, storage, settings, SIDE, describeReflectingBox);
     try {
-        const view = BOX_VIEW;
+        const view = look?.view ?? BOX_VIEW;
         await run.settle(view);
         run.technique.resetHistory();
         await run.frames(view, BOUNCE_FRAMES);
@@ -360,7 +390,11 @@ export async function bounceChecks(device: GPUDevice, storage: ScreenStorage, se
         }
         assert(compared > (SIDE * SIDE) / 4, `${what}: only ${compared} pixels lie in the middle of a face`);
         const mean = sum / (compared * 3);
-        assert(Math.abs(least / settled - 1) < tolerance && Math.abs(most / settled - 1) < tolerance, `${what}: pixels are ${least.toFixed(4)} to ${most.toFixed(4)} times the glow, expected ${settled.toFixed(4)}`);
+        if (look) {
+            assert(least >= look.least && most <= look.most, `${what}: pixels are ${least.toFixed(4)} to ${most.toFixed(4)} times the glow, expected ${look.least} to ${look.most}`);
+        } else {
+            assert(Math.abs(least / settled - 1) < tolerance && Math.abs(most / settled - 1) < tolerance, `${what}: pixels are ${least.toFixed(4)} to ${most.toFixed(4)} times the glow, expected ${settled.toFixed(4)}`);
+        }
 
         // The technique's memory as the sum of what it holds: the solver's buffers (checked part by
         // part in rc-split-solver), the world positions (16 bytes a pixel) with their 80-byte camera

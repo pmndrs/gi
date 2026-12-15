@@ -127,20 +127,21 @@ fn secondaryProbeAt(position: vec3f, normal: vec3f) -> SecondaryProbe {
     return probe;
 }
 
-// The average light over the cosine lobe of a normal at a surface point, from the merged light its
-// second-bounce probe held last frame (sample_secondary() in Chandra). Black where it has none.
-fn secondaryLight(position: vec3f, normal: vec3f) -> vec3f {
-    let probe = secondaryProbeAt(position, normal);
-    if (!probe.valid) {
-        return vec3f(0.0);
-    }
-    let slot = splitRcLookup(0u, probe.key);
-    // A probe that took its slot this frame has no light yet: the slot's merged values are still
-    // those of the probe that held it before. (Chandra has no such test: there a new probe
-    // reflects its slot's old light for a frame, until the merge writes its own.)
+// The slot of a first-cascade probe whose merged light can be read, or SPLIT_RC_NO_SLOT. A probe
+// that took its slot this frame has no light yet: the slot's merged values are still those of the
+// probe that held it before. (Chandra has no such test: there a new probe reflects its slot's old
+// light for a frame, until the merge writes its own.)
+fn litProbeSlot(key: u32) -> u32 {
+    let slot = splitRcLookup(0u, key);
     if (slot == SPLIT_RC_NO_SLOT || splitRcProbeBorn(splitRcProbeIndex(0u, slot)) == splitRcFrame.frame) {
-        return vec3f(0.0);
+        return SPLIT_RC_NO_SLOT;
     }
+    return slot;
+}
+
+// The average light over the cosine lobe of a normal, from the merged light a first-cascade probe
+// held last frame.
+fn probeLobeLight(slot: u32, normal: vec3f) -> vec3f {
     let theta = splitRcPolarResolution(0u);
     let firstValue = SPLIT_RC_MERGED_OFFSET[0] + slot * SPLIT_RC_MERGED_VALUES[0];
     var sum = vec4f(0.0);
@@ -152,6 +153,46 @@ fn secondaryLight(position: vec3f, normal: vec3f) -> vec3f {
         }
     }
     return sum.rgb / max(sum.w, MIN_BOUNCE_WEIGHT);
+}
+
+// The same from the probes the screen has at a surface point: those of the one or two levels of
+// detail a pixel there uses, blended by the pixel's weights. Black where the screen has none, as
+// at a point that is not on screen. Only for a hit with no second-bounce probe
+// (bounceFromScreenProbes): these probes are finer than a second-bounce probe, so they hold fewer
+// rays each.
+fn screenProbeLight(position: vec3f, normal: vec3f) -> vec3f {
+    let levels = splitRcLevelsOf(position, splitRcFrame.camera, splitRcLevelBias());
+    var sum = vec4f(0.0);
+    for (var i = 0u; i < 2u; i++) {
+        if (levels.weight[i] <= 0.0) {
+            continue;
+        }
+        let level = levels.level[i];
+        let slot = litProbeSlot(splitRcKeyOf(splitRcSurfaceCell(position, normal, level, 0u), level));
+        if (slot != SPLIT_RC_NO_SLOT) {
+            sum += vec4f(probeLobeLight(slot, normal), 1.0) * levels.weight[i];
+        }
+    }
+    return select(vec3f(0.0), sum.rgb / sum.w, sum.w > 0.0);
+}
+
+// The average light over the cosine lobe of a normal at a surface point, from the merged light its
+// second-bounce probe held last frame (sample_secondary() in Chandra). Where it has none: black,
+// or with bounceFromScreenProbes what the screen's probes there hold.
+fn secondaryLight(position: vec3f, normal: vec3f) -> vec3f {
+    let probe = secondaryProbeAt(position, normal);
+    if (!probe.valid) {
+        // Beyond the last level of detail the screen has no probes either.
+        return vec3f(0.0);
+    }
+    let slot = litProbeSlot(probe.key);
+    if (slot != SPLIT_RC_NO_SLOT) {
+        return probeLobeLight(slot, normal);
+    }
+    if (SPLIT_RC_BOUNCE_FROM_SCREEN_PROBES) {
+        return screenProbeLight(position, normal);
+    }
+    return vec3f(0.0);
 }
 
 // What a traced ray brings on top of what its hit sends back by itself: the light that surface

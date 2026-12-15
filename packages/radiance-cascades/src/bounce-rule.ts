@@ -5,11 +5,11 @@
  * other.
  */
 
-import { keyOf, secondaryLevel, surfaceCell } from './cells.ts';
+import { keyOf, levelsOf, secondaryLevel, surfaceCell } from './cells.ts';
 import { binDirection, faceForward, projectLine, type DirectionFrame, type Vec3 } from './directions.ts';
 import type { Merged } from './merge-rule.ts';
 import { pcg3d, unitFraction } from './sequence.ts';
-import { probeSpacing, type SplitRcSettings } from './settings.ts';
+import { polarResolution, probeSpacing, type SplitRcSettings } from './settings.ts';
 import { BOUNCE_DIRECTION_SALT, MIN_BOUNCE_WEIGHT } from './wgsl/bounce.ts';
 import { RAY_ORIGIN_OFFSET } from './wgsl/rays.ts';
 
@@ -56,4 +56,51 @@ export function secondaryLight(merged: readonly Merged[], normal: Vec3, theta: n
     });
     const divisor = Math.max(weight, MIN_BOUNCE_WEIGHT);
     return [sum[0] / divisor, sum[1] / divisor, sum[2] / divisor];
+}
+
+/**
+ * Where the screen's probes at a surface point are: the one or two levels of
+ * detail a pixel there uses, with the pixel's blend weights. What a hit with
+ * no second-bounce probe reads with `bounceFromScreenProbes`.
+ */
+export function screenProbesAt(settings: SplitRcSettings, position: Vec3, normal: Vec3, camera: Vec3, bias = 0): { level: number; key: number; weight: number }[] {
+    return levelsOf(settings, position, camera, bias)
+        .filter(({ weight }) => weight > 0)
+        .map(({ level, weight }) => ({ level, weight, key: keyOf(surfaceCell(settings, position, normal, level, 0), level) }));
+}
+
+/**
+ * The average light over the cosine lobe of a hit's normal, as a traced ray
+ * finds it (`secondaryLight()` in `wgsl/bounce.ts`): from the hit's
+ * second-bounce probe; where it has none, black, or with
+ * `bounceFromScreenProbes` the screen's probes there, blended by a pixel's
+ * weights over those that exist.
+ *
+ * @param mergedOf Last frame's merged light of the first-cascade probe with a key, or null where
+ *   no probe has it or the probe took its slot this frame.
+ */
+export function hitLight(
+    settings: SplitRcSettings,
+    position: Vec3,
+    normal: Vec3,
+    camera: Vec3,
+    mergedOf: (key: number) => readonly Merged[] | null,
+    bias = 0,
+): [number, number, number] {
+    const theta = polarResolution(settings, 0);
+    const level = secondaryLevel(settings, position, camera, bias);
+    if (level < 0) return [0, 0, 0];
+    const own = mergedOf(keyOf(surfaceCell(settings, position, normal, level, 0), level));
+    if (own) return secondaryLight(own, normal, theta, settings.directionFrame);
+    if (!settings.bounceFromScreenProbes) return [0, 0, 0];
+    const sum = [0, 0, 0];
+    let weight = 0;
+    for (const probe of screenProbesAt(settings, position, normal, camera, bias)) {
+        const merged = mergedOf(probe.key);
+        if (!merged) continue;
+        const light = secondaryLight(merged, normal, theta, settings.directionFrame);
+        for (let channel = 0; channel < 3; channel++) sum[channel] += light[channel] * probe.weight;
+        weight += probe.weight;
+    }
+    return weight > 0 ? [sum[0] / weight, sum[1] / weight, sum[2] / weight] : [0, 0, 0];
 }

@@ -53,6 +53,8 @@ const SPLIT_RC_KEY_OFFSET = ${wgslFloat(KEY_OFFSET)};
 const SPLIT_RC_SECONDARY_LEVELS_COARSER = ${settings.secondaryLevelsCoarser};
 // Whether the levels of detail coarsen while a pool of probes is nearly full (adaptiveLevels in settings.ts).
 const SPLIT_RC_ADAPTIVE_LEVELS = ${settings.adaptiveLevels};
+// Whether a hit with no second-bounce probe reads the screen's probes there (bounceFromScreenProbes in settings.ts).
+const SPLIT_RC_BOUNCE_FROM_SCREEN_PROBES = ${settings.bounceFromScreenProbes};
 `;
 }
 

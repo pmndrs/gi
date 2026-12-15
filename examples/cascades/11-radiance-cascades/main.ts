@@ -59,7 +59,10 @@ const pixelsPerRay = select('stride'), bounce = select('bounce'), probeSize = se
 const sunAtHits = select('sunAtHits');
 // Each solver starts on its own default: the rebuilt solver traces, the Three.js port reads the map.
 if (!params.has('sunAtHits')) sunAtHits.value = backend.value === 'three' ? 'shadowMap' : 'traced';
-const solverSettings = [spacing, probeBudget, levelDistance, pixelsPerRay, bounce, probeSize, sunAtHits];
+// What a ray's hit reflects where it has no second-bounce probe (pmndrs/gi#157): nothing, as the
+// paper has it, or the screen's probes there. The rebuilt solver's alone.
+const screenBounce = select('screenBounce');
+const solverSettings = [spacing, probeBudget, levelDistance, pixelsPerRay, bounce, probeSize, sunAtHits, screenBounce];
 /** On Sponza the probes are sized on the picture, as the Three.js demo sizes them, not in metres. */
 const onSponza = scene.value === 'sponza';
 
@@ -98,6 +101,7 @@ door.closest('label')!.hidden = scene.value !== 'door';
 cue.closest('label')!.hidden = scene.value !== 'gallery';
 probeSize.closest('label')!.hidden = !onSponza;
 sunAtHits.closest('label')!.hidden = !onSponza;
+screenBounce.closest('label')!.hidden = backend.value === 'three';
 for (const control of [spacing, probeBudget, levelDistance]) control.closest('label')!.hidden = onSponza;
 if (onSponza) {
     pose.options[0].text = 'Walk the atrium';
@@ -251,6 +255,7 @@ async function start() {
         blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride, secondBounce: options.secondary,
         // The port's adaptive level of detail, as the rebuilt solver has it: on where the port's is.
         adaptiveLevels: options.adaptiveLOD,
+        bounceFromScreenProbes: screenBounce.value === 'on',
         // Measuring only (`trace=separate` or `trace=fused` with a verification request): forces the
         // technique's trace path, so the fused kernel's work can be timed pass by pass on the separate
         // passes. Left out, the technique takes the path the device allows, as everywhere else.
