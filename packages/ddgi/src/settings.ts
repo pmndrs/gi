@@ -246,9 +246,9 @@ export interface DDGISettings {
      */
     feedback: boolean;
     /**
-     * Resting probes (DV-02, issue #16; RESTING_* below). Off by default
-     * (docs/decisions/2026-12-06-ddgi-resting-probes.md): every probe is
-     * updated in turn. On: once the scene has been still for 20 s, probes
+     * Resting probes (DV-02, issue #16; RESTING_* below). On by default
+     * (Dennis, 2026-12-15; docs/decisions/2026-12-15-ddgi-resting-settle-test.md).
+     * Off: every probe is updated in turn. On: once the scene has been still for 20 s, probes
      * whose updates stopped finding anything new are passed over and only
      * re-checked every 4 s, so a still scene costs a fraction of the budget.
      * The trade: a probe that rests stops taking in light that is still
@@ -607,7 +607,7 @@ export const DEFAULT_DDGI_SETTINGS: Readonly<Omit<DDGISettings, 'volume' | 'volu
     keyProbeUpdates: DEFAULT_KEY_PROBE_UPDATES,
     holdFineProbes: false,
     feedback: true,
-    probeResting: false,
+    probeResting: true,
     warmUpPasses: DEFAULT_WARM_UP_PASSES,
     warmUpMaxSeconds: DEFAULT_WARM_UP_MAX_SECONDS,
     warmUpMinPasses: DEFAULT_WARM_UP_MIN_PASSES,

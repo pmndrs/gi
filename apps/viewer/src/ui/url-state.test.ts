@@ -292,13 +292,14 @@ describe('url state', () => {
     });
 
     it('reads the resting-probes switch and hidden scene changes (DV-02), and round-trips them', () => {
-        const state = parseUrlState('?resting=on&changes=hidden');
-        expect(state).toMatchObject({ probeResting: true, hideSceneChanges: true });
+        const state = parseUrlState('?resting=off&changes=hidden');
+        expect(state).toMatchObject({ probeResting: false, hideSceneChanges: true });
         expect(parseUrlState(serializeUrlState(state))).toEqual(state);
-        // Resting is off and changes are reported unless a link says otherwise; the defaults are not written.
-        expect(parseUrlState('').probeResting).toBe(false);
+        // Resting is on and changes are reported unless a link says otherwise; the defaults are not written.
+        expect(parseUrlState('').probeResting).toBe(true);
+        expect(parseUrlState('?resting=on').probeResting).toBe(true);
         expect(parseUrlState('').hideSceneChanges).toBe(false);
-        expect(serializeUrlState({ ...DEFAULT_URL_STATE, probeResting: false, hideSceneChanges: false })).toBe('');
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE, probeResting: true, hideSceneChanges: false })).toBe('');
     });
 
     it('round-trips a state and keeps the default link empty', () => {
