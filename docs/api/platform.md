@@ -444,6 +444,14 @@ Resting probes are **on by default**; `ddgi.settings.probeResting = false` turns
 - The counters "probes listed" and "probes resting" show it working.
 - Turn it off if your app changes light without reporting it (an emissive texture animated on the GPU, a mesh moved without telling GI), or to compare by eye. The platform tells a technique when it is measuring the budget (`TechniqueFrame.calibrating`), and DDGI lets no probe rest then.
 
+## The sun from the host's shadow map
+
+By default a GI ray's hit traces a shadow ray to the sun, which is exact. `createGI(device, { sunShadowMap: true })` compiles in a second way: where the host's own shadow map of the sun covers the hit, the platform reads the sun's visibility from the map and traces no ray. Hand the map over with `gi.setSunShadowMap(map)` whenever it changes, and take it away with `gi.setSunShadowMap(null)`; without a map every hit traces as before. It costs one more texture binding in every tracing kernel and no buffer.
+
+`map` is `{ texture, worldToMap, direction, normalOffset, reversedDepth? }`: the depth texture, the matrix from world space to the map (x and y from 0 to 1 across it, z the stored depth), the unit direction towards the light, and how far a hit is moved off its surface before the lookup (about one texel of the map, in world units).
+
+It is faster and a little less exact: on the Three.js demo's Sponza it saves about 1.1 ms of a 6.2 ms frame and brightens the picture by less than one level in 255. The map's shadows are as coarse as its texels, reach only as far as its camera (beyond it the platform traces), and give a sun with a size a hard edge in the bounce light. The numbers and how to compare the two are in [the note](../notes/2026-12-11-tracing-sun-shadow-map.md).
+
 ## Known limits
 
 - **Emissive surfaces** light GI only where a probe's ray hits them, so a small bright emitter is noisy ([Lights and light groups](#lights-and-light-groups)). Area lights are [issue #29](https://github.com/pmndrs/gi/issues/29).
@@ -465,6 +473,7 @@ Every name `@pmndrs/gi/core` exports, in one place: the platform, with no techni
 | `createGI(device, options?)` | Makes the platform on your device. |
 | `GIPlatform` | The platform: `scene`, `addTechnique`, `removeTechnique`, `setOutput`, `outputTechnique`, `setFallback`, `setSurfaceLightSource`, `prepare`, `encode`, `encodeScreen`, `whenTreesBuilt` ([When rays see the scene](#when-rays-see-the-scene)), `recalibrate`, `resetHistory`, `shading`, `stats`, `hitShadingSettings`, `dispose`... |
 | `HostHitShadingSettings` | The hit-shading settings a host may change live, `gi.hitShadingSettings`: `sampleTextures` ([Materials and textures](#materials-and-textures)). It is the same object hit shading reads, so a change lands at the next `encode`. |
+| `SunShadowMap` | The host's shadow map of the sun, as `gi.setSunShadowMap` takes it: `texture`, `worldToMap`, `direction`, `normalOffset`, `reversedDepth` ([The sun from the host's shadow map](#the-sun-from-the-hosts-shadow-map)). |
 | `GIPlatformOptions` | `createGI`'s options: `gpuTiming`, `label`, `buildIn` (`'worker'`, the default, or `'main'` where module workers don't exist), `textureLayerSize` (64, 128 or 256). |
 | `GIPlatformModule` | The contract's declaration of `createGI` and the three helpers below. |
 | `ScreenNeeds` | `gi.screenNeeds`: which screen channels the attached techniques read (`screen`, `velocity`, `albedo`, `instance`, `lighting`), so a host renders only those. Each optional channel is `true` (some technique can't run without it), `'preferred'` (every technique reading it runs without it, with something worse in its place) or `false`. Render every channel that isn't `false`. Leave out a `'preferred'` one only if you can't render it. Compare with `!== false`, not `=== true`. |
@@ -790,11 +799,3 @@ A technique implements `GITechnique`. The platform gives it a `TechniqueContext`
 - A technique that reads a screen channel the host doesn't draw fails clearly: `encodeScreen` throws, naming the technique and the channel, unless the channel is only `'preferred'`.
 - Each frame, `encode` receives the camera, the scene changes and its share of the budget. It may return the units it really used.
 - It exposes a `shading` module (`ShadingModule`) for renderers, plus `settings` and `debugViews`.
-
-## The sun from the host's shadow map
-
-By default a GI ray's hit traces a shadow ray to the sun, which is exact. `createGI(device, { sunShadowMap: true })` compiles in a second way: where the host's own shadow map of the sun covers the hit, the platform reads the sun's visibility from the map and traces no ray. Hand the map over with `gi.setSunShadowMap(map)` whenever it changes, and take it away with `gi.setSunShadowMap(null)`; without a map every hit traces as before. It costs one more texture binding in every tracing kernel and no buffer.
-
-`map` is `{ texture, worldToMap, direction, normalOffset, reversedDepth? }`: the depth texture, the matrix from world space to the map (x and y from 0 to 1 across it, z the stored depth), the unit direction towards the light, and how far a hit is moved off its surface before the lookup (about one texel of the map, in world units).
-
-It is faster and a little less exact: on the Three.js demo's Sponza it saves about 1.1 ms of a 6.2 ms frame and brightens the picture by less than one level in 255. The map's shadows are as coarse as its texels, reach only as far as its camera (beyond it the platform traces), and give a sun with a size a hard edge in the bounce light. The numbers and how to compare the two are in [the note](../notes/2026-12-11-tracing-sun-shadow-map.md).
