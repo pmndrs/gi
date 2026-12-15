@@ -107,6 +107,18 @@
  * checked for bad values. `VITE_RC_DDGI_BOUNCE_FULL=1` (or `VITE_GPU_FULL=1`) runs the full form,
  * with `--timeout 3600000`.
  *
+ * Since 2026-12-15 (issue 169) the quick form runs every section but cases 1 and 4 on a 640 × 360
+ * screen (`QUICK_SCREEN`, a quarter of the pixels), with every cell size scaled with the height
+ * (`cellPixels`: 16 pixels for GI-1.2's 32, 450 for 6b's 900), so cells, the tiles under 2 m and
+ * 6b's bypassing rays are the same in metres. Those sections read DDGI's field, and their answers
+ * matched the full screen's to 0.001 (RTX 3060, 2026-12-12; 6c's outside rays 1,448 and 6d's
+ * gi1-rays near rays 1,163, still over the 1,000 the gates need). Cases 1 and 4 (gi1-rays, GI-1.2's
+ * own second bounce) keep 1280 × 720: with a quarter of the probe rays per cell, far floor cells
+ * read coarser levels more often (more of the column's unlit ceiling, register D63), so case 1's near
+ * rays read 0.975 of ρ² E / π against 0.991 and a 2% gate, and case 4's landings in tiles under 2 m
+ * fell to 789, under the 1,000 its gate needs. Section 8's lag (a measurement) also moved on the
+ * small screen: its cells' indirect value took 101 frames to come within 5%, 27 at 1280 × 720.
+ *
  * Correctness only, no timing (radiance-cache-ddgi-bounce-cost times it).
  * Through the lock:
  * `node tools/reference/bench-lock.ts run --no-cool-wait -- pnpm test:gpu --filter radiance-cache-ddgi-bounce --gpu nvidia`.
@@ -134,8 +146,31 @@ import { describeScene, loadManifest, releaseDeviceOnPageHide } from '../ddgi-sh
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 import { readSecondBounceLandings } from '../radiance-cache-world-cache/second-bounce-landings.ts';
 
-const WIDTH = 1280;
-const HEIGHT = 720;
+/** Quick or full (see the file's comment). */
+const FORM = pageForm('VITE_RC_DDGI_BOUNCE_FULL');
+
+/** A screen size, and the world cache's cell size on it in projected pixels (`hashGridCacheCellSize`). */
+interface ScreenSize {
+    readonly width: number;
+    readonly height: number;
+}
+/** The full form's screen, and the quick form's for GI-1.2's own second bounce (cases 1 and 4). */
+const FULL_SCREEN: ScreenSize = { width: 1280, height: 720 };
+/** The quick form's screen for every other section: a quarter of the pixels (see the file's comment). */
+const QUICK_SCREEN: ScreenSize = { width: 640, height: 360 };
+/** The screen of every scenario in the full form, and of the ones in the quick form that don't keep the full screen. */
+const PAGE_SCREEN = FORM === 'full' ? FULL_SCREEN : QUICK_SCREEN;
+/**
+ * A cell size given in pixels of the full screen, on `screen`: scaled with the height, so a cell
+ * spans the same angle, and so the same metres at any distance (`hashGridCacheCellSizeConstant`
+ * is tan(fovY × pixels / height)). The near rays (tiles under 2 m within NEAR_HIT_METRES) and the
+ * bypassing rays of 6b are then the same as at 1280 × 720; a cell gets a quarter of the probe rays.
+ */
+function cellPixels(screen: ScreenSize, fullScreenPixels: number): number {
+    return (fullScreenPixels * screen.height) / FULL_SCREEN.height;
+}
+/** GI-1.2's default cell, 32 pixels at 720 lines (gi1.h:58). */
+const DEFAULT_CELL_PIXELS = 32;
 
 const FURNACE = {
     camera: { position: [0, 2, 0], target: [0, 0, -2], fovYDeg: 60, near: 0.05, far: 1000 } as PageCamera,
@@ -165,8 +200,6 @@ const EXPECTED = {
     stripsEveryBounce: (FURNACE.albedo * STRIPS.fill * FLOOR_DIRECT) / (1 - FURNACE.albedo ** 2 * STRIPS.fill),
 } as const;
 
-/** Quick or full (see the file's comment). */
-const FORM = pageForm('VITE_RC_DDGI_BOUNCE_FULL');
 /**
  * DDGI for the accuracy sections: a fixed hysteresis so the field settles in 600 frames, every
  * probe each frame. The quick form keeps the 600: at 400 frames (2026-12-12, RTX) the strips read
@@ -199,6 +232,7 @@ interface Scenario {
     readonly cache: HashGridCache;
     readonly lights: readonly LightHandle[];
     readonly camera: PageCamera;
+    readonly screen: ScreenSize;
     frame(): void;
     dispose(): void;
 }
@@ -212,6 +246,10 @@ interface ScenarioOptions {
     readonly ddgiUnits?: number;
     /** The furnace's DDGI volume, when not `FURNACE_VOLUME`. */
     readonly volume?: { readonly center: Vec3; readonly size: Vec3; readonly spacing: number };
+    /** The screen (default `PAGE_SCREEN`). */
+    readonly screen?: ScreenSize;
+    /** The cell size in pixels of the full screen (default GI-1.2's 32), scaled to `screen` by `cellPixels`. */
+    readonly cellPixelsAtFullScreen?: number;
 }
 
 // ---- The scenes ---------------------------------------------------------------------------------
@@ -274,7 +312,10 @@ function describeOpenFloorSky(platform: GIPlatformImpl): void {
 
 async function startScenario(device: GPUDevice, name: string, options: ScenarioOptions): Promise<Scenario> {
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-ddgi-bounce ${name}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...options.settings }));
+    const screenSize = options.screen ?? PAGE_SCREEN;
+    const { width, height } = screenSize;
+    const hashGridCacheCellSize = cellPixels(screenSize, options.cellPixelsAtFullScreen ?? DEFAULT_CELL_PIXELS);
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...options.settings, hashGridCacheCellSize }));
     platform.setOutput(technique);
     const openFloor = options.scene.kind === 'openFloorSky';
     let camera: PageCamera = openFloor ? OPEN_FLOOR_CAMERA : FURNACE.camera;
@@ -294,10 +335,10 @@ async function startScenario(device: GPUDevice, name: string, options: ScenarioO
     if (manifest) describeScene(platform, manifest, {}, lights);
     else if (openFloor) describeOpenFloorSky(platform);
     else lights.push(...describeFurnace(platform, options.scene.kind === 'furnace' && options.scene.strips));
-    const screen = await PageScreen.create(platform, device, WIDTH, HEIGHT);
+    const screen = await PageScreen.create(platform, device, width, height);
     const frame = (): void => {
         const encoder = device.createCommandEncoder({ label: `radiance-cache-ddgi-bounce ${name}` });
-        platform.encode(encoder, { deltaTime: 1 / 60, budget: { units: options.ddgiUnits ?? DDGI_UNITS }, camera: frameCamera(camera, WIDTH, HEIGHT) });
+        platform.encode(encoder, { deltaTime: 1 / 60, budget: { units: options.ddgiUnits ?? DDGI_UNITS }, camera: frameCamera(camera, width, height) });
         screen.encode(encoder, camera);
         platform.encodeScreen(encoder, screen.screen);
         device.queue.submit([encoder.finish()]);
@@ -316,6 +357,7 @@ async function startScenario(device: GPUDevice, name: string, options: ScenarioO
         cache,
         lights,
         camera,
+        screen: screenSize,
         frame,
         dispose() {
             screen.dispose();
@@ -454,10 +496,17 @@ interface AccuracyCase {
     readonly landings?: boolean;
     /** More radiance-cache settings for the case. */
     readonly extra?: Partial<RadianceCacheSettings>;
+    /** The cell size in pixels of the full screen, when not GI-1.2's 32 (scaled to the case's screen). */
+    readonly cellPixelsAtFullScreen?: number;
+    /**
+     * Runs at 1280 × 720 in the quick form too: GI-1.2's own second bounce (gi1-rays), whose near
+     * rays' mean and landings depend on how many probe rays reach each cell (see the file's comment).
+     */
+    readonly fullScreen?: true;
 }
 
 const ACCURACY_CASES: readonly AccuracyCase[] = [
-    { name: '1 furnace, gi1-rays (second bounce)', strips: false, mode: 'gi1-rays', ddgiBounce: 1, expected: EXPECTED.secondBounce, tolerance: 0.02, landings: true },
+    { name: '1 furnace, gi1-rays (second bounce)', strips: false, mode: 'gi1-rays', ddgiBounce: 1, expected: EXPECTED.secondBounce, tolerance: 0.02, landings: true, fullScreen: true },
     { name: '2 furnace, fallback, DDGI bounce off (second bounce)', strips: false, mode: 'fallback', ddgiBounce: 0, expected: EXPECTED.secondBounce, tolerance: 0.03 },
     { name: '3 furnace, fallback, DDGI bounce on (every bounce)', strips: false, mode: 'fallback', ddgiBounce: 1, expected: EXPECTED.everyBounce, tolerance: 0.03 },
     // The near rays' mean is recorded, not gated (the lead, 2026-11-23): since register D63 the
@@ -465,10 +514,10 @@ const ACCURACY_CASES: readonly AccuracyCase[] = [
     // reads the strips' light times its floor share, and GI-1.2's rays landing there bring less
     // (measured 0.973-0.974 here and in radiance-cache-world-cache's strips). The gate is on the
     // landings in near floor tiles, which hold the strips alone (`landings`).
-    { name: '4 strips, gi1-rays (second bounce)', strips: true, mode: 'gi1-rays', ddgiBounce: 1, expected: EXPECTED.stripsSecondBounce, tolerance: null, landings: true },
+    { name: '4 strips, gi1-rays (second bounce)', strips: true, mode: 'gi1-rays', ddgiBounce: 1, expected: EXPECTED.stripsSecondBounce, tolerance: null, landings: true, fullScreen: true },
     { name: '5 strips, fallback, DDGI bounce off (second bounce)', strips: true, mode: 'fallback', ddgiBounce: 0, expected: EXPECTED.stripsSecondBounce, tolerance: 0.03 },
     { name: '6 strips, fallback, DDGI bounce on (every bounce)', strips: true, mode: 'fallback', ddgiBounce: 1, expected: EXPECTED.stripsEveryBounce, tolerance: 0.03 },
-    // Cells of 900 pixels (3.7 m a metre away, wider than the 3 m gap): nearly every probe ray is
+    // Cells of 900 pixels at 720 lines (3.7 m a metre away, wider than the 3 m gap): nearly every probe ray is
     // shorter than its cell, reads no cell, and gets its indirect light only through the bypass
     // routing (register D38), so a ray reading 0 there would pull the mean down.
     {
@@ -478,7 +527,7 @@ const ACCURACY_CASES: readonly AccuracyCase[] = [
         ddgiBounce: 0,
         expected: EXPECTED.secondBounce,
         tolerance: 0.03,
-        extra: { hashGridCacheCellSize: 900 },
+        cellPixelsAtFullScreen: 900,
     },
 ];
 
@@ -512,6 +561,8 @@ async function runAccuracy(device: GPUDevice, testCase: AccuracyCase, failures: 
     const scenario = await startScenario(device, testCase.name, {
         scene: { kind: 'furnace', strips: testCase.strips },
         settings: { secondBounce: testCase.mode, ...testCase.extra },
+        screen: testCase.fullScreen ? FULL_SCREEN : PAGE_SCREEN,
+        cellPixelsAtFullScreen: testCase.cellPixelsAtFullScreen,
         // gi1-rays runs DDGI too (stacked but not read), so both sides carry the same scene and passes.
         ddgi: { ...DDGI_ACCURACY, bounceEnergy: testCase.ddgiBounce },
     });
@@ -521,7 +572,7 @@ async function runAccuracy(device: GPUDevice, testCase: AccuracyCase, failures: 
         const indirect = await meanIndirect(device, scenario.cache);
         const counters = await readCounters(device, scenario.cache);
         const landings = testCase.landings
-            ? await readSecondBounceLandings(device, scenario.technique, scenario.cache, { camera: FURNACE.camera, width: WIDTH, height: HEIGHT, ceilingY: FURNACE.ceilingY })
+            ? await readSecondBounceLandings(device, scenario.technique, scenario.cache, { camera: FURNACE.camera, width: scenario.screen.width, height: scenario.screen.height, ceilingY: FURNACE.ceilingY })
             : null;
         const ratio = rays.nearMean / testCase.expected;
         if (rays.nearRays < 1000) failures.push(`${testCase.name}: only ${rays.nearRays} near ceiling rays`);
@@ -543,6 +594,7 @@ async function runAccuracy(device: GPUDevice, testCase: AccuracyCase, failures: 
         if (testCase.mode === 'fallback' && secondBounceEntries !== 0) failures.push(`${testCase.name}: ${secondBounceEntries} second-bounce entries; 'fallback' traces none`);
         if (testCase.mode === 'gi1-rays' && secondBounceEntries === 0) failures.push(`${testCase.name}: no second-bounce entries with 'gi1-rays'`);
         return {
+            screen: `${scenario.screen.width}x${scenario.screen.height}`,
             expected: round(testCase.expected),
             nearCeilingMean: round(rays.nearMean),
             ratio: round(ratio),
@@ -722,7 +774,7 @@ async function runSponzaLag(device: GPUDevice, label: string, settings: Partial<
     const bookmark = manifest.cameras[0];
     const camera: PageCamera = { position: [...bookmark.position], target: [...bookmark.target], fovYDeg: bookmark.fovYDeg, near: 0.05, far: 1000 };
     const platform = new GIPlatformImpl(device, { label: `radiance-cache-ddgi-bounce sponza ${label}` });
-    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings }));
+    const technique = platform.addTechnique(new RadianceCacheTechnique({ worldCache: 'gi1-hash-grid', ...settings, hashGridCacheCellSize: cellPixels(PAGE_SCREEN, DEFAULT_CELL_PIXELS) }));
     platform.setOutput(technique);
     const ddgi = platform.addTechnique(new DDGITechnique({ volume: { center: manifest.volume.center, size: manifest.volume.size, spacing: manifest.volume.probeSpacing } }));
     platform.setFallback(technique, ddgi);
@@ -740,11 +792,11 @@ async function runSponzaLag(device: GPUDevice, label: string, settings: Partial<
     loaded.scene.traverse((object) => {
         if ((object as { isDirectionalLight?: boolean }).isDirectionalLight) suns.push(object as unknown as { intensity: number });
     });
-    const screen = await PageScreen.create(platform, device, WIDTH, HEIGHT);
+    const screen = await PageScreen.create(platform, device, PAGE_SCREEN.width, PAGE_SCREEN.height);
     const frame = (): void => {
         sync.update(loaded.scene);
         const encoder = device.createCommandEncoder({ label: `radiance-cache-ddgi-bounce sponza ${label}` });
-        platform.encode(encoder, { deltaTime: 1 / 60, budget: { units: SPONZA_DDGI_UNITS }, camera: frameCamera(camera, WIDTH, HEIGHT) });
+        platform.encode(encoder, { deltaTime: 1 / 60, budget: { units: SPONZA_DDGI_UNITS }, camera: frameCamera(camera, PAGE_SCREEN.width, PAGE_SCREEN.height) });
         screen.encode(encoder, camera);
         platform.encodeScreen(encoder, screen.screen);
         device.queue.submit([encoder.finish()]);
@@ -800,6 +852,15 @@ async function runSponzaLag(device: GPUDevice, label: string, settings: Partial<
 // ---- The run ------------------------------------------------------------------------------------
 
 const startTime = performance.now();
+/** Wall-clock seconds each part of the page took, to see where its time goes. */
+const seconds: Record<string, number> = {};
+let partStart = startTime;
+/** Ends the part that started at the last call (or the page's start) as `name`. */
+function partDone(name: string): void {
+    const now = performance.now();
+    seconds[name] = Number(((now - partStart) / 1000).toFixed(1));
+    partStart = now;
+}
 let deviceErrors: string[] = [];
 try {
     const adapter = await navigator.gpu?.requestAdapter();
@@ -812,10 +873,14 @@ try {
     let noFallback: Record<string, unknown> = {};
     if (SECTIONS !== 'lag') {
         for (const testCase of ACCURACY_CASES) accuracy[testCase.name] = await runAccuracy(device, testCase, failures);
+        partDone('furnace and strips');
         accuracy['6c coverage'] = await runCoverage(device, failures);
+        partDone('coverage');
         for (const mode of ['gi1-rays', 'fallback'] as const) accuracy[`6d sky once, ${mode}`] = await runSkyOnce(device, mode, failures);
         for (const mode of ['gi1-rays', 'fallback'] as const) accuracy[`6d sky once, ${mode}, budgeted`] = await runSkyOnce(device, mode, failures, 'budgeted');
+        partDone('sky once');
         noFallback = await runNoFallback(device, failures);
+        partDone('nothing stacked');
     }
     const lag: Record<string, unknown> = {};
     // The quick form's one lag case: the furnace, the fallback at its default cap (see the file's comment).
@@ -827,6 +892,7 @@ try {
             lag[name] = await runLag(device, { name, scene, settings, ddgiUnits }, failures);
         }
     }
+    partDone('lag');
     if (SECTIONS !== 'accuracy' && FORM === 'full') {
         lag['9 sponza, sun doubled, gi1-rays'] = await runSponzaLag(device, 'gi1-rays', { secondBounce: 'gi1-rays' }, failures);
         lag['9 sponza, sun doubled, fallback (cap 4), DDGI 256 probes a frame'] = await runSponzaLag(device, 'fallback', { secondBounce: 'fallback' }, failures);
@@ -835,7 +901,7 @@ try {
     reportGpuTest({
         status: failures.length === 0 && deviceErrors.length === 0 ? 'pass' : 'fail',
         message: failures.length === 0 ? undefined : failures.join(' | '),
-        data: { form: FORM, width: WIDTH, height: HEIGHT, expected: Object.fromEntries(Object.entries(EXPECTED).map(([key, value]) => [key, round(value)])), accuracy, noFallback, lag },
+        data: { form: FORM, width: PAGE_SCREEN.width, height: PAGE_SCREEN.height, seconds, expected: Object.fromEntries(Object.entries(EXPECTED).map(([key, value]) => [key, round(value)])), accuracy, noFallback, lag },
         adapter: summarizeAdapterInfo(device.adapterInfo, device.features),
         deviceErrors,
         startTime,
