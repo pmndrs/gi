@@ -137,7 +137,7 @@ const SUN_SHADOW_UNIFORMS_WGSL = /* wgsl */ `
     // Unit, towards the light the map was drawn for: the lookup serves the directional light
     // that shines from there, and no other.
     sunShadowDirection: vec3f,
-    // 1 while the host has handed a map over.
+    // 0 without a map; 1 with one whose edges are blended, 2 with one whose edges are traced (SunShadowMap.edges).
     sunShadowActive: u32,
     sunShadowSize: vec2f,          // texels
     // How far a hit moves off its surface before the lookup, world units: about a texel of the map,
@@ -146,16 +146,37 @@ const SUN_SHADOW_UNIFORMS_WGSL = /* wgsl */ `
     // 1: a larger stored depth is farther from the light; -1: reversed depth.
     sunShadowDepthSign: f32,`;
 
+/** `sunShadowActive` with a map whose edges are traced; 1 is one whose edges are blended, 0 no map. */
+export const SUN_SHADOW_TRACE_EDGES = 2;
+
 /**
  * The lookup in the sun's shadow map: four depth comparisons blended by hand
  * (a compute kernel cannot use a comparison sampler's filtering), after the
  * Three.js port of Split RC's `_sunVisibility`.
  */
-const SUN_SHADOW_LOOKUP_WGSL = /* wgsl */ `// Is the map's texel at 'texel' (clamped to the map) lit at 'depth'?
+const SUN_SHADOW_LOOKUP_WGSL = /* wgsl */ `const GI_SHADE_SUN_SHADOW_TRACE_EDGES: u32 = ${SUN_SHADOW_TRACE_EDGES}u;
+
+// Is the map's texel at 'texel' (clamped to the map) lit at 'depth'?
 fn giShadeSunShadowTexelLit(texel: vec2i, depth: f32) -> f32 {
     let last = vec2i(giShade.sunShadowSize) - vec2i(1);
     let stored = textureLoad(giSunShadowMap, clamp(texel, vec2i(0), last), 0);
     return select(0.0, 1.0, (stored - depth) * giShade.sunShadowDepthSign >= 0.0);
+}
+
+// The map's answer where it is sure: 1 or 0 where all the texels looked at agree, and a negative
+// number (trace) where they do not, as a shadow's edge then runs within about a texel and a half.
+// Eight of the 4 x 4 texels around the point: the middle four and the corners. The corners cover
+// the hit's move off its surface, which shifts the lookup by up to a texel. All sixteen were no
+// more exact below texels of 10 cm (docs/notes/2026-12-15-tracing-sun-shadow-map-edges.md).
+fn giShadeSunShadowAwayFromEdges(corner: vec2i, depth: f32) -> f32 {
+    let middle = giShadeSunShadowTexelLit(corner, depth) + giShadeSunShadowTexelLit(corner + vec2i(1, 0), depth) +
+        giShadeSunShadowTexelLit(corner + vec2i(0, 1), depth) + giShadeSunShadowTexelLit(corner + vec2i(1, 1), depth);
+    if (middle > 0.0 && middle < 4.0) {
+        return -1.0;
+    }
+    let around = giShadeSunShadowTexelLit(corner + vec2i(-1, -1), depth) + giShadeSunShadowTexelLit(corner + vec2i(2, -1), depth) +
+        giShadeSunShadowTexelLit(corner + vec2i(-1, 2), depth) + giShadeSunShadowTexelLit(corner + vec2i(2, 2), depth);
+    return select(-1.0, middle * 0.25, around == middle);
 }
 
 // The sun's visibility at a point from the host's shadow map, from 0 to 1, or a negative number
@@ -171,6 +192,9 @@ fn giShadeSunShadowMapVisibility(position: vec3f, normal: vec3f) -> f32 {
     }
     let texel = place.xy * giShade.sunShadowSize - vec2f(0.5);
     let corner = vec2i(floor(texel));
+    if (giShade.sunShadowActive == GI_SHADE_SUN_SHADOW_TRACE_EDGES) {
+        return giShadeSunShadowAwayFromEdges(corner, place.z);
+    }
     let weight = fract(texel);
     let top = mix(giShadeSunShadowTexelLit(corner, place.z), giShadeSunShadowTexelLit(corner + vec2i(1, 0), place.z), weight.x);
     let bottom = mix(giShadeSunShadowTexelLit(corner + vec2i(0, 1), place.z), giShadeSunShadowTexelLit(corner + vec2i(1, 1), place.z), weight.x);

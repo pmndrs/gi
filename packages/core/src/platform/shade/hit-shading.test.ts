@@ -8,7 +8,7 @@ import { SH_COEFFICIENT_COUNT } from '../sky/spherical-harmonics.ts';
 import { createTextureSamplingModule, TEXTURE_SAMPLING_ENTRIES, textureSamplingWgsl } from '../textures/texture-sampling-wgsl.ts';
 import { SKY_CHANGE_MODULE_ENTRIES, SKY_RADIANCE_SH_BYTES, skyChangeModuleWgsl } from './sky-change.ts';
 import { DEFAULT_HIT_SHADING_SETTINGS, PlatformHitShading } from './hit-shading.ts';
-import { DIRECT_SKY_LIGHT, DIRECT_SKY_LIGHT_BIT, SHADE_MODULE_ENTRIES, SHADE_MODULE_ENTRIES_WITH_SUN_SHADOW_MAP, SHADE_UNIFORM_LAYOUT, shadeModuleWgsl, SUN_SHADOW_UNIFORM_LAYOUT } from './wgsl.ts';
+import { DIRECT_SKY_LIGHT, DIRECT_SKY_LIGHT_BIT, SHADE_MODULE_ENTRIES, SHADE_MODULE_ENTRIES_WITH_SUN_SHADOW_MAP, SHADE_UNIFORM_LAYOUT, shadeModuleWgsl, SUN_SHADOW_TRACE_EDGES, SUN_SHADOW_UNIFORM_LAYOUT } from './wgsl.ts';
 import { LIGHT_GROUP_COUNT } from '../contract/scene.ts';
 
 /** Just enough of a GPUDevice to construct hit shading in Node. */
@@ -364,9 +364,15 @@ describe("the sun's shadow map at a ray's hit (GIPlatformOptions.sunShadowMap)",
         shade.setSunShadowMap({ ...map, reversedDepth: true });
         expect(new Float32Array(writes[1].data)[23]).toBe(-1);
 
+        // Edges traced: the same field says so; blended, spelled out, is the default's number.
+        shade.setSunShadowMap({ ...map, edges: 'trace' });
+        expect(new Uint32Array(writes[2].data)[19]).toBe(SUN_SHADOW_TRACE_EDGES);
+        shade.setSunShadowMap({ ...map, edges: 'blend' });
+        expect(new Uint32Array(writes[3].data)).toEqual(new Uint32Array(writes[0].data));
+
         // Taken away: the uniforms say "no map", and the module binds its own 1 x 1 texture again.
         shade.setSunShadowMap(null);
-        expect(new Uint32Array(writes[2].data)[19]).toBe(0);
+        expect(new Uint32Array(writes[4].data)[19]).toBe(0);
         expect(shade.module.resources()[4]).toEqual({ of: 'gi no sun shadow map' });
         expect(shade.module.version).toBe(before + 2);
     });

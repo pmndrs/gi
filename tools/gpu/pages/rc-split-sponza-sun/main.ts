@@ -49,7 +49,7 @@ function wanted(variable: string | undefined): string[] | null {
 /** `VITE_RC_SUN_VIEWS`: the views to run, in place of all four (the screenshot then shows them larger). */
 const WANTED_VIEWS = wanted(import.meta.env.VITE_RC_SUN_VIEWS as string | undefined);
 const VIEWS = WANTED_VIEWS ? ALL_VIEWS.filter((view) => WANTED_VIEWS.includes(view.name)) : ALL_VIEWS;
-/** `VITE_RC_SUN_ARMS`: the arms to run, in place of all six. Comparisons that miss an arm are left out. */
+/** `VITE_RC_SUN_ARMS`: the arms to run, in place of all seven. Comparisons that miss an arm are left out. */
 const WANTED_ARMS = wanted(import.meta.env.VITE_RC_SUN_ARMS as string | undefined);
 /** `VITE_RC_SUN_EXTRA`: more of the example's address for every arm, as `key=value&key=value` (`sun=off&bounce=off`). */
 const EXTRA = Object.fromEntries(new URLSearchParams((import.meta.env.VITE_RC_SUN_EXTRA as string | undefined) ?? ''));
@@ -61,6 +61,7 @@ const ARMS = [
     { name: 'rebuilt, traced', backend: 'split', sunAtHits: 'traced' },
     { name: 'rebuilt, traced again', backend: 'split', sunAtHits: 'traced' },
     { name: 'rebuilt, shadow map', backend: 'split', sunAtHits: 'shadowMap' },
+    { name: 'rebuilt, shadow map with traced edges', backend: 'split', sunAtHits: 'shadowMapTracedEdges' },
     { name: 'port, traced', backend: 'three', sunAtHits: 'traced' },
     { name: 'port, traced again', backend: 'three', sunAtHits: 'traced' },
     { name: 'port, shadow map', backend: 'three', sunAtHits: 'shadowMap' },
@@ -207,6 +208,7 @@ try {
     const pairs: [string, ArmName, ArmName][] = [
         ['rebuilt: two traced runs (the floor)', 'rebuilt, traced', 'rebuilt, traced again'],
         ['rebuilt: traced to shadow map', 'rebuilt, traced', 'rebuilt, shadow map'],
+        ['rebuilt: traced to shadow map with traced edges', 'rebuilt, traced', 'rebuilt, shadow map with traced edges'],
         ['port: two traced runs (the floor)', 'port, traced', 'port, traced again'],
         ['port: traced to shadow map', 'port, traced', 'port, shadow map'],
         ['shadow map: rebuilt to port', 'rebuilt, shadow map', 'port, shadow map'],

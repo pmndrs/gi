@@ -26,7 +26,7 @@ import { PlatformDeferredDirect } from './direct.ts';
 import { LIGHT_FALLOFF_MODULE } from './light-falloff.ts';
 import { INACTIVE_LIGHT_GRID, LIGHT_GRID_MAX_CELLS, PlatformLightGrid, type LightGridLookup, type LightGridReduction } from './light-grid.ts';
 import { SKY_CHANGE_MODULE_ENTRIES, SKY_RADIANCE_SH_BYTES, skyChangeModuleWgsl } from './sky-change.ts';
-import { SHADE_MODULE_ENTRIES, SHADE_MODULE_ENTRIES_WITH_SUN_SHADOW_MAP, SHADE_UNIFORM_LAYOUT, shadeModuleWgsl, SUN_SHADOW_UNIFORM_LAYOUT } from './wgsl.ts';
+import { SHADE_MODULE_ENTRIES, SHADE_MODULE_ENTRIES_WITH_SUN_SHADOW_MAP, SHADE_UNIFORM_LAYOUT, shadeModuleWgsl, SUN_SHADOW_TRACE_EDGES, SUN_SHADOW_UNIFORM_LAYOUT } from './wgsl.ts';
 
 /** Defaults of the live settings. */
 export const DEFAULT_HIT_SHADING_SETTINGS: Readonly<HitShadingSettings> = {
@@ -212,7 +212,7 @@ export class PlatformHitShading implements HitShading {
             // GiShadeUniforms from sunShadowWorldToMap on (SUN_SHADOW_UNIFORM_LAYOUT).
             floats.set(Array.from(map.worldToMap), 0);
             floats.set([direction[0] / length, direction[1] / length, direction[2] / length], 16);
-            new Uint32Array(data)[19] = 1;
+            new Uint32Array(data)[19] = map.edges === 'trace' ? SUN_SHADOW_TRACE_EDGES : 1;
             floats.set([texture!.width, texture!.height, map.normalOffset, map.reversedDepth === true ? -1 : 1], 20);
         }
         const key = Array.from(new Uint32Array(data)).join(',');

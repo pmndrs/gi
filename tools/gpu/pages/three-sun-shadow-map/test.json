@@ -1,0 +1,4 @@
+{
+    "description": "The sun at a ray's hit from three's shadow map where the map should do worst (issue 264): thin walls and a coarse map, a scene larger than the map, a moving, stale or soft sun, and reversed depth, each against a traced shadow ray at the same hits. Numbers are percent of the sunlight the open room's rays meet.",
+    "timeoutMs": 240000
+}

@@ -32,7 +32,7 @@
   The shadow map lets a little more sun in: every view came out slightly brighter, by less than one level on average. The port shifts the same way by the same amount (+0.5 to +0.9 on the whole picture). Nothing in the four views would be seen side by side.
 
   **What the map cannot do, by design.**
-  - Its shadows are as coarse as its texels. Example 11's map is 4096 texels across the whole of Sponza, which is fine there. A small map over a large scene will leak sun through thin walls into the bounce light.
+  - Its shadows are as coarse as its texels. Example 11's map is 4096 texels across the whole of Sponza, which is fine there. A small map over a large scene puts sun on the wrong side of every shadow edge, however thick the wall ([measured 2026-12-15](2026-12-15-tracing-sun-shadow-map-edges.md), with a setting that removes it).
   - It reaches only as far as its camera. Outside it the platform traces, so nothing goes dark, but the saving goes too.
   - A sun with a size (`radius`) gets the map's hard edge in the bounce light, not a soft one.
   - The map is the last frame's. A moving sun's bounce shadows follow one frame late.
@@ -41,4 +41,6 @@
 
   **How to compare the two yourself.** On example 11's Sponza switch "Sun at a ray's hit" and watch "Whole frame on the GPU"; for numbers that can tell 1 ms apart run `pnpm test:gpu --filter rc-split-sponza-timing` (arms `rebuilt` and `rebuilt, sun by shadow map`), and for the pictures `pnpm test:gpu --filter rc-split-sponza-sun`, whose screenshot shows traced, shadow map and their difference times 8. Both need `PAGES_BASE=/gi/ pnpm examples:build` first.
 
-  **Not measured.** A scene with thin walls or a small shadow map, where the map should do worst. A scene larger than the map's reach. Reversed depth. Windows. Against Cycles. The two were not judged by eye in motion.
+  **Measured since** ([2026-12-15](2026-12-15-tracing-sun-shadow-map-edges.md)): thin walls, a coarse map, a scene larger than the map, a moving and a soft sun, reversed depth.
+
+  **Not measured.** Windows. Against Cycles. The two were not judged by eye in motion.

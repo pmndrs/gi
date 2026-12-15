@@ -35,6 +35,8 @@ export interface SplitTreeOptions {
      * `sunShadowMap` option and `ThreeGI`'s). Off, every hit traces.
      */
     sunShadowMap?: boolean;
+    /** With `sunShadowMap`: a shadow ray decides at the edges of the map's shadows (`ThreeGI`'s `sunShadowMapEdges`). */
+    traceShadowMapEdges?: boolean;
 }
 
 /**
@@ -121,7 +123,7 @@ export async function createSplitAdapter(
     gi.setOutput(technique);
     const preparing = gi.prepare();
     // The renderer is given only with the shadow map, which is read from it; nothing else here needs it.
-    const threeGI = new ThreeGI(gi, scene, { preparing, editChecksPerFrame: MATERIAL_CHECKS_PER_FRAME, ...(sunShadowMap ? { renderer, sunShadowMap: true } : {}) });
+    const threeGI = new ThreeGI(gi, scene, { preparing, editChecksPerFrame: MATERIAL_CHECKS_PER_FRAME, ...(sunShadowMap ? { renderer, sunShadowMap: true, sunShadowMapEdges: trees.traceShadowMapEdges ? 'trace' as const : 'blend' as const } : {}) });
     threeGI.light.layers.set(GI_LIGHT_LAYER);
     await preparing;
     await waitForTrees(gi, threeGI);
