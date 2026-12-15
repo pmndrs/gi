@@ -316,6 +316,8 @@ export class Panel {
     private splitRcSkipRepeatedRequests = false;
     /** Split RC's `adaptiveLevels`: set by a link alone (`splitadaptive`), with no control, and kept when a control changes. */
     private splitRcAdaptiveLevels = false;
+    /** Split RC's `bounceFromScreenProbes`: set by a link alone (`splitscreenbounce`), with no control, and kept when a control changes. */
+    private splitRcBounceFromScreenProbes = false;
     /** Split RC's `hitSamples`: set by a link alone (`splithits`), with no control, and kept when a control changes. */
     private splitRcHitSamples = 0;
     /** Split RC's `hitGrid.cellSize`: set by a link alone (`splitgridcell`), with no control, and kept when a control changes. */
@@ -732,6 +734,7 @@ export class Panel {
                 heldRays: Number(this.splitRcHeld.value),
                 skipRepeatedRequests: this.splitRcSkipRepeatedRequests,
                 adaptiveLevels: this.splitRcAdaptiveLevels,
+                bounceFromScreenProbes: this.splitRcBounceFromScreenProbes,
                 hitSamples: this.splitRcHitSamples,
                 hitGridCellSize: this.splitRcHitGridCellSize,
                 hitGridMaxSamples: this.splitRcHitGridMaxSamples,
@@ -896,6 +899,7 @@ export class Panel {
         this.splitRcHeld.value = String(state.splitRc.heldRays);
         this.splitRcSkipRepeatedRequests = state.splitRc.skipRepeatedRequests;
         this.splitRcAdaptiveLevels = state.splitRc.adaptiveLevels;
+        this.splitRcBounceFromScreenProbes = state.splitRc.bounceFromScreenProbes;
         this.splitRcHitSamples = state.splitRc.hitSamples;
         this.splitRcHitGridCellSize = state.splitRc.hitGridCellSize;
         this.splitRcHitGridMaxSamples = state.splitRc.hitGridMaxSamples;

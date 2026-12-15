@@ -92,6 +92,13 @@ export interface SplitRcViewerSettings {
      */
     adaptiveLevels: boolean;
     /**
+     * Whether a ray's hit with no second-bounce probe reads the screen's
+     * probes there (the solver's `bounceFromScreenProbes`, pmndrs/gi#157).
+     * Set by a link alone (`splitscreenbounce=1` turns it on), until it has
+     * been looked at in motion.
+     */
+    bounceFromScreenProbes: boolean;
+    /**
      * With the bounce from the network or the hit grid: rays a frame from the
      * rays' own hits whose light they also learn from, so they learn surfaces
      * the camera does not see (the solver's `hitSamples`, pmndrs/gi#152).
@@ -166,6 +173,7 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     // On, as the solver's default is since it was timed (DECISIONS 2026-12-01).
     skipRepeatedRequests: true,
     adaptiveLevels: false,
+    bounceFromScreenProbes: false,
     // The solver's own: the network and the hit grid learn from the screen alone unless a link asks.
     hitSamples: 0,
     // The solver's own: the cascades' second-bounce probes' size.
@@ -234,6 +242,7 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.heldRays === b.heldRays &&
         a.skipRepeatedRequests === b.skipRepeatedRequests &&
         a.adaptiveLevels === b.adaptiveLevels &&
+        a.bounceFromScreenProbes === b.bounceFromScreenProbes &&
         a.hitSamples === b.hitSamples &&
         a.hitGridCellSize === b.hitGridCellSize &&
         a.hitGridMaxSamples === b.hitGridMaxSamples &&
@@ -258,7 +267,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splitadaptive', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept', 'splitframe', 'splitbouncelevel', 'splitlight'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splitadaptive', 'splitscreenbounce', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept', 'splitframe', 'splitbouncelevel', 'splitlight'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -293,6 +302,9 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     const adaptive = params.get('splitadaptive');
     if (adaptive === '1') settings.adaptiveLevels = true;
     if (adaptive === '0') settings.adaptiveLevels = false;
+    const screenBounce = params.get('splitscreenbounce');
+    if (screenBounce === '1') settings.bounceFromScreenProbes = true;
+    if (screenBounce === '0') settings.bounceFromScreenProbes = false;
     settings.hitSamples = pick('splithits', SPLIT_RC_HIT_SAMPLES_CHOICES) ?? settings.hitSamples;
     settings.hitGridCellSize = pick('splitgridcell', SPLIT_RC_HIT_GRID_CELL_CHOICES) ?? settings.hitGridCellSize;
     settings.hitGridMaxSamples = pick('splitgridcap', SPLIT_RC_HIT_GRID_CAP_CHOICES) ?? settings.hitGridMaxSamples;
@@ -323,6 +335,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.heldRays !== defaults.heldRays) params.set('splitheld', String(settings.heldRays));
     if (settings.skipRepeatedRequests !== defaults.skipRepeatedRequests) params.set('splitskip', settings.skipRepeatedRequests ? '1' : '0');
     if (settings.adaptiveLevels !== defaults.adaptiveLevels) params.set('splitadaptive', settings.adaptiveLevels ? '1' : '0');
+    if (settings.bounceFromScreenProbes !== defaults.bounceFromScreenProbes) params.set('splitscreenbounce', settings.bounceFromScreenProbes ? '1' : '0');
     if (settings.hitSamples !== defaults.hitSamples) params.set('splithits', String(settings.hitSamples));
     if (settings.hitGridCellSize !== defaults.hitGridCellSize) params.set('splitgridcell', String(settings.hitGridCellSize));
     if (settings.hitGridMaxSamples !== defaults.hitGridMaxSamples) params.set('splitgridcap', String(settings.hitGridMaxSamples));

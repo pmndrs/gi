@@ -69,6 +69,19 @@ export interface SplitRcSettings {
      * its word.
      */
     adaptiveLevels: boolean;
+    /**
+     * Whether a ray's hit that has no second-bounce probe takes its bounced
+     * light from the probes the screen has there. A second-bounce probe
+     * exists only where last frame's rays from the pixels landed, so a
+     * surface that is on screen but that no pixel's ray lands on (a floor
+     * seen from straight above) has none, and the rays from the hits that
+     * land on it bring back nothing: every bounce after the second is lost
+     * there. Such a surface does have the pixels' own probes, in its own
+     * level of detail and the next. Not in the paper or in Chandra, where
+     * such a hit reflects nothing (pmndrs/gi#157). It adds no probe, ray or
+     * buffer: only the lookups of a hit that found no probe.
+     */
+    bounceFromScreenProbes: boolean;
 }
 
 export const DEFAULT_SPLIT_RC_SETTINGS: SplitRcSettings = {
@@ -83,6 +96,7 @@ export const DEFAULT_SPLIT_RC_SETTINGS: SplitRcSettings = {
     directionFrame: 'world',
     secondaryLevelsCoarser: 2,
     adaptiveLevels: false,
+    bounceFromScreenProbes: false,
 };
 
 /** The most levels of detail coarser a second-bounce probe may be. */
