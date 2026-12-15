@@ -448,9 +448,20 @@ Resting probes are **on by default**; `ddgi.settings.probeResting = false` turns
 
 By default a GI ray's hit traces a shadow ray to the sun, which is exact. `createGI(device, { sunShadowMap: true })` compiles in a second way: where the host's own shadow map of the sun covers the hit, the platform reads the sun's visibility from the map and traces no ray. Hand the map over with `gi.setSunShadowMap(map)` whenever it changes, and take it away with `gi.setSunShadowMap(null)`; without a map every hit traces as before. It costs one more texture binding in every tracing kernel and no buffer.
 
-`map` is `{ texture, worldToMap, direction, normalOffset, reversedDepth? }`: the depth texture, the matrix from world space to the map (x and y from 0 to 1 across it, z the stored depth), the unit direction towards the light, and how far a hit is moved off its surface before the lookup (about one texel of the map, in world units).
+`map` is `{ texture, worldToMap, direction, normalOffset, reversedDepth?, edges? }`: the depth texture, the matrix from world space to the map (x and y from 0 to 1 across it, z the stored depth), the unit direction towards the light the map was drawn for, how far a hit is moved off its surface before the lookup (about one texel of the map, in world units), and what decides near a shadow's edge.
 
-It is faster and a little less exact: on the Three.js demo's Sponza it saves about 1.1 ms of a 6.2 ms frame and brightens the picture by less than one level in 255. The map's shadows are as coarse as its texels, reach only as far as its camera (beyond it the platform traces), and give a sun with a size a hard edge in the bounce light. The numbers and how to compare the two are in [the note](../notes/2026-12-11-tracing-sun-shadow-map.md).
+It is faster and a little less exact: on the Three.js demo's Sponza it saves about 1.1 ms of a 6.2 ms frame and brightens the picture by less than one level in 255. The numbers and how to compare the two are in [the note](../notes/2026-12-11-tracing-sun-shadow-map.md).
+
+**`edges`** is the trade within the trade. `'blend'` (the default) blends the four nearest texels. It costs no ray, and puts sunlight up to a texel or two on the wrong side of every shadow edge, however thick the wall: a closed 6 x 3 x 6 m room gets about 0.9% of an open window's sun for every centimetre of texel. `'trace'` sends a shadow ray within about a texel and a half of an edge. With texels of up to 5 cm it gives the traced answer to within 0.1%, and keeps half to three quarters of the time the map saves ([measured](../notes/2026-12-15-tracing-sun-shadow-map-edges.md)).
+
+**When not to use the map:**
+
+- **Coarse texels:** one texel is the map's width in metres over its size in texels. Above about 2 cm use `edges: 'trace'`; above about 10 cm trace the sun, since thin walls and narrow gaps then go missing from the map.
+- **Something shades the scene from beyond the near side of the map's camera** (a tower, a hill): it is not in the map, so the sun shines through it, with either kind of edge. Move the camera's near side back. Beyond the map's other sides the platform traces, so nothing is wrong there.
+- **A sun much larger than the real one** (`angularRadius` of 2 degrees or more): the bounce light gets a hard edge where it should be soft. The total light stays right to within 1%, and the real sun's 0.27 degrees does not show.
+- **The radiance cache:** it traces its own shadow rays (`giDirectLightRay`) and never reads the map, so the option gains it nothing. Split RC and DDGI read it.
+
+A moving sun is safe: a map drawn for another direction than the sun's (by more than about a quarter of a degree) is not read, and the sun is traced until the host hands a fresh one over.
 
 ## Known limits
 

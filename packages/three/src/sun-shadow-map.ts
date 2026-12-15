@@ -42,7 +42,8 @@ export function shadowMatrixToMap(elements: ArrayLike<number>): number[] {
 /**
  * `sun`'s shadow map as three last drew it, or null when there is none the
  * platform can read (see the file comment). `gpuTexture` is how the map's
- * `GPUTexture` is found (three's backend; given for the unit test).
+ * `GPUTexture` is found (three's backend; given for the unit test). How its
+ * edges are read (`SunShadowMap.edges`) is the caller's to add.
  */
 export function sunShadowMapOf(
     sun: DirectionalLight | null,
@@ -57,20 +58,21 @@ export function sunShadowMapOf(
     const texture = gpuTexture(depth);
     if (!texture) return null;
 
-    // `shadow.matrix` and the light's matrices are those of three's last render, like the map.
-    const towardsSun: [number, number, number] = [
-        sun.matrixWorld.elements[12] - sun.target.matrixWorld.elements[12],
-        sun.matrixWorld.elements[13] - sun.target.matrixWorld.elements[13],
-        sun.matrixWorld.elements[14] - sun.target.matrixWorld.elements[14],
-    ];
+    // The direction the map was drawn for, from its own matrix: towards the sun the stored depth falls
+    // (rises, when reversed). Not from the light's matrices, which can already be a newer sun's (a map
+    // drawn once, or a host that updates its matrices before GI); the platform then traces until the
+    // two agree again, instead of reading the old sun's shadows.
+    const { elements } = shadow.matrix;
+    const reversedDepth = renderer.reversedDepthBuffer === true;
+    const towardsSun = [elements[2], elements[6], elements[10]].map((slope) => (reversedDepth ? slope : -slope)) as [number, number, number];
     if (!(Math.hypot(...towardsSun) > 0)) return null;
     // One texel of the map on a surface facing the light, the larger of its two sides.
     const texelSize = Math.max((camera.right - camera.left) / texture.width, (camera.top - camera.bottom) / texture.height) / camera.zoom;
     return {
         texture,
-        worldToMap: shadowMatrixToMap(shadow.matrix.elements),
+        worldToMap: shadowMatrixToMap(elements),
         direction: towardsSun,
         normalOffset: texelSize,
-        reversedDepth: renderer.reversedDepthBuffer === true,
+        reversedDepth,
     };
 }

@@ -35,8 +35,9 @@ export const DIRECT_SKY_LIGHT = 0xfffffffe;
  * ray; elsewhere it traces as always.
  *
  * It trades accuracy for time. A shadow ray is exact anywhere; a map has a
- * fixed reach and texel size, so its shadows are as coarse as its texels and
- * can let a little light through thin walls. A sun with an angular size
+ * fixed reach and texel size, so its shadows are as coarse as its texels
+ * (`edges` says what happens there), and something that shades the scene from
+ * beyond the side of the map nearer the sun is missing from it. A sun with an angular size
  * (`radius`) gets the map's hard edge, not a soft one. Measured on the
  * Three.js demo's Sponza: docs/notes/2026-12-11-tracing-sun-shadow-map.md.
  *
@@ -64,6 +65,16 @@ export interface SunShadowMap {
     readonly normalOffset: number;
     /** True when the texture stores reversed depth (nearer is larger). */
     readonly reversedDepth?: boolean;
+    /**
+     * What happens within about a texel and a half of a shadow's edge, where
+     * the map cannot say which side a hit is on. `'blend'` (the default):
+     * the four nearest texels are blended, which costs no ray and puts
+     * sunlight up to a texel or two on the wrong side, however thick the
+     * wall. `'trace'`: a shadow ray decides there, so a map with texels of
+     * up to 5 cm or so gives the traced answer, and keeps half to three
+     * quarters of the time the map saves. Measured: docs/notes/2026-12-15-tracing-sun-shadow-map-edges.md.
+     */
+    readonly edges?: 'blend' | 'trace';
 }
 
 /**

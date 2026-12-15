@@ -1,0 +1,7 @@
+## 2026-12-15 · SRC.5i, #264 · the sun's shadow map where it should do worst · Claude (Fable 5.2)
+
+Did: a new GPU page, `tools/gpu/pages/three-sun-shadow-map`. A new opt-in, `sunShadowMapEdges: 'trace'` (`packages/three/src/three-gi.ts`, `SunShadowMap.edges` in `packages/core/src/platform/contract/shade.ts`, lookup in `shade/wgsl.ts`), which sends a shadow ray near a shadow's edge; the default is as before. A fix in `packages/three/src/sun-shadow-map.ts`: the map's direction comes from the map, so a stale map is not read for a sun that has moved. Example 11's "Sun at a ray's hit" has a third choice, "Shadow map, edges traced". `docs/api/platform.md` says when not to use the map. Task rows SRC.5i and SRC.6h.
+Verified: on the M5 Pro (metal-3, headless Chrome), `three-sun-shadow-map`, `rc-split-sponza-timing` (two runs) and `rc-split-sponza-sun` pass; `pnpm lint`, `pnpm typecheck`, `pnpm test` pass.
+Not verified: by eye or in motion; the new example 11 choice by hand in a browser (the timing and picture pages ran it); Windows; DDGI and the radiance cache were read from the code, not run; the slower disturbed timing rounds earlier in the day were left out.
+Numbers: [the note](../docs/notes/2026-12-15-tracing-sun-shadow-map-edges.md).
+Next: Dennis compares the three choices on example 11's Sponza and says whether traced edges should be the default way to read the map. Cascaded shadow maps stay unread (everything traces); I would leave it so until someone needs it. Windows with #263.

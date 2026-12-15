@@ -19,6 +19,13 @@ function sunWithMap() {
     return { sun, depth, gpuTexture, find: (texture: Texture) => (texture === depth ? gpuTexture : null) };
 }
 
+/** The same direction, whatever the lengths. */
+function expectDirection(found: readonly number[], expected: readonly number[]): void {
+    const length = Math.hypot(...found);
+    const expectedLength = Math.hypot(...expected);
+    for (let axis = 0; axis < 3; axis++) expect(found[axis] / length).toBeCloseTo(expected[axis] / expectedLength, 6);
+}
+
 describe("three's shadow map of the sun, for the platform (sun-shadow-map.ts)", () => {
     it('describes the map: its texture, matrix, direction and texel size', () => {
         const { sun, gpuTexture, find } = sunWithMap();
@@ -26,7 +33,7 @@ describe("three's shadow map of the sun, for the platform (sun-shadow-map.ts)", 
         expect(map.texture).toBe(gpuTexture);
         expect(map.reversedDepth).toBe(false);
         // Towards the sun: its position minus its target's (the origin).
-        expect(map.direction).toEqual([4, 10, 2]);
+        expectDirection(map.direction, [4, 10, 2]);
         // 20 m over 1024 texels and 10 m over 512: the same texel either way.
         expect(map.normalOffset).toBeCloseTo(20 / 1024, 9);
 
@@ -56,9 +63,23 @@ describe("three's shadow map of the sun, for the platform (sun-shadow-map.ts)", 
         }
     });
 
-    it('says a reversed depth buffer is one', () => {
+    it('gives the direction the map was drawn for, not the light\'s newer one', () => {
         const { sun, find } = sunWithMap();
-        expect(sunShadowMapOf(sun, { ...RENDERER, reversedDepthBuffer: true }, find)!.reversedDepth).toBe(true);
+        // The sun has moved and three has not drawn its map again (`shadow.autoUpdate = false`, say).
+        sun.position.set(-8, 3, 1);
+        sun.updateMatrixWorld();
+        expectDirection(sunShadowMapOf(sun, RENDERER, find)!.direction, [4, 10, 2]);
+    });
+
+    it('says a reversed depth buffer is one, and still points towards the sun', () => {
+        const { sun, find } = sunWithMap();
+        // As three's ShadowNode sets it before it draws.
+        (sun.shadow.camera as unknown as { _reversedDepth: boolean })._reversedDepth = true;
+        sun.shadow.camera.updateProjectionMatrix();
+        sun.shadow.updateMatrices(sun);
+        const map = sunShadowMapOf(sun, { ...RENDERER, reversedDepthBuffer: true }, find)!;
+        expect(map.reversedDepth).toBe(true);
+        expectDirection(map.direction, [4, 10, 2]);
     });
 
     it('hands nothing over when there is no map the platform can read', () => {

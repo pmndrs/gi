@@ -193,7 +193,7 @@ async function start() {
         qualityDecay: 0.94, quality: 1, adaptiveLOD: false, adaptiveQuality: false, velocity: false,
         ...(onSponza ? demoSponzaOptions(camera) : {}),
         // The port's own switch for the same choice (it reads the map by default).
-        useShadowMap: sunAtHits.value === 'shadowMap',
+        useShadowMap: sunAtHits.value !== 'traced',
     };
     const moving = chamber ? [chamber.door.mesh] : [];
     if (verify && params.get('lights') === 'off') {
@@ -270,7 +270,8 @@ async function start() {
         { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined, mergeStatics: params.get('statics') === 'merged',
             quantizedNodes: verify && params.get('nodes') === 'quantized',
             // Only Sponza has a sun with a shadow map.
-            sunShadowMap: onSponza && sunAtHits.value === 'shadowMap' });
+            sunShadowMap: onSponza && sunAtHits.value !== 'traced',
+            traceShadowMapEdges: sunAtHits.value === 'shadowMapTracedEdges' });
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;

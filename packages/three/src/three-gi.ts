@@ -124,6 +124,14 @@ export interface ThreeGIOptions {
      * Live: see {@link ThreeGI.sunShadowMap}.
      */
     readonly sunShadowMap?: boolean;
+    /**
+     * With `sunShadowMap`: what decides within about a texel and a half of a
+     * shadow's edge, the map's texels blended (`'blend'`, the default, the
+     * fastest) or a shadow ray (`'trace'`, as good as tracing everywhere
+     * while the map's texels are 5 cm or less, keeping half to three
+     * quarters of the time saved). Live: {@link ThreeGI.sunShadowMapEdges}.
+     */
+    readonly sunShadowMapEdges?: 'blend' | 'trace';
     /** This frame's projection jitter, for screen-space techniques (see {@link ThreeGI.jitter}). */
     readonly jitter?: ThreeGIJitter | null;
 }
@@ -199,6 +207,8 @@ export class ThreeGI {
      * a platform made with `sunShadowMap: true`.
      */
     sunShadowMap: boolean;
+    /** How the shadow map's edges are read (`ThreeGIOptions.sunShadowMapEdges`). Live: the next `update` passes it on. */
+    sunShadowMapEdges: 'blend' | 'trace';
     private readonly renderer: WebGPURenderer | undefined;
     private sunShadowMapHandedOver = false;
     readonly scene: Scene;
@@ -279,6 +289,7 @@ export class ThreeGI {
         this.renderer = options.renderer;
         if (options.sunShadowMap === true && !options.renderer) throw new Error('@pmndrs/gi/three: ThreeGI\'s sunShadowMap needs the `renderer` option');
         this.sunShadowMap = options.sunShadowMap === true;
+        this.sunShadowMapEdges = options.sunShadowMapEdges ?? 'blend';
         this.alwaysUpdateMatrixWorld = options.updateMatrixWorld ?? false;
         this.renderTimeUpdate = options.updateOnRender ?? false;
         this.warnOnce = options.warn ?? ((message) => console.warn(`@pmndrs/gi/three: ${message}`));
@@ -345,7 +356,7 @@ export class ThreeGI {
         const on = this.sunShadowMap && this.renderer !== undefined;
         const map = on ? sunShadowMapOf(this.sync.sunLight, this.renderer!) : null;
         // Also with no map yet, so a platform made without the option says so in the first frame.
-        if (on || this.sunShadowMapHandedOver) this.gi.setSunShadowMap(map);
+        if (on || this.sunShadowMapHandedOver) this.gi.setSunShadowMap(map && { ...map, edges: this.sunShadowMapEdges });
         this.sunShadowMapHandedOver = map !== null;
     }
 
