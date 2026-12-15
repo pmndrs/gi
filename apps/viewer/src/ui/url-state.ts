@@ -47,8 +47,9 @@
  * - `atlasev`    extra exposure for the irradiance atlas, in stops
  * - `change`     DDGI's change-per-frame view, full colour at this many percent (`0.25`, `1` or `4`)
  * - `gitextures` `0`: GI's rays read every texture as its average colour (default on, M4's T4.4)
- * - `resting`    `on`: DDGI's settled probes rest on a still scene and are only re-checked every 4 s
- *                (DV-02, issue #16; the setting `probeResting`, off by default); live, for comparing by eye
+ * - `resting`    `off`: every DDGI probe keeps being updated; by default settled probes rest on a still
+ *                scene and are only re-checked every 4 s (DV-02, issue #16; the setting `probeResting`, on by
+ *                default); live, for comparing by eye
  * - `changes`    `hidden`: DDGI is handed no scene changes, as on a host that reports nothing (a review aid
  *                for `resting`); live
  * - `groups`     DDGI light groups with a layer each: `2` or `4` (absent: off)
@@ -164,7 +165,7 @@ export interface ViewerUrlState {
     change: ChangeFullScalePercent | null;
     /** GI's rays read material textures (`gitextures=0` in a link turns them off; `textures` is T3.12's compression choice). */
     giTextures: boolean;
-    /** DDGI's resting probes (`resting=on` in a link turns them on; the setting `probeResting`). */
+    /** DDGI's resting probes (on by default; `resting=off` in a link turns them off; the setting `probeResting`). */
     probeResting: boolean;
     /** DDGI is handed no scene changes (`changes=hidden`), as on a host that reports nothing. */
     hideSceneChanges: boolean;
@@ -220,7 +221,7 @@ export const DEFAULT_URL_STATE: ViewerUrlState = {
     atlasEv: 0,
     change: null,
     giTextures: true,
-    probeResting: false,
+    probeResting: true,
     hideSceneChanges: false,
     lightGroups: 0,
     timeOfDay: null,
@@ -353,7 +354,7 @@ export function parseUrlState(search: string): ViewerUrlState {
     const change = finiteNumber(params.get('change'));
     state.change = CHANGE_FULL_SCALE_PERCENTS.find((percent) => percent === change) ?? null;
     state.giTextures = params.get('gitextures') !== '0';
-    state.probeResting = params.get('resting') === 'on';
+    state.probeResting = params.get('resting') !== 'off';
     state.hideSceneChanges = params.get('changes') === 'hidden';
     const groups = finiteNumber(params.get('groups'));
     if (groups === 2 || groups === 4) state.lightGroups = groups;
@@ -407,7 +408,7 @@ export function serializeUrlState(state: ViewerUrlState): string {
     if (state.atlasEv !== DEFAULT_URL_STATE.atlasEv) params.set('atlasev', String(state.atlasEv));
     if (state.change !== null) params.set('change', String(state.change));
     if (!state.giTextures) params.set('gitextures', '0');
-    if (state.probeResting) params.set('resting', 'on');
+    if (!state.probeResting) params.set('resting', 'off');
     if (state.hideSceneChanges) params.set('changes', 'hidden');
     if (state.lightGroups !== 0) params.set('groups', String(state.lightGroups));
     if (state.timeOfDay) params.set('tod', `${state.timeOfDay.hour.toFixed(2)},${state.timeOfDay.dayOfYear}`);

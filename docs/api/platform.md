@@ -436,13 +436,13 @@ Through three, use `volume.resetProbes(what)` ([three.md](three.md)).
 
 ## Resting probes (DDGI)
 
-`ddgi.settings.probeResting = true` turns on resting probes. It is live and **off by default**. Once the scene has been still for 20 s, probes whose light has settled are passed over and only re-checked every 4 s. A still scene then costs a fraction of the update budget. It takes effect on the next frame.
+Resting probes are **on by default**; `ddgi.settings.probeResting = false` turns them off. It is live. Once the scene has been still for 20 s, probes whose light has settled are passed over and only re-checked every 4 s. A probe has settled when its stored light moved by at most 0.5% over at least 5 s, so after a change, probes whose light is still building stay awake for as long as that takes. A still scene then costs a fraction of the update budget (about a quarter on two-room). It takes effect on the next frame.
 
 - Any change the host reports that can alter light (`SceneChanges` regions, global changes, lights) wakes every probe.
-- **The trade:** light that is still building up through bounces stops where it is when the probes rest. After a big change in a dark room, it can sit a few percent dark. A change the host doesn't report (an emissive texture animated on the GPU, a mesh moved without telling GI) reaches probes away from it only at their re-checks.
+- **The trade:** light that builds up through bounces more slowly than the settle test can see stops where it is when the probes rest. On two-room that is a few tenths of a percent, up to about 1% a minute after a big change (resting on against off, the picture's mean). A change the host doesn't report (an emissive texture animated on the GPU, a mesh moved without telling GI) reaches probes away from it only at their re-checks.
 - Nothing rests while `feedback` or `adaptiveHysteresis` is off.
 - The counters "probes listed" and "probes resting" show it working.
-- It is off by default because the trade is one to judge by eye. The platform tells a technique when it is measuring the budget (`TechniqueFrame.calibrating`), and DDGI lets no probe rest then.
+- Turn it off if your app changes light without reporting it (an emissive texture animated on the GPU, a mesh moved without telling GI), or to compare by eye. The platform tells a technique when it is measuring the budget (`TechniqueFrame.calibrating`), and DDGI lets no probe rest then.
 
 ## Known limits
 
@@ -592,7 +592,7 @@ Every name `@pmndrs/gi/ddgi` exports: DDGI, the first technique on the platform.
 | `ProbeResetRequest` | What `DDGITechnique.resetProbes` takes: `{ offsets?: boolean; states?: boolean }`, each false unless given ([Resetting offsets and states](#resetting-offsets-and-states-ddgi)). |
 | `DDGISettings` | Every DDGI setting. Most are read every frame. The volumes, tile sizes, `irradianceStorage`, `atlasPacking`, `maxProbesPerFrame`, `lightGroups.count` and `sunLayer` need a new `prepare`. |
 | `DDGISettings.atlasPacking`, `AtlasPacking` | How several volumes share the atlases' tiles. It is an experiment, **off by default**. `'layer-per-row'` (the default): each probe row of a volume is one atlas layer, as large as the largest volume's footprint, so a smaller volume leaves part of every layer empty. `'tile-pool'`: every probe takes the next tile in probe order, so only the last layer can be partly empty. Each shading read then finds its probe's tile with a few more operations and one more volume-table read per volume. DDGI's shaders are built for the packing at `prepare`, so the default pays nothing for the pool. A `prepare` that changes it changes `ddgi.shading.version` (4 for a layer per row, 5 for the pool), and hosts rebuild their shaders. With one volume, or volumes of the same footprint, the two are the same layout. At most 2^20 probes with `'tile-pool'`. |
-| `DDGISettings.probeResting` | Resting probes, live, **off by default** ([Resting probes](#resting-probes-ddgi)). |
+| `DDGISettings.probeResting` | Resting probes, live, **on by default** ([Resting probes](#resting-probes-ddgi)). |
 | `DDGISettingsInput` | What the constructor takes: a `volume` or `volumes`, and any other settings. |
 | `DDGILightGroups` | The type of `DDGISettings.lightGroups`: how many groups get a layer of their own (a new `prepare` when it changes), and their live weights. |
 | `DDGIVolumeSettings` | One box of probes: `center`, `size`, `spacing`, `priority`, `follow`, and `rotation` ([A turned volume](#a-turned-volume)). |

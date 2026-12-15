@@ -252,7 +252,8 @@ const DDGI_FLAG_WAITING_FOR_KEYS: u32 = ${PROBE_HISTORY_FLAG.waitingForKeys}u;
 const DDGI_HISTORY_AWAITING_SINCE: u32 = ${PROBE_HISTORY_WORD.awaitingSinceFrame}u;
 const DDGI_HISTORY_PENDING_CHANGE: u32 = ${PROBE_HISTORY_WORD.pendingChange}u;
 const DDGI_HISTORY_WAKE_UNTIL: u32 = ${PROBE_HISTORY_WORD.wakeUntil}u;
-const DDGI_HISTORY_QUIET_UPDATES: u32 = ${PROBE_HISTORY_WORD.quietUpdates}u;
+const DDGI_HISTORY_QUIET_RUN: u32 = ${PROBE_HISTORY_WORD.quietRun}u;
+const DDGI_HISTORY_LAST_UPDATE_SECONDS: u32 = ${PROBE_HISTORY_WORD.lastUpdateSeconds}u;
 const DDGI_HISTORY_QUIET_SINCE: u32 = ${PROBE_HISTORY_WORD.quietSinceFrame}u;
 // The scheduler's 24-bit frame stamps, for the frames since a probe was last listed.
 const DDGI_STAMP_MASK: u32 = 0xffffffu;
@@ -385,7 +386,7 @@ fn ddgiRecordRests(probeIndex: u32) -> bool {
         flags,
         bitcast<f32>(ddgiHistoryWords[base + DDGI_HISTORY_PENDING_CHANGE]),
         ddgiHistoryWords[base + DDGI_HISTORY_WAKE_UNTIL],
-        ddgiHistoryWords[base + DDGI_HISTORY_QUIET_UPDATES],
+        ddgiHistoryWords[base + DDGI_HISTORY_QUIET_RUN],
         ddgiHistoryWords[base + DDGI_HISTORY_QUIET_SINCE],
     );
 }
@@ -396,11 +397,25 @@ fn ddgiRecheckDue(probeIndex: u32) -> bool {
     return ((ddgiFrameStamp() - ddgiStampOf(probeIndex)) & DDGI_STAMP_MASK) >= ddgi.restRecheckFrames;
 }
 
+// A resting probe the round robin passes over (DV-02): for its history's
+// fade (T1.12, ddgiHysteresisStep) it counts as updated now, as it would
+// have been with resting off. Its light has been checked as settled and the
+// scene was still, so nothing it remembers went stale while it rested.
+// Without this, the first update after a wake faded the history over all
+// the seconds since its last re-check (up to RESTING_RECHECK_SECONDS), so
+// woken probes took the change in much faster than with resting off: on
+// two-room, 7.7 s after the crate began to glow, the dark room was 7% brighter.
+// One fill thread per window entry, and a probe is in the window once, so
+// nothing else writes this word in this dispatch.
+fn ddgiPassOverRestingProbe(probeIndex: u32) {
+    ddgiHistoryWords[probeIndex * DDGI_HISTORY_WORDS + DDGI_HISTORY_LAST_UPDATE_SECONDS] = bitcast<u32>(ddgi.clockSeconds);
+}
+
 // Starts the probe's quiet run again: it may not rest until it has had
 // DDGI_RESTING_QUIET_UPDATES quiet updates again (ddgi/blend counts them).
 fn ddgiEndQuietRun(probeIndex: u32, holdFrames: u32) {
     let base = probeIndex * DDGI_HISTORY_WORDS;
-    ddgiHistoryWords[base + DDGI_HISTORY_QUIET_UPDATES] = 0u;
+    ddgiHistoryWords[base + DDGI_HISTORY_QUIET_RUN] = 0u;
     if (holdFrames > 0u) {
         // The next run may start no sooner than this (ddgiNextQuietRun keeps a start that lies ahead).
         ddgiHistoryWords[base + DDGI_HISTORY_QUIET_SINCE] = ddgi.frame + holdFrames;
@@ -634,6 +649,8 @@ fn ${SCHEDULE_ENTRY_POINTS.fill}(
             if (lists) {
                 ddgiUpdateList[listed + listedBefore + listRank] = probeIndex;
                 ddgiStamp(probeIndex);
+            } else {
+                ddgiPassOverRestingProbe(probeIndex);
             }
             if (windowUsed + useRank == need - 1u) {
                 // The window's last entry: the cursor moves past it, and the

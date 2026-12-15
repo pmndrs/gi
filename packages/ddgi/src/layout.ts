@@ -407,14 +407,17 @@ export const RAY_RECORD_BYTES = 8;
  *   frame `ddgi/mark` first flagged it (the full frame number, compared
  *   modulo 2^32), so the scheduler can bound how long it waits for its keys
  *   ({@link PROBE_HISTORY_FLAG}'s `waitingForKeys`);
- * - `quietUpdates` (DV-02, issue #16; settings.ts, RESTING_*): how many
- *   updates in a row have been quiet: no reported change, the feedback rule
- *   armed and silent, state and offset unchanged. Written by every update
- *   (`ddgi/blend`); `ddgi/schedule-count` sets it to 0 when the probe takes in
- *   a feedback request, and for every probe in a frame whose scene changes
- *   restart the quiet runs;
+ * - `quietRun` (DV-02, issue #16; settings.ts, RESTING_*): in the low 16
+ *   bits, how many updates in a row have been quiet: no reported change, the
+ *   feedback rule armed and silent, state and offset unchanged (saturating
+ *   at RESTING_QUIET_UPDATES); in the high 16, the probe's stored light (the
+ *   mean of its mean's r, g and b, a half float) when that run began, for
+ *   the settle test (RESTING_SETTLED_SHARE). See {@link PROBE_HISTORY_QUIET_RUN}.
+ *   Written by every update (`ddgi/blend`); `ddgi/schedule-count` sets it
+ *   to 0 when the probe takes in a feedback request, and for every probe in
+ *   a frame whose scene changes restart the quiet runs;
  * - `quietSinceFrame`: the frame of the first update of that quiet run (the
- *   full frame number, compared modulo 2^32). With `quietUpdates` it says
+ *   full frame number, compared modulo 2^32). With `quietRun` it says
  *   whether the probe rests (`ddgiProbeRests` in wgsl/common.ts).
  *
  * The history buffer (`DDGIField.probeHistory`) holds one per probe in
@@ -436,12 +439,20 @@ export const PROBE_HISTORY_WORD = {
     keyDeltaSlot: 11,
     moverMask: 12,
     awaitingSinceFrame: 13,
-    quietUpdates: 14,
+    quietRun: 14,
     quietSinceFrame: 15,
 } as const;
 /** 64 bytes, every word used (T2.M1 added the mover mask to T2.4a's 48 bytes, T2.4d the awaiting frame, DV-02 the quiet run). */
 export const PROBE_HISTORY_WORDS = 16;
 export const PROBE_HISTORY_BYTES = PROBE_HISTORY_WORDS * 4;
+
+/** The fields packed into the `quietRun` word (DV-02). */
+export const PROBE_HISTORY_QUIET_RUN = {
+    /** Quiet updates in a row, in the low 16 bits. */
+    countMask: 0xffff,
+    /** The stored light when the run began, a half float in the high 16 bits. */
+    startLightShift: 16,
+} as const;
 
 /** The fields packed into the `updates` word. */
 export const PROBE_HISTORY_UPDATES = {

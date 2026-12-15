@@ -191,7 +191,7 @@ export interface DdgiViewerSettings {
      */
     giTextures: boolean;
     /**
-     * DDGI's resting probes (DV-02, the setting `probeResting`, off by
+     * DDGI's resting probes (DV-02, the setting `probeResting`, on by
      * default): on, probes that settled on a still scene are only re-checked
      * every 4 s. Off, every probe keeps being updated in turn. Live, one
      * uniform: for comparing by eye.
@@ -231,7 +231,7 @@ export const DEFAULT_DDGI_VIEWER_SETTINGS: DdgiViewerSettings = {
     atlasExposureEv: 0,
     changeFullScalePercent: null,
     giTextures: true,
-    probeResting: false,
+    probeResting: true,
     hideSceneChanges: false,
 };
 
