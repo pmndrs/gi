@@ -67,6 +67,8 @@ const ARMS: { name: string; backend: Backend; mergedStatics?: boolean; portKerne
     // reading the sun's shadow map there (its `useShadowMap`, on in the demo).
     { name: 'port, sun by shadow rays', backend: 'three', extra: { sunAtHits: 'traced' } },
     { name: 'rebuilt, sun by shadow map', backend: 'split', extra: { sunAtHits: 'shadowMap' } },
+    // pmndrs/gi#157: a hit with no second-bounce probe reads the screen's probes there.
+    { name: 'rebuilt, bounce from screen probes', backend: 'split', extra: { screenBounce: 'on' } },
     // The platform's quantized tree nodes (32 bytes a node in place of 64).
     { name: 'rebuilt, quantized nodes', backend: 'split', extra: { nodes: 'quantized' } },
 ];
