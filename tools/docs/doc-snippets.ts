@@ -51,7 +51,9 @@ export interface DocSnippet {
 
 /** The ```ts and ```typescript blocks of a Markdown file, except those marked as not checked. */
 export function typescriptBlocks(doc: string, markdown: string): DocSnippet[] {
-    const lines = markdown.split('\n');
+    // A Windows checkout has CRLF line endings; split on both, or each line keeps its '\r'
+    // and a blank line in a code block comes out indented, which a Linux run then rejects.
+    const lines = markdown.split(/\r?\n/);
     const blocks: DocSnippet[] = [];
     for (let index = 0; index < lines.length; index++) {
         const opening = /^(\s*)(```+)\s*(ts|typescript)\s*$/.exec(lines[index]);

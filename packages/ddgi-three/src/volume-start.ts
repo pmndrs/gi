@@ -67,10 +67,11 @@ export const DEFAULT_WARM_UP: WarmUpSettings = { passes: DEFAULT_WARM_UP_PASSES,
 
 /**
  * The calibration stops after this many frames even if the platform is
- * still measuring: a burst gives up after 400 frames and its confirmation
- * after 2 × 300 (`CALIBRATION` in packages/core's work-budget.ts).
+ * still measuring: its clock ramp ends after at most 500 frames, the burst
+ * gives up after 400 more and its confirmation after 2 × 300 (`CALIBRATION`
+ * in packages/core's work-budget.ts).
  */
-export const CALIBRATION_MAX_STEPS = 1000;
+export const CALIBRATION_MAX_STEPS = 1500;
 /** Calibration frames queued at once, so the GPU never waits for the CPU between them. */
 const CALIBRATION_FRAMES_IN_FLIGHT = 2;
 /** Warm-up frames recorded before waiting for the GPU. Each can be a few thousand probes. */

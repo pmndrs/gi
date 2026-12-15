@@ -237,6 +237,26 @@ describe('calibration on sustained frames (budget v2, after the review)', () => 
         expect(within(sponzaLike(report.calibratedUnits as number), 2, 0.1)).toBe(true);
     });
 
+    it('re-solves an 8% miss: the confirmation holds the batch to the burst verify tolerance, not the ±10% check', () => {
+        // Bistro on the RTX (issue #22): the burst read 8-12% slow, and a 10% tolerance kept misses
+        // that then failed the ±10% budget check once a little else ran.
+        const burstEnds = { frame: Number.POSITIVE_INFINITY };
+        const run = simulate({
+            frames: 900,
+            budget: () => ({ gpuMs: 2 }),
+            cost: line,
+            deltaTime: () => 0,
+            clockFactor: (frame) => (frame <= burstEnds.frame ? 1.08 : 1),
+            beforeFrame: (frame, budget) => {
+                if (budget.report.state === 'calibrated' && burstEnds.frame === Number.POSITIVE_INFINITY) burstEnds.frame = frame;
+            },
+        });
+        const report = run.budget.report;
+        expect(report.confirming).toBe(false);
+        expect(report.calibration?.confirmFactor).toBeCloseTo(1 / 1.08, 1);
+        expect(within(line(report.calibratedUnits as number), 2, CALIBRATION.confirmTolerance)).toBe(true);
+    });
+
     it('keeps the batch when the confirmation agrees; a host that leaves its loading screen ends it unconfirmed', () => {
         const agreed = simulate({ frames: 700, budget: () => ({ gpuMs: 2 }), cost: line, deltaTime: () => 0 });
         expect(agreed.budget.report.calibration?.confirmFactor).toBe(1);
@@ -308,6 +328,54 @@ describe('calibration on sustained frames (budget v2, after the review)', () => 
         expect(burst.result?.measured).toBe(false);
         // Proportional from the one size: 1.5 ms of 2 ms per 1,024.
         expect(units).toBe(768);
+    });
+
+    /**
+     * Drives a burst by hand: the host clock moves `frameMs` a frame, and timings read
+     * `slowFactor` times the line while that clock is under `slowUntilMs` (the GPU still in its
+     * warm-up clock state, issue #22).
+     */
+    function rampedBurst(options: { timeMs: boolean; deltaTime: number; slowUntilMs: number; slowFactor: number; frameMs?: number }): Calibration {
+        const burst = new CalibrationBurst(2, undefined, false);
+        const frameMs = options.frameMs ?? 4;
+        for (let frame = 1; frame <= 2000 && burst.result === undefined; frame++) {
+            const nowMs = frame * frameMs;
+            const units = burst.next(frame, options.deltaTime, options.timeMs ? nowMs : undefined);
+            const slow = nowMs < options.slowUntilMs ? options.slowFactor : 1;
+            burst.add({ frame, units, ms: line(units) * slow });
+        }
+        const result = burst.result;
+        if (result === undefined) throw new Error('the burst never finished');
+        return result;
+    }
+
+    it('times nothing during the clock ramp: timings while the GPU clock is still low do not count', () => {
+        // The GPU reads 1.5x slow for its first 0.6 s, as the RTX did on Bistro after DDGI's warm-up.
+        const ramped = rampedBurst({ timeMs: true, deltaTime: 0, slowUntilMs: 600, slowFactor: 1.5 });
+        expect(ramped.measured).toBe(true);
+        // One second of 4 ms frames, give or take the frame that crosses it.
+        expect(ramped.rampFrames).toBeGreaterThanOrEqual(249);
+        expect(ramped.rampFrames).toBeLessThanOrEqual(250);
+        expect(within(line(ramped.units), 2, 0.05)).toBe(true);
+        // The same GPU without the ramp settles on the slow timings and lands far under the share.
+        const unramped = rampedBurst({ timeMs: false, deltaTime: 0, slowUntilMs: 600, slowFactor: 1.5 });
+        expect(unramped.rampFrames).toBe(0);
+        expect(line(unramped.units)).toBeLessThan(2 * 0.8);
+    });
+
+    it('skips the clock ramp for a live host, and without a host clock', () => {
+        // A host already drawing frames (deltaTime > 0) has its GPU clock up: no ramp.
+        const live = rampedBurst({ timeMs: true, deltaTime: VSYNC_60, slowUntilMs: 0, slowFactor: 1 });
+        expect(live.rampFrames).toBe(0);
+        expect(within(line(live.units), 2, 0.05)).toBe(true);
+        const noClock = rampedBurst({ timeMs: false, deltaTime: 0, slowUntilMs: 0, slowFactor: 1 });
+        expect(noClock.rampFrames).toBe(0);
+    });
+
+    it('ends the clock ramp after rampMaxFrames when frames are quick, so hosts can bound the calibration', () => {
+        const quick = rampedBurst({ timeMs: true, deltaTime: 0, slowUntilMs: 0, slowFactor: 1, frameMs: 0.5 });
+        expect(quick.rampFrames).toBe(CALIBRATION.rampMaxFrames);
+        expect(within(line(quick.units), 2, 0.05)).toBe(true);
     });
 
     it('a burst that gave up with nothing measured hands out the floor, or the default without one, and says so', () => {

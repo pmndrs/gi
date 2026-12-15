@@ -292,13 +292,14 @@ describe('url state', () => {
     });
 
     it('reads the resting-probes switch and hidden scene changes (DV-02), and round-trips them', () => {
-        const state = parseUrlState('?resting=on&changes=hidden');
-        expect(state).toMatchObject({ probeResting: true, hideSceneChanges: true });
+        const state = parseUrlState('?resting=off&changes=hidden');
+        expect(state).toMatchObject({ probeResting: false, hideSceneChanges: true });
         expect(parseUrlState(serializeUrlState(state))).toEqual(state);
-        // Resting is off and changes are reported unless a link says otherwise; the defaults are not written.
-        expect(parseUrlState('').probeResting).toBe(false);
+        // Resting is on and changes are reported unless a link says otherwise; the defaults are not written.
+        expect(parseUrlState('').probeResting).toBe(true);
+        expect(parseUrlState('?resting=on').probeResting).toBe(true);
         expect(parseUrlState('').hideSceneChanges).toBe(false);
-        expect(serializeUrlState({ ...DEFAULT_URL_STATE, probeResting: false, hideSceneChanges: false })).toBe('');
+        expect(serializeUrlState({ ...DEFAULT_URL_STATE, probeResting: true, hideSceneChanges: false })).toBe('');
     });
 
     it('round-trips a state and keeps the default link empty', () => {
@@ -361,6 +362,17 @@ describe('url state', () => {
         // Defaults stay out of the link; nonsense falls back.
         expect(serializeUrlState(DEFAULT_URL_STATE)).toBe('');
         expect(parseUrlState('?follow=yes&wind=500&scenario=Not%20One')).toMatchObject({ followCamera: false, windStrength: 1, scenario: null });
+    });
+
+    it("reads and writes DDGI's atlas packing: packing=pool is the tile pool, anything else the default", () => {
+        const state = parseUrlState('?scene=bistro-exterior&follow=camera&packing=pool');
+        expect(state).toMatchObject({ followCamera: true, atlasTilePool: true, sceneSettings: {} });
+        expect(serializeUrlState(state)).toContain('packing=pool');
+        expect(parseUrlState(serializeUrlState(state))).toEqual(state);
+        // The default stays out of the link; an unknown value is the default.
+        expect(DEFAULT_URL_STATE.atlasTilePool).toBe(false);
+        expect(serializeUrlState(DEFAULT_URL_STATE)).not.toContain('packing');
+        expect(parseUrlState('?packing=rows').atlasTilePool).toBe(false);
     });
 
     it("keeps M3's scenario keys and M4's texture keys side by side (the m34 merge)", () => {

@@ -1,0 +1,5 @@
+{
+    "description": "Issue #15: the saved bake's start-up win on a big scene (Sponza by default; VITE_BAKE_SCENE picks another). DDGIVolume.start three times on the viewer's loaded scene (no budget calibration inside start unless VITE_BAKE_CALIBRATE=1): warming up with a cold compile (then saveBake), from the bake, and warming up again with the same warm compile as the bake. Per start: prepare, trees, GI ready (warm-up done or bake placed), and the first frame drawn with GI. Checks: the bake loads fresh with no warm-up pass, and its GI is ready sooner than the warm-up's. The 2 s start-up target is reported. A timing page: run it alone under the bench lock. Needs the Sponza download.",
+    "timeoutMs": 300000,
+    "manual": true
+}

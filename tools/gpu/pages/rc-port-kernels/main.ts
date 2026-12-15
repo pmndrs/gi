@@ -63,12 +63,21 @@
  * This page measures. It fails only if a frame or a kernel went untimed or an
  * arm ran something other than what was asked.
  *
- * `VITE_RC_PORT_KERNELS_ROUNDS` sets the rounds (default 3) and
+ * `VITE_RC_PORT_KERNELS_ROUNDS` sets the rounds and
  * `VITE_RC_PORT_KERNELS_BLOCK` the measured frames a block (default 12; 120
  * runs every arm's frames in one block, as the page did before).
+ *
+ * **Quick and full forms** (2026-12-12, `tools/gpu/page-form.ts`): three
+ * rounds took over 25 minutes on the Intel UHD. By default the page runs one
+ * round: every group and every comparison once, each arm warmed and
+ * measured as before, so its numbers are one round's, with no spread across
+ * rounds. `VITE_RC_PORT_KERNELS_FULL=1` (or `VITE_GPU_FULL=1`) runs the three
+ * rounds whose spread a timing that goes into PROGRESS needs; an explicit
+ * `VITE_RC_PORT_KERNELS_ROUNDS` wins over both.
  */
 
 import { assert, reportGpuTest, summarizeAdapter } from '../../client.ts';
+import { pageForm } from '../../page-form.ts';
 import { EXAMPLES_SITE_BASE, type AdapterSummary } from '../../contract.ts';
 import { waitForRailControl, type RailCapture, type RailControl } from '../rc-rail/frame.ts';
 
@@ -85,7 +94,9 @@ const MEASURED_FRAMES = 120;
 /** Measured frames a block, between switches to the next arm. Must divide {@link MEASURED_FRAMES}. */
 const BLOCK_FRAMES = Number(import.meta.env.VITE_RC_PORT_KERNELS_BLOCK ?? 12);
 const BLOCKS = MEASURED_FRAMES / BLOCK_FRAMES;
-const ROUNDS = Number(import.meta.env.VITE_RC_PORT_KERNELS_ROUNDS ?? 3);
+/** Quick (one round) or full (three; see the file's comment). */
+const FORM = pageForm('VITE_RC_PORT_KERNELS_FULL');
+const ROUNDS = Number(import.meta.env.VITE_RC_PORT_KERNELS_ROUNDS ?? (FORM === 'full' ? 3 : 1));
 
 interface Arm {
     name: string;
@@ -514,7 +525,7 @@ async function runRound(round: number) {
 const startTime = performance.now();
 const rounds: Awaited<ReturnType<typeof runRound>>[] = [];
 const data: Record<string, unknown> = {
-    width: WIDTH, height: HEIGHT, stride: STRIDE, rayLanes: Math.ceil(WIDTH / STRIDE) * Math.ceil(HEIGHT / STRIDE),
+    form: FORM, width: WIDTH, height: HEIGHT, stride: STRIDE, rayLanes: Math.ceil(WIDTH / STRIDE) * Math.ceil(HEIGHT / STRIDE),
     firstTick: FIRST_TICK, warmFrames: WARM_FRAMES, measuredFrames: MEASURED_FRAMES, blockFrames: BLOCK_FRAMES, rounds: ROUNDS,
     backToBack: true, interleaved: BLOCKS > 1, groups: GROUPS, stages: STAGES,
 };

@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
 import { CdpClient } from '../../../../tools/gpu/cdp.ts';
-import { discoverGpuLuid, findBrowser, removeProfile, startChrome } from '../../../../tools/gpu/chrome.ts';
+import { discoverGpuLuid, findBrowser, removeProfile, startChrome, withoutBlobCacheFor } from '../../../../tools/gpu/chrome.ts';
 import { installShutdownHandlers, registerCleanup, runCleanups } from '../../../../tools/gpu/cleanup.ts';
 
 const helloDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -65,7 +65,10 @@ async function main(): Promise<number> {
 
     const luid = gpu === 'intel' ? await discoverGpuLuid('intel') : null;
     const profileDir = mkdtempSync(join(tmpdir(), 'ddgi-hello-chrome-'));
-    const chrome = startChrome(findBrowser(null), { profileDir, luid, withoutGpu: false });
+    // Several views are several DDGI pages in one browser: on the Intel UHD, without Dawn's
+    // blob cache, as in the GPU test runner (pmndrs/gi#7).
+    const withoutBlobCache = withoutBlobCacheFor(gpu);
+    const chrome = startChrome(findBrowser(null), { profileDir, luid, withoutGpu: false, withoutBlobCache });
     let cdp: CdpClient | null = null;
     const closeChrome = registerCleanup(async () => {
         cdp?.close();

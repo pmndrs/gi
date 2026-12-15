@@ -110,7 +110,18 @@ interface StepRun {
     /** The view's image at a frame, from bookmark 1 (the scheduler's camera) and from the upper gallery (out of its view). */
     readonly imageAt: (frame: number) => { readonly view: string; readonly elsewhere: string } | undefined;
     readonly counters: Readonly<Record<string, number>>;
+    /**
+     * The probes listed in each of the first BATCH_FRAMES frames after the
+     * turn (counted on the CPU), and the probes at priority as the census
+     * reported them then (a frame or two late): how far the batch while a
+     * change is taken in (change-intake-batch.ts) cut the hand-out (#22).
+     */
+    readonly batchByFrame: number[];
+    readonly priorityByFrame: number[];
 }
+
+/** Frames after the turn whose batch is reported (StepRun `batchByFrame`): past the view's bar. */
+const BATCH_FRAMES = 30;
 
 /**
  * The sun turned on a converged, settled field, `frames` frames at UNITS,
@@ -129,8 +140,14 @@ async function sunTurnRun(test: SponzaUnderTest, reference: ProbeMeans, directio
     const noiseMeans: ProbeMeans[] = [];
     let lastAwaitingFrame: number | null = null;
     const fine = (probe: number) => !classes.key(probe);
+    const batchByFrame: number[] = [];
+    const priorityByFrame: number[] = [];
     for (let frame = 1; frame <= MEASURED_FRAMES; frame++) {
         test.scene.frame({ units: UNITS });
+        if (frame <= BATCH_FRAMES) {
+            batchByFrame.push(test.scene.ddgi.counters['probes updated'] ?? Number.NaN);
+            priorityByFrame.push(test.scene.ddgi.counters['probes updated at priority'] ?? Number.NaN);
+        }
         const view = await test.images();
         viewMeans.push(imageMean(view.indirect));
         if (frame <= imageFrames) {
@@ -175,7 +192,7 @@ async function sunTurnRun(test: SponzaUnderTest, reference: ProbeMeans, directio
         }
         noise = { lightWeighted: meanSum > 0 ? stdSum / meanSum : 0, meanRelative: meanOf(relative), probes: relative.length };
     }
-    return { viewMeans, volume, lastAwaitingFrame: lastAwaitingFrame === null ? null : lastAwaitingFrame + VOLUME_EVERY, noise, imageAt: (frame) => images.get(frame), counters: test.scene.ddgi.counters };
+    return { viewMeans, volume, lastAwaitingFrame: lastAwaitingFrame === null ? null : lastAwaitingFrame + VOLUME_EVERY, noise, imageAt: (frame) => images.get(frame), counters: test.scene.ddgi.counters, batchByFrame, priorityByFrame };
 }
 
 await runThreePage(async ({ device, data, log: logLine }) => {
@@ -237,6 +254,8 @@ await runThreePage(async ({ device, data, log: logLine }) => {
             noise: keyRun.noise,
             volume: keyRun.volume,
             viewErrors: response.errors,
+            batchByFrame: keyRun.batchByFrame,
+            priorityByFrame: keyRun.priorityByFrame,
             counters: keyRun.counters,
         };
         log(

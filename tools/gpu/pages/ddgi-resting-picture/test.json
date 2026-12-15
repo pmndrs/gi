@@ -1,0 +1,4 @@
+{
+    "description": "DV-02 (issue #16), resting probes keep the picture: on two-room at 64 probes a frame, after the warm-up and 30 still seconds, a change (the lamp halved; the blue crate glowing, reported and hidden; the red crate slid 1 m) is run with probeResting off, off with the change 7 frames later (the noise), and on. At 7.7 s and 33 s after the change the indirect images of the dark and the lit room with resting on must be within twice the noise run's difference plus 1% of resting off (block error and image mean), and each sample says whether it is within the noise itself (plus 0.2%); the hidden change, a still scene, 0 s and 60 s are reported only.",
+    "timeoutMs": 1200000
+}

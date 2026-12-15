@@ -24,7 +24,17 @@
  * loader only), as `radiance-cache-probes` loads Sponza; its `PageScreen`
  * draws the screen. Bistro's textures fit the 6 GB card beside the 1 GiB cache
  * with `VITE_DDGI_MAX_TEXTURE_SIZE=1024` (T2.17's cap; GI reads only their
- * averages). Through the lock, on the RTX:
+ * averages).
+ *
+ * **Quick and full forms** (2026-12-12, `tools/gpu/page-form.ts`): the full form, RC3.2's 300 still
+ * frames, a 180-frame turn and 120-frame flights, took 5 minutes on the RTX 3060 Laptop. The page
+ * gates only on errors, so by default it runs a quick form on both scenes with the same path in
+ * fewer frames: 60 still, a 60-frame turn and 60-frame flights. The camera then moves 3 times as
+ * fast, so more tiles arrive while the old ones wait out their 50 frames and the moving counts are
+ * not RC3.2's or P6.8's: quote the full form's (`VITE_RC_OVERFLOW_FULL=1`, or `VITE_GPU_FULL=1`,
+ * with `--timeout 3600000`). The `VITE_RC_OVERFLOW_*` subsets work in both forms.
+ *
+ * Through the lock, on the RTX:
  * `node tools/reference/bench-lock.ts run --no-cool-wait --what "rc3.2 overflow" -- pnpm test:gpu --filter radiance-cache-overflow --gpu nvidia`.
  */
 
@@ -39,17 +49,20 @@ import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
+import { pageForm } from '../../page-form.ts';
 import { loadManifest, readBuffer, releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 
 const env = import.meta.env as Record<string, unknown>;
 const WIDTH = 1280;
 const HEIGHT = 720;
-/** Still frames from the first bookmark (RC3.2's count). */
-const FRAMES = 300;
-/** Frames of the turn on the spot, and of each flight to the next bookmark (P6.8). */
-const TURN_FRAMES = 180;
-const FLIGHT_FRAMES = 120;
+/** Quick or full (see the file's comment). */
+const FORM = pageForm('VITE_RC_OVERFLOW_FULL');
+/** Still frames from the first bookmark (RC3.2's count; quick: 60). */
+const FRAMES = FORM === 'full' ? 300 : 60;
+/** Frames of the turn on the spot, and of each flight to the next bookmark (P6.8; quick: 60 each). */
+const TURN_FRAMES = FORM === 'full' ? 180 : 60;
+const FLIGHT_FRAMES = FORM === 'full' ? 120 : 60;
 
 /** A capacity to count at: log2 of the buckets and of the tile slots in each (`hashGridCacheNumBuckets`, `hashGridCacheNumTilesPerBucket`). */
 interface Capacity {
@@ -361,11 +374,17 @@ try {
     releaseDeviceOnPageHide(device);
     deviceErrors = watchDevice(device);
     const scenes: Record<string, SceneReport> = {};
-    for (const id of SCENES) scenes[id] = await countScene(device, loadManifest(id));
+    /** Wall-clock seconds a scene took (loading included), to see where the page's time goes. */
+    const seconds: Record<string, number> = {};
+    for (const id of SCENES) {
+        const sceneStart = performance.now();
+        scenes[id] = await countScene(device, loadManifest(id));
+        seconds[id] = Number(((performance.now() - sceneStart) / 1000).toFixed(1));
+    }
     await drainDevice(device);
     reportGpuTest({
         status: 'pass',
-        data: { width: WIDTH, height: HEIGHT, maxTextureSize: MAX_TEXTURE_SIZE ?? null, scenes },
+        data: { form: FORM, stillFrames: FRAMES, turnFrames: TURN_FRAMES, flightFrames: FLIGHT_FRAMES, seconds, width: WIDTH, height: HEIGHT, maxTextureSize: MAX_TEXTURE_SIZE ?? null, scenes },
         adapter: summarizeAdapterInfo(device.adapterInfo, device.features),
         deviceErrors,
         startTime,

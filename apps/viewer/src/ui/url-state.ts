@@ -47,8 +47,9 @@
  * - `atlasev`    extra exposure for the irradiance atlas, in stops
  * - `change`     DDGI's change-per-frame view, full colour at this many percent (`0.25`, `1` or `4`)
  * - `gitextures` `0`: GI's rays read every texture as its average colour (default on, M4's T4.4)
- * - `resting`    `on`: DDGI's settled probes rest on a still scene and are only re-checked every 4 s
- *                (DV-02, issue #16; the setting `probeResting`, off by default); live, for comparing by eye
+ * - `resting`    `off`: every DDGI probe keeps being updated; by default settled probes rest on a still
+ *                scene and are only re-checked every 4 s (DV-02, issue #16; the setting `probeResting`, on by
+ *                default); live, for comparing by eye
  * - `changes`    `hidden`: DDGI is handed no scene changes, as on a host that reports nothing (a review aid
  *                for `resting`); live
  * - `groups`     DDGI light groups with a layer each: `2` or `4` (absent: off)
@@ -60,6 +61,9 @@
  * - `follow`     `camera`: DDGI adds a finer volume of probes that follows the camera (T3.6)
  * - `irradiance` `10bit`: DDGI keeps its irradiance atlas in 10 bits a channel, half the memory (DV-05,
  *                issue #17), where the GPU can store it (`texture-formats-tier1`); starts DDGI over
+ * - `packing`    `pool`: DDGI packs its shared probe atlas as a tile pool (the setting `atlasPacking`,
+ *                `'tile-pool'`, an experiment, PR #233), which saves memory only with two volumes of
+ *                different footprints (`follow=camera`); starts DDGI over
  * - `wind`       the wind strength for a swaying tree, in percent of the strongest (default 60)
  * - `textures`   how model textures are kept on the GPU: `uncompressed`, or `compressed`; absent is
  *                `all-compressed` (BC7/BC5 for every texture; GI reads the compressed mips since M4's
@@ -161,7 +165,7 @@ export interface ViewerUrlState {
     change: ChangeFullScalePercent | null;
     /** GI's rays read material textures (`gitextures=0` in a link turns them off; `textures` is T3.12's compression choice). */
     giTextures: boolean;
-    /** DDGI's resting probes (`resting=on` in a link turns them on; the setting `probeResting`). */
+    /** DDGI's resting probes (on by default; `resting=off` in a link turns them off; the setting `probeResting`). */
     probeResting: boolean;
     /** DDGI is handed no scene changes (`changes=hidden`), as on a host that reports nothing. */
     hideSceneChanges: boolean;
@@ -177,6 +181,8 @@ export interface ViewerUrlState {
     followCamera: boolean;
     /** DDGI's 10-bit irradiance atlas (`irradiance=10bit`, the setting `irradianceStorage`). */
     irradiance10Bit: boolean;
+    /** DDGI's shared atlas as a tile pool (`packing=pool`, the setting `atlasPacking: 'tile-pool'`). */
+    atlasTilePool: boolean;
     /** The wind strength, 0 to 1 (the link writes percent). */
     windStrength: number;
     /** Reach in metres for many unranged shadowless lights (render/scene-lighting.ts); null is the viewer's default. */
@@ -215,7 +221,7 @@ export const DEFAULT_URL_STATE: ViewerUrlState = {
     atlasEv: 0,
     change: null,
     giTextures: true,
-    probeResting: false,
+    probeResting: true,
     hideSceneChanges: false,
     lightGroups: 0,
     timeOfDay: null,
@@ -223,6 +229,7 @@ export const DEFAULT_URL_STATE: ViewerUrlState = {
     scenario: null,
     followCamera: false,
     irradiance10Bit: false,
+    atlasTilePool: false,
     windStrength: DEFAULT_WIND_STRENGTH,
     lightReach: null,
     textures: 'all-compressed',
@@ -261,6 +268,7 @@ const URL_KEYS = new Set([
     'scenario',
     'follow',
     'irradiance',
+    'packing',
     'wind',
     'reach',
     'textures',
@@ -346,7 +354,7 @@ export function parseUrlState(search: string): ViewerUrlState {
     const change = finiteNumber(params.get('change'));
     state.change = CHANGE_FULL_SCALE_PERCENTS.find((percent) => percent === change) ?? null;
     state.giTextures = params.get('gitextures') !== '0';
-    state.probeResting = params.get('resting') === 'on';
+    state.probeResting = params.get('resting') !== 'off';
     state.hideSceneChanges = params.get('changes') === 'hidden';
     const groups = finiteNumber(params.get('groups'));
     if (groups === 2 || groups === 4) state.lightGroups = groups;
@@ -360,6 +368,7 @@ export function parseUrlState(search: string): ViewerUrlState {
     if (scenario && /^[a-z0-9-]+$/.test(scenario)) state.scenario = scenario;
     state.followCamera = params.get('follow') === 'camera';
     state.irradiance10Bit = params.get('irradiance') === '10bit';
+    state.atlasTilePool = params.get('packing') === 'pool';
     const wind = finiteNumber(params.get('wind'));
     if (wind !== null) state.windStrength = Math.min(1, Math.max(0, wind / 100));
     const reach = finiteNumber(params.get('reach'));
@@ -399,7 +408,7 @@ export function serializeUrlState(state: ViewerUrlState): string {
     if (state.atlasEv !== DEFAULT_URL_STATE.atlasEv) params.set('atlasev', String(state.atlasEv));
     if (state.change !== null) params.set('change', String(state.change));
     if (!state.giTextures) params.set('gitextures', '0');
-    if (state.probeResting) params.set('resting', 'on');
+    if (!state.probeResting) params.set('resting', 'off');
     if (state.hideSceneChanges) params.set('changes', 'hidden');
     if (state.lightGroups !== 0) params.set('groups', String(state.lightGroups));
     if (state.timeOfDay) params.set('tod', `${state.timeOfDay.hour.toFixed(2)},${state.timeOfDay.dayOfYear}`);
@@ -407,6 +416,7 @@ export function serializeUrlState(state: ViewerUrlState): string {
     if (state.scenario) params.set('scenario', state.scenario);
     if (state.followCamera) params.set('follow', 'camera');
     if (state.irradiance10Bit) params.set('irradiance', '10bit');
+    if (state.atlasTilePool) params.set('packing', 'pool');
     if (state.windStrength !== DEFAULT_URL_STATE.windStrength) params.set('wind', String(Math.round(state.windStrength * 100)));
     if (state.lightReach !== null) params.set('reach', String(state.lightReach));
     if (state.textures !== DEFAULT_URL_STATE.textures) params.set('textures', state.textures);

@@ -15,7 +15,7 @@ It fails when:
 
 **One bad page does not poison the rest of a run** (`batch.ts`, pmndrs/gi#7). A page that loses the GPU device (`DXGI_ERROR_DEVICE_HUNG` and the like, but not a `device.destroy()` of its own), hangs past its timeout, crashes the tab, stops Chrome answering, or gets no adapter is recorded as a failure with its reasons, and the next page runs in a freshly launched Chrome (new process, new profile, the Intel LUID looked up again, the adapter checked again). The output says `<page>: <reason>; closing this browser and opening a fresh one for the next page`, and `--json` lists each one in `browserReplacements`. A page that fails in an ordinary way (a wrong number, a validation error) keeps the browser. If a fresh browser cannot be opened, the run stops and names the pages it did not run.
 
-**On the Intel UHD, pages don't share compiled pipelines** (pmndrs/gi#7). `--gpu intel` starts Chrome with `--enable-dawn-features=disable_blob_cache`, so each page compiles its own shaders, as it does when run alone. With Dawn's cache on, a DDGI page that ran after another page that had compiled DDGI's kernels hung the Intel's GPU (`DXGI_ERROR_DEVICE_HUNG`) on its first frame: that was the batch hang ([the note](../../docs/notes/2026-12-07-webgpu-intel-hang-blob-cache.md)). Later pages in an Intel batch now take their compile time again (a few seconds each on DDGI pages). The NVIDIA runs keep the cache.
+**On the Intel UHD, pages don't share compiled pipelines** (pmndrs/gi#7). `--gpu intel` starts Chrome with `--enable-dawn-features=disable_blob_cache`, so each page compiles its own shaders, as it does when run alone. With Dawn's cache on, a DDGI page that ran after another page that had compiled DDGI's kernels hung the Intel's GPU (`DXGI_ERROR_DEVICE_HUNG`) on its first frame: that was the batch hang ([the note](../../docs/notes/2026-12-07-webgpu-intel-hang-blob-cache.md)). Later pages in an Intel batch now take their compile time again (a few seconds each on DDGI pages). The NVIDIA runs keep the cache. The rule lives in one place, `withoutBlobCacheFor` in `chrome.ts`, and the other tools that start Chrome for GPU work follow it too: `scenes/check/contact-sheet.ts`, `tools/examples/screenshots.ts` and `examples/webgpu/hello/scripts/screenshot.ts`, each with `--gpu intel`.
 
 A run with no `--filter` also runs the runner's own self-tests. The `wgsl-error` page (a deliberately broken shader) must fail with the message its `test.json` names, and a Chrome started with the GPU disabled must fail with "WebGPU is not available". If either is not caught, or the wrong failure happens (a timeout, say), the run fails. `--filter wgsl-error` runs that page as an ordinary test, so it fails and shows the shader error text.
 
@@ -85,6 +85,17 @@ try {
 `"exposeGc": true` says the page calls `gc()` (a check that something can be garbage collected, as `platform-dispose-release` does). When any page in a run says so, that run's Chrome starts with `--js-flags=--expose-gc` (and `--enable-precise-memory-info`); `GPU_TEST_EXPOSE_GC=1` does the same for a whole run.
 
 `expectFailure: true` marks a self-test of the runner: in a full run it passes only if the runner catches a failure. `expectMessage` (required in practice, or any failure counts) is a substring that one failure reason must contain, or a regular expression written as `/pattern/flags`. Use self-tests sparingly; `wgsl-error` is the model.
+
+### Quick and full forms
+
+A whole test effort on the laptop stops at about an hour, so a page should finish in about a minute. The radiance-cache pages that took 5 to 17 minutes on the RTX run a quick form by default: the same gates and thresholds on fewer frames, cases or rounds, or a smaller screen, as each page's header explains. The full form is behind an environment variable, per page or for every page at once, and needs a longer `--timeout` than the page's `test.json`, which fits the quick form:
+
+```
+VITE_RC_CHANGE_NOISE_FULL=1 pnpm test:gpu --filter radiance-cache-change-noise --timeout 3600000
+VITE_GPU_FULL=1 pnpm test:gpu --filter radiance-cache --timeout 3600000
+```
+
+A page asks with `pageForm('VITE_<PAGE>_FULL')` (`page-form.ts`) and puts the answer in its data as `form`, so a quick run's numbers aren't taken for the full run's. Quote the full form's numbers in PROGRESS or a decision.
 
 ## `--json <file>`: results for other tools
 

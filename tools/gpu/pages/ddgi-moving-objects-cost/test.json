@@ -1,0 +1,5 @@
+{
+    "description": "Issue #15: GI's GPU ms per frame in the 04-moving-objects example (closed-door, the door swinging on its hinge and the blue box sliding), started with DDGIVolume.start as the example does. Every frame of one 10-second door cycle (VITE_MOVING_CYCLES=2 for two) is timed (one frame in flight); the update's median must stay within Budget v2's +10% of 2 ms, and the worst frames are reported with their passes. A timing page: run it alone under the bench lock (about 12 s of GPU load).",
+    "timeoutMs": 300000,
+    "manual": true
+}

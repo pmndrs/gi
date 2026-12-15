@@ -612,6 +612,12 @@ function fanMesh(triangles: number, indexType: 'uint16' | 'uint32'): MeshGeometr
  * The last mesh is created before `prepare` in the `platform` variant
  * (`platformMeshesPackedOnCpu`), so the same GPU build batch also gets one
  * mesh as CPU arrays.
+ *
+ * A fifth instance stands the even 16-bit fan on its edge as a wall beside
+ * the row (#254): `hit-shading-shadows` needs shadowed hits in every case,
+ * and the fans alone, all in one plane, never shade each other. The wall is
+ * a second instance of a mesh already here, so the meshes, their staging and
+ * H-PLOC's byte counts are exactly what they were without it.
  */
 function indices16Case(): OracleCase {
     const meshes = [
@@ -623,6 +629,18 @@ function indices16Case(): OracleCase {
     // One instance per mesh, 4 m apart along x.
     const placements = meshes.map((_, meshIndex) => compose([-6 + 4 * meshIndex, 0, 0], 0, [1, 1, 1]));
     const instances: TraceSceneInstance[] = placements.map((objectToWorld, meshIndex) => ({ meshIndex, instanceIndex: 41 + meshIndex, objectToWorld }));
+    // The wall: the 4-triangle fan (a diamond of radius 1, mesh 2) turned so its plane is the world xz plane with
+    // its authored +z normal facing -y (towards the row), stretched 8 times along x, and moved to y = 1.5.
+    // Column-major: object x -> world (8, 0, 0), object y -> world (0, 0, 1), object z -> world (0, -1, 0), a
+    // rotation and a scale (determinant 8, not mirrored). It spans x in [-8, 8] and z in [-1, 1], tapering towards
+    // its ends, 0.5 m past the fans' edge (y = 1), so no ray aimed down at a fan comes near it. The sun and the
+    // outside point light (up and towards +y, `hit-shading-shared/oracle-lights.ts`) are cut off by its middle for
+    // the inner fans and reach the outer fans past its tapered ends: shadowed hits and lit ones, with 16-bit
+    // indices at both ends of the shadow ray.
+    const wallMeshIndex = 2;
+    const wallTransform = [8, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1.5, 0, 1];
+    const wall: TraceSceneInstance = { meshIndex: wallMeshIndex, instanceIndex: 41 + meshes.length, objectToWorld: wallTransform };
+    instances.push(wall);
     const down: Vector3 = [0, 0, -1];
     const curated: CuratedRay[] = [];
     meshes.forEach((mesh, meshIndex) => {
@@ -644,8 +662,21 @@ function indices16Case(): OracleCase {
         const between = transformPoint(objectToWorld, [2, 0, 0]);
         curated.push({ label: `past mesh ${meshIndex}`, ray: ray([between[0], between[1], 3], down), expected: { hit: false } });
     });
+    // Along +y at z = 0.5, above the fans' plane, onto the wall's front at world (0.8, 1.5, 0.5): object (0.1, 0.5, 0),
+    // inside triangle 0 (centre, ring 0 at (1, 0), ring 1 at (0, 1)) and well clear of its edges.
+    curated.push({
+        label: 'the wall',
+        ray: ray([0.8, -3, 0.5], [0, 1, 0]),
+        expected: { hit: true, instanceIndex: wall.instanceIndex, triangleIndex: 0, t: 4.5, frontFace: true },
+    });
     return {
-        ...curatedCase('indices-16bit', '16-bit indices (odd and even counts) beside 32-bit ones; through the platform, staged and on the CPU in one batch.', meshes, instances, curated),
+        ...curatedCase(
+            'indices-16bit',
+            '16-bit indices (odd and even counts) beside 32-bit ones, and a 16-bit wall that shades some of them; through the platform, staged and on the CPU in one batch.',
+            meshes,
+            instances,
+            curated,
+        ),
         platformMeshesPackedOnCpu: [3],
     };
 }

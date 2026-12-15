@@ -26,7 +26,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { CdpClient } from '../../tools/gpu/cdp.ts';
-import { discoverGpuLuid, findBrowser, removeProfile, startChrome } from '../../tools/gpu/chrome.ts';
+import { discoverGpuLuid, findBrowser, removeProfile, startChrome, withoutBlobCacheFor } from '../../tools/gpu/chrome.ts';
 import { installShutdownHandlers, registerCleanup, runCleanups } from '../../tools/gpu/cleanup.ts';
 import { loadManifests } from '../src/export';
 import { isHeavyScene } from '../src/manifest';
@@ -142,10 +142,12 @@ async function main(): Promise<number> {
     if (!address || typeof address === 'string') throw new Error('The vite server did not report a port.');
     const origin = `http://localhost:${address.port}`;
 
-    // Chrome, pinned to the GPU asked for.
+    // Chrome, pinned to the GPU asked for. On the Intel UHD without Dawn's blob cache, as in the
+    // GPU test runner: a sheet opens many pages in one browser, the case that hung it (pmndrs/gi#7).
     const luid = options.gpu === 'intel' ? await discoverGpuLuid('intel') : null;
     const profileDir = mkdtempSync(join(tmpdir(), 'ddgi-sheet-chrome-'));
-    const chrome = startChrome(findBrowser(null), { profileDir, luid, withoutGpu: false });
+    const withoutBlobCache = withoutBlobCacheFor(options.gpu);
+    const chrome = startChrome(findBrowser(null), { profileDir, luid, withoutGpu: false, withoutBlobCache });
     let cdp: CdpClient | null = null;
     const closeChrome = registerCleanup(async () => {
         cdp?.close();

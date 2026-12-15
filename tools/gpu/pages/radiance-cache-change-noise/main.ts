@@ -79,6 +79,23 @@
  * the E9 settings of each case are set over them, and the calibration run's filter and D64 over
  * those.
  *
+ * **Quick and full forms** (2026-12-12, `tools/gpu/page-form.ts`): the full form above took 17
+ * minutes on the RTX 3060 Laptop, about 17,500 frames at 1280 × 720 (a radiance cache frame there
+ * is 40-55 ms of GPU on that card). By default the page runs a quick form with the same gates and
+ * the same windows: the 400 settle frames, the lag read to 300 against frames 381-400 and the 400
+ * held frames stay, since the 1,000-frame traces above show anything shorter leaves the image
+ * still fading and the lag gate blind. Frames are the cost, so the quick form has fewer of them
+ * and cheaper ones:
+ * - two-room only, which carries every gate: a step (the lamp doubled, with multibounce on and
+ *   off) and a change that goes on (the box, run twice); Sponza's sun doubled and turning are in
+ *   the full form;
+ * - without `E9 on, 3 kept`, which no gate reads (recorded only);
+ * - at 640 × 360. Every gate compares E9 on with E9 off (or the calibration run) at the same size
+ *   and over the same frames, and the lag and the windows are counted in frames, which the size
+ *   doesn't change; the per-pixel noise of either run is a little different, so the quick form's
+ *   numbers are its own, not P6.2b's.
+ * `VITE_RC_CHANGE_NOISE_FULL=1` (or `VITE_GPU_FULL=1`) runs the full form, with `--timeout 3600000`.
+ *
  * Through the lock: `node tools/reference/bench-lock.ts run --no-cool-wait -- pnpm test:gpu --filter radiance-cache-change-noise --gpu nvidia`.
  */
 
@@ -94,14 +111,17 @@ import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
+import { pageForm } from '../../page-form.ts';
 import { describeScene, loadManifest, releaseDeviceOnPageHide } from '../ddgi-shared/harness.ts';
 import { compareValuesFromText } from '../../../../packages/cache/src/compare-toggles.ts';
 import { PAGE_COMPARE_VALUES, pageRadianceCache } from '../radiance-cache-probes/compare-env.ts';
 import { readTexture } from '../radiance-cache-probes/readback.ts';
 import { frameCamera, PageScreen, type PageCamera } from '../radiance-cache-probes/screen.ts';
 
-const WIDTH = 1280;
-const HEIGHT = 720;
+/** Quick or full (see the file's comment): the quick form leaves out Sponza and the setting no gate reads, at 640 × 360. */
+const FORM = pageForm('VITE_RC_CHANGE_NOISE_FULL');
+const WIDTH = FORM === 'full' ? 1280 : 640;
+const HEIGHT = FORM === 'full' ? 720 : 360;
 const WARM_FRAMES = 60;
 /** Frames before a step or a motion: the last case's change has faded (see the doc comment). */
 const SETTLE_FRAMES = 400;
@@ -134,7 +154,9 @@ const CALIBRATION = 'E9 off, filter and D64 off';
 const CALIBRATION_SETTINGS: Partial<RadianceCacheSettings> = { cellChangeReset: false, cellChangeResetHistory: 0, ...(compareValuesFromText('rcfilter=false,rcguidefix=false') as Partial<RadianceCacheSettings>) };
 /** P6.2b's 1.5× of E9 off: the noise E9 may add, as a share of the calibration run's. */
 const ADDED_NOISE_ALLOWANCE = 0.5;
-const STEP_SETTINGS = [...SETTINGS, { name: CALIBRATION, settings: CALIBRATION_SETTINGS }];
+const SCENE_IDS: readonly ('sponza' | 'two-room')[] = FORM === 'full' ? ['sponza', 'two-room'] : ['two-room'];
+const RUN_SETTINGS = FORM === 'full' ? SETTINGS : SETTINGS.filter(({ name }) => name === KEPT || name === OFF);
+const STEP_SETTINGS = [...RUN_SETTINGS, { name: CALIBRATION, settings: CALIBRATION_SETTINGS }];
 
 const HALF_TABLE = Float32Array.from({ length: 65536 }, (_, bits) => halfBitsToFloat(bits));
 
@@ -483,7 +505,9 @@ try {
     const steps: Record<string, Record<string, Record<string, number>>> = {};
     const motions: Record<string, Record<string, Record<string, number>>> = {};
     const failures: string[] = [];
-    for (const id of ['sponza', 'two-room'] as const) {
+    const seconds: Record<string, number> = {};
+    for (const id of SCENE_IDS) {
+        const sceneStart = performance.now();
         const scene = await load(device, id);
         try {
             const lightName = id === 'sponza' ? 'sponza sun doubled' : 'two-room lamp doubled';
@@ -496,7 +520,7 @@ try {
             }
             const motionName = id === 'sponza' ? 'sponza sun turning' : 'two-room box moving';
             motions[motionName] = {};
-            for (const { name, settings } of SETTINGS) {
+            for (const { name, settings } of RUN_SETTINGS) {
                 if (id === 'sponza') {
                     motions[motionName][name] = await motionCase(scene, 'sun', settings);
                     continue;
@@ -518,6 +542,7 @@ try {
         } finally {
             scene.dispose();
             await device.queue.onSubmittedWorkDone();
+            seconds[id] = round((performance.now() - sceneStart) / 1000, 1);
         }
     }
     for (const [name, results] of [...Object.entries(steps), ...Object.entries(motions)]) {
@@ -542,7 +567,7 @@ try {
     reportGpuTest({
         status: failures.length === 0 && deviceErrors.length === 0 ? 'pass' : 'fail',
         message: failures.length === 0 ? undefined : failures.join(' | '),
-        data: { width: WIDTH, height: HEIGHT, compare: PAGE_COMPARE_VALUES, noiseGates, steps, motions },
+        data: { form: FORM, width: WIDTH, height: HEIGHT, compare: PAGE_COMPARE_VALUES, seconds, noiseGates, steps, motions },
         adapter: summarizeAdapterInfo(device.adapterInfo, device.features),
         deviceErrors,
         startTime,

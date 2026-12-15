@@ -135,7 +135,7 @@ import {
     PROBE_HISTORY_UPDATES,
     type ScratchLayout,
 } from '../layout.ts';
-import { CLOCK_WRAP_SECONDS, FIXED_RAYS } from '../settings.ts';
+import { CLOCK_WRAP_SECONDS, FIXED_RAYS, RESTING_SETTLED_SHARE } from '../settings.ts';
 
 /**
  * The feedback rule's thresholds (m2-lights.md §4.6): an update whose
@@ -355,6 +355,8 @@ const DDGI_NO_HISTORY_LIMIT: f32 = 3.0e38;
 const DDGI_NOISE_UPDATES: f32 = 64.0;
 // Below this mean a probe counts as dark for the relative noise (MARK_DARK_IRRADIANCE in mark.ts).
 const DDGI_DARK_MEAN: f32 = 1.0e-6;
+// The settle test for resting probes (RESTING_SETTLED_SHARE in settings.ts; ddgiNextQuietRun).
+const DDGI_RESTING_SETTLED_SHARE: f32 = ${RESTING_SETTLED_SHARE};
 // What kind of update this is, for the noise word (ddgiUpdateKind).
 const DDGI_UPDATE_FIRST: u32 = 0u;   // state 3: the history starts again, noise 0
 const DDGI_UPDATE_QUIET: u32 = 1u;   // no change reported: feeds the noise, and may trip the feedback rule
@@ -676,7 +678,7 @@ struct DdgiProbeHistory {
     keyDeltaSlot: u32,       // a key whose latest update passed its change: the update-list slot of its key-delta entry
     moverMask: u32,          // the hot movers its latest blended update's rays hit (T2.M1)
     awaitingSinceFrame: u32, // a fine probe awaiting a change: the frame ddgi/mark flagged it (T2.4d)
-    quietUpdates: u32,       // DV-02: quiet updates in a row (ddgiNextQuietRun)
+    quietRun: u32,           // DV-02: quiet updates in a row, and the stored light the run began with (ddgiNextQuietRun)
     quietSinceFrame: u32,    // DV-02: the frame of that run's first
 }
 
@@ -750,7 +752,7 @@ fn ddgiHysteresisStep(history: DdgiProbeHistory, state: u32, changeClock: u32) -
     // updates and take a large step towards one noisy estimate each time (a
     // flicker every re-check); grown, it would follow a change it later
     // finds more slowly than before it rested.
-    let resting = ddgiProbeRests(owed, flags, history.pendingChange, history.wakeUntil, history.quietUpdates, history.quietSinceFrame);
+    let resting = ddgiProbeRests(owed, flags, history.pendingChange, history.wakeUntil, history.quietRun, history.quietSinceFrame);
     // The cut is for the updates the probe was promised (ddgi/mark: K, or
     // fewer for far probes after a global change); K when none are owed.
     let promised = select(ddgi.changeUpdates, f32(owed), owed > 0u);
@@ -1108,18 +1110,61 @@ fn ddgiFeedbackArmed(noise: f32, blendedBefore: u32) -> bool {
 // reads it): one longer after a quiet update, starting at this frame when it
 // is the run's first, and over after any other. Saturating: the rule only
 // needs to know it reached DDGI_RESTING_QUIET_UPDATES.
+// The settle test: a run also keeps the probe's stored light from when it
+// began, and once it spans the quiet time, a quiet update that finds the
+// light moved by more than DDGI_RESTING_SETTLED_SHARE of it since then
+// starts the run again from here (RESTING_SETTLED_SHARE in settings.ts).
+// So a probe rests only once its own light has stopped moving, however long
+// after a change that takes; quiet updates alone can't tell, as a probe
+// still taking in bounce light moves by far less per update than its noise.
+// It goes on while the probe rests (its re-checks are quiet updates), so
+// re-checks that keep moving a probe the same way wake it too.
 fn ddgiNextQuietRun(history: DdgiProbeHistory, quiet: bool) -> DdgiProbeHistory {
     var next = history;
     if (!quiet) {
-        next.quietUpdates = 0u;
+        next.quietRun = 0u;
         return next;
     }
-    // A run starts now, unless the feedback rule woke the probe and put its start ahead (ddgiEndQuietRun in schedule.ts).
-    if (history.quietUpdates == 0u && bitcast<i32>(history.quietSinceFrame - ddgi.frame) <= 0) {
-        next.quietSinceFrame = ddgi.frame;
+    let light = ddgiStoredLight(history);
+    let quietUpdates = history.quietRun & DDGI_QUIET_COUNT_MASK;
+    if (quietUpdates == 0u) {
+        // A run starts now, unless the feedback rule woke the probe and put its start ahead (ddgiEndQuietRun in schedule.ts).
+        if (bitcast<i32>(history.quietSinceFrame - ddgi.frame) <= 0) {
+            next.quietSinceFrame = ddgi.frame;
+        }
+        next.quietRun = ddgiQuietRunWord(1u, light);
+        return next;
     }
-    next.quietUpdates = min(history.quietUpdates + 1u, DDGI_RESTING_QUIET_UPDATES);
+    let startLight = unpack2x16float(history.quietRun >> DDGI_QUIET_START_LIGHT_SHIFT).x;
+    // Frames compare modulo 2^32: signed, so a start ahead (the woken hold) spans less than 0.
+    let spansQuietTime = bitcast<i32>(ddgi.frame - history.quietSinceFrame) >= i32(ddgi.restQuietFrames);
+    // Relative to the light the run began with (a dark probe's against DDGI_DARK_MEAN, as the noise).
+    let moved = abs(light - startLight) > DDGI_RESTING_SETTLED_SHARE * max(startLight, DDGI_DARK_MEAN);
+    if (spansQuietTime && moved) {
+        next.quietSinceFrame = ddgi.frame;
+        next.quietRun = ddgiQuietRunWord(1u, light);
+        return next;
+    }
+    // The run reaches DDGI_RESTING_QUIET_UPDATES (which lets the probe rest)
+    // only at an update that spans the quiet time and passed the test: the
+    // scheduler decides before this frame's blend, so a run counted full
+    // before the test would rest untested until its next re-check.
+    let full = select(DDGI_RESTING_QUIET_UPDATES - 1u, DDGI_RESTING_QUIET_UPDATES, spansQuietTime);
+    next.quietRun = ddgiQuietRunWord(min(quietUpdates + 1u, full), startLight);
     return next;
+}
+
+// The probe's stored light for the settle test: the mean of its stored mean's
+// r, g and b (words 6 and 7, as this update leaves them).
+fn ddgiStoredLight(history: DdgiProbeHistory) -> f32 {
+    let redGreen = unpack2x16float(history.meanRedGreen);
+    let blue = unpack2x16float(history.meanBlueNoise).x;
+    return (redGreen.x + redGreen.y + blue) / 3.0;
+}
+
+// The quietRun word (PROBE_HISTORY_QUIET_RUN in layout.ts).
+fn ddgiQuietRunWord(quietUpdates: u32, startLight: f32) -> u32 {
+    return quietUpdates | (pack2x16float(vec2f(startLight, 0.0)) << DDGI_QUIET_START_LIGHT_SHIFT);
 }
 
 // One more update for the probe at this urgency, and for its active face

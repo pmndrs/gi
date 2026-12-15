@@ -1,0 +1,5 @@
+{
+    "description": "Issue #192's owed timing: X3's frame on a build of its Sponza copy (VITE_X3_SPONZA_COPY, a folder, or the repo's), rebuilt from X3's own code (renderer settings at 1280x720, loadSponza, a DDGIVolume over the manifest's box) with a fixed probe budget and no balls. Per view: CPU ms in renderer.render, three's render-pass GPU ms, submit-to-done frame GPU ms (medians and p95), draw calls and triangles. Measures only; for hand use under the bench lock.",
+    "timeoutMs": 300000,
+    "manual": true
+}
