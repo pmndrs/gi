@@ -545,6 +545,8 @@ try {
             rays: counters['rays a frame at most'] ?? null,
             probesAlive: stats.cascades.map((cascade) => cascade.probes),
             probesUnassigned: stats.cascades.map((cascade) => cascade.unassigned),
+            // Octaves the levels of detail were coarser, with the link's splitadaptive=1; 0 without.
+            levelBias: round(stats.levelBias),
             probeCapacity: stats.cascades.map((cascade) => cascade.capacity),
             memoryMegabytes: memory,
             solverFrame: stats.frame,

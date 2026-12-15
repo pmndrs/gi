@@ -3,9 +3,11 @@ import { RealtimeRadianceCascades } from './RealtimeRadianceCascades.js';
 import { makePassage, REPLAY_FRAMES, type CameraPose, type LampCue } from './scene.ts';
 
 import { makeDoorChamber, type DoorMode } from './door-scene.ts';
+import { makeSponza, SPONZA_EXPOSURE, SPONZA_FOV_DEGREES, SPONZA_LEVEL_DISTANCE } from './sponza-scene.ts';
 import { createReconstruction, type ReconstructionMode } from './reconstruction.ts';
 import { createSplitAdapter, type RawBackend } from './split-adapter.ts';
 import { frameTimestamps, receiverMeter } from './measurement.ts';
+import { createFreeCamera } from './free-camera.ts';
 
 type View = 'lit' | 'indirect' | 'direct';
 interface VerifyOptions {
@@ -52,8 +54,14 @@ const backend = select('backend'), scene = select('scene'), door = select('door'
 const resolve = select('resolve'), ratio = select('ratio'), outputSize = select('outputSize');
 // The solver's settings. A solver is created with them, so changing one starts a fresh one.
 const spacing = select('spacing'), probeBudget = select('probes'), levelDistance = select('levelDistance');
-const pixelsPerRay = select('stride'), bounce = select('bounce');
-const solverSettings = [spacing, probeBudget, levelDistance, pixelsPerRay, bounce];
+const pixelsPerRay = select('stride'), bounce = select('bounce'), probeSize = select('probeSize');
+// Where a ray's hit gets the sun's light from: a traced shadow ray, or the renderer's shadow map.
+const sunAtHits = select('sunAtHits');
+// Each solver starts on its own default: the rebuilt solver traces, the Three.js port reads the map.
+if (!params.has('sunAtHits')) sunAtHits.value = backend.value === 'three' ? 'shadowMap' : 'traced';
+const solverSettings = [spacing, probeBudget, levelDistance, pixelsPerRay, bounce, probeSize, sunAtHits];
+/** On Sponza the probes are sized on the picture, as the Three.js demo sizes them, not in metres. */
+const onSponza = scene.value === 'sponza';
 
 /**
  * The rebuilt solver's passes, in the groups the panel shows. A pass in none of them counts as "other".
@@ -80,13 +88,63 @@ const sharpness = document.querySelector<HTMLInputElement>('#sharpness')!;
 if (params.has('sharpness')) sharpness.value = params.get('sharpness')!;
 if (!verify && !params.has('resolve')) resolve.value = 'upscale';
 if (!verify && !params.has('ratio')) ratio.value = '1.5';
+// On Sponza the page opens as the demo does: the whole window, display / render 2, sharpness 0.8.
+if (scene.value === 'sponza') {
+    if (!params.has('ratio')) ratio.value = '2';
+    if (!params.has('sharpness')) sharpness.value = '0.8';
+    if (!params.has('outputSize')) outputSize.value = 'full';
+}
 door.closest('label')!.hidden = scene.value !== 'door';
-cue.closest('label')!.hidden = scene.value === 'door';
+cue.closest('label')!.hidden = scene.value !== 'gallery';
+probeSize.closest('label')!.hidden = !onSponza;
+sunAtHits.closest('label')!.hidden = !onSponza;
+for (const control of [spacing, probeBudget, levelDistance]) control.closest('label')!.hidden = onSponza;
+if (onSponza) {
+    pose.options[0].text = 'Walk the atrium';
+    pose.options[1].text = "The demo's view";
+    document.querySelector('#description')!.textContent = "The Sponza of the Three.js demo, with the demo's settings on both solvers. Switch the solver and watch the same walk.";
+}
 if (scene.value === 'door') {
     pose.options[1].text = 'Inspect receiver';
     document.querySelector('#description')!.textContent = 'The shutter closes over a constant amber lamp. Inspect the opposite wall to watch its indirect light fade and return.';
 }
 const nextFrame = () => new Promise<number>(resolve => requestAnimationFrame(resolve));
+
+/** The display size the page draws at: the window's, or at most 960 × 540 of it. */
+function displaySize(): [width: number, height: number] {
+    const scale = outputSize.value === 'full' ? 1 : Math.min(1, 960 / innerWidth, 540 / innerHeight);
+    return [Math.max(1, Math.floor(innerWidth * scale)), Math.max(1, Math.floor(innerHeight * scale))];
+}
+
+/**
+ * The Three.js demo's settings for Sponza (`probeLayout()` and
+ * `cascadeOptions()` in `pmndrs/upscaler`'s `examples/s5-radiance-cascades`):
+ * a probe is `probeSize` rendered pixels wide at the far edge of each level
+ * of detail, the pool holds 4.5 probes for each such tile of the picture,
+ * the levels blend across their whole width and the history keeps 0.97 a
+ * frame. The demo also splits a cell's probes by the way the surface faces
+ * (`orientations`) and coarsens the levels while the pool is nearly full
+ * (`adaptiveLOD`). The rebuilt solver has the second (`adaptiveLevels`) and
+ * not the first: the Three.js arm keeps both, as the demo runs it, unless
+ * the link says `orientations=off` or `adaptiveLOD=off`, and the last turns
+ * it off on both arms.
+ */
+function demoSponzaOptions(camera: THREE.PerspectiveCamera) {
+    const [displayWidth, displayHeight] = displaySize();
+    const renderScale = resolve.value === 'upscale' ? Number(ratio.value) : 1;
+    const width = displayWidth / renderScale, height = displayHeight / renderScale;
+    const focal = height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const size = Number(probeSize.value);
+    const levelDistance = SPONZA_LEVEL_DISTANCE / 8;
+    return {
+        levelDistance, levels: 11, spacing: (levelDistance * size) / focal,
+        maxProbes: Math.max(4096, Math.ceil(((width * height) / size ** 2) * 4.5)),
+        blendingRadius: 2, qualityDecay: 0.97, orientations: params.get('orientations') !== 'off',
+        // The demo leaves this at the port's default, on: while a cascade is nearly full the levels of detail
+        // coarsen, so no surface is left without a probe. The rebuilt solver has no such step.
+        adaptiveLOD: params.get('adaptiveLOD') !== 'off',
+    };
+}
 
 async function start() {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
@@ -116,17 +174,22 @@ async function start() {
     const canvasContext = renderer.domElement.getContext('webgpu') as GPUCanvasContext;
     const presentedTexture = () => canvasContext.getCurrentTexture();
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
-    const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 40);
+    renderer.toneMappingExposure = onSponza ? SPONZA_EXPOSURE : 1.1;
+    // The demo lights Sponza's picture with a sun and its shadow map.
+    renderer.shadowMap.enabled = onSponza;
+    const camera = onSponza ? new THREE.PerspectiveCamera(SPONZA_FOV_DEGREES, 1, 0.05, 100) : new THREE.PerspectiveCamera(62, 1, 0.05, 40);
     const chamber = scene.value === 'door' ? makeDoorChamber() : null;
-    const passage = chamber ? null : makePassage();
-    const world = chamber ?? passage!;
+    if (onSponza) status.textContent = 'Loading Sponza…';
+    const world = chamber ?? (onSponza ? await makeSponza() : makePassage());
     const stride = Number(pixelsPerRay.value);
     const options = {
         spacing: Number(spacing.value), levelDistance: Number(levelDistance.value), levels: 10, maxProbes: Number(probeBudget.value),
         // `bounce=off` turns the second bounce off, in the port and in the rebuilt solver.
         blendingRadius: 2, orientations: false, rayStride: stride, secondary: bounce.value !== 'off',
         qualityDecay: 0.94, quality: 1, adaptiveLOD: false, adaptiveQuality: false, velocity: false,
+        ...(onSponza ? demoSponzaOptions(camera) : {}),
+        // The port's own switch for the same choice (it reads the map by default).
+        useShadowMap: sunAtHits.value === 'shadowMap',
     };
     const moving = chamber ? [chamber.door.mesh] : [];
     if (verify && params.get('lights') === 'off') {
@@ -136,7 +199,29 @@ async function start() {
         world.scene.traverse(object => { if (object instanceof THREE.PointLight) pointLights.push(object); });
         for (const light of pointLights) light.removeFromParent();
     }
-    const reference = backend.value === 'three' ? new RealtimeRadianceCascades(options) : null;
+    if (verify && params.get('sun') === 'off') {
+        // Measuring only: without the sun neither solver traces its shadow ray from a hit.
+        const suns: THREE.DirectionalLight[] = [];
+        world.scene.traverse(object => { if (object instanceof THREE.DirectionalLight) suns.push(object); });
+        for (const sun of suns) sun.removeFromParent();
+    }
+    if (verify && params.get('textures') === 'off') {
+        // Measuring only: every material loses its textures and its cut-outs, so a hit reads no
+        // texture and no triangle is see-through, in either solver.
+        world.scene.traverse(object => {
+            const mesh = object as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            for (const material of [mesh.material].flat() as THREE.MeshStandardMaterial[]) {
+                material.map = material.alphaMap = material.emissiveMap = material.normalMap = material.roughnessMap = material.metalnessMap = null;
+                material.alphaTest = 0;
+                material.transparent = false;
+                material.needsUpdate = true;
+            }
+        });
+    }
+    // On Sponza the Three.js arm is the demo's own file, untouched; the other scenes keep this gallery's patched copy.
+    const Port = onSponza ? (await import('./RealtimeRadianceCascades.demo.js')).RealtimeRadianceCascades : RealtimeRadianceCascades;
+    const reference = backend.value === 'three' ? new Port(options) : null;
     // Measuring only (`portKernels=1` with a verification request): the port's frame is one
     // `renderer.compute(array)` call, which three times as one group. Handing three its kernels
     // one call at a time gives each a timestamp of its own. The kernels, their order and their
@@ -164,6 +249,8 @@ async function start() {
     const native = reference ? null : await createSplitAdapter(renderer,world.scene,moving,{
         spacing: options.spacing, levelDistance: options.levelDistance, levels: options.levels, maxProbes: options.maxProbes,
         blendingRadius: options.blendingRadius, decay: options.qualityDecay, rayStride: options.rayStride, secondBounce: options.secondary,
+        // The port's adaptive level of detail, as the rebuilt solver has it: on where the port's is.
+        adaptiveLevels: options.adaptiveLOD,
         // Measuring only (`trace=separate` or `trace=fused` with a verification request): forces the
         // technique's trace path, so the fused kernel's work can be timed pass by pass on the separate
         // passes. Left out, the technique takes the path the device allows, as everywhere else.
@@ -173,16 +260,19 @@ async function start() {
         !verify || params.get('passes') === '1',
         // Measuring only (`trees=tinybvh` with a verification request): every mesh's tree from tinybvh,
         // the platform's fallback, against the default (the GPU's H-PLOC builder).
-        { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined });
+        // (`statics=merged`, also outside verification so it can be looked at): the fixed meshes share one tree,
+        // as the port's scene does.
+        { meshTrees: verify && params.get('trees') === 'tinybvh' ? 'tinybvh' : undefined, mergeStatics: params.get('statics') === 'merged',
+            quantizedNodes: verify && params.get('nodes') === 'quantized',
+            // Only Sponza has a sun with a shadow map.
+            sunShadowMap: onSponza && sunAtHits.value === 'shadowMap' });
     const rc = reference ?? native!;
     const reconstruction = createReconstruction(renderer,world.scene,camera,rc);
     const device = (renderer.backend as unknown as RawBackend).device;
     const meter = verify ? receiverMeter(renderer) : null;
     let width = 0, height = 0;
     function resize() {
-        const scale = outputSize.value === 'full' ? 1 : Math.min(1,960 / innerWidth,540 / innerHeight);
-        width = Math.max(1,Math.floor(innerWidth * scale));
-        height = Math.max(1,Math.floor(innerHeight * scale));
+        [width, height] = displaySize();
         reconstruction.configure({ mode:resolve.value as ReconstructionMode, ratio:Number(ratio.value),
             width,height,sharpness:Number(sharpness.value) });
         sharpness.disabled = ratio.disabled = resolve.value !== 'upscale';
@@ -204,17 +294,24 @@ async function start() {
     // frames' pass times by group. Read every so often, off the frame.
     let probeCounts: number[] = [];
     let probeCapacities: number[] = reference?.capacities ?? [];
+    // Cells of each cascade that asked for a probe last frame and got none, its pool being full (the rebuilt solver only).
+    let cellsWithoutProbe: number[] = [];
+    // Octaves the levels of detail are coarser than the settings', with the adaptive level of detail on.
+    let levelBias = 0;
     let passFrames: Record<string, number>[] = [];
     let readingOut = false;
 
     async function readOut() {
         if (reference) {
             probeCounts = await reference.readStats(renderer);
+            levelBias = reference.lodBias;
             return;
         }
         const stats = await native!.readStats();
+        levelBias = stats.levelBias;
         probeCounts = stats.cascades.map(cascade => cascade.probes);
         probeCapacities = stats.cascades.map(cascade => cascade.capacity);
+        cellsWithoutProbe = stats.cascades.map(cascade => cascade.unassigned);
         passFrames = [...passFrames, ...await native!.takePassTimings()].slice(-PASS_TIME_FRAMES);
     }
 
@@ -227,12 +324,14 @@ async function start() {
             .finally(() => { pendingTiming = null; });
     }
     function draw(readTiming = true) {
-        world.pose(camera, frame, pose.value as CameraPose);
+        // The free camera is moved by hand; the scene's own routes pose it from the frame number.
+        if (pose.value !== 'free') world.pose(camera, frame, pose.value as CameraPose);
         lamp = world.light(frame, cue.value as LampCue);
         chamber?.door.update(frame,door.value as DoorMode);
         rc.mode.value = view.value === 'indirect' ? 1 : 0;
         rc.intensity.value = view.value === 'direct' ? 0 : 1;
-        const sample = !verify && !reference && !samplingQueue && device.features.has('timestamp-query') && renderedFrames % 30 === 0
+        // The whole frame is timed the same way on both arms, so the panel's two times can be set side by side.
+        const sample = !verify && !samplingQueue && device.features.has('timestamp-query') && renderedFrames % 30 === 0
             ? frameTimestamps(device,1,presentedTexture) : null;
         sample?.begin(0);
         reconstruction.render();
@@ -256,6 +355,8 @@ async function start() {
         if (probeCounts.length) {
             lines.push(`Probes ${probeCounts.map(count => count.toLocaleString('en')).join(' / ')}`,
                 `   of ${probeCapacities.map(count => count.toLocaleString('en')).join(' / ')}${probeCounts.some((count, n) => count >= probeCapacities[n]) ? ' · a cascade is full' : ''}`);
+            if (levelBias > 0) lines.push(`   probes ${(2 ** levelBias).toFixed(2)} × larger, the pool being nearly full`);
+            if (cellsWithoutProbe.some(count => count > 0)) lines.push(`   cells left without a probe ${cellsWithoutProbe.map(count => count.toLocaleString('en')).join(' / ')}`);
         }
         if (passFrames.length) {
             const groups = [...PASS_GROUPS, ['other', (pass: string) => !PASS_GROUPS.some(([, has]) => has(pass))] as const];
@@ -263,7 +364,7 @@ async function start() {
                 Object.entries(frame).reduce((sum, [pass, ms]) => sum + (has(pass) ? ms : 0), 0);
             // At the display's rate a light frame lets the GPU lower its clock, so these read higher than
             // the timing page's back-to-back numbers (NOTES).
-            lines.push(`Solver passes ${median(passFrames.map(frame => sumOf(frame, () => true))).toFixed(2)} ms of GPU at this frame rate`,
+            lines.push('Solver passes, ms of GPU at this frame rate',
                 ...groups.map(([label, has]) => `   ${label} ${median(passFrames.map(frame => sumOf(frame, has))).toFixed(2)}`));
         }
         return lines.join('\n');
@@ -271,10 +372,12 @@ async function start() {
     function hud() {
         play.textContent = playing ? 'Pause' : 'Play';
         const mean = intervals.length ? intervals.reduce((a, b) => a + b, 0) / intervals.length : 0;
-        const value = reference ? computeMs : queueMs;
-        const ms = value === null ? '—' : `${value.toFixed(2)} ms`;
+        // The same two times on both arms: the whole frame (G-buffer, shadow map, solver, upscaler), and the
+        // solver alone (the port's kernels as three times them; the rebuilt solver's passes added up).
+        const show = (value: number | null) => (value === null ? '—' : `${value.toFixed(2)} ms`);
+        const solverMs = reference ? computeMs : passFrames.length ? median(passFrames.map(frame => Object.values(frame).reduce((sum, ms) => sum + ms, 0))) : null;
         status.textContent = `Frame ${frame} / ${REPLAY_FRAMES - 1} · ${lamp} · ${playing ? 'playing' : 'paused'}`;
-        metrics.textContent = `${reconstruction.renderWidth}×${reconstruction.renderHeight} → ${width}×${height} · 1 ray / ${stride * stride} px\nSolver storage ${(rc.memory / 2 ** 20).toFixed(1)} MiB\n${reference ? 'RC compute' : 'GPU frame span'} ${ms}\nFrame interval ${mean ? mean.toFixed(2) + ' ms' : '—'}\n${readouts()}`;
+        metrics.textContent = `${reconstruction.renderWidth}×${reconstruction.renderHeight} → ${width}×${height} · 1 ray / ${stride * stride} px\nSolver storage ${(rc.memory / 2 ** 20).toFixed(1)} MiB\nWhole frame on the GPU ${show(queueMs)}\nSolver alone ${show(solverMs)}\nFrame interval ${mean ? mean.toFixed(2) + ' ms' : '—'}\n${readouts()}`;
     }
     function advance() { frame = (frame + 1) % REPLAY_FRAMES; }
     /**
@@ -307,9 +410,21 @@ async function start() {
     scene.onchange = backend.onchange = () => replay.click();
     for (const control of solverSettings) control.onchange = () => replay.click();
     const inspect = () => { reconstruction.resetHistory(); draw(); hud(); };
-    for (const control of [pose,cue,view,door]) control.onchange = inspect;
+    for (const control of [cue,view,door]) control.onchange = inspect;
+    const freeCamera = createFreeCamera(camera, renderer.domElement);
+    const freeHelp = document.querySelector<HTMLElement>('#freeHelp')!;
+    function useCamera() {
+        const free = pose.value === 'free';
+        // The free camera starts from the scene's fixed view (on Sponza, the demo's opening view).
+        if (free && !freeCamera.enabled) world.pose(camera, frame, 'receiver');
+        freeCamera.setEnabled(free);
+        freeHelp.hidden = !free;
+    }
+    pose.onchange = () => { useCamera(); inspect(); };
+    useCamera();
     function reconfigure() { resize(); draw(); hud(); }
-    for (const control of [resolve,ratio,outputSize]) control.onchange = reconfigure;
+    // On Sponza the probes are sized from the render size, so a change of it starts a fresh solver.
+    for (const control of [resolve,ratio,outputSize]) control.onchange = onSponza ? () => replay.click() : reconfigure;
     sharpness.oninput = reconfigure;
     addEventListener('resize',reconfigure);
     play.disabled = step.disabled = replay.disabled = false;
@@ -454,7 +569,7 @@ async function start() {
                     pixels: ctx.getImageData(0, 0, capture.width, capture.height).data, width:capture.width, height:capture.height, frame, renderedFrames, computeMs,
                     // `treesBuiltBy`: the rebuilt solver's ray tracing trees by builder, and `tracePath` which of the
                     // technique's paths traces its rays; the port builds and traces its own.
-                    occupancy: request.occupancy ? { peakProbes, capacities, probeBytes: rc.memory, treesBuiltBy: native?.treesBuiltBy, tracePath: native?.tracePath } : undefined,
+                    occupancy: request.occupancy ? { peakProbes, capacities, probeBytes: rc.memory, treesBuiltBy: native?.treesBuiltBy, tracePath: native?.tracePath, mergedStatics: native?.mergedStatics, sunShadowMapInUse: native?.sunShadowMapInUse } : undefined,
                     measurement: measured ? {
                         // Query-pool objects exist only after Three has instrumented a pass.
                         threeTimestampPools: Object.values((renderer.backend as unknown as { timestampQueryPool: Record<string, unknown> }).timestampQueryPool).filter(Boolean).length,
@@ -469,9 +584,11 @@ async function start() {
         } });
     }
     renderer.setAnimationLoop((now: number) => {
-        if (!playing || failed) return;
+        // The free camera keeps drawing while paused, so the picture can be walked with the lights held still.
+        if ((!playing && !freeCamera.enabled) || failed) return;
         try {
-            advance();
+            freeCamera.update(lastTime > 0 ? (now - lastTime) / 1000 : 0);
+            if (playing) advance();
             draw();
             if (lastTime > 0) {
                 intervals.push(now - lastTime);

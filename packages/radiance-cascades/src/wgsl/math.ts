@@ -51,6 +51,8 @@ const SPLIT_RC_INTERVAL_SCALE = ${wgslFloat(intervalScale(settings))};
 const SPLIT_RC_KEY_OFFSET = ${wgslFloat(KEY_OFFSET)};
 // Levels of detail a second-bounce probe is coarser than its surface's own (secondaryLevelsCoarser in settings.ts).
 const SPLIT_RC_SECONDARY_LEVELS_COARSER = ${settings.secondaryLevelsCoarser};
+// Whether the levels of detail coarsen while a pool of probes is nearly full (adaptiveLevels in settings.ts).
+const SPLIT_RC_ADAPTIVE_LEVELS = ${settings.adaptiveLevels};
 `;
 }
 
@@ -212,8 +214,8 @@ fn splitRcLevelOf(position: vec3f, camera: vec3f, bias: f32) -> i32 {
 
 // The level of detail of the second-bounce probe at a ray's hit: two coarser than the hit's own,
 // as far as the levels go. -1 for a hit beyond the last level.
-fn splitRcSecondaryLevel(position: vec3f, camera: vec3f) -> i32 {
-    let own = splitRcLevelOf(position, camera, 0.0);
+fn splitRcSecondaryLevel(position: vec3f, camera: vec3f, bias: f32) -> i32 {
+    let own = splitRcLevelOf(position, camera, bias);
     return select(-1, min(own + SPLIT_RC_SECONDARY_LEVELS_COARSER, SPLIT_RC_LEVELS - 1), own >= 0);
 }
 

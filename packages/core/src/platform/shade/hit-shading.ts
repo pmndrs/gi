@@ -17,7 +17,7 @@
 
 import type { Aabb } from '../contract/math.ts';
 import type { EnvironmentDescriptor } from '../contract/scene.ts';
-import type { HitShading, HitShadingSettings } from '../contract/shade.ts';
+import type { HitShading, HitShadingSettings, SunShadowMap } from '../contract/shade.ts';
 import type { GpuTimerScope } from '../contract/timing.ts';
 import type { BindingSlot, KernelBuilder, WgslModule } from '../contract/wgsl.ts';
 import type { TextureLayerStore } from '../textures/texture-store.ts';
@@ -26,7 +26,7 @@ import { PlatformDeferredDirect } from './direct.ts';
 import { LIGHT_FALLOFF_MODULE } from './light-falloff.ts';
 import { INACTIVE_LIGHT_GRID, LIGHT_GRID_MAX_CELLS, PlatformLightGrid, type LightGridLookup, type LightGridReduction } from './light-grid.ts';
 import { SKY_CHANGE_MODULE_ENTRIES, SKY_RADIANCE_SH_BYTES, skyChangeModuleWgsl } from './sky-change.ts';
-import { SHADE_MODULE_ENTRIES, SHADE_UNIFORM_LAYOUT, shadeModuleWgsl } from './wgsl.ts';
+import { SHADE_MODULE_ENTRIES, SHADE_MODULE_ENTRIES_WITH_SUN_SHADOW_MAP, SHADE_UNIFORM_LAYOUT, shadeModuleWgsl, SUN_SHADOW_UNIFORM_LAYOUT } from './wgsl.ts';
 
 /** Defaults of the live settings. */
 export const DEFAULT_HIT_SHADING_SETTINGS: Readonly<HitShadingSettings> = {
@@ -51,6 +51,9 @@ export interface HitShadingLights {
 /** `GPUBufferUsage` bits; the globals don't exist in Node, where tests import this file. */
 const BUFFER_USAGE = { copySrc: 0x4, copyDst: 0x8, uniform: 0x40, storage: 0x80 } as const;
 
+/** `GPUTextureUsage.TEXTURE_BINDING`. */
+const TEXTURE_BINDING_USAGE = 0x4;
+
 /** Bytes of the light grid's lookup in the uniforms (`SHADE_UNIFORM_LAYOUT.lightGrid`). */
 const LIGHT_GRID_LOOKUP_BYTES = 40;
 
@@ -61,6 +64,8 @@ export interface PlatformHitShadingOptions {
     readonly skyReduction?: PlatformSkyOptions['reduction'];
     /** The light grid's scan: `subgroups` when the device has them (the default), or the declared fallback. */
     readonly lightGridReduction?: LightGridReduction;
+    /** Compile the sun's shadow map into the module (`GIPlatformOptions.sunShadowMap`). */
+    readonly sunShadowMap?: boolean;
 }
 
 export class PlatformHitShading implements HitShading {
@@ -86,6 +91,16 @@ export class PlatformHitShading implements HitShading {
     private uploadedLightGrid = '';
     private readonly lightGridWords = new ArrayBuffer(LIGHT_GRID_LOOKUP_BYTES);
     private disposed = false;
+    /** Whether the module was compiled with the sun's shadow map. */
+    private readonly hasSunShadowMap: boolean;
+    /** With {@link hasSunShadowMap}: the 1 x 1 depth texture the module binds until the host hands a map over. */
+    private readonly noSunShadowMap: GPUTexture | null = null;
+    /** The view the module binds for the sun's shadow map: the host's, or {@link noSunShadowMap}'s. */
+    private sunShadowView: GPUTextureView | null = null;
+    private sunShadowTexture: GPUTexture | null = null;
+    /** Goes up when {@link sunShadowView} is another texture's, so kernels make their bind groups again. */
+    private sunShadowVersion = 0;
+    private uploadedSunShadow = '';
 
     /**
      * `textures` is the texture store hit shading samples at hits (the
@@ -105,9 +120,10 @@ export class PlatformHitShading implements HitShading {
         this.sky = new PlatformSky(device, { label, warn: options.warn, reduction: options.skyReduction });
         // STORAGE because the sky bake writes the harmonics' range of it; tracing kernels bind it as a
         // uniform. COPY_SRC for the sky-change module's copy of the radiance SH.
+        this.hasSunShadowMap = options.sunShadowMap === true;
         this.uniforms = device.createBuffer({
             label: `${label} hit shading uniforms`,
-            size: SHADE_UNIFORM_LAYOUT.byteLength,
+            size: this.hasSunShadowMap ? SUN_SHADOW_UNIFORM_LAYOUT.byteLength : SHADE_UNIFORM_LAYOUT.byteLength,
             usage: BUFFER_USAGE.uniform | BUFFER_USAGE.storage | BUFFER_USAGE.copyDst | BUFFER_USAGE.copySrc,
         });
         this.skyRadianceBefore = device.createBuffer({
@@ -127,16 +143,25 @@ export class PlatformHitShading implements HitShading {
         this.lightGrid = new PlatformLightGrid(device, kernels, sceneModule, LIGHT_FALLOFF_MODULE, { label, reduction: options.lightGridReduction });
         const lightGrid = this.lightGrid;
         const fixedResources: readonly GPUBindingResource[] = [{ buffer: this.uniforms }, this.radianceMapView, this.skySampler];
+        const hasSunShadowMap = this.hasSunShadowMap;
+        if (hasSunShadowMap) {
+            // A new buffer starts as zeros, so the uniforms say "no map" until one is handed over.
+            this.noSunShadowMap = device.createTexture({ label: `${label} no sun shadow map`, size: [1, 1], format: 'depth32float', usage: TEXTURE_BINDING_USAGE });
+            this.sunShadowView = this.noSunShadowMap.createView();
+        }
+        // eslint-disable-next-line @typescript-eslint/no-this-alias -- the module's getters read the live view and version
+        const shading = this;
         this.module = {
             name: 'gi-shade',
             dependencies: [sceneModule, raysModule, textures.samplingModule(sceneModule), LIGHT_FALLOFF_MODULE],
-            code: (slot: BindingSlot) => shadeModuleWgsl(slot),
-            entries: SHADE_MODULE_ENTRIES,
-            resources: () => [...fixedResources, lightGrid.view],
-            // Only the light grid's texture is ever reallocated here (when a scene first needs it,
-            // or its cells grow); the texture store's array is the sampling module's.
+            code: (slot: BindingSlot) => shadeModuleWgsl(slot, { sunShadowMap: hasSunShadowMap }),
+            entries: hasSunShadowMap ? SHADE_MODULE_ENTRIES_WITH_SUN_SHADOW_MAP : SHADE_MODULE_ENTRIES,
+            resources: () => (hasSunShadowMap ? [...fixedResources, lightGrid.view, shading.sunShadowView!] : [...fixedResources, lightGrid.view]),
+            // The light grid's texture is reallocated when a scene first needs it or its cells grow,
+            // and the sun's shadow map is whichever texture the host last handed over; the texture
+            // store's array is the sampling module's.
             get version() {
-                return lightGrid.version;
+                return lightGrid.version + shading.sunShadowVersion;
             },
             storageBufferCount: 0,
         };
@@ -155,6 +180,45 @@ export class PlatformHitShading implements HitShading {
             version: 0,
             storageBufferCount: 0,
         };
+    }
+
+    /**
+     * Takes the host's shadow map of the sun, or `null` for none
+     * (`GIPlatform.setSunShadowMap`). The uniforms are written here, when
+     * they changed: a queue write lands before the host's next submit, so the
+     * next frame's kernels read the map with its own matrix.
+     *
+     * @throws Error when the module was made without the map, or the map's numbers are not usable.
+     */
+    setSunShadowMap(map: SunShadowMap | null): void {
+        if (this.disposed) throw new Error('@pmndrs/gi: hit shading was disposed');
+        if (!this.hasSunShadowMap) throw new Error("@pmndrs/gi: setSunShadowMap needs a platform made with `sunShadowMap: true`");
+        const texture = map?.texture ?? null;
+        if (texture !== this.sunShadowTexture) {
+            this.sunShadowTexture = texture;
+            this.sunShadowView = (texture ?? this.noSunShadowMap!).createView({ aspect: 'depth-only' });
+            this.sunShadowVersion++;
+        }
+        const data = new ArrayBuffer(SUN_SHADOW_UNIFORM_LAYOUT.byteLength - SUN_SHADOW_UNIFORM_LAYOUT.worldToMap);
+        if (map) {
+            const floats = new Float32Array(data);
+            if (map.worldToMap.length !== 16) throw new RangeError('@pmndrs/gi: a sun shadow map needs a worldToMap of 16 numbers');
+            const direction = map.direction;
+            const length = Math.hypot(direction[0], direction[1], direction[2]);
+            const numbers = [...Array.from(map.worldToMap), ...direction, map.normalOffset];
+            if (!numbers.every(Number.isFinite) || !(length > 0) || !(map.normalOffset >= 0)) {
+                throw new RangeError('@pmndrs/gi: a sun shadow map needs finite numbers, a direction with a length and a normalOffset of 0 or more');
+            }
+            // GiShadeUniforms from sunShadowWorldToMap on (SUN_SHADOW_UNIFORM_LAYOUT).
+            floats.set(Array.from(map.worldToMap), 0);
+            floats.set([direction[0] / length, direction[1] / length, direction[2] / length], 16);
+            new Uint32Array(data)[19] = 1;
+            floats.set([texture!.width, texture!.height, map.normalOffset, map.reversedDepth === true ? -1 : 1], 20);
+        }
+        const key = Array.from(new Uint32Array(data)).join(',');
+        if (key === this.uploadedSunShadow) return;
+        this.device.queue.writeBuffer(this.uniforms, SUN_SHADOW_UNIFORM_LAYOUT.worldToMap, data);
+        this.uploadedSunShadow = key;
     }
 
     /** GPU bytes held: the uniform buffers, the sky, gi/direct's dispatch arguments and the light grid (techniques hold their ray scratch). */
@@ -214,6 +278,7 @@ export class PlatformHitShading implements HitShading {
         this.lightGrid.dispose();
         this.uniforms.destroy();
         this.skyRadianceBefore.destroy();
+        this.noSunShadowMap?.destroy();
     }
 
     private uploadSettings(): void {

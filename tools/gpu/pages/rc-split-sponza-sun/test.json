@@ -1,0 +1,5 @@
+{
+    "description": "Example 11's Sponza with the sun at a ray's hit read from the renderer's shadow map against a traced shadow ray, on the rebuilt Split RC solver and on the Three.js port: how far the pictures differ, beside how far two runs of the same setting differ. Measures; asserts only that each arm ran what was asked. Its screenshot shows traced, shadow map and their difference for each view. Needs the built examples site (`PAGES_BASE=/gi/ pnpm examples:build`).",
+    "manual": true,
+    "timeoutMs": 900000
+}

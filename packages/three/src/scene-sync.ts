@@ -469,6 +469,11 @@ export class SceneSync {
     /** Set by {@link placement}: whether the object and all its parents are visible. */
     private placementVisible = false;
     private sun: DirectionalLight | null = null;
+
+    /** The sun as last picked: the brightest visible directional light, or null. */
+    get sunLight(): DirectionalLight | null {
+        return this.sun;
+    }
     private readonly scratchMatrix = new Matrix4();
     /** This update's changed transforms, sent with one `setTransforms` call (TransformBatch). */
     private readonly transforms = new TransformBatch();

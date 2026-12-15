@@ -64,6 +64,7 @@ import type { EnvironmentDescriptor, FrameBudget, FrameCamera, GIPlatform, Shadi
 import type { PmndrsSkyLike } from './environment.ts';
 import { GILight, type GILightOptions } from './gi-light.ts';
 import { SceneSync, type SyncFrameReport } from './scene-sync.ts';
+import { sunShadowMapOf } from './sun-shadow-map.ts';
 import type { WebGPURenderer } from 'three/webgpu';
 
 /**
@@ -112,6 +113,17 @@ export interface ThreeGIOptions {
      * CPU (gpu-skinning.ts). Without it they are posed on the CPU.
      */
     readonly renderer?: WebGPURenderer;
+    /**
+     * Read the sun's light at a GI ray's hit from three's own shadow map
+     * where the map covers the hit, and trace a shadow ray only elsewhere
+     * (sun-shadow-map.ts). Default false: every hit traces, which is exact.
+     * On, it is faster and a little less exact: the map's shadows are as
+     * coarse as its texels, reach only as far as its camera, and a soft sun
+     * gets a hard edge in the bounce light. Needs `renderer`, and a platform
+     * made with `sunShadowMap: true` (`createGI(device, { sunShadowMap: true })`).
+     * Live: see {@link ThreeGI.sunShadowMap}.
+     */
+    readonly sunShadowMap?: boolean;
     /** This frame's projection jitter, for screen-space techniques (see {@link ThreeGI.jitter}). */
     readonly jitter?: ThreeGIJitter | null;
 }
@@ -179,6 +191,16 @@ const DEFAULT_BUDGET: FrameBudget = { gpuMs: 2 };
 
 export class ThreeGI {
     readonly gi: GIPlatform;
+    /**
+     * Whether GI rays read the sun from three's shadow map
+     * (`ThreeGIOptions.sunShadowMap`). Live, for comparing the two: set it
+     * at any time, and the next `update` hands the map over or takes it
+     * away. Only on a `ThreeGI` made with the option, or with `renderer` and
+     * a platform made with `sunShadowMap: true`.
+     */
+    sunShadowMap: boolean;
+    private readonly renderer: WebGPURenderer | undefined;
+    private sunShadowMapHandedOver = false;
     readonly scene: Scene;
     /**
      * The light that brings GI into three's materials. Toggle GI with
@@ -254,6 +276,9 @@ export class ThreeGI {
         this.budget = options.budget ?? DEFAULT_BUDGET;
         this.volume = options.volume ?? null;
         this.jitter = options.jitter ?? null;
+        this.renderer = options.renderer;
+        if (options.sunShadowMap === true && !options.renderer) throw new Error('@pmndrs/gi/three: ThreeGI\'s sunShadowMap needs the `renderer` option');
+        this.sunShadowMap = options.sunShadowMap === true;
         this.alwaysUpdateMatrixWorld = options.updateMatrixWorld ?? false;
         this.renderTimeUpdate = options.updateOnRender ?? false;
         this.warnOnce = options.warn ?? ((message) => console.warn(`@pmndrs/gi/three: ${message}`));
@@ -311,6 +336,30 @@ export class ThreeGI {
     }
 
     /**
+     * Hands the platform three's shadow map of the sun while `sunShadowMap`
+     * is on, as three last drew it (this runs before the frame's render, so
+     * the map is the last frame's; a moving sun's bounce shadows follow one
+     * frame late). Takes it away once when the switch goes off.
+     */
+    private handOverSunShadowMap(): void {
+        const on = this.sunShadowMap && this.renderer !== undefined;
+        const map = on ? sunShadowMapOf(this.sync.sunLight, this.renderer!) : null;
+        // Also with no map yet, so a platform made without the option says so in the first frame.
+        if (on || this.sunShadowMapHandedOver) this.gi.setSunShadowMap(map);
+        this.sunShadowMapHandedOver = map !== null;
+    }
+
+    /**
+     * Whether the last `update` handed the platform a shadow map of the sun.
+     * False with `sunShadowMap` off, and also while three has no map the
+     * platform can read (before its first render, a sun that casts no
+     * shadow, a cascaded map): GI rays then trace to the sun.
+     */
+    get sunShadowMapInUse(): boolean {
+        return this.sunShadowMapHandedOver;
+    }
+
+    /**
      * One GI frame: world matrices, the scene sync, then the platform's
      * `encode`, submitted before three renders (see the file comment).
      * `deltaTime` in seconds; omitted, it's measured between calls.
@@ -342,6 +391,7 @@ export class ThreeGI {
             this.light.priority = this.volume.priority;
         }
         this.sync.update(this.scene, camera.layers);
+        this.handOverSunShadowMap();
         // Coverage is worth its cost only for the environment-diffuse workaround or to share the probe slot.
         // Without it coverage reads 1 everywhere, and the workaround would remove environment diffuse outside the volume too.
         // three lights from a material's own `envMap` or `envNode`, else `scene.environmentNode`, else

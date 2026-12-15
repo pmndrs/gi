@@ -319,6 +319,8 @@ export class Panel {
     private readonly splitRcHeld = h('select');
     /** Split RC's `skipRepeatedRequests`: set by a link alone, with no control, and kept when a control changes. */
     private splitRcSkipRepeatedRequests = false;
+    /** Split RC's `adaptiveLevels`: set by a link alone (`splitadaptive`), with no control, and kept when a control changes. */
+    private splitRcAdaptiveLevels = false;
     /** Split RC's `hitSamples`: set by a link alone (`splithits`), with no control, and kept when a control changes. */
     private splitRcHitSamples = 0;
     /** Split RC's `hitGrid.cellSize`: set by a link alone (`splitgridcell`), with no control, and kept when a control changes. */
@@ -738,6 +740,7 @@ export class Panel {
                 decay: Number(this.splitRcDecay.value),
                 heldRays: Number(this.splitRcHeld.value),
                 skipRepeatedRequests: this.splitRcSkipRepeatedRequests,
+                adaptiveLevels: this.splitRcAdaptiveLevels,
                 hitSamples: this.splitRcHitSamples,
                 hitGridCellSize: this.splitRcHitGridCellSize,
                 hitGridMaxSamples: this.splitRcHitGridMaxSamples,
@@ -908,6 +911,7 @@ export class Panel {
         this.splitRcDecay.value = String(state.splitRc.decay);
         this.splitRcHeld.value = String(state.splitRc.heldRays);
         this.splitRcSkipRepeatedRequests = state.splitRc.skipRepeatedRequests;
+        this.splitRcAdaptiveLevels = state.splitRc.adaptiveLevels;
         this.splitRcHitSamples = state.splitRc.hitSamples;
         this.splitRcHitGridCellSize = state.splitRc.hitGridCellSize;
         this.splitRcHitGridMaxSamples = state.splitRc.hitGridMaxSamples;

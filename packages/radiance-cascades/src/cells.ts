@@ -53,6 +53,41 @@ export function levelIndex(settings: SplitRcSettings, position: Vec3, camera: Ve
     return Math.log2(Math.max(chebyshevDistance(position, camera) / settings.levelDistance, 1e-6)) + bias;
 }
 
+/** A cascade's pool counts as nearly full from this share of its probes, and the levels coarsen. */
+export const LEVEL_BIAS_FULL = 0.85;
+/** The share of a pool the coarsening aims for. */
+export const LEVEL_BIAS_TARGET = 0.75;
+/** Below this share of every pool the levels move back towards the settings'. */
+export const LEVEL_BIAS_ROOMY = 0.7;
+/** The least the bias rises in a frame with a nearly full pool, in octaves. */
+export const LEVEL_BIAS_LEAST_RISE = 0.05;
+/** How much the bias falls in a frame with room, in octaves: slowly, so one burst of probes does not make it swing. */
+export const LEVEL_BIAS_FALL = 0.01;
+
+/**
+ * The next frame's level-of-detail bias, in octaves, from this frame's and
+ * from how full the fullest cascade's pool was (`adaptiveLevels` in
+ * `settings.ts`). `fullness` is the probes a cascade wanted, the ones it
+ * had and the ones it had no slot for, over its capacity, so it passes 1
+ * when probes went missing.
+ *
+ * A level of detail has about a quarter of the probes of the one before.
+ * The bias rises by half of the octaves that would bring the pool down to
+ * `LEVEL_BIAS_TARGET`, and at least `LEVEL_BIAS_LEAST_RISE`; half, because
+ * the probes that are already alive stay for a while and the count answers
+ * late. These are the Three.js port's numbers (`_adaptLOD()`), kept so the
+ * two can be compared like for like.
+ */
+export function nextLevelBias(settings: SplitRcSettings, bias: number, fullness: number): number {
+    if (fullness > LEVEL_BIAS_FULL) {
+        const rise = Math.max(Math.log2(fullness / LEVEL_BIAS_TARGET) / 4, LEVEL_BIAS_LEAST_RISE);
+        // Past the last level nothing has a probe, so the bias stops one level short of it.
+        return Math.min(bias + rise, settings.levels - 1);
+    }
+    if (fullness < LEVEL_BIAS_ROOMY) return Math.max(bias - LEVEL_BIAS_FALL, 0);
+    return bias;
+}
+
 /**
  * The level of detail of a position, or -1 beyond the last (`estimate_lod()`
  * in Chandra, `cache.rs:297`). Where a position blends two levels, this is
@@ -74,8 +109,8 @@ export function levelOf(settings: SplitRcSettings, position: Vec3, camera: Vec3,
  * the last level instead of one that doesn't exist: with few levels,
  * dropping the bounce there would cut the bounced light off at a distance.
  */
-export function secondaryLevel(settings: SplitRcSettings, position: Vec3, camera: Vec3): number {
-    const own = levelOf(settings, position, camera);
+export function secondaryLevel(settings: SplitRcSettings, position: Vec3, camera: Vec3, bias = 0): number {
+    const own = levelOf(settings, position, camera, bias);
     return own < 0 ? -1 : Math.min(own + settings.secondaryLevelsCoarser, settings.levels - 1);
 }
 

@@ -29,6 +29,44 @@ export const DIRECT_SKY_LIGHT_BIT = 1 << LIGHT_GROUP_COUNT;
 export const DIRECT_SKY_LIGHT = 0xfffffffe;
 
 /**
+ * The host's shadow map of the sun, for `GIPlatform.setSunShadowMap` (a
+ * platform made with `sunShadowMap: true`). Where the map covers a ray's
+ * hit, hit shading reads the sun's visibility from it and traces no shadow
+ * ray; elsewhere it traces as always.
+ *
+ * It trades accuracy for time. A shadow ray is exact anywhere; a map has a
+ * fixed reach and texel size, so its shadows are as coarse as its texels and
+ * can let a little light through thin walls. A sun with an angular size
+ * (`radius`) gets the map's hard edge, not a soft one. Measured on the
+ * Three.js demo's Sponza: docs/notes/2026-12-11-tracing-sun-shadow-map.md.
+ *
+ * Read by `giDirectIrradiance`, `giDirectGroupIrradiance` and
+ * `giDirectSplitIrradiance`, which trace their own shadow rays. Not by
+ * `giDirectLightRay`, whose caller traces the ray itself.
+ */
+export interface SunShadowMap {
+    /** The map: a single-sampled 2D depth texture with `TEXTURE_BINDING` usage, as the host's renderer last drew it. */
+    readonly texture: GPUTexture;
+    /**
+     * World space to the map, 16 numbers, column-major: after the divide by
+     * w, x and y run from 0 to 1 across the map with (0, 0) at the corner of
+     * the texture's first texel, and z is the depth as the texture stores it.
+     * Points outside 0 to 1 on any axis are not covered.
+     */
+    readonly worldToMap: ArrayLike<number>;
+    /** Unit vector from the scene towards the light the map was drawn for. Only the directional light that shines from there reads the map. */
+    readonly direction: readonly [number, number, number];
+    /**
+     * How far a hit is moved off its surface before the lookup, in world
+     * units: about the width of one texel of the map on the ground, which
+     * keeps a surface from shadowing itself without a depth bias.
+     */
+    readonly normalOffset: number;
+    /** True when the texture stores reversed depth (nearer is larger). */
+    readonly reversedDepth?: boolean;
+}
+
+/**
  * The hit-shading module defines (and depends on the scene and `rays` modules):
  *
  * ```wgsl

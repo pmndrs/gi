@@ -237,7 +237,7 @@ fn shadeSurface(position: vec3f, normal: vec3f) -> vec4f {
         texelWeights[corner] = weights.x * weights.y;
     }
 
-    let levels = splitRcLevelsOf(position, splitRcFrame.camera, 0.0);
+    let levels = splitRcLevelsOf(position, splitRcFrame.camera, splitRcLevelBias());
     var blended = vec4f(0.0);
     for (var i = 0u; i < 2u; i++) {
         if (!(levels.weight[i] > 0.0)) {

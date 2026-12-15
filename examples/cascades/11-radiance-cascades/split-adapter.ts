@@ -19,6 +19,22 @@ export interface SplitTreeOptions {
      * `meshTrees` option for tools, which `createGI` does not offer).
      */
     meshTrees?: 'tinybvh';
+    /**
+     * Measuring only: every mesh that is not in the moving list is marked as
+     * never moving (`userData.giStatic`) and the platform's merged-statics
+     * trace lever is turned on, so those meshes share one tree, as the
+     * Three.js port's whole scene does. Off by default on the platform
+     * (pmndrs/gi#244: a merged object's first move rebuilds the whole tree).
+     */
+    mergeStatics?: boolean;
+    /** Measuring only: the platform's quantized-nodes trace lever, 32-byte tree nodes in place of 64-byte ones. */
+    quantizedNodes?: boolean;
+    /**
+     * A ray's hit reads the sun from three's shadow map where the map covers
+     * it, and traces a shadow ray only elsewhere (the platform's
+     * `sunShadowMap` option and `ThreeGI`'s). Off, every hit traces.
+     */
+    sunShadowMap?: boolean;
 }
 
 /**
@@ -87,12 +103,25 @@ export async function createSplitAdapter(
     const { device } = backend;
     const passTimer = timePasses && device.features.has('timestamp-query') ? new GpuTimer(device) : null;
     await passTimer?.ready;
-    const gi: GIPlatform = trees.meshTrees === 'tinybvh' ? new GIPlatformImpl(device, { meshTrees: { gpuFirst: false } }) : createGI(device);
+    if (trees.mergeStatics) {
+        scene.traverse((object) => {
+            if ((object as THREE.Mesh).isMesh && !movingMeshes.includes(object as THREE.Mesh)) object.userData.giStatic = true;
+        });
+    }
+    const sunShadowMap = trees.sunShadowMap === true;
+    const gi: GIPlatform = trees.meshTrees === 'tinybvh' || trees.mergeStatics || trees.quantizedNodes
+        ? new GIPlatformImpl(device, {
+            ...(trees.meshTrees === 'tinybvh' ? { meshTrees: { gpuFirst: false } } : {}),
+            traceLevers: { mergedStatics: trees.mergeStatics === true, quantizedNodes: trees.quantizedNodes === true },
+            sunShadowMap,
+        })
+        : createGI(device, { sunShadowMap });
     const settings: Partial<SplitRcTechniqueSettings> = { ...options, changeKeptRays: null };
     const technique = gi.addTechnique(passTimer ? new TimedSplitRcTechnique(settings, passTimer) : new SplitRcTechnique(settings));
     gi.setOutput(technique);
     const preparing = gi.prepare();
-    const threeGI = new ThreeGI(gi, scene, { preparing, editChecksPerFrame: MATERIAL_CHECKS_PER_FRAME });
+    // The renderer is given only with the shadow map, which is read from it; nothing else here needs it.
+    const threeGI = new ThreeGI(gi, scene, { preparing, editChecksPerFrame: MATERIAL_CHECKS_PER_FRAME, ...(sunShadowMap ? { renderer, sunShadowMap: true } : {}) });
     threeGI.light.layers.set(GI_LIGHT_LAYER);
     await preparing;
     await waitForTrees(gi, threeGI);
@@ -129,7 +158,11 @@ export async function createSplitAdapter(
     const albedo = texture(target.textures[2], screenUV);
     const beauty = texture(target.texture, screenUV);
     const diffuse = irradiance.rgb.mul(albedo.rgb, intensity, 1 / Math.PI);
-    const composite: THREE.Node = vec4(select(mode.equal(1), diffuse, beauty.rgb.add(diffuse)), 1);
+    // The bounce light alone (mode 1) keeps the sky where no surface was drawn, as the Three.js port's
+    // composite does, so the two pictures differ only by their bounce light. The G-buffer is cleared
+    // to the far depth, which is 0 on a reversed depth buffer.
+    const isSky = renderer.reversedDepthBuffer === true ? depthNode.r.lessThanEqual(0) : depthNode.r.greaterThanEqual(1);
+    const composite: THREE.Node = vec4(select(mode.equal(1).and(isSky.not()), diffuse, beauty.rgb.add(diffuse)), 1);
 
     /** Points the composite at the technique's irradiance texture, if the technique has replaced it. */
     function followIrradiance() {
@@ -154,6 +187,14 @@ export async function createSplitAdapter(
             return built;
         },
         /** Which of the technique's two paths traces the rays: one fused kernel, or the separate passes. */
+        /** With the merged-statics lever: how many meshes share a tree, from the platform's tracer. */
+        get mergedStatics() {
+            return (gi as GIPlatformImpl).rays?.mergedStaticCounts ?? null;
+        },
+        /** Whether the last frame's rays read the sun from three's shadow map (false while every hit traces). */
+        get sunShadowMapInUse() {
+            return threeGI.sunShadowMapInUse;
+        },
         get tracePath() {
             return technique.tracePath;
         },

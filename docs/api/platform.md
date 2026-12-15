@@ -790,3 +790,11 @@ A technique implements `GITechnique`. The platform gives it a `TechniqueContext`
 - A technique that reads a screen channel the host doesn't draw fails clearly: `encodeScreen` throws, naming the technique and the channel, unless the channel is only `'preferred'`.
 - Each frame, `encode` receives the camera, the scene changes and its share of the budget. It may return the units it really used.
 - It exposes a `shading` module (`ShadingModule`) for renderers, plus `settings` and `debugViews`.
+
+## The sun from the host's shadow map
+
+By default a GI ray's hit traces a shadow ray to the sun, which is exact. `createGI(device, { sunShadowMap: true })` compiles in a second way: where the host's own shadow map of the sun covers the hit, the platform reads the sun's visibility from the map and traces no ray. Hand the map over with `gi.setSunShadowMap(map)` whenever it changes, and take it away with `gi.setSunShadowMap(null)`; without a map every hit traces as before. It costs one more texture binding in every tracing kernel and no buffer.
+
+`map` is `{ texture, worldToMap, direction, normalOffset, reversedDepth? }`: the depth texture, the matrix from world space to the map (x and y from 0 to 1 across it, z the stored depth), the unit direction towards the light, and how far a hit is moved off its surface before the lookup (about one texel of the map, in world units).
+
+It is faster and a little less exact: on the Three.js demo's Sponza it saves about 1.1 ms of a 6.2 ms frame and brightens the picture by less than one level in 255. The map's shadows are as coarse as its texels, reach only as far as its camera (beyond it the platform traces), and give a sun with a size a hard edge in the bounce light. The numbers and how to compare the two are in [the note](../notes/2026-12-11-tracing-sun-shadow-map.md).

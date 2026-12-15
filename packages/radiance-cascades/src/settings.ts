@@ -57,6 +57,18 @@ export interface SplitRcSettings {
      * means more, smaller probes at the hits; 0 is the pixel's own level.
      */
     secondaryLevelsCoarser: number;
+    /**
+     * Whether the levels of detail coarsen while a cascade's pool of probes
+     * is nearly full, so that a view needing more probes than `maxProbes`
+     * gets larger probes everywhere and not surfaces with none
+     * (`nextLevelBias()` in `cells.ts`). Not in the paper, whose levels are
+     * fixed; it is the Three.js port's `adaptiveLOD`, which its comment
+     * credits to an adaptive bias written for Chandra. Here the bias lives
+     * in the probe storage and the rebuild's first pass moves it, so nothing
+     * is read back. Off, the bias is a constant 0 and no pass reads or writes
+     * its word.
+     */
+    adaptiveLevels: boolean;
 }
 
 export const DEFAULT_SPLIT_RC_SETTINGS: SplitRcSettings = {
@@ -70,6 +82,7 @@ export const DEFAULT_SPLIT_RC_SETTINGS: SplitRcSettings = {
     maxProbes: 32768,
     directionFrame: 'world',
     secondaryLevelsCoarser: 2,
+    adaptiveLevels: false,
 };
 
 /** The most levels of detail coarser a second-bounce probe may be. */

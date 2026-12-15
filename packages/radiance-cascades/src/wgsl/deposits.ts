@@ -444,7 +444,7 @@ fn depositPixelRay(source: u32, direction: vec3f, result: SplitRcResult) {
     }
     // The ray was drawn in one level, but a surface that blends two levels has probes in both, and
     // both need its light.
-    let levels = splitRcLevelsOf(surface.position, splitRcFrame.camera, 0.0);
+    let levels = splitRcLevelsOf(surface.position, splitRcFrame.camera, splitRcLevelBias());
     for (var i = 0u; i < 2u; i++) {
         if (levels.weight[i] > 0.0) {
             // A probe a pixel asked for lives this frame anyway: no keeping.
