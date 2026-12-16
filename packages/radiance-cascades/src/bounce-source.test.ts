@@ -676,18 +676,18 @@ describe("Split RC bounce source: its own hit grid ('hit-grid')", () => {
  * this test fails and prints the new fingerprint: check that the change is the one meant, then put
  * the printed value in `FINGERPRINTS`, in the same commit.
  *
- * Last moved 2026-12-14 for `bounceFromScreenProbes` (pmndrs/gi#157): every shader's shared head
- * gained the setting's constant, and the light a hit reads from a probe became functions of its own
- * (`litProbeSlot`, `probeLobeLight`, `screenProbeLight` in `wgsl/bounce.ts`). With the setting off, as
- * here, a hit reads what it read before: rc-split-technique's box settles at the same light.
+ * Last moved 2026-12-17 for plain reads of the probe storage (pmndrs/gi#263): the shading, merge and
+ * ray passes, which only read it, now take `SplitRcProbes.readingShaderHead` (the storage as plain
+ * `u32`, without the functions that write). Every other module's text is unchanged; what a thread
+ * reads is the same. Moved before on 2026-12-14 for `bounceFromScreenProbes` (pmndrs/gi#157).
  */
 const FINGERPRINTS: Record<string, string> = {
-    'second bounce off': 'd05d5c91b019baf1861059b3322321514707693cfeef53a15d81701adeef299c',
-    'cascades, fused': 'a889e3fdbbbd446f8022576c79c9c87f674bd168f6bec7dba2c6d9d16d600c00',
-    'cascades, separate passes': '9bf3fc47253e210477988e8626f738d339038e42a542307699dcbaa6f123e3e2',
-    'world cache': 'a4b215be28df7efe5ee142ba964c520dafb580f668954d1ed434db0aaf579114',
-    network: '5f13a547b4f9d6b5dfb9d09d55b19a5e2af37d10c169e0ece41d9fe6d2087e45',
-    'network with 4,096 training rays': 'ed517544c6c47452bf46d073149b9627016d4ad9ee7ac92b0ac789f3822449c4',
+    'second bounce off': 'eecf496df7a919c0ef54a23cf87a40288886d97ca05aa9fe563a2ba99bb45888',
+    'cascades, fused': 'cd82770263031d8b7ee348d39f0bb67acb8f729cc2c2c696cd49680e790d0a60',
+    'cascades, separate passes': '2d64e36e7f4dd1edcbd31d4e2754a7e7f65268fe2c0fa832d31bc9744b34777b',
+    'world cache': 'db47db796668c95a813c8eceafbca99b316258807eb77b718630ac452ff8f62f',
+    network: '21263b8378682abcf1ea8ac6ddc89db0e331246428984b53ae0dc9cc2f29f0b9',
+    'network with 4,096 training rays': 'cae009121355727e4f383cd9130c2b487c61f4662a37efd7cbbd1372c24d81c7',
 };
 
 /**
