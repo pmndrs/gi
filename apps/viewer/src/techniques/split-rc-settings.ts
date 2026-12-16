@@ -99,6 +99,13 @@ export interface SplitRcViewerSettings {
      */
     bounceFromScreenProbes: boolean;
     /**
+     * How far before a level of detail's end its surfaces start blending into
+     * the next (the solver's `blendingRadius`): 1.1 is Chandra's narrow band,
+     * 2 blends across the whole level, as the Three.js demo does. Set by a
+     * link alone (`splitblend=2`), for measuring.
+     */
+    blendingRadius: number;
+    /**
      * With the bounce from the network or the hit grid: rays a frame from the
      * rays' own hits whose light they also learn from, so they learn surfaces
      * the camera does not see (the solver's `hitSamples`, pmndrs/gi#152).
@@ -174,6 +181,8 @@ export const DEFAULT_SPLIT_RC_VIEWER_SETTINGS: SplitRcViewerSettings = {
     skipRepeatedRequests: true,
     adaptiveLevels: false,
     bounceFromScreenProbes: false,
+    // The solver's own: Chandra's narrow band, until the demo's has been looked at in motion.
+    blendingRadius: DEFAULT_SPLIT_RC_SETTINGS.blendingRadius,
     // The solver's own: the network and the hit grid learn from the screen alone unless a link asks.
     hitSamples: 0,
     // The solver's own: the cascades' second-bounce probes' size.
@@ -195,6 +204,8 @@ export const SPLIT_RC_PROBE_CHOICES = [4096, 8192, 16384, 32768, 65536, 131072] 
 export const SPLIT_RC_LEVEL_DISTANCE_CHOICES = [1, 2, 4, 8, 16] as const;
 export const SPLIT_RC_LEVEL_CHOICES = [4, 8, 12, 16] as const;
 export const SPLIT_RC_RAY_STRIDE_CHOICES = [1, 2, 3, 4, 6, 8] as const;
+/** The blends between levels of detail a link can ask for (`splitblend`): none, Chandra's, and wider ones up to the whole level. */
+export const SPLIT_RC_BLEND_CHOICES = [1, 1.1, 1.25, 1.5, 2] as const;
 /** Where the second bounce can come from, as the link writes them (`splitsource`). */
 export const SPLIT_RC_BOUNCE_SOURCE_CHOICES: readonly SplitRcViewerBounceSource[] = ['cascades', 'world-cache', 'world-cache-feedback', 'network', 'hit-grid'];
 /** Rays' worth of history kept after a change: the values the design measures. */
@@ -243,6 +254,7 @@ export function sameSplitRcSettings(a: SplitRcViewerSettings, b: SplitRcViewerSe
         a.skipRepeatedRequests === b.skipRepeatedRequests &&
         a.adaptiveLevels === b.adaptiveLevels &&
         a.bounceFromScreenProbes === b.bounceFromScreenProbes &&
+        a.blendingRadius === b.blendingRadius &&
         a.hitSamples === b.hitSamples &&
         a.hitGridCellSize === b.hitGridCellSize &&
         a.hitGridMaxSamples === b.hitGridMaxSamples &&
@@ -267,7 +279,7 @@ export function splitRcSettingsProblem(settings: SplitRcViewerSettings): string 
 }
 
 /** The link's names, so `url-state.ts` keeps every other name as a scene setting. */
-export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splitadaptive', 'splitscreenbounce', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept', 'splitframe', 'splitbouncelevel', 'splitlight'] as const;
+export const SPLIT_RC_URL_NAMES = ['splitspacing', 'splitprobes', 'splitreach', 'splitlevels', 'splitstride', 'splitbounce', 'splitsource', 'splitchanges', 'splitkept', 'splitdecay', 'splitheld', 'splitskip', 'splitadaptive', 'splitscreenbounce', 'splitblend', 'splithits', 'splitgridcell', 'splitgridcap', 'splitgridkept', 'splitframe', 'splitbouncelevel', 'splitlight'] as const;
 
 /** Reads the link's Split RC settings; values outside the choices fall back to the defaults. */
 export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSettings {
@@ -305,6 +317,7 @@ export function readSplitRcSettings(params: URLSearchParams): SplitRcViewerSetti
     const screenBounce = params.get('splitscreenbounce');
     if (screenBounce === '1') settings.bounceFromScreenProbes = true;
     if (screenBounce === '0') settings.bounceFromScreenProbes = false;
+    settings.blendingRadius = pick('splitblend', SPLIT_RC_BLEND_CHOICES) ?? settings.blendingRadius;
     settings.hitSamples = pick('splithits', SPLIT_RC_HIT_SAMPLES_CHOICES) ?? settings.hitSamples;
     settings.hitGridCellSize = pick('splitgridcell', SPLIT_RC_HIT_GRID_CELL_CHOICES) ?? settings.hitGridCellSize;
     settings.hitGridMaxSamples = pick('splitgridcap', SPLIT_RC_HIT_GRID_CAP_CHOICES) ?? settings.hitGridMaxSamples;
@@ -336,6 +349,7 @@ export function writeSplitRcSettings(settings: SplitRcViewerSettings, params: UR
     if (settings.skipRepeatedRequests !== defaults.skipRepeatedRequests) params.set('splitskip', settings.skipRepeatedRequests ? '1' : '0');
     if (settings.adaptiveLevels !== defaults.adaptiveLevels) params.set('splitadaptive', settings.adaptiveLevels ? '1' : '0');
     if (settings.bounceFromScreenProbes !== defaults.bounceFromScreenProbes) params.set('splitscreenbounce', settings.bounceFromScreenProbes ? '1' : '0');
+    if (settings.blendingRadius !== defaults.blendingRadius) params.set('splitblend', String(settings.blendingRadius));
     if (settings.hitSamples !== defaults.hitSamples) params.set('splithits', String(settings.hitSamples));
     if (settings.hitGridCellSize !== defaults.hitGridCellSize) params.set('splitgridcell', String(settings.hitGridCellSize));
     if (settings.hitGridMaxSamples !== defaults.hitGridMaxSamples) params.set('splitgridcap', String(settings.hitGridMaxSamples));

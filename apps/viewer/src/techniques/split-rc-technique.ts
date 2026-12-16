@@ -428,6 +428,7 @@ export class SplitRcViewerTechnique implements GiTechnique {
             skip_repeated_requests: this.settings.skipRepeatedRequests ? 1 : 0,
             adaptive_levels: this.settings.adaptiveLevels ? 1 : 0,
             bounce_from_screen_probes: this.settings.bounceFromScreenProbes ? 1 : 0,
+            blending_radius: this.settings.blendingRadius,
             hit_samples: this.settings.hitSamples,
             hit_grid_cell_m: this.settings.hitGridCellSize,
             hit_grid_max_samples: this.settings.hitGridMaxSamples,
@@ -537,6 +538,7 @@ function techniqueSettings(settings: SplitRcViewerSettings): Partial<SplitRcTech
         skipRepeatedRequests: settings.skipRepeatedRequests,
         adaptiveLevels: settings.adaptiveLevels,
         bounceFromScreenProbes: settings.bounceFromScreenProbes,
+        blendingRadius: settings.blendingRadius,
         hitSamples: settings.hitSamples,
         // Read only with the bounce from the hit grid. Its response to changes goes with the history's:
         // "react to changes" off turns both off.

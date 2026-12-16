@@ -81,6 +81,25 @@
                 { "t": 3, "position": [4.0, 2.0, 4.7], "intensity": 3 },
                 { "t": 6, "position": [-2.0, 2.0, 4.7], "intensity": 3 }
             ]
+        },
+        {
+            "id": "courtyard-walk",
+            "label": "Walk down the courtyard at 1.5 m/s, looking about, and back",
+            "target": "camera",
+            "loop": true,
+            "keyframes": [
+                { "t": 0, "position": [-6, 1.7, 0.3], "target": [4, 2.4, 0.3] },
+                { "t": 1, "position": [-6, 1.7, 0.3], "target": [4, 2.4, 0.3] },
+                { "t": 3, "position": [-3, 1.7, 0.3], "target": [5.5, 3.5, 5.6] },
+                { "t": 5, "position": [0, 1.7, 0.3], "target": [8.5, 1.9, -5] },
+                { "t": 7, "position": [3, 1.7, 0.3], "target": [13, 4.5, 0.3] },
+                { "t": 9, "position": [6, 1.7, 0.3], "target": [16, 2.4, 0.3] },
+                { "t": 9.75, "position": [6, 1.7, 0.3], "target": [6, 2.4, 10.3] },
+                { "t": 10.5, "position": [6, 1.7, 0.3], "target": [-4, 2.4, 0.3] },
+                { "t": 18.5, "position": [-6, 1.7, 0.3], "target": [-16, 2.4, 0.3] },
+                { "t": 19.25, "position": [-6, 1.7, 0.3], "target": [-6, 2.4, -9.7] },
+                { "t": 20, "position": [-6, 1.7, 0.3], "target": [4, 2.4, 0.3] }
+            ]
         }
     ],
     "environment": {
