@@ -105,6 +105,20 @@ export function withoutBlobCacheFor(gpu: GpuChoice | null): boolean {
 /** The environment variable that turns on {@link ChromeLaunchOptions.exposeGc}. */
 export const EXPOSE_GC_ENV = 'GPU_TEST_EXPOSE_GC';
 
+/**
+ * More Chrome switches for a whole run, separated by spaces: for bisecting a
+ * driver or compiler question with Dawn's toggles, e.g.
+ * `GPU_TEST_CHROME_ARGS=--enable-dawn-features=disable_robustness`.
+ * A run that sets it measures a browser hosts don't have: say so with its numbers.
+ * Chrome keeps only the last `--enable-dawn-features`, so with `--gpu intel` list
+ * `disable_blob_cache` in yours too.
+ */
+export const EXTRA_ARGS_ENV = 'GPU_TEST_CHROME_ARGS';
+
+export function extraChromeArgs(value: string | undefined): string[] {
+    return (value ?? '').split(/\s+/).filter(Boolean);
+}
+
 export function buildChromeArgs(options: ChromeLaunchOptions): string[] {
     const args = [
         '--headless=new',
@@ -129,6 +143,7 @@ export function buildChromeArgs(options: ChromeLaunchOptions): string[] {
     if (options.withoutGpu) args.push('--disable-gpu');
     if (options.withoutBlobCache) args.push('--enable-dawn-features=disable_blob_cache');
     if (options.exposeGc) args.push('--js-flags=--expose-gc', '--enable-precise-memory-info');
+    args.push(...extraChromeArgs(process.env[EXTRA_ARGS_ENV]));
     args.push('about:blank');
     return args;
 }
