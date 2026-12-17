@@ -5,3 +5,18 @@ Verified (Mac, no GPU): `pnpm lint`, `pnpm typecheck`, `pnpm test` (176 files, 2
 Not verified: nothing on a GPU or in a browser (the GPU was held for timings): X3 drawing the package's Sponza, the `examples-site` and `x3-frame-time` pages. Whether Pages gzips the `.bin` and `.gltf` (it gzipped `.glb`).
 Numbers: files 60.42 → 82.06 MB; gzipped (`gzip -6`) about 49.3 → 70.8 MB; draws 77 → 476 (406 base + 70 curtains primitives); curtains 2.0 M → 0.52 M triangles.
 Next: run X3 and the pages below on a GPU; time `x3-frame-time` on the package against the old copy (draws went up 6×); after deploy, `curl -sI -H 'Accept-Encoding: gzip' https://pmndrs.github.io/gi/assets/sponza/standard/sponza.bin`. Issue #192 can close once X3 is seen to render. The collision boxes in `place.ts` came from the unsimplified curtains; check balls still pass through the bays.
+
+Checked on the GPU afterwards (main session, 2026-12-17, Apple M5 Pro, metal-3, headless Chrome 159, bench lock):
+- `tools/examples/screenshots.ts --filter together/x3`: X3 shows Sponza's atrium with the curtains and the package's credit bottom left; 1,084 GI frames, GI mean 0.084, no errors.
+- `examples-site`: PASS, site 11.34 MB, Sponza 78.26 MB (under the new 79 MiB cap).
+- `x3-frame-time`, committed copy (main `f0191d50`) against the package, in the order old, new, new, old, medians per view (gallery / floor):
+
+  | | Committed copy | `@pmndrs/sponza` standard |
+  | --- | --- | --- |
+  | Frame GPU ms | 8.0-8.2 / 8.1-8.4 | 8.4-8.5 / 8.1-8.2 |
+  | three's render pass GPU ms | 11.6 / 11.8-12.2 | 11.6-11.7 / 10.7-10.9 |
+  | CPU ms in `render` | 2.5-2.7 / 2.1-2.4 | 2.7-2.8 / 2.9-3.1 |
+  | Draw calls | 150 / 143 | 785 / 694 |
+  | Triangles drawn | 11.4 M | 7.1 M / 6.3 M |
+
+  So on the Mac the GPU frame is the same, and the extra draws cost 0.2-0.7 ms of CPU a frame. Not measured: the RTX and Intel (Windows).
