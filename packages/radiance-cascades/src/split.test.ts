@@ -32,11 +32,9 @@ import {
 import {
     CHANGE_BOX_BYTES, CHANGE_BOX_OFFSET, SPLIT_RC_MAX_CHANGE_BOXES,
 } from './wgsl/probes.ts';
-import { COUNTER, COUNTER_KINDS, countersPerFrame, FRAME_BYTES, FRAME_OFFSET, PROBE_BYTES, PROBE_WORD, PROBE_WORDS, probeStorageLayout, splitRcLayoutWgsl, splitRcProbeStorageWgsl } from './wgsl/probes.ts';
+import { COUNTER, COUNTER_KINDS, countersPerFrame, FRAME_BYTES, FRAME_OFFSET, PROBE_BYTES, PROBE_WORD, PROBE_WORDS, probeStorageLayout, splitRcLayoutWgsl } from './wgsl/probes.ts';
 import { LANE_BYTES, LANE_WORD, RESULT_BYTES, RESULT_FLOAT, SPLIT_RC_RESULT_WGSL } from './transport.ts';
-import { RAY_BYTES, RAY_FLOAT, splitRcRayPassesWgsl } from './wgsl/rays.ts';
-import { splitRcMergePassWgsl } from './wgsl/merge.ts';
-import { splitRcHitSampleRaysWgsl } from './wgsl/hit-samples.ts';
+import { RAY_BYTES, RAY_FLOAT } from './wgsl/rays.ts';
 import { irradianceWeightTable, MAX_IRRADIANCE_WEIGHT_TABLE, splitRcShadingPassesWgsl } from './wgsl/shading.ts';
 
 const settings = resolveSplitRcSettings();
@@ -1316,38 +1314,6 @@ describe('Split RC second bounce (section 6, Multibounce)', () => {
             expect(secondaryLight(sky, up, theta, frame)[0], frame).toBeCloseTo(1 + (2 / 3) * dot(side, up), 1);
             // No light at all: black, not a division by zero.
             expect(secondaryLight(Array.from({ length: bins }, () => null), up, theta, frame)).toEqual([0, 0, 0]);
-        }
-    });
-});
-
-describe('Split RC probe storage read without atomics', () => {
-    const atomic = splitRcProbeStorageWgsl(0);
-    const read = splitRcProbeStorageWgsl(0, 'read');
-    const writers = ['splitRcInsert', 'splitRcSetProbeCell', 'splitRcSetProbeBorn', 'splitRcSetProbeAlive', 'splitRcSetProbeExpiry', 'splitRcSetRaysSeen', 'splitRcKeepProbe'];
-
-    it('declares the storage as plain words and has no atomic operation', () => {
-        expect(read).toContain('splitRcStorage: array<u32>;');
-        expect(read).not.toMatch(/\batomic[A-Z]\w*\(|array<atomic/);
-        expect(atomic).toContain('splitRcStorage: array<atomic<u32>>;');
-    });
-
-    it('leaves out the functions that write and keeps every function that reads', () => {
-        const functions = (code: string) => [...code.matchAll(/^fn (\w+)\(/gm)].map((match) => match[1]);
-        expect(functions(read)).toEqual(functions(atomic).filter((name) => !writers.includes(name)));
-        for (const name of writers) expect(functions(atomic)).toContain(name);
-    });
-
-    it('is enough for every pass that takes it: none calls a function that writes', () => {
-        const passes = [
-            splitRcShadingPassesWgsl(settings),
-            splitRcMergePassWgsl(null),
-            splitRcRayPassesWgsl('own-buffer'),
-            splitRcRayPassesWgsl('in-lanes'),
-            splitRcHitSampleRaysWgsl(),
-        ];
-        for (const code of passes) {
-            for (const name of writers) expect(code).not.toContain(`${name}(`);
-            expect(code).not.toContain('splitRcStorage');
         }
     });
 });

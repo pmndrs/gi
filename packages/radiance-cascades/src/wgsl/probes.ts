@@ -294,30 +294,12 @@ const SPLIT_RC_MERGED_OFFSET = ${of((cascade) => cascade.mergedOffset)};
 }
 
 /**
- * How a pass uses the probe storage. `'atomic'`: it may write, so every word
- * is an atomic. `'read'`: it only reads, while no other thread writes, so the
- * words are plain `u32` and the functions that write are left out.
- *
- * The difference is speed on D3D12: HLSL has no atomic load, so Dawn writes
- * WGSL's `atomicLoad` as an atomic OR with 0, a read-modify-write. Threads that
- * look up the same probes then queue on the same words; on an RTX 3060 that made
- * the shading pass twice as slow and the merge four times (pmndrs/gi#263).
- * Metal reads atomics as plain loads.
- */
-export type SplitRcStorageAccess = 'atomic' | 'read';
-
-/**
  * The stored probes and how to find one. Needs the math (`math.ts`) and the
  * layout constants before it.
  *
  * @param group The bind group the pass puts these bindings in.
- * @param access How the pass uses the storage: see {@link SplitRcStorageAccess}.
  */
-export function splitRcProbeStorageWgsl(group: number, access: SplitRcStorageAccess = 'atomic'): string {
-    // A word of the storage, as the access reads it.
-    const read = (word: string) => (access === 'atomic' ? `atomicLoad(&splitRcStorage[${word}])` : `splitRcStorage[${word}]`);
-    // WGSL that writes the storage: left out where the storage is read only.
-    const writes = (wgsl: string) => (access === 'atomic' ? wgsl : '');
+export function splitRcProbeStorageWgsl(group: number): string {
     return /* wgsl */ `
 ${SPLIT_RC_FRAME_WGSL}
 // A probe's record: SPLIT_RC_PROBE_WORDS words of the storage's records range, read and written
@@ -351,14 +333,11 @@ const SPLIT_RC_MAX_TABLE_STEPS = ${MAX_TABLE_STEPS}u;
 @group(${group}) @binding(${PROBE_GROUP_BINDING.frame}) var<uniform> splitRcFrame: SplitRcFrame;
 // The probe storage: the tables' keys and slots, the probe records, the free lists and the counters,
 // each a range of words starting at its SPLIT_RC_*_START (probeStorageLayout() in wgsl/probes.ts).
-// One buffer, so that a pass spends one storage binding on all of it. ${access === 'atomic' ? `Every word is an atomic since
+// One buffer, so that a pass spends one storage binding on all of it. Every word is an atomic since
 // some are added to by many threads at once. A word no other thread writes meanwhile is read and
 // written with atomicLoad and atomicStore: WGSL's atomics are relaxed, so they promise no ordering a
 // plain load and store did not.
-@group(${group}) @binding(${PROBE_GROUP_BINDING.storage}) var<storage, read_write> splitRcStorage: array<atomic<u32>>;` : `This pass only reads it,
-// and no other thread writes it meanwhile, so its words are plain: an atomic load is a read-modify-write
-// on D3D12 (pmndrs/gi#263).
-@group(${group}) @binding(${PROBE_GROUP_BINDING.storage}) var<storage, read_write> splitRcStorage: array<u32>;`}
+@group(${group}) @binding(${PROBE_GROUP_BINDING.storage}) var<storage, read_write> splitRcStorage: array<atomic<u32>>;
 
 // Octaves every level of detail is coarser this frame: what a pass hands the level functions of the
 // math. The rebuild's first pass sets it (adaptLevelBias); every later pass of the frame reads the
@@ -367,7 +346,7 @@ fn splitRcLevelBias() -> f32 {
     if (!SPLIT_RC_ADAPTIVE_LEVELS) {
         return 0.0;
     }
-    return bitcast<f32>(${read('SPLIT_RC_LEVEL_BIAS_WORD')});
+    return bitcast<f32>(atomicLoad(&splitRcStorage[SPLIT_RC_LEVEL_BIAS_WORD]));
 }
 
 // Whether the frame brings scene changes (SplitRcFrame.changeCount and changeEverywhere). The same
@@ -382,7 +361,7 @@ fn splitRcTableBase(cascade: u32, lastFrame: bool) -> u32 {
     return half * SPLIT_RC_TABLE_ENTRIES + SPLIT_RC_TABLE_OFFSET[cascade];
 }
 
-${writes(`// Puts a key into this frame's table of a cascade, unless it is there already. False when the table
+// Puts a key into this frame's table of a cascade, unless it is there already. False when the table
 // has no room for it within the step limit.
 //
 // Linear probing: the key goes to the first entry from its hash that is empty or already holds it.
@@ -408,7 +387,7 @@ fn splitRcInsert(cascade: u32, key: u32) -> bool {
     }
     return false;
 }
-`)}
+
 // The slot of a key's probe in a cascade, or SPLIT_RC_NO_SLOT. Valid for this frame's table once the
 // frame's slots are assigned; last frame's table is always complete.
 fn splitRcLookupIn(cascade: u32, key: u32, lastFrame: bool) -> u32 {
@@ -416,9 +395,9 @@ fn splitRcLookupIn(cascade: u32, key: u32, lastFrame: bool) -> u32 {
     let mask = SPLIT_RC_TABLE_SIZE[cascade] - 1u;
     var entry = splitRcHashKey(key) & mask;
     for (var step = 0u; step < SPLIT_RC_MAX_TABLE_STEPS; step++) {
-        let stored = ${read('SPLIT_RC_TABLE_KEYS_START + base + entry')};
+        let stored = atomicLoad(&splitRcStorage[SPLIT_RC_TABLE_KEYS_START + base + entry]);
         if (stored == key) {
-            return ${read('SPLIT_RC_TABLE_SLOTS_START + base + entry')};
+            return atomicLoad(&splitRcStorage[SPLIT_RC_TABLE_SLOTS_START + base + entry]);
         }
         if (stored == SPLIT_RC_EMPTY_KEY) {
             break;
@@ -447,51 +426,51 @@ fn splitRcProbeWord(index: u32, field: u32) -> u32 {
 fn splitRcProbeCell(index: u32) -> vec3i {
     let first = splitRcProbeWord(index, SPLIT_RC_PROBE_CELL);
     return vec3i(
-        bitcast<i32>(${read('first')}),
-        bitcast<i32>(${read('first + 1u')}),
-        bitcast<i32>(${read('first + 2u')}),
+        bitcast<i32>(atomicLoad(&splitRcStorage[first])),
+        bitcast<i32>(atomicLoad(&splitRcStorage[first + 1u])),
+        bitcast<i32>(atomicLoad(&splitRcStorage[first + 2u])),
     );
 }
 
-${writes(`fn splitRcSetProbeCell(index: u32, cell: vec3i) {
+fn splitRcSetProbeCell(index: u32, cell: vec3i) {
     let first = splitRcProbeWord(index, SPLIT_RC_PROBE_CELL);
     atomicStore(&splitRcStorage[first], bitcast<u32>(cell.x));
     atomicStore(&splitRcStorage[first + 1u], bitcast<u32>(cell.y));
     atomicStore(&splitRcStorage[first + 2u], bitcast<u32>(cell.z));
 }
-`)}
+
 // The frame a probe took its slot.
 fn splitRcProbeBorn(index: u32) -> u32 {
-    return ${read('splitRcProbeWord(index, SPLIT_RC_PROBE_BORN)')};
+    return atomicLoad(&splitRcStorage[splitRcProbeWord(index, SPLIT_RC_PROBE_BORN)]);
 }
 
-${writes(`fn splitRcSetProbeBorn(index: u32, frame: u32) {
+fn splitRcSetProbeBorn(index: u32, frame: u32) {
     atomicStore(&splitRcStorage[splitRcProbeWord(index, SPLIT_RC_PROBE_BORN)], frame);
 }
-`)}
+
 // The last frame a probe was in its cascade's table.
 fn splitRcProbeAlive(index: u32) -> u32 {
-    return ${read('splitRcProbeWord(index, SPLIT_RC_PROBE_ALIVE)')};
+    return atomicLoad(&splitRcStorage[splitRcProbeWord(index, SPLIT_RC_PROBE_ALIVE)]);
 }
 
-${writes(`fn splitRcSetProbeAlive(index: u32, frame: u32) {
+fn splitRcSetProbeAlive(index: u32, frame: u32) {
     atomicStore(&splitRcStorage[splitRcProbeWord(index, SPLIT_RC_PROBE_ALIVE)], frame);
 }
-`)}
+
 // The last frame a first-cascade probe stays without a pixel asking for it.
 fn splitRcProbeExpiry(index: u32) -> u32 {
-    return ${read('splitRcProbeWord(index, SPLIT_RC_PROBE_EXPIRY)')};
+    return atomicLoad(&splitRcStorage[splitRcProbeWord(index, SPLIT_RC_PROBE_EXPIRY)]);
 }
 
-${writes(`fn splitRcSetProbeExpiry(index: u32, frame: u32) {
+fn splitRcSetProbeExpiry(index: u32, frame: u32) {
     atomicStore(&splitRcStorage[splitRcProbeWord(index, SPLIT_RC_PROBE_EXPIRY)], frame);
 }
-`)}
-${writes(`// Sets the rays a probe saw in the frames before this one (SPLIT_RC_PROBE_RAYS_SEEN).
+
+// Sets the rays a probe saw in the frames before this one (SPLIT_RC_PROBE_RAYS_SEEN).
 fn splitRcSetRaysSeen(index: u32, raysSeen: f32) {
     atomicStore(&splitRcStorage[splitRcProbeWord(index, SPLIT_RC_PROBE_RAYS_SEEN)], bitcast<u32>(raysSeen));
 }
-`)}
+
 // Whether a slot of a cascade holds a probe this frame.
 fn splitRcIsAlive(cascade: u32, slot: u32) -> bool {
     return splitRcProbeAlive(splitRcProbeIndex(cascade, slot)) == splitRcFrame.frame;
@@ -501,24 +480,24 @@ fn splitRcIsAlive(cascade: u32, slot: u32) -> bool {
 // splitRcKeyOf(), which would drop the count's bits by itself; the mask is for the caller that
 // uses the level as a number.
 fn splitRcProbeLevel(index: u32) -> i32 {
-    return i32(${read('splitRcProbeWord(index, SPLIT_RC_PROBE_LEVEL_AND_FRAME_RAYS)')} & SPLIT_RC_PROBE_LEVEL_MASK);
+    return i32(atomicLoad(&splitRcStorage[splitRcProbeWord(index, SPLIT_RC_PROBE_LEVEL_AND_FRAME_RAYS)]) & SPLIT_RC_PROBE_LEVEL_MASK);
 }
 
 // The rays a probe has seen: those of the frames before, shrunk, and this frame's. See
 // SPLIT_RC_PROBE_RAYS_SEEN.
 fn splitRcRaysSeen(cascade: u32, slot: u32) -> f32 {
     let index = splitRcProbeIndex(cascade, slot);
-    let thisFrame = ${read('splitRcProbeWord(index, SPLIT_RC_PROBE_LEVEL_AND_FRAME_RAYS)')} >> SPLIT_RC_PROBE_LEVEL_BITS;
-    return bitcast<f32>(${read('splitRcProbeWord(index, SPLIT_RC_PROBE_RAYS_SEEN)')}) + f32(thisFrame);
+    let thisFrame = atomicLoad(&splitRcStorage[splitRcProbeWord(index, SPLIT_RC_PROBE_LEVEL_AND_FRAME_RAYS)]) >> SPLIT_RC_PROBE_LEVEL_BITS;
+    return bitcast<f32>(atomicLoad(&splitRcStorage[splitRcProbeWord(index, SPLIT_RC_PROBE_RAYS_SEEN)])) + f32(thisFrame);
 }
 
-${writes(`// Keeps a first-cascade probe for \`frames\` frames, counting this one, even if no pixel asks for it
+// Keeps a first-cascade probe for \`frames\` frames, counting this one, even if no pixel asks for it
 // again. A probe a pixel asks for needs no call: it lives that frame anyway. The second bounce's
 // probes sit where rays hit, and no pixel may ever see them, so their rays keep them (10 frames in
 // Chandra).
 fn splitRcKeepProbe(slot: u32, frames: u32) {
     atomicMax(&splitRcStorage[splitRcProbeWord(splitRcProbeIndex(0u, slot), SPLIT_RC_PROBE_EXPIRY)], splitRcFrame.frame + frames - 1u);
-}`)}
+}
 `;
 }
 
