@@ -72,9 +72,15 @@
  * Manual (needs the scene downloads). Timing: under the bench lock, on its own:
  *   GPU_TEST_EXPOSE_GC=1 node tools/reference/bench-lock.ts run --cpu-timed --what "merged statics cost" -- pnpm test:gpu --gpu nvidia --filter trace-merged-statics-cost --json <file>
  * Rows: node tools/gpu/pages/trace-merged-statics-cost/to-csv.ts <file> [--append]
+ *
+ * On a Mac, leave out `--gpu` (Chrome has one adapter) and give to-csv `--device "Apple M5 Pro"`
+ * (the name the other Mac rows in bench/results use). The bench lock has no nvidia-smi there, so a hold
+ * gets no VALID verdict: run each mode twice, interleaved, and quote a hold only when its repeats agree.
+ *
+ * Whether DDGI's results stay the same with the lever on is `ddgi-merged-statics`'s question.
  */
 
-import { PerspectiveCamera, type BufferGeometry, type Mesh, type Object3D } from 'three/webgpu';
+import { PerspectiveCamera, type Mesh } from 'three/webgpu';
 import { loadScene, type LoadedScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
 import { loadAllManifests } from '../../../../apps/viewer/src/scene/manifests.ts';
 import type { FrameBudget } from '../../../../packages/core/src/platform/contract/frame.ts';
@@ -87,6 +93,7 @@ import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
 import { assert } from '../../client.ts';
 import { environmentFor, yieldToCallbacks } from '../ddgi-shared/viewer-scene.ts';
 import { runThreePage } from '../three-shared/harness.ts';
+import { markSingleUseStatics, pickBySize, triangleCount } from '../three-shared/single-use-statics.ts';
 import { FrameProbe, type FrameStamps } from '../trace-bench/frame-probe.ts';
 import { fullBrowserVersion } from '../trace-bench/run.ts';
 
@@ -173,43 +180,11 @@ interface StaticMarks {
     readonly targets: { readonly mesh: Mesh; readonly triangles: number; readonly startY: number }[];
 }
 
-function triangleCount(geometry: BufferGeometry): number {
-    const index = geometry.getIndex();
-    return Math.floor((index ? index.count : geometry.getAttribute('position').count) / 3);
-}
-
-/** Whether the object and all its parents are visible (a hidden instance never merges). */
-function shown(object: Object3D): boolean {
-    for (let node: Object3D | null = object; node; node = node.parent) if (!node.visible) return false;
-    return true;
-}
-
 /** Marks every single-use mesh static (both modes; the lever decides), and picks the objects to move. */
 function markStatics(loaded: LoadedScene): StaticMarks {
-    const meshes: Mesh[] = [];
-    loaded.scene.traverse((object) => {
-        const mesh = object as Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean };
-        if (mesh.isMesh === true && mesh.isSkinnedMesh !== true) meshes.push(mesh);
-    });
-    // An InstancedMesh is many instances of one mesh: never single use.
-    const users = new Map<BufferGeometry, number>();
-    for (const mesh of meshes) {
-        const instances = (mesh as Mesh & { isInstancedMesh?: boolean; count?: number }).isInstancedMesh === true ? 2 : 1;
-        users.set(mesh.geometry, (users.get(mesh.geometry) ?? 0) + instances);
-    }
-    const singleUse = meshes.filter((mesh) => users.get(mesh.geometry) === 1);
-    for (const mesh of singleUse) mesh.userData.giStatic = true;
-    const movable = singleUse.filter(shown).sort((a, b) => triangleCount(a.geometry) - triangleCount(b.geometry));
-    assert(movable.length >= MOVE_PERCENTILES.length, `only ${movable.length} shown single-use meshes`);
-    const picked = new Set<Mesh>();
-    for (const share of MOVE_PERCENTILES) {
-        let index = Math.min(movable.length - 1, Math.floor(share * movable.length));
-        // Two different objects, even in a small scene.
-        while (picked.has(movable[index])) index = (index + 1) % movable.length;
-        picked.add(movable[index]);
-    }
-    const targets = [...picked].map((mesh) => ({ mesh, triangles: triangleCount(mesh.geometry), startY: mesh.position.y }));
-    return { marked: singleUse.length, meshes: meshes.length, targets };
+    const statics = markSingleUseStatics(loaded.scene);
+    const targets = pickBySize(statics.movable, MOVE_PERCENTILES).map((mesh) => ({ mesh, triangles: triangleCount(mesh.geometry), startY: mesh.position.y }));
+    return { marked: statics.marked.length, meshes: statics.meshes, targets };
 }
 
 function resetTargets(marks: StaticMarks): void {
