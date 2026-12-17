@@ -86,7 +86,7 @@ export class SplitRcMerge {
             label: 'Split RC mergeCascade',
             layout: device.createPipelineLayout({ label: 'Split RC merge', bindGroupLayouts: groupLayouts }),
             compute: {
-                module: device.createShaderModule({ label: 'Split RC merge pass', code: probes.shaderHead + splitRcMergePassWgsl(deposits.cutBin, lightStorage) }),
+                module: device.createShaderModule({ label: 'Split RC merge pass', code: probes.readingShaderHead + splitRcMergePassWgsl(deposits.cutBin, lightStorage) }),
                 entryPoint: 'mergeCascade',
             },
         });

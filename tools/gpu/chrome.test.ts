@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { browserCandidates, buildChromeArgs, findGpuLuid, parseGpuLuidLines, withoutBlobCacheFor } from './chrome.ts';
+import { browserCandidates, buildChromeArgs, extraChromeArgs, findGpuLuid, parseGpuLuidLines, withoutBlobCacheFor } from './chrome.ts';
 
 const DEVICES = [
     'PCI\\VEN_10DE&DEV_2520&SUBSYS_130C1043&REV_A1\\4&1200BD89&0&0008|80901',
@@ -63,6 +63,14 @@ describe('buildChromeArgs', () => {
         const flags = ['--js-flags=--expose-gc', '--enable-precise-memory-info'];
         for (const flag of flags) expect(buildChromeArgs(base)).not.toContain(flag);
         for (const flag of flags) expect(buildChromeArgs({ ...base, exposeGc: true })).toContain(flag);
+    });
+});
+
+describe('extraChromeArgs', () => {
+    it('splits GPU_TEST_CHROME_ARGS on spaces and ignores an empty value', () => {
+        expect(extraChromeArgs(undefined)).toEqual([]);
+        expect(extraChromeArgs('  ')).toEqual([]);
+        expect(extraChromeArgs(' --enable-dawn-features=disable_robustness  --foo ')).toEqual(['--enable-dawn-features=disable_robustness', '--foo']);
     });
 });
 

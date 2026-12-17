@@ -1,0 +1,3 @@
+## WebGPU
+
+- **Dawn refuses one buffer bound twice as writable storage when the two ranges overlap.** A dispatch that bound the Split RC probe storage in group 1 and again in group 2, both `storage` (one declared `array<u32>`, one `array<atomic<u32>>`), failed with "Writable storage buffer binding aliasing found ... with overlapping ranges" at submit. Two writable bindings of one buffer are allowed only over ranges that do not overlap, each at an offset that is a multiple of `minStorageBufferOffsetAlignment`. So a "plain view and atomic view of the same words" trick does not work; split the buffer into ranges instead. Source: pmndrs/gi#263, `rc-split-technique` on the RTX 3060 (Chrome D3D12), progress/2026-12-17-issue-263-trace-deposit-reads.md.

@@ -98,7 +98,7 @@ export class SplitRcShading {
         const projectGroups = shadeGroups.slice(0, SHADING_GROUP.screen);
         projectGroups[SHADING_GROUP.light] = projectGroupLayout;
 
-        const module = device.createShaderModule({ label: 'Split RC shading passes', code: probes.shaderHead + splitRcShadingPassesWgsl(probes.settings, lightStorage) });
+        const module = device.createShaderModule({ label: 'Split RC shading passes', code: probes.readingShaderHead + splitRcShadingPassesWgsl(probes.settings, lightStorage) });
         const [projectIrradiance, shadePixels] = await Promise.all([
             device.createComputePipelineAsync({
                 label: 'Split RC projectIrradiance',
