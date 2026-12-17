@@ -20,3 +20,15 @@ Checked on the GPU afterwards (main session, 2026-12-17, Apple M5 Pro, metal-3, 
   | Triangles drawn | 11.4 M | 7.1 M / 6.3 M |
 
   So on the Mac the GPU frame is the same, and the extra draws cost 0.2-0.7 ms of CPU a frame. Not measured: the RTX and Intel (Windows).
+
+Timed on the RTX afterwards (main session, 2026-12-17, RTX 3060 Laptop, driver 592.00, headless Chrome 158.0.8127.109, D3D12): `x3-frame-time`, the committed copy from main `1f05d5dc` against this branch at `32665e60`. Two bench-lock holds, both VALID (0% throttled), but the card never went over 780-810 MHz today (its maximum is 2,100), so the GPU milliseconds are low-clock numbers: compare them within a hold. Medians per view (gallery / floor):
+
+| | Committed copy | `@pmndrs/sponza` standard |
+| --- | --- | --- |
+| Hold 1 (old, new, new, old; the Intel GPU running a page beside it), CPU ms in `render` | 3.5-3.6 / 2.8-3.7 | 8.9-9.3 / 10.3-11.7 |
+| Hold 2 (new, old; GPU and CPU locks, nothing else running), CPU ms in `render` | 3.4 / 2.4 | 6.7 / 6.1 |
+| Frame GPU ms (both holds) | 18.6-19.3 / 18.7-19.1 | 12.5-13.0 / 13.9-14.4 |
+| three's render pass GPU ms | 14.3-14.6 / 13.8-14.2 | 9.2-9.6 / 10.0-10.4 |
+| Draw calls | 150 / 143 | 785 / 694 |
+
+**The CPU cost is worse on Windows:** 785 draws cost about 3.3-3.7 ms more CPU a frame than 150 here (quiet hold), against 0.2-0.7 ms on the Mac; with other CPU work running it was 5-8 ms. On the GPU the package is faster here (about 5 ms less a frame, at the capped clock): it draws 7.1 M triangles to the copy's 11.4 M. At this clock the frame is still GPU-bound (13-14 ms GPU against 6-7 ms CPU), so X3's frame gets faster on this laptop; on a full-clock RTX (GPU about 2.5 times faster) the two would be close, and the CPU could become the limit. Not run: the Intel UHD; X3 by hand. Whether that is worth merging the package's 694-785 draws into fewer (by material) is Dennis's call.
