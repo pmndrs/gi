@@ -250,7 +250,7 @@ interface GivenPose {
 
 export class PlatformRayQueries implements RayQueries {
     readonly kind = 'rays';
-    readonly capabilities = { alphaCutouts: true, perTriangleMaterials: true, backFaceHits: true } as const;
+    readonly capabilities = { alphaCutouts: true, stochasticAlphaFeedback: true, perTriangleMaterials: true, backFaceHits: true } as const;
     readonly module: WgslModule;
 
     /** `gpu-refit` on a device with subgroups; `cpu` otherwise. Fixed for the backend's life. */

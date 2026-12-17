@@ -230,6 +230,11 @@ function materialTestWgsl(slot: BindingSlot): string {
     return /* wgsl */ `
 // ---- Materials in the walk (trace/material-test-wgsl.ts) ------------------------------
 
+// Per invocation. Mark both accepted and rejected stochastic intersections.
+// Consumers that do not query this flag need no extra bindings or readback.
+var<private> giWalkStochastic: bool;
+fn giTraceUsedStochasticAlpha() -> bool { return giWalkStochastic; }
+
 // The frame number, for the stochastic hash (written by the rays backend each update).
 struct GiMaterialTestFrame {
     frame: u32,
@@ -325,6 +330,7 @@ fn giMaterialPasses(instance: u32, triangle: u32, barycentrics: vec2f, frontFace
     // 4. Stochastic: a share 1 - alpha of the rays passes. A random number at or
     //    above the opacity passes whatever the texture says, without reading it.
     if (material.alphaMode == GI_ALPHA_STOCHASTIC) {
+        giWalkStochastic = true;
         let random = giMaterialStochasticValue(instance, triangle, barycentrics);
         if (random >= material.opacity) {
             return true;

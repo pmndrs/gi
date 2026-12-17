@@ -52,7 +52,7 @@ export function measurementWindow(mode: 'step' | 'swing' | 'scene') {
 }
 
 /** Run only after timing. In the box the center patch is entirely back wall, away from the lamp. */
-export async function sampleQuality({ occluders, id, texture, device, renderer, power, render, move }: QualityRun, settle = false, movingFrom?: number) {
+export async function sampleQuality({ occluders, id, texture, device, renderer, power, render, move }: QualityRun, settle = false, movingFrom?: number, spikes = false, digest = false) {
     const source = texture()!;
     const step = id === 'room';
     const swing = step && movingFrom !== undefined;
@@ -61,6 +61,19 @@ export async function sampleQuality({ occluders, id, texture, device, renderer, 
     const x = Math.floor((source.width - w) / 2),
         y = Math.floor((source.height - h) / 2);
     const bytesPerRow = Math.ceil((w * 8) / 256) * 256;
+    // Optional display readback belongs exclusively to the post-timing motion pass.
+    // Copy the current canvas before yielding, while the WebGPU frame is still available.
+    const screen = spikes ? document.createElement('canvas') : null;
+    if (screen) {
+        screen.width = w;
+        screen.height = h;
+    }
+    const context = screen?.getContext('2d', { willReadFrequently: true });
+    if (spikes && (!context || step || movingFrom === undefined || renderer.domElement.width !== w || renderer.domElement.height !== h))
+        throw new Error('Spike capture needs a moving full-size scene with a matching canvas');
+    const display: Float32Array[] = [];
+    const hashes: string[] = [];
+    const masks: Uint8Array[] = [];
     const read = device.createBuffer({ size: bytesPerRow * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const stride = step ? 2 : 8;
     // A single union for the entire window keeps the same tile population
@@ -94,25 +107,50 @@ export async function sampleQuality({ occluders, id, texture, device, renderer, 
                 const enc = device.createCommandEncoder();
                 enc.copyTextureToBuffer({ texture: target, origin: [x, y] }, { buffer: read, bytesPerRow }, [w, h]);
                 device.queue.submit([enc.finish()]);
+                context?.drawImage(renderer.domElement, 0, 0);
+                const rgb = context?.getImageData(0, 0, w, h).data;
                 await read.mapAsync(GPUMapMode.READ);
                 const data = new Uint16Array(read.getMappedRange());
                 const luma = new Float32Array(Math.ceil(w / stride) * Math.ceil(h / stride));
                 let k = 0,
                     sum = 0;
+                const displayed = rgb && new Float32Array(luma.length);
+                const mask = spikes && covered ? new Uint8Array(luma.length) : undefined;
                 const projected = occluders && sphereProjection(occluders, w, h);
                 const half = DataUtils.fromHalfFloat;
                 for (let j = 0; j < h; j += stride)
                     for (let i = 0; i < w; i += stride) {
                         const at = (j * bytesPerRow) / 2 + i * 4;
                         const v = 0.2126 * half(data[at]) + 0.7152 * half(data[at + 1]) + 0.0722 * half(data[at + 2]);
-                        if (covered && projected?.(i, j)) covered[k] = 1;
+                        if (covered && projected?.(i, j)) {
+                            covered[k] = 1;
+                            if (mask) mask[k] = 1;
+                        }
+                        if (displayed && rgb) {
+                            const pixel = (j * w + i) * 4;
+                            displayed[k] = 0.2126 * rgb[pixel] + 0.7152 * rgb[pixel + 1] + 0.0722 * rgb[pixel + 2];
+                        }
                         luma[k++] = v;
                         sum += v;
                     }
+                // Restrict the hash to valid texels, excluding any row padding.
+                if (digest) {
+                    const packed = new Uint16Array(w * h * 4);
+                    for (let row = 0; row < h; row++) {
+                        const offset = row * bytesPerRow / 2;
+                        packed.set(data.subarray(offset, offset + w * 4), row * w * 4);
+                    }
+                    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', packed));
+                    hashes.push(Array.from(hash, b => b.toString(16).padStart(2, '0')).join(''));
+                }
                 read.unmap();
                 if (!Number.isFinite(sum)) throw new Error('Non-finite irradiance');
                 series.push(sum / k);
-                if (index >= start && index < end) frames.push(luma);
+                if (index >= start && index < end) {
+                    frames.push(luma);
+                    if (displayed) display.push(displayed);
+                    if (mask) masks.push(mask);
+                }
                 if (series.length === count) resolve();
                 busy = false;
             }
@@ -139,7 +177,11 @@ export async function sampleQuality({ occluders, id, texture, device, renderer, 
                 }
               : {}),
     };
-    return { summary, series };
+    return {
+        summary, series,
+        ...(digest ? { hashes } : {}),
+        ...(spikes ? { spikes: spikeReport(frames, display, columns, stride, movingFrom!, masks.length ? masks : undefined) } : {}),
+    };
 }
 
 /** Look for isolated flashes hidden by the whole-frame mean. A reversal
@@ -207,4 +249,112 @@ export function tracking(series: number[], period: number) {
         im += value * Math.sin(angle);
     });
     return { delayFrames: (Math.atan2(im, re) * period) / (2 * Math.PI), amplitude: (2 * Math.hypot(re, im)) / series.length };
+}
+
+/**
+ * Locate spikes on the same grid and with the same normalization as localChanges.
+ * A reversal is centered on the extremum, so frame numbers exclude the two
+ * endpoints. Each selected sample reports both signals in [before, peak, after]
+ * order. Display luma uses 8-bit sRGB code units, with no local gain.
+ */
+export function spikeReport(
+    frames: Float32Array[], display: Float32Array[], columns: number, stride: number,
+    firstFrame: number, masks?: Uint8Array[],
+) {
+    const size = frames[0]?.length;
+    if (frames.length < 3 || !size || columns < 1 || size % columns || display.length !== frames.length ||
+        (masks && masks.length !== frames.length) || [...frames, ...display, ...(masks ?? [])].some(row => row.length !== size))
+        throw new Error('Spike inputs must be aligned grids of at least three frames');
+    const block = 8;
+    const across = Math.ceil(columns / block);
+    const down = Math.ceil(size / columns / block);
+    const tiles = Array.from({ length: across * down }, () => [] as number[]);
+    for (let i = 0; i < size; i++) tiles[Math.floor(i / (columns * block)) * across + Math.floor(i % columns / block)].push(i);
+    // Classify over the whole window to reproduce localChanges' receiver
+    // exclusion. Keep the immediate neighbors separate from more distant tiles.
+    const touched = tiles.map(tile => !!masks && masks.some(m => tile.some(i => m[i])));
+    const region = tiles.map((_, t) => {
+        if (!masks) return 'unclassified';
+        if (touched[t]) return 'emitter';
+        const x = t % across, y = Math.floor(t / across);
+        for (let j = Math.max(0, y - 1); j <= Math.min(down - 1, y + 1); j++)
+            for (let i = Math.max(0, x - 1); i <= Math.min(across - 1, x + 1); i++)
+                if (touched[j * across + i]) return 'adjacent';
+        return 'distant';
+    });
+    const point = (i: number) => ({ x: (i % columns) * stride, y: Math.floor(i / columns) * stride });
+    function inspect(f: number, i: number) {
+        const triplet = (signal: Float32Array[] | Uint8Array[]) => [signal[f - 1][i], signal[f][i], signal[f + 1][i]];
+        return { ...point(i), frame: firstFrame + f, irradiance: triplet(frames), display: triplet(display), projected: masks && triplet(masks) };
+    }
+    function analyze(signal: Float32Array[]) {
+        const scores: { tile: number; f: number; mean: number; max: number; pixel: number }[] = [];
+        let sum = 0;
+        for (let f = 1; f < signal.length - 1; f++) {
+            const prev = signal[f - 1], cur = signal[f], next = signal[f + 1];
+            for (let tile = 0; tile < tiles.length; tile++) {
+                const indices = tiles[tile];
+                let total = 0, max = -1, pixel = 0;
+                for (const i of indices) {
+                    sum += cur[i];
+                    const a = cur[i] - prev[i], b = next[i] - cur[i];
+                    const reversal = a * b < 0 ? Math.min(Math.abs(a), Math.abs(b)) : 0;
+                    total += reversal;
+                    if (reversal > max) {
+                        max = reversal;
+                        pixel = i;
+                    }
+                }
+                scores.push({ tile, f, mean: total / indices.length, max, pixel });
+            }
+        }
+        const mean = sum / ((signal.length - 2) * size);
+        if (!Number.isFinite(mean) || mean <= 0) throw new Error('Missing or dark spike signal');
+        scores.sort((a, b) => a.mean - b.mean);
+        function group(rows: typeof scores) {
+            if (!rows.length) return null;
+            const percentile = (q: number) => rows[Math.ceil(q * rows.length) - 1].mean;
+            const worst = rows[rows.length - 1];
+            const single = rows.reduce((best, row) => row.max > best.max ? row : best);
+            const indices = tiles[worst.tile];
+            const pairedMean = (other: Float32Array[]) => {
+                const f = worst.f;
+                let total = 0;
+                for (const i of indices) {
+                    const a = other[f][i] - other[f - 1][i], b = other[f + 1][i] - other[f][i];
+                    if (a * b < 0) total += Math.min(Math.abs(a), Math.abs(b));
+                }
+                return total / indices.length;
+            };
+            return {
+                tiles: rows.length / (signal.length - 2),
+                p95: percentile(0.95), p99: percentile(0.99), p999: percentile(0.999),
+                p99Reversal: percentile(0.99) / mean, peakReversal: worst.mean / mean,
+                worstTile: {
+                    ...point(indices[0]), samples: indices.length, frame: firstFrame + worst.f, region: region[worst.tile],
+                    irradiance: pairedMean(frames), display: pairedMean(display),
+                    pixel: inspect(worst.f, worst.pixel),
+                },
+                worstPixel: { ...inspect(single.f, single.pixel), region: region[single.tile], reversal: single.max },
+            };
+        }
+        return {
+            mean, all: group(scores),
+            ...(masks && {
+                emitter: group(scores.filter(row => touched[row.tile])),
+                receiver: group(scores.filter(row => !touched[row.tile])),
+                adjacent: group(scores.filter(row => region[row.tile] === 'adjacent')),
+                distant: group(scores.filter(row => region[row.tile] === 'distant')),
+            }),
+        };
+    }
+    return {
+        firstFrame, frames: frames.length, stride, tilePixels: block * stride,
+        irradiance: analyze(frames), display: analyze(display),
+        // Freeze regression points even when a different tile becomes the worst.
+        ...(firstFrame === 300 && stride === 8 && columns === 240 && frames.length === 60 && size === 240 * 135 ? {
+            sentinels: [[704,608,308],[696,640,308],[824,624,326],[496,488,357],[536,608,358]]
+                .map(([x, y, frame]) => inspect(frame - firstFrame, y / stride * columns + x / stride)),
+        } : {}),
+    };
 }

@@ -12,6 +12,7 @@ import { TimedCache } from './timed-cache.ts';
 import { capture, classroomPatches, curtains, notifyLab } from './capture.ts';
 import { measure } from './measure.ts';
 import { emitterReader } from './emitters.ts';
+import { stressLights } from './stress-lights.ts';
 import { multiFixture } from './multi-fixture.ts';
 import { SWING_PERIOD } from './quality.ts';
 
@@ -29,7 +30,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'shadingNormals', 'visibility']) {
+for (const key of ['textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -39,6 +40,23 @@ for (const key of ['fraction', 'bounce', 'film', 'map', 'local', 'directional', 
 }
 for (const field of document.querySelectorAll('select')) field.value = params.get(field.name) ?? field.value;
 for (const field of document.querySelectorAll<HTMLInputElement>('input[type=checkbox]')) field.checked = params.has(field.name);
+const workload = form.querySelector<HTMLSelectElement>('[name=lights]')!;
+const syncControls = () => {
+    const sponza = form.querySelector<HTMLSelectElement>('[name=scene]')!.value === 'sponza';
+    workload.disabled = !sponza;
+    for (const field of form.querySelectorAll<HTMLInputElement>('[name=shapes], [name=orbitLights]')) {
+        field.disabled = !sponza || !!workload.value;
+    }
+};
+form.onchange = syncControls;
+syncControls();
+form.addEventListener('formdata', event => {
+    const data = event.formData;
+    if (!data.get('lights')) data.delete('lights');
+    else data.delete('capacity');
+    if (data.get('period') !== '0') data.delete('refine');
+    if (data.get('scene') !== 'sponza') data.delete('textured');
+});
 const start = performance.now();
 function showError(reason: unknown) {
     document.querySelector('output')!.value = String(reason);
@@ -72,6 +90,7 @@ if (merged)
 
 const world = new SphereWorld(boxes);
 const sphere = new T.SphereGeometry(1, 32, 16);
+const stress = stressLights(params, scene, sphere);
 function ball(x: number, y: number, z: number, r: number, color: number, power: number) {
     const mesh = new T.Mesh(sphere, new T.MeshStandardMaterial({ color: 0x222222, emissive: color, emissiveIntensity: power }));
     mesh.position.set(x, y, z);
@@ -82,7 +101,7 @@ function ball(x: number, y: number, z: number, r: number, color: number, power: 
 }
 let stationary: ReturnType<typeof ball> | null = null;
 const balls: ReturnType<typeof ball>[] = [];
-const scripted = id === 'sponza' && params.has('orbitLights') && !params.has('static') ? 6 : 0;
+const scripted = !stress && id === 'sponza' && params.has('orbitLights') && !params.has('static') ? 6 : 0;
 function launch(aim?: T.Vector3) {
     if (balls.length >= 30) return;
     const i = balls.length;
@@ -91,7 +110,7 @@ function launch(aim?: T.Vector3) {
     if (i >= scripted) world.add(mesh.position, velocity, 0.48);
     balls.push(mesh);
 }
-if (id === 'sponza' && !params.has('static')) for (let i = 0; i < 6; i++) launch();
+if (!stress && id === 'sponza' && !params.has('static')) for (let i = 0; i < 6; i++) launch();
 const fixture = params.has('fixture') && id === 'room';
 const fixtureAt = (frame: number) => multiFixture(frame).filter(l => !params.has('only') || params.get('only') === l.kind);
 const extras: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[] = [];
@@ -101,7 +120,8 @@ function areaSource(geometry: T.BufferGeometry, color: number, intensity: number
     scene.add(mesh);
     return mesh;
 }
-if (fixture) {
+if (stress) extras.push(...stress.meshes);
+else if (fixture) {
     for (const item of fixtureAt(0)) {
         if (item.radius) extras.push(ball(...item.position, item.radius, 0xffffff, item.radiance));
         else {
@@ -220,16 +240,27 @@ if (method !== 'direct') {
         if (params.has('multi')) {
             const read = emitterReader();
             settings.emitterLighting = {
-                capacity: Number(params.get('capacity') ?? (fixture ? 3 : 8)),
+                capacity: Number(params.get('capacity') ?? stress?.meshes.length ?? (fixture ? 3 : 8)),
                 maxShadowRays: Number(params.get('shadows') ?? 96000),
                 geometricNormals: !params.has('shadingNormals'),
+                tileLists: params.has('lists'),
+                visibilityPeriod: Number(params.get('period') ?? 0),
+                surfaceWeights: params.has('surface'),
                 adaptiveVisibility: params.has('refine'),
                 diagnostics: !!event || params.has('directSeries'),
                 ...(params.has('visibility') ? { visibilityHistory: Number(params.get('visibility')) } : {}),
                 sources() {
                     if (!adapter || !gi) return [];
                     const lights = params.has('seventh') ? balls.slice(6, 7) : [...extras, ...balls, ...(lamp ? [lamp] : []), ...(stationary ? [stationary] : [])];
-                    return read(adapter, gi, lights, sphere);
+                    const sources = read(adapter, gi, lights, sphere);
+                    // Isolate the explicit term without repartitioning hits or changing the scene.
+                    if (batch && params.has('component')) {
+                        const channel = params.get('component');
+                        sources.forEach((source, lane) => {
+                            if (!(channel === 'spheres' ? 'center' in source : lane === Number(channel))) source.radiance = [0, 0, 0];
+                        });
+                    }
+                    return sources;
                 },
             };
         } else if (params.has('sphere')) {
@@ -296,6 +327,7 @@ if (method !== 'direct') {
         scenePass.setMRT(mrt({ output, [GI_ALBEDO_OUTPUT]: giAlbedo, [GI_NORMAL_OUTPUT]: packNormalToRGB(normalView), ...screen.outputs }));
         pipeline.outputNode = screen.encodeBefore(ddgi(scenePass, threeGI));
         render = () => {
+            if (params.has('retrace')) cache?.invalidateEmitterVisibility();
             threeGI.update(camera, 1 / 60);
             pipeline.render();
         };
@@ -313,13 +345,15 @@ function swingLamp(frame: number) {
 }
 function move(frame: number, delta: number) {
     if (params.has('static')) return;
-    if (fixture) fixtureAt(frame).forEach((item, i) => extras[i].position.set(...item.position));
+    if (stress) stress.move(frame);
+    else if (fixture) fixtureAt(frame).forEach((item, i) => extras[i].position.set(...item.position));
     else if (extras.length) positionShapes(frame);
-    for (const mesh of extras) adapter?.markChanged(mesh);
+    for (let i = 0; i < (stress?.movers ?? extras.length); i++) adapter?.markChanged(extras[i]);
     world.step(delta);
     balls.forEach((mesh, i) => {
         if (i < scripted) {
             // Keep all six lights in motion without injecting energy into the physics simulation.
+            if (params.has('movers') && i >= Number(params.get('movers')) && frame > 0) return;
             const t = frame / 60 + i * Math.PI / 3;
             mesh.position.set(-2 + (i % 3) * 2.45 + 0.55 * Math.sin(t), 1.28 + 0.7 * Math.sin(2 * t + i), (i % 2 ? 1 : -1) * (0.78 + 0.2 * Math.cos(t)));
             adapter?.markChanged(mesh);
@@ -370,7 +404,7 @@ if (batch) {
         move(frame, delta);
     } : move;
     // These two centered meshes and the balls have analytic enclosing spheres.
-    const occluders = scripted && !params.has('rail') ? {
+    const occluders = (scripted || stress) && !params.has('rail') ? {
         camera,
         spheres: () => [...balls, ...extras],
         worldRadius: (mesh: T.Object3D) => {
@@ -459,16 +493,17 @@ if (batch) {
         Object.assign(result, { lab: report });
         notifyLab({ type: 'labResult', report });
     }
+    if (params.has('work')) Object.assign(result, { emitterWork: await cache?.readEmitterWork() });
     const probes = await split?.readStats();
     Object.assign(window, {
         auditResult: { ...result, sunShadowMapInUse: adapter?.sunShadowMapInUse, probes, suggestedProbes: probes ? splitRcProbeBudget([probes]) : undefined },
     });
 } else {
     const action = document.querySelector<HTMLButtonElement>('button#action')!;
-    if ((id === 'classroom' && !lamp) || fixture) action.hidden = true;
+    if ((id === 'classroom' && !lamp) || fixture || stress) action.hidden = true;
     if (lamp) action.textContent = 'Toggle lamp';
     action.onclick = () => (lamp ? power(lamp.material.emissiveIntensity ? 0 : 10) : launch());
-    if (!lamp && !fixture)
+    if (!lamp && !fixture && !stress)
         renderer.domElement.oncontextmenu = (event) => {
             event.preventDefault();
             const rect = renderer.domElement.getBoundingClientRect();

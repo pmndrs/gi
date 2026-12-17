@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { localChanges, measurementWindow, response, stability, tracking } from '../../examples/audit/quality.ts';
+import { localChanges, measurementWindow, spikeReport, response, stability, tracking } from '../../examples/audit/quality.ts';
 
 describe('GI lab', () => {
     it('counts the first frame of a sustained crossing and rejects spikes', () => {
@@ -53,4 +53,53 @@ it('keeps unmasked flashes and excludes whole emitter tiles only in receiver sta
     expect(score.peakReversal).toBeGreaterThan(0);
     expect(score.receiverTileFraction).toBe(0.5);
     expect(score.receiverPeakReversal).toBe(0);
+});
+
+describe('moving spike report', () => {
+    it('matches localChanges and pairs the same pixel in GI and displayed light', () => {
+        const a = new Float32Array(25).fill(1);
+        const b = a.slice();
+        b[2] = 30;
+        b[10] = 5;
+        b[16] = 7;
+        b[24] = 9;
+        const quiet = new Float32Array(a.length).fill(80);
+        const flash = quiet.slice();
+        flash[2] = 84;
+        flash[10] = 180;
+        const empty = new Uint8Array(a.length);
+        const mask = empty.slice();
+        mask[2] = 1;
+        const normal = localChanges([a, b, a], 25, mask);
+        const { irradiance, display } = spikeReport([a, b, a], [quiet, flash, quiet], 25, 8, 300, [empty, mask, empty]);
+        expect(irradiance.all?.peakReversal).toBeCloseTo(normal.peakReversal);
+        expect(irradiance.receiver?.p99Reversal).toBeCloseTo(normal.receiverP99Reversal!);
+        expect(irradiance.receiver?.peakReversal).toBeCloseTo(normal.receiverPeakReversal!);
+        expect(irradiance.emitter?.tiles).toBe(1);
+        expect(irradiance.adjacent?.tiles).toBe(1);
+        expect(irradiance.distant?.tiles).toBe(2);
+        expect(irradiance.all?.worstTile).toMatchObject({ x: 192, y: 0, samples: 1, region: 'distant', frame: 301, irradiance: 8, display: 0 });
+        expect(irradiance.all?.worstPixel).toMatchObject({ x: 16, y: 0, projected: [0, 1, 0], irradiance: [1, 30, 1], display: [80, 84, 80], reversal: 29 });
+        expect(display.all?.worstTile).toMatchObject({ x: 64, region: 'adjacent', display: 12.5, irradiance: 0.5, pixel: { x: 80 } });
+    });
+
+    it('reports the center frame of the event and preserves row boundaries', () => {
+        const frames = Array.from({ length: 60 }, () => new Float32Array(81).fill(2));
+        frames[41][80] = 0;
+        const masks = frames.map(() => new Uint8Array(81));
+        masks[0][8] = 1;
+        const { irradiance } = spikeReport(frames, frames, 9, 8, 300, masks);
+        expect(irradiance.all?.worstTile).toMatchObject({ x: 64, y: 64, frame: 341, region: 'adjacent' });
+        expect(irradiance.distant).toBeNull();
+        expect(irradiance.all?.p99).toBe(0);
+        expect(irradiance.all?.p999).toBe(2);
+        expect(irradiance.all?.p99Reversal).toBeCloseTo(localChanges(frames, 9).p99Reversal);
+    });
+
+    it('rejects grid mismatches and avoids inventing untracked emitter regions', () => {
+        const frames = [1, 2, 3].map(v => Float32Array.of(v));
+        expect(() => spikeReport(frames, frames.slice(1), 1, 8, 0)).toThrow();
+        expect(() => spikeReport(frames, frames, 1, 8, 0, [])).toThrow();
+        expect(spikeReport(frames, frames, 1, 8, 0).irradiance).not.toHaveProperty('receiver');
+    });
 });

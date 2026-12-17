@@ -42,7 +42,7 @@ export type CapsaicinGroup = (typeof CAPSAICIN_GROUPS)[number];
 export const DIFFUSE_GROUPS: readonly CapsaicinGroup[] = ['probe tracing and cell population', 'cache update and resolve', 'screen probes', 'denoise and resolve'];
 
 /** The settings that decide which sections run: what the page varies, plus what it leaves at the defaults. */
-export type TimedSettings = Pick<RadianceCacheSettings, 'useMultibounce' | 'cellShading' | 'worldCache' | 'probeFilter' | 'ssgi' | 'neuralCache' | 'secondBounce'>;
+export type TimedSettings = Pick<RadianceCacheSettings, 'useMultibounce' | 'cellShading' | 'worldCache' | 'probeFilter' | 'ssgi' | 'neuralCache' | 'secondBounce' | 'emitterLighting' | 'sphereLighting'>;
 
 interface SectionEntry {
     readonly section: string;
@@ -107,6 +107,11 @@ export const SECTIONS: readonly SectionEntry[] = [
     { section: 'FilterScreenProbes', group: 'screen probes', runsWhen: (settings) => settings.probeFilter },
     { section: 'ProjectScreenProbes', group: 'screen probes' },
     { section: 'InterpolateScreenProbes', group: 'screen probes' },
+    { section: 'TraceSphere', group: 'ours only', runsWhen: settings => !!settings.sphereLighting },
+    { section: 'ResolveSphere', group: 'ours only', runsWhen: settings => !!settings.sphereLighting },
+    { section: 'TraceEmitters', group: 'ours only', runsWhen: settings => !!settings.emitterLighting },
+    { section: 'BuildLightLists', group: 'ours only', runsWhen: settings => !!settings.emitterLighting?.tileLists },
+    { section: 'ResolveEmitters', group: 'ours only', runsWhen: settings => !!settings.emitterLighting },
     { section: 'ReorderScreenProbes', group: 'screen probes' },
 ];
 

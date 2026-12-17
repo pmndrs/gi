@@ -1,12 +1,36 @@
+import { REUSE_WGSL } from '../emitter-reuse.ts';
 import { EMITTER_WGSL } from '../emitter-table.ts';
 import { RAY_ORIGIN_WGSL } from './screen-probes.ts';
 import { RECEIVER_NORMAL_WGSL } from './geometry-wgsl.ts';
 
-export function emitterCommon(geometry: boolean) {
+export function emitterCommon(geometry: boolean, surfaceWeights: boolean) {
     return /* wgsl */ `
 ${EMITTER_WGSL}
 @group(1) @binding(3) var<uniform> emitters: RcEmitterTable;
 ${RECEIVER_NORMAL_WGSL}
+const SURFACE_WEIGHTS = ${surfaceWeights};
+// A shared sample location lets one passing silhouette erase every light.
+// Interleave stable per-light lattices, independent of frame or motion.
+fn rcTapOffset(lane: u32, pitch: u32) -> vec2u {
+    if (!SURFACE_WEIGHTS || emitters.grid.x == 1u) { return vec2u(pitch / 2u); }
+    let offset = fract(vec2f(0.5) + f32(lane) * vec2f(0.754877666, 0.569840296));
+    return vec2u(offset * f32(pitch));
+}
+// Store a 5+5 bit octahedral normal in the unused half channel. Integers
+// through 1023 are exactly representable in rgba16float.
+fn rcFold(n: vec2f) -> vec2f {
+    return (1.0 - abs(n.yx)) * select(vec2f(-1), vec2f(1), n >= vec2f(0));
+}
+fn rcPackTapNormal(n: vec3f) -> f32 {
+    let xy = n.xy / dot(abs(n), vec3f(1));
+    let q = round((0.5 * select(xy, rcFold(xy), n.z < 0.0) + 0.5) * 31.0);
+    return dot(q, vec2f(1,32));
+}
+fn rcUnpackTapNormal(code: f32) -> vec3f {
+    let xy = vec2f(vec2u(u32(code) & 31u, u32(code) >> 5u)) * (2.0/31.0) - 1.0;
+    let z = 1.0 - abs(xy.x) - abs(xy.y);
+    return normalize(vec3f(select(xy, rcFold(xy), z < 0.0), z));
+}
 // Reconstruct mesh irradiance relative to its projected center cosine.
 // A small floor keeps this ratio bounded on an extended source at grazing
 // angles. This improves folds where adjacent pixels have different normals.
@@ -25,7 +49,10 @@ fn rcLightPoint(pixel: vec2u) -> vec3f {
 `;
 }
 
-export const EMITTER_TRACE = /* wgsl */ `
+export function emitterTrace(period: number, feedback: boolean) {
+    return /* wgsl */ `
+${period ? REUSE_WGSL : ''}
+const PERIOD = ${period}u;
 ${RAY_ORIGIN_WGSL}
 @group(1) @binding(4) var visibility: texture_storage_2d_array<rgba16float, write>;
 struct RcLightHistory {
@@ -33,6 +60,13 @@ struct RcLightHistory {
     stages: u32,
     emitter: vec3f,
     id: u32,
+    ${period ? `normal: vec3f,
+    status: u32,
+    // Last raw sample and its integrated weight. Apply both filter stages
+    // even when skipping a trace, so a penumbra can finish settling.
+    sample: vec2f,
+    age: u32,
+    stochastic: u32,` : ''}
 }
 struct RcLightTriangle {
     a: vec3f,
@@ -122,7 +156,7 @@ fn rcSphereSample(light: RcEmitter, p: vec3f, axis: vec3f, d: f32, seed: u32) ->
 fn rcSampleLight(tile: vec2u, lane: u32, index: u32) -> vec4f {
     let light = emitters.lights[lane];
     let pitch = emitters.grid.y;
-    let pixel = min(tile * pitch + pitch / 2u, rcFrame.bufferDimensions - 1u);
+    let pixel = min(tile * pitch + rcTapOffset(lane, pitch), rcFrame.bufferDimensions - 1u);
     if (rcIsSkyPixel(pixel) || !any(light.radiance > vec3f(0))) { return vec4f(0); }
     let world = rcLightPoint(pixel);
     let n = rcLitNormal(pixel, world);
@@ -137,7 +171,29 @@ fn rcSampleLight(tile: vec2u, lane: u32, index: u32) -> vec4f {
     let seed = rcPcgHash(index ^ rcPcgHash(light.info.x));
     var value = 0.0;
     var unoccluded = 1.0;
-    if (light.info.z > 0u) {
+    ${period ? `
+    var status = 1u;
+    var sampledCenter = light.center;
+    var age = 0u;
+    if (reuse && prev.stochastic == 0u && all(prev.receiver == p) && all(prev.normal == n) && !ADAPTIVE) {
+        if (all(prev.emitter == light.center) && rcCanReuseEmitter(lane, p, light.center)) {
+            status = 2u;
+        } else if (PERIOD > 1u && light.info.z == 0u && d > 5.0 * light.radius &&
+            dot(n, delta) > light.radius && prev.age + 1u < PERIOD &&
+            ((rcFrame.frameIndex + seed) % PERIOD) != 0u &&
+            distance(prev.emitter, light.center) < 0.15 * light.radius &&
+            rcEmitterPathClear(lane, p, light.center)) {
+            // Only visibility is held. Evaluate the new cosine and distance
+            // at each pixel. Do not accumulate drift from multiple moves.
+            status = 3u;
+        }
+    }
+    if (status != 1u) {
+        value = prev.sample.x;
+        unoccluded = prev.sample.y;
+        sampledCenter = prev.emitter;
+        age = prev.age + 1u;
+    } else` : ''} if (light.info.z > 0u) {
         let sample = rcMeshSample(light, p, n, seed, ADAPTIVE && (!reuse || (old.y > 0.01 && old.y < 0.99)));
         value = sample.x;
         if (sample.y <= 0.0) { return vec4f(0); }
@@ -149,13 +205,32 @@ fn rcSampleLight(tile: vec2u, lane: u32, index: u32) -> vec4f {
             value = 0.5 * (value + rcSphereSample(light, p, delta / d, d, rcPcgHash(seed + 1u)));
         }
     }
+    let rawSample = vec2f(value, unoccluded);
+    // Near a mesh the cosine approximation varies rapidly as its triangles
+    // cross the horizon. Filter the integrated signal, not just the binary
+    // hit. Track a moving fold for a short distance while normals agree.
+    var blend = reuse;
+    if (SURFACE_WEIGHTS && light.info.z > 0u) {
+        // Farther away, leave the changing solid angle instantaneous.
+        let current = mix(1.0, unoccluded, smoothstep(1.5, 3.0, d / light.radius));
+        value *= unoccluded / max(current, 1e-8);
+        unoccluded = current;
+        ${period ? `let local = d < 1.5 * light.radius;
+        let drift = distance(p, prev.receiver);
+        blend = prev.id == light.info.x && distance(prev.emitter, light.center) < 0.5 * light.radius &&
+            dot(prev.normal, n) > 0.75 && (drift < 0.001 * eye || (local && drift < 0.20 * light.radius));` : ''}
+    }
     var first = min(value, 65504.0);
-    if (reuse) {
+    if (blend) {
         first = mix(first, old.x, RETAIN);
         value = mix(first, old.y, RETAIN);
     } else { value = first; }
-    history[index] = RcLightHistory(p, pack2x16float(vec2f(first, value)), light.center, light.info.x);
-    return vec4f(value * unoccluded, 0, eye, 1);
+    // A blended curtain makes the same ray a new random experiment each
+    // frame. A backend without feedback must conservatively refresh it.
+    ${period ? `let stochastic = ${feedback ? 'u32(giTraceUsedStochasticAlpha())' : '1u'};` : ''}
+    history[index] = RcLightHistory(p, pack2x16float(vec2f(first, value)),
+        ${period ? 'sampledCenter, light.info.x, n, status, rawSample, age, stochastic' : 'light.center, light.info.x'});
+    return vec4f(value * unoccluded, select(0.0, rcPackTapNormal(n), SURFACE_WEIGHTS), eye, 1);
 }
 
 @compute @workgroup_size(8, 8)
@@ -167,8 +242,45 @@ fn rcTraceEmitters(@builtin(global_invocation_id) id: vec3u) {
     textureStore(visibility, id.xy, i32(id.z), v);
 }
 `;
+}
+// One bit per light, including bit 31. A light cannot affect this cell
+// if all potential taps are zero. Interleaved phases use a conservative
+// 3x3 neighborhood, the centered lattice needs just the four bilinear taps.
+export function emitterLists(interleaved: boolean) {
+    return /* wgsl */ `
+@group(1) @binding(0) var taps: texture_2d_array<f32>;
+@group(1) @binding(1) var lists: texture_storage_2d<r32uint, write>;
+@group(1) @binding(2) var<uniform> grid: vec4u;
+@compute @workgroup_size(8, 8)
+fn rcBuildLightLists(@builtin(global_invocation_id) id: vec3u) {
+    if (any(id.xy > grid.zw)) { return; }
+    let lo = max(vec2i(id.xy) - 1, vec2i(0));
+    let hi = min(vec2i(id.xy), vec2i(grid.zw) - 1);
+    var mask = 0u;
+    for (var lane = 0u; lane < grid.x; lane++) {
+        let i = i32(lane);
+        let v = vec4f(textureLoad(taps, lo, i, 0).x, textureLoad(taps, hi, i, 0).x,
+            textureLoad(taps, vec2i(lo.x, hi.y), i, 0).x, textureLoad(taps, vec2i(hi.x, lo.y), i, 0).x);
+        var supported = any(v > vec4f(0));
+        ${interleaved ? `// Depending on the per-lane phase, either axis can reach
+        // from the preceding sample to the next one.
+        let far = min(vec2i(id.xy) + 1, vec2i(grid.zw) - 1);
+        supported = supported || any(vec4f(
+            textureLoad(taps, far, i, 0).x,
+            textureLoad(taps, vec2i(far.x, lo.y), i, 0).x,
+            textureLoad(taps, vec2i(far.x, hi.y), i, 0).x,
+            textureLoad(taps, vec2i(lo.x, far.y), i, 0).x) > vec4f(0))
+            || textureLoad(taps, vec2i(hi.x, far.y), i, 0).x > 0.0;` : ''}
+        if (supported) { mask |= 1u << lane; }
+    }
+    textureStore(lists, id.xy, vec4u(mask));
+}
+`;
+}
 
-export const EMITTER_RESOLVE = /* wgsl */ `
+export function emitterResolve(binding: number) {
+    return /* wgsl */ `
+${binding ? `@group(1) @binding(${binding}) var lists: texture_2d<u32>;` : ''}
 @group(1) @binding(4) var visibility: texture_2d_array<f32>;
 fn rcDirectEmitters(pixel: vec2u) -> vec3f {
     if (emitters.grid.x == 0u || rcIsSkyPixel(pixel)) { return vec3f(0); }
@@ -176,16 +288,20 @@ fn rcDirectEmitters(pixel: vec2u) -> vec3f {
     let n = rcLitNormal(pixel, p);
     let eye = distance(p, rcFrame.eye);
     let pitch = emitters.grid.y;
-    let grid = (vec2f(pixel) - f32(pitch / 2u)) / f32(pitch);
-    let f = fract(grid);
+    let cell = select(vec2i(floor((vec2f(pixel) - f32(pitch / 2u)) / f32(pitch))) + 1, vec2i(pixel / pitch), SURFACE_WEIGHTS);
     var result = vec3f(0);
-    for (var lane = 0u; lane < emitters.grid.x; lane++) {
+    ${binding ? `var mask = textureLoad(lists, cell, 0).x;
+    while (mask != 0u) {
+        let lane = firstTrailingBit(mask);
+        mask &= mask - 1u;` : 'for (var lane = 0u; lane < emitters.grid.x; lane++) {'}
         let light = emitters.lights[lane];
         let delta = light.center - p;
         let d2 = dot(delta, delta);
         let facing = dot(n, delta);
         let mesh = light.info.z > 0u;
         if (!mesh && (d2 <= light.radius * light.radius || facing <= -light.radius)) { continue; }
+        let grid = (vec2f(pixel) - vec2f(rcTapOffset(lane, pitch))) / f32(pitch);
+        let f = fract(grid);
         var sum = vec2f(0);
         for (var i = 0u; i < 4u; i++) {
             let corner = vec2u(i & 1u, i >> 1u);
@@ -193,9 +309,15 @@ fn rcDirectEmitters(pixel: vec2u) -> vec3f {
             let s = textureLoad(visibility, tile, i32(lane), 0);
             let w = select(1.0 - f, f, corner == vec2u(1));
             let depth = saturate(1.0 - abs(eye - s.z) / max(0.01, eye * 0.035));
-            sum += w.x * w.y * depth * s.w * vec2f(s.x, 1);
+            var weight = w.x * w.y * depth * s.w;
+            if (SURFACE_WEIGHTS && mesh) {
+                weight *= smoothstep(0.1, 0.95, dot(n, rcUnpackTapNormal(s.y)));
+            }
+            sum += weight * vec2f(s.x, 1);
         }
-        let value = sum.x / max(sum.y, 1e-5);
+        // At a thin silhouette a single distant tap can have arbitrarily
+        // small support. Avoid amplifying it into a full shadow or highlight.
+        let value = sum.x / max(sum.y, select(1e-5, 0.12, SURFACE_WEIGHTS));
         if (mesh) {
             result += light.radiance * value * rcMeshFactor(facing, d2, light.area);
         } else {
@@ -210,3 +332,4 @@ fn rcDirectEmitters(pixel: vec2u) -> vec3f {
     return result;
 }
 `;
+}

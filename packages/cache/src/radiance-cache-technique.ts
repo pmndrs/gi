@@ -62,6 +62,8 @@ import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surfa
 import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueRequirements, TechniqueScreenFrame } from '@pmndrs/gi-core/platform/contract/technique';
 import type { ComputeKernel, WgslModule } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { cameraRelativeInverseViewProjection, cameraRelativeViewProjection } from './camera.ts';
+import { compactReceivers } from './compact-receivers.ts';
+import { SHARC_MAX_CHANGE_BOXES } from './world-cache/sharc/sharc-wgsl.ts';
 import { splitEmitterMotion } from './emitter-motion.ts';
 import { SphereLighting } from './sphere-light.ts';
 import { RadianceCacheDenoiser } from './gi-denoiser.ts';
@@ -359,6 +361,16 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         return this.sphere?.outputs ?? null;
     }
 
+    /** Force new shadow samples after an external occluder change, keeping temporal filtering. */
+    invalidateEmitterVisibility() {
+        this.sphere?.invalidateVisibility();
+    }
+
+    /** Read the last visibility dispatch for diagnostics, outside timed rendering. */
+    async readEmitterWork() {
+        return this.sphere?.readWork() ?? null;
+    }
+
     get sphereOutputs() {
         return this.sphere?.outputs ?? null;
     }
@@ -489,7 +501,9 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     encode(encoder: GPUCommandEncoder, frame: TechniqueFrame): number {
         void encoder;
         const radius = this.worldCacheInUse === 'sharc' ? this.settings.receiverRadius ?? 0 : 0;
-        const slots = this.settings.separateEmitterMotion ? this.sphere?.update(this.settings.useDirectLighting) : undefined;
+        const sampled = this.settings.separateEmitterMotion || this.sphere?.needsSceneChanges
+            ? this.sphere?.update(this.settings.useDirectLighting, frame) : undefined;
+        const slots = this.settings.separateEmitterMotion ? sampled : undefined;
         const split = splitEmitterMotion(frame.changes, radius > 0 ? slots : undefined, Math.min(radius, this.settings.geometryReceiverRadius ?? radius));
         this.indirectReceivers = split.world;
         const { stationary, moving, emitters } = receiverChanges(
@@ -539,14 +553,14 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const frame = this.encodeMotion(encoder, hostFrame);
         const screen = frame.screen;
         this.writeFrameUniforms(context.device, prepared, layout, frame);
-        if (!this.settings.separateEmitterMotion) this.sphere?.update(this.settings.useDirectLighting);
+        if (!this.settings.separateEmitterMotion && !this.sphere?.needsSceneChanges) this.sphere?.update(this.settings.useDirectLighting);
         // D46 and the world cache's per-frame view (P6.1: the SHaRC cache lets go of its history
         // there): the events armed this frame. E8 and E9 read every event with its epoch.
         const armedEvents = this.changeEvents.armedEvents(frame.frame);
         const armed = historyChangesFromEvents(armedEvents);
         const reject = this.worldCacheInUse === 'sharc' && !!this.settings.receiverRadius && this.settings.probeChangeReset && armedAtChangeEdge(armedEvents);
         context.device.queue.writeBuffer(prepared.historyChanges, 0, historyChangesWords(armed, reject, this.movingReceivers, this.emitterBounds, !!this.settings.motionGuiding && !!this.settings.directionalMotion));
-        const changes: WorldCacheChanges = { events: this.changeEvents.events(frame.frame), everything: armed.everything, boxes: armed.boxes, movingReceivers: this.indirectReceivers.length ? [...this.movingReceivers, ...this.indirectReceivers] : this.movingReceivers };
+        const changes: WorldCacheChanges = { events: this.changeEvents.events(frame.frame), everything: armed.everything, boxes: armed.boxes, movingReceivers: compactReceivers(this.movingReceivers, this.indirectReceivers, SHARC_MAX_CHANGE_BOXES - armed.boxes.length) };
         const { kernels, history } = prepared;
         const timer = context.timer;
         const maxPerDimension = context.device.limits.maxComputeWorkgroupsPerDimension;

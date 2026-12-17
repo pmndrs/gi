@@ -26,6 +26,12 @@ export interface EmitterLightingOptions {
     geometricNormals?: boolean;
     /** Spend a second sample on uncertain visibility and mesh integration. */
     adaptiveVisibility?: boolean;
+    /** Reject poorly supported visibility extrapolation across surface folds. */
+    surfaceWeights?: boolean;
+    /** Build conservative per-tile lists by testing visibility support. */
+    tileLists?: boolean;
+    /** 0 disables reuse, 1 reuses unchanged visibility. Values 2–4 also stagger distant moving spheres (approximate). */
+    visibilityPeriod?: number;
     visibilityHistory?: number;
 }
 

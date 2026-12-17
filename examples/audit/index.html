@@ -22,6 +22,10 @@
                 position: fixed;
                 bottom: 16px;
                 left: 16px;
+                right: 16px;
+                max-width: 1060px;
+                margin: auto;
+                justify-content: center;
                 z-index: 3;
                 display: flex;
                 align-items: center;
@@ -79,6 +83,19 @@
             <label><input name="multi" type="checkbox" /> Sample emitters</label>
             <label><input name="shapes" type="checkbox" /> Mesh lights</label>
             <label><input name="orbitLights" type="checkbox" /> Continuous motion</label>
+            <select name="lights" aria-label="Stress workload">
+                <option value="">Custom lights</option>
+                <option value="16">16 moving lights</option>
+                <option value="32">32 moving lights</option>
+            </select>
+            <label><input name="surface" type="checkbox" /> Stabilize surfaces</label>
+            <label><input name="lists" type="checkbox" /> Tile lists</label>
+            <select name="period" aria-label="Visibility updates">
+                <option value="0">Trace every frame</option>
+                <option value="1">Reuse unchanged paths</option>
+                <option value="2">Stagger spheres · 2 frames</option>
+                <option value="4">Stagger spheres · 4 frames</option>
+            </select>
             <button>Load</button><button type="button" id="action">Throw ball</button><output>Preparing…</output>
         </form>
         <script type="module" src="./main.ts"></script>

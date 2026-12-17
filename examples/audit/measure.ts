@@ -91,7 +91,10 @@ export async function measure(run: Run) {
     }
     const quality =
         (id === 'room' || params.has('quality')) && run.texture() ? await sampleQuality(run, params.has('settle'), params.has('swing') ? 0 : undefined) : undefined;
-    const moving = params.has('moving') && id !== 'room' && run.texture() ? await sampleQuality(run, false, frames) : undefined;
+    const spikes = params.has('spikes');
+    const moving = (params.has('moving') || spikes) && id !== 'room' && run.texture()
+        ? await sampleQuality(run, false, frames, spikes, params.has('digest'))
+        : undefined;
     return {
         moving,
         summary,

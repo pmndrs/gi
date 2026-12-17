@@ -76,6 +76,9 @@ export interface RayQueries {
          * triangle, for closest hit and any hit alike (M4, T4.2).
          */
         readonly alphaCutouts: boolean;
+        /** giTraceUsedStochasticAlpha() reports whether any walk in this
+         * invocation tested stochastic alpha. Such visibility varies by frame. */
+        readonly stochasticAlphaFeedback?: boolean;
         /**
          * Rays pass see-through materials (`blocksLight: false`) and the back
          * faces of single-sided ones (`doubleSided: false`), triangle by

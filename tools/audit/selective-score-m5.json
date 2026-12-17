@@ -1,0 +1,757 @@
+{
+  "room": {
+    "file": "bench/results/incoming/sel-final/scene_room_multi_fixture_swing_h_1080_frames_15_method_realtime_directSeries_local_1_directional_adaptive_guide_rays_110000_indirectMotion_surface_lists_work_period_1.json",
+    "query": "batch=&scene=room&multi=&fixture=&swing=&h=1080&frames=15&method=realtime&directSeries=&local=1&directional=&adaptive=&guide=&rays=110000&indirectMotion=&surface=&lists=&work=&period=1",
+    "only": "all",
+    "frames": 160,
+    "referenceMean": 1.21132856,
+    "measuredMean": 1.210561734,
+    "meanBias": -0.000633045,
+    "meanAbsoluteError": 0.000766826,
+    "relativeMae": 0.000633045,
+    "relativeRmse": 0.000642395,
+    "relativePeak": 0.000784673
+  },
+  "exact": [
+    {
+      "test": "profile&method=realtime&merged&map&h=1080&frames=60&local=1&directional&film&adaptive&guide&rays=80000&multi&indirectMotion&capacity=12&shadows=115200&orbitLights&fraction=0.125&movers=1&work&directSeries&moving&digest&period=1&surface&lists",
+      "control": "profile&method=realtime&merged&map&h=1080&frames=60&local=1&directional&film&adaptive&guide&rays=80000&multi&indirectMotion&capacity=12&shadows=115200&orbitLights&fraction=0.125&movers=1&work&directSeries&moving&digest&period=1&surface&retrace",
+      "matches": 60,
+      "frames": 60,
+      "work": {
+        "pairs": 55296,
+        "stochastic": 8774,
+        "listFraction": 0.7547343456868784,
+        "inactive": 16799,
+        "traced": 22284,
+        "stationary": 16213,
+        "staggered": 0
+      }
+    },
+    {
+      "test": "profile&method=realtime&merged&map&h=1080&frames=60&local=1&directional&film&adaptive&guide&rays=80000&multi&indirectMotion&lights=32&shadows=115200&fraction=0.125&movers=2&work&surface&period=1&lists&directSeries&moving&digest",
+      "control": "profile&method=realtime&merged&map&h=1080&frames=60&local=1&directional&film&adaptive&guide&rays=80000&multi&indirectMotion&lights=32&shadows=115200&fraction=0.125&movers=2&work&surface&period=1&retrace&directSeries&moving&digest",
+      "matches": 60,
+      "frames": 60,
+      "work": {
+        "pairs": 115200,
+        "stochastic": 17189,
+        "listFraction": 0.7408497718733226,
+        "inactive": 39511,
+        "traced": 26846,
+        "stationary": 48843,
+        "staggered": 0
+      }
+    }
+  ],
+  "spikes": [
+    {
+      "query": "profile&method=realtime&merged&map&h=1080&frames=300&local=1&directional&film&adaptive&guide&rays=80000&multi&shapes&indirectMotion&capacity=12&shadows=115200&orbitLights&fraction=0.125&spikes",
+      "display": {
+        "mean": 56.69564006802121,
+        "peak": 0.07045520906342512,
+        "p99": 0.0021433018473468036,
+        "worst": {
+          "x": 640,
+          "y": 640,
+          "samples": 64,
+          "frame": 308,
+          "region": "emitter",
+          "irradiance": 0.007395718217594549,
+          "display": 3.9945031739771366,
+          "pixel": {
+            "x": 696,
+            "y": 640,
+            "frame": 308,
+            "irradiance": [
+              0.3635617792606354,
+              0.02126459963619709,
+              0.9932255148887634
+            ],
+            "display": [
+              254.56680297851562,
+              3.6377999782562256,
+              254.56680297851562
+            ],
+            "projected": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "receiverPeak": 0.012067113477118944,
+        "receiverP99": 0.001813854152493902
+      },
+      "irradiance": {
+        "mean": 0.10738431481714021,
+        "peak": 0.9816268843639212,
+        "p99": 0.01935182339808804,
+        "worst": {
+          "x": 704,
+          "y": 576,
+          "samples": 64,
+          "frame": 308,
+          "region": "emitter",
+          "irradiance": 0.10541133038350381,
+          "display": 0.027990609407424927,
+          "pixel": {
+            "x": 704,
+            "y": 608,
+            "frame": 308,
+            "irradiance": [
+              1.4672225713729858,
+              0.15676194429397583,
+              1.4360688924789429
+            ],
+            "display": [
+              254.56680297851562,
+              254.56680297851562,
+              254.56680297851562
+            ],
+            "projected": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "receiverPeak": 0.054623511518360104,
+        "receiverP99": 0.003149830492821041
+      },
+      "sentinels": [
+        {
+          "x": 704,
+          "y": 608,
+          "frame": 308,
+          "irradiance": [
+            1.4672225713729858,
+            0.15676194429397583,
+            1.4360688924789429
+          ],
+          "display": [
+            254.56680297851562,
+            254.56680297851562,
+            254.56680297851562
+          ],
+          "projected": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "x": 696,
+          "y": 640,
+          "frame": 308,
+          "irradiance": [
+            0.3635617792606354,
+            0.02126459963619709,
+            0.9932255148887634
+          ],
+          "display": [
+            254.56680297851562,
+            3.6377999782562256,
+            254.56680297851562
+          ],
+          "projected": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "x": 824,
+          "y": 624,
+          "frame": 326,
+          "irradiance": [
+            0.11918790638446808,
+            0.12030744552612305,
+            0.12122650444507599
+          ],
+          "display": [
+            45.89739990234375,
+            46.11000061035156,
+            46.11000061035156
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 496,
+          "y": 488,
+          "frame": 357,
+          "irradiance": [
+            0.08430061489343643,
+            0.771716833114624,
+            0.6341224908828735
+          ],
+          "display": [
+            36.52360153198242,
+            137.2147979736328,
+            127.92479705810547
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 536,
+          "y": 608,
+          "frame": 358,
+          "irradiance": [
+            0.12911929190158844,
+            0.5403366684913635,
+            0.4229743480682373
+          ],
+          "display": [
+            63.07080078125,
+            122.49440002441406,
+            111.06400299072266
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "query": "profile&method=realtime&merged&map&h=1080&frames=300&local=1&directional&film&adaptive&guide&rays=80000&multi&shapes&indirectMotion&capacity=12&shadows=115200&orbitLights&fraction=0.125&spikes&surface&lists&work&period=1",
+      "display": {
+        "mean": 56.48650423067879,
+        "peak": 0.07075235383397223,
+        "p99": 0.0023098983706714665,
+        "worst": {
+          "x": 640,
+          "y": 640,
+          "samples": 64,
+          "frame": 308,
+          "region": "emitter",
+          "irradiance": 0.005636331552523188,
+          "display": 3.996553134173155,
+          "pixel": {
+            "x": 696,
+            "y": 640,
+            "frame": 308,
+            "irradiance": [
+              0.3403919041156769,
+              0.014777068980038166,
+              0.9940208792686462
+            ],
+            "display": [
+              254.56680297851562,
+              2.212599992752075,
+              254.56680297851562
+            ],
+            "projected": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "receiverPeak": 0.008276255702243425,
+        "receiverP99": 0.0018139301809359056
+      },
+      "irradiance": {
+        "mean": 0.106296492150652,
+        "peak": 0.3646112542343867,
+        "p99": 0.01914109675852385,
+        "worst": {
+          "x": 640,
+          "y": 576,
+          "samples": 64,
+          "frame": 325,
+          "region": "emitter",
+          "irradiance": 0.03875689732376486,
+          "display": 0.23283445835113525,
+          "pixel": {
+            "x": 648,
+            "y": 632,
+            "frame": 325,
+            "irradiance": [
+              0.24758388102054596,
+              0.5979517102241516,
+              0.2495960146188736
+            ],
+            "display": [
+              254.56680297851562,
+              254.56680297851562,
+              254.56680297851562
+            ],
+            "projected": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "receiverPeak": 0.028145978878400563,
+        "receiverP99": 0.0033426950917253345
+      },
+      "sentinels": [
+        {
+          "x": 704,
+          "y": 608,
+          "frame": 308,
+          "irradiance": [
+            1.52596914768219,
+            1.3797787427902222,
+            1.31650710105896
+          ],
+          "display": [
+            254.56680297851562,
+            254.56680297851562,
+            254.56680297851562
+          ],
+          "projected": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "x": 696,
+          "y": 640,
+          "frame": 308,
+          "irradiance": [
+            0.3403919041156769,
+            0.014777068980038166,
+            0.9940208792686462
+          ],
+          "display": [
+            254.56680297851562,
+            2.212599992752075,
+            254.56680297851562
+          ],
+          "projected": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "x": 824,
+          "y": 624,
+          "frame": 326,
+          "irradiance": [
+            0.11257004737854004,
+            0.11368077248334885,
+            0.11458660662174225
+          ],
+          "display": [
+            43.178199768066406,
+            44.10599899291992,
+            44.10599899291992
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 496,
+          "y": 488,
+          "frame": 357,
+          "irradiance": [
+            0.2531096041202545,
+            0.2339174449443817,
+            0.2072482705116272
+          ],
+          "display": [
+            84.783203125,
+            81.783203125,
+            76.85540008544922
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 536,
+          "y": 608,
+          "frame": 358,
+          "irradiance": [
+            0.17008014023303986,
+            0.14033403992652893,
+            0.1334671825170517
+          ],
+          "display": [
+            72.78199768066406,
+            65.71379852294922,
+            63.998600006103516
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "query": "profile&method=realtime&merged&map&h=1080&frames=300&local=1&directional&film&adaptive&guide&rays=80000&multi&indirectMotion&lights=32&shadows=115200&fraction=0.125&spikes",
+      "display": {
+        "mean": 70.88758965621433,
+        "peak": 0.05992753928696381,
+        "p99": 0.002713271469437393,
+        "worst": {
+          "x": 768,
+          "y": 576,
+          "samples": 64,
+          "frame": 326,
+          "region": "emitter",
+          "irradiance": 0.012330320707405917,
+          "display": 4.248118814080954,
+          "pixel": {
+            "x": 824,
+            "y": 624,
+            "frame": 326,
+            "irradiance": [
+              0.22300365567207336,
+              0.025156481191515923,
+              0.19476544857025146
+            ],
+            "display": [
+              69.01940155029297,
+              7.343800067901611,
+              63.22679901123047
+            ],
+            "projected": [
+              0,
+              0,
+              0
+            ]
+          }
+        },
+        "receiverPeak": 0.006916624801529907,
+        "receiverP99": 0.0020436413017722683
+      },
+      "irradiance": {
+        "mean": 0.145158803453667,
+        "peak": 1.176863726149118,
+        "p99": 0.024337537402593905,
+        "worst": {
+          "x": 576,
+          "y": 768,
+          "samples": 64,
+          "frame": 338,
+          "region": "emitter",
+          "irradiance": 0.17083213031583,
+          "display": 0.029226154088974,
+          "pixel": {
+            "x": 584,
+            "y": 808,
+            "frame": 338,
+            "irradiance": [
+              0.04865620285272598,
+              1.4723392724990845,
+              0.3445207178592682
+            ],
+            "display": [
+              252.7032012939453,
+              252.77540588378906,
+              252.7032012939453
+            ],
+            "projected": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "receiverPeak": 0.020414305510112304,
+        "receiverP99": 0.004682465581578263
+      },
+      "sentinels": [
+        {
+          "x": 704,
+          "y": 608,
+          "frame": 308,
+          "irradiance": [
+            0.02357429452240467,
+            0.02364514209330082,
+            0.024188967421650887
+          ],
+          "display": [
+            0,
+            0,
+            0
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 696,
+          "y": 640,
+          "frame": 308,
+          "irradiance": [
+            0.25822973251342773,
+            0.25622472167015076,
+            0.25408032536506653
+          ],
+          "display": [
+            246.11520385742188,
+            246.11520385742188,
+            246.11520385742188
+          ],
+          "projected": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "x": 824,
+          "y": 624,
+          "frame": 326,
+          "irradiance": [
+            0.22300365567207336,
+            0.025156481191515923,
+            0.19476544857025146
+          ],
+          "display": [
+            69.01940155029297,
+            7.343800067901611,
+            63.22679901123047
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 496,
+          "y": 488,
+          "frame": 357,
+          "irradiance": [
+            0.20509660243988037,
+            0.20435021817684174,
+            0.20366455614566803
+          ],
+          "display": [
+            67.72419738769531,
+            67.72419738769531,
+            67.43939971923828
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 536,
+          "y": 608,
+          "frame": 358,
+          "irradiance": [
+            0.2220754623413086,
+            0.2220398485660553,
+            0.22194240987300873
+          ],
+          "display": [
+            63.52199935913086,
+            63.52199935913086,
+            63.52199935913086
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "query": "profile&method=realtime&merged&map&h=1080&frames=300&local=1&directional&film&adaptive&guide&rays=80000&multi&indirectMotion&lights=32&shadows=115200&fraction=0.125&spikes&surface&lists&work&period=1",
+      "display": {
+        "mean": 70.46887921353685,
+        "peak": 0.05352947903861171,
+        "p99": 0.0031861967884615743,
+        "worst": {
+          "x": 832,
+          "y": 576,
+          "samples": 64,
+          "frame": 348,
+          "region": "emitter",
+          "irradiance": 0.004186259386187885,
+          "display": 3.7721623927354813,
+          "pixel": {
+            "x": 856,
+            "y": 608,
+            "frame": 348,
+            "irradiance": [
+              0.1773013174533844,
+              0.008211434818804264,
+              0.12266157567501068
+            ],
+            "display": [
+              247.1981964111328,
+              7.628600120544434,
+              246.11520385742188
+            ],
+            "projected": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "receiverPeak": 0.010128275449194334,
+        "receiverP99": 0.002010422390871452
+      },
+      "irradiance": {
+        "mean": 0.14005079204064855,
+        "peak": 0.45356831688310334,
+        "p99": 0.02210858366798002,
+        "worst": {
+          "x": 1216,
+          "y": 832,
+          "samples": 64,
+          "frame": 335,
+          "region": "emitter",
+          "irradiance": 0.06352260202402249,
+          "display": 0.823718786239624,
+          "pixel": {
+            "x": 1272,
+            "y": 840,
+            "frame": 335,
+            "irradiance": [
+              0.018476538360118866,
+              0.7348712086677551,
+              0.018330078572034836
+            ],
+            "display": [
+              252.85440063476562,
+              252.85440063476562,
+              252.85440063476562
+            ],
+            "projected": [
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "receiverPeak": 0.025999132419524357,
+        "receiverP99": 0.004645192572460113
+      },
+      "sentinels": [
+        {
+          "x": 704,
+          "y": 608,
+          "frame": 308,
+          "irradiance": [
+            0.01411399058997631,
+            0.017134759575128555,
+            0.017207197844982147
+          ],
+          "display": [
+            0,
+            0,
+            0
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 696,
+          "y": 640,
+          "frame": 308,
+          "irradiance": [
+            0.25734004378318787,
+            0.25563105940818787,
+            0.2535209357738495
+          ],
+          "display": [
+            246.11520385742188,
+            246.11520385742188,
+            246.11520385742188
+          ],
+          "projected": [
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "x": 824,
+          "y": 624,
+          "frame": 326,
+          "irradiance": [
+            0.17093950510025024,
+            0.17134705185890198,
+            0.1709139496088028
+          ],
+          "display": [
+            57.79759979248047,
+            57.79759979248047,
+            57.79759979248047
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 496,
+          "y": 488,
+          "frame": 357,
+          "irradiance": [
+            0.15665698051452637,
+            0.156497985124588,
+            0.15645664930343628
+          ],
+          "display": [
+            47.4630012512207,
+            47.4630012512207,
+            47.25040054321289
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "x": 536,
+          "y": 608,
+          "frame": 358,
+          "irradiance": [
+            0.2207435816526413,
+            0.22045516967773438,
+            0.22010931372642517
+          ],
+          "display": [
+            64.01940155029297,
+            63.73460006713867,
+            63.73460006713867
+          ],
+          "projected": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

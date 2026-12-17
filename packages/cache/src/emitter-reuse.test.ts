@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import type { SceneChanges } from '@pmndrs/gi-core/platform/contract/scene-copy';
+import { EmitterTable } from './emitter-table.ts';
+import { EmitterReuse, REUSE_BYTES } from './emitter-reuse.ts';
+
+const light = { instance: 0, center: [0, 1, 0], radius: 0.4, radiance: [1, 1, 1] } as const;
+const clean: SceneChanges = { regions: [], lights: [], global: [], receivers: [], lightsOverflowed: false };
+const move = { reason: 'geometry', moved: 1, instance: 0, bounds: { min: [0, 0, 0], max: [1, 1, 1] } } as const;
+
+function setup() {
+    const t = new EmitterTable();
+    const r = new EmitterReuse();
+    t.pack([light], 32, 64);
+    r.pack(t, clean, 0);
+    return { t, r };
+}
+
+describe('emitter visibility reuse', () => {
+    it('compares exact shape and pose per lane independently of radiance', () => {
+        const { t, r } = setup();
+        expect(r.mask).toBe(0);
+        t.pack([{ ...light, radiance: [5, 0, 0] }], 32, 64);
+        expect(r.pack(t, clean, 1)[0]).toBe(1);
+        t.pack([{ ...light, center: [0, 1.001, 0] }], 32, 64);
+        expect([...r.pack(t, clean, 2).slice(0, 3)]).toEqual([0, 0, 1]);
+        t.pack([{ ...light, radius: 0.45 }], 32, 64);
+        expect([...r.pack(t, clean, 3).slice(0, 3)]).toEqual([0, 0, 0]);
+        t.pack([{ ...light, instance: 1, radius: 0.45 }], 32, 64);
+        expect(r.pack(t, clean, 4)[2]).toBe(0);
+    });
+
+    it('detects mesh edits in place at equal area and centroid', () => {
+        const { t, r } = setup();
+        const positions = [-3, 0, 0, 3, 0, 0, 0, 3, 0];
+        const mesh = { positions, instance: 1, radiance: light.radiance };
+        t.pack([mesh], 32, 64);
+        r.pack(t, clean, 1);
+        const words = r.pack(t, clean, 2);
+        expect(words.byteLength).toBe(REUSE_BYTES);
+        expect(words[0]).toBe(1);
+        expect([...new Float32Array(words.buffer, 16, 3)]).toEqual([3, 2, 0]);
+        positions[0] = 3;
+        positions[3] = -3;
+        t.pack([mesh], 32, 64);
+        expect(r.pack(t, clean, 3)[2]).toBe(0);
+    });
+
+    it('keeps both move endpoints and never exempts material or unattributed changes', () => {
+        const { t, r } = setup();
+        const end = { ...move, bounds: { min: [2, 0, 0], max: [3, 1, 1] } } as const;
+        const regions = [move, end, { ...move, reason: 'material' }, { reason: 'geometry', bounds: move.bounds }] as const;
+        const words = r.pack(t, { ...clean, regions }, 1);
+        expect(r.boxCount).toBe(3);
+        const base = 4 + 32 * 4;
+        const data = new Float32Array(words.buffer);
+        expect(data[base]).toBeLessThan(0);
+        expect(data[base + 4]).toBeGreaterThan(3);
+        expect([words[base + 3], words[base + 11], words[base + 19]]).toEqual([1, 0, 0]);
+    });
+
+    it('handles 32 simultaneous moves and the high lane bit', () => {
+        const { t, r } = setup();
+        const sources = Array.from({ length: 32 }, (_, instance) => ({ ...light, instance }));
+        t.pack(sources, 32, 64);
+        r.pack(t, clean, 1);
+        const regions = sources.flatMap(({ instance }) => [{ ...move, instance }, { ...move, instance }]);
+        expect(r.pack(t, { ...clean, regions }, 2)[0]).toBe(0xffffffff);
+        expect(r.boxCount).toBe(32);
+    });
+
+    it('fails closed on frame gaps, resets, unbounded edits and overflow', () => {
+        const { t, r } = setup();
+        expect(r.pack(t, clean, 2)[2]).toBe(0);
+        r.reset();
+        expect(r.pack(t, clean, 3)[2]).toBe(0);
+        expect(r.pack(t, { ...clean, global: ['sun'] }, 4)[2]).toBe(0);
+        expect(r.pack(t, { ...clean, lightsOverflowed: true }, 5)[2]).toBe(0);
+        const bad = { ...move, bounds: { min: [-Infinity, 0, 0], max: [0, 0, 0] } } as const;
+        expect(r.pack(t, { ...clean, regions: [bad] }, 6)[2]).toBe(0);
+        expect(r.pack(t, { ...clean, regions: Array(65).fill({ ...move, reason: 'material' }) }, 7)[2]).toBe(0);
+        expect(r.pack(t, clean, 8)[0]).toBe(1);
+    });
+});

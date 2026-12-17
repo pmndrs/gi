@@ -1,6 +1,7 @@
 import { EmitterTable, TABLE_BYTES, TRIANGLE_BYTES, lightGrid, type EmitterLightingOptions } from './emitter-table.ts';
-import { emitterCommon, EMITTER_TRACE, EMITTER_RESOLVE } from './wgsl/emitter-lighting.ts';
-import type { TechniqueContext } from '@pmndrs/gi-core/platform/contract/technique';
+import { emitterCommon, emitterTrace, emitterResolve, emitterLists } from './wgsl/emitter-lighting.ts';
+import { EmitterReuse, REUSE_BYTES } from './emitter-reuse.ts';
+import type { TechniqueContext, TechniqueFrame } from '@pmndrs/gi-core/platform/contract/technique';
 import type { ComputeKernel } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { CAPSAICIN_WGSL } from './wgsl/capsaicin.ts';
 import { FRAME_WGSL, RAY_ORIGIN_WGSL, screenDepthWgsl, screenNormalWgsl, UNIFORM_ENTRY } from './wgsl/screen-probes.ts';
@@ -123,9 +124,9 @@ fn rcTraceSphere(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-function resolve(diagnostics: boolean, many: boolean) {
+function resolve(diagnostics: boolean, many: boolean, listBinding: number) {
     return /* wgsl */ `
-${many ? EMITTER_RESOLVE : '@group(1) @binding(4) var visibility: texture_2d<f32>;'}
+${many ? emitterResolve(listBinding) : '@group(1) @binding(4) var visibility: texture_2d<f32>;'}
 @group(1) @binding(5) var base: texture_2d<f32>;
 @group(1) @binding(6) var result: texture_storage_2d<rgba16float, write>;
 ${diagnostics ? `
@@ -176,6 +177,10 @@ export class SphereLighting {
     outputs: { filtered: GPUTexture; raw?: GPUTexture; direct?: GPUTexture } | null = null;
     private visibility?: GPUTexture;
     private history?: GPUBuffer;
+    private lists?: GPUTexture;
+    private invalidation?: GPUBuffer;
+    private reuse?: EmitterReuse;
+    private activePairs = 0;
     private previousCount = 0;
     private pendingReset = false;
     private triangles?: GPUBuffer;
@@ -191,11 +196,15 @@ export class SphereLighting {
             'emitter triangles': this.table?.triangleCount ?? 0,
             'hit-only overflow': this.table?.skipped ?? 0,
             'shadow rays at most': this.maxRays,
+            'blocker boxes': this.reuse?.boxCount ?? 0,
         };
     }
 
     static async create(context: TechniqueContext, options: SphereLightingOptions | EmitterLightingOptions) {
         const many = 'sources' in options;
+        const period = many ? options.visibilityPeriod ?? 0 : 0;
+        if (!Number.isInteger(period) || period < 0 || period > 4) throw new RangeError('Expected visibility period from 0 to 4');
+        if (period && many && options.adaptiveVisibility) throw new Error('Choose either adaptive visibility or visibility reuse');
         const pitch = many ? 6 : options.pitch ?? 6;
         if (many) lightGrid(1, 1, options.capacity ?? 8, options.maxShadowRays ?? 96000, !!options.adaptiveVisibility);
         if (!Number.isInteger(pitch) || pitch < 1 || pitch > 64) throw new RangeError('Sphere pitch must be an integer between 1 and 64');
@@ -206,34 +215,57 @@ export class SphereLighting {
         const read = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: 4, texture: { sampleType: 'unfilterable-float', viewDimension: binding === 4 ? viewDimension : '2d' } });
         const write = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: 4, storageTexture: { format: 'rgba16float', viewDimension: binding === 4 ? viewDimension : '2d' } });
         const compile = (entryPoint: string, body: string, entries: GPUBindGroupLayoutEntry[]) => context.kernels.computeKernel({
-            label: 'radiance-cache/' + entryPoint, code: common + (many ? emitterCommon(options.geometricNormals !== false) : sphereUniform) + `\nconst PITCH = ${pitch}u;\n` + body, entryPoint,
+            label: 'radiance-cache/' + entryPoint, code: common + (many ? emitterCommon(options.geometricNormals !== false, !!options.surfaceWeights) : sphereUniform) + `\nconst PITCH = ${pitch}u;\n` + body, entryPoint,
             modules: entryPoint.startsWith('rcTrace') ? [context.shade.module] : [],
             ownGroups: [{ entries: [UNIFORM_ENTRY, read(1), read(2), { binding: 3, visibility: 4, buffer: { type: 'uniform' } }, ...entries] }],
         });
-        const [a, b] = await Promise.all([
-            compile(many ? 'rcTraceEmitters' : 'rcTraceSphere', `const RETAIN: f32 = ${retain}f;\nconst ADAPTIVE = ${many && !!options.adaptiveVisibility};\n` + (many ? EMITTER_TRACE : trace), [
+        const listBinding = many && options.tileLists ? (diagnostics ? 10 : 7) : 0;
+        const [a, b, lists] = await Promise.all([
+            compile(many ? 'rcTraceEmitters' : 'rcTraceSphere', `const RETAIN: f32 = ${retain}f;\nconst ADAPTIVE = ${many && !!options.adaptiveVisibility};\n` + (many ? emitterTrace(period, !!context.queries.rays.capabilities.stochasticAlphaFeedback) : trace), [
                 write(4), { binding: 5, visibility: 4, buffer: { type: 'storage' } },
                 ...(many ? [{ binding: 6, visibility: 4, buffer: { type: 'read-only-storage' as const } }] : []),
+                ...(period ? [{ binding: 7, visibility: 4, buffer: { type: 'uniform' as const } }] : []),
             ]),
-            compile('rcResolveSphere', resolve(diagnostics, many), [read(4), read(5), write(6), ...(diagnostics ? [read(7), write(8), write(9)] : [])]),
+            compile('rcResolveSphere', resolve(diagnostics, many, listBinding), [
+                read(4), read(5), write(6), ...(diagnostics ? [read(7), write(8), write(9)] : []),
+                ...(listBinding ? [{ binding: listBinding, visibility: 4, texture: { sampleType: 'uint' as const } }] : []),
+            ]),
+            listBinding ? context.kernels.computeKernel({
+                label: 'radiance-cache/rcBuildLightLists', code: emitterLists(many && !!options.surfaceWeights), entryPoint: 'rcBuildLightLists', modules: [],
+                ownGroups: [{ entries: [
+                    { ...read(4), binding: 0 },
+                    { binding: 1, visibility: 4, storageTexture: { access: 'write-only', format: 'r32uint' } },
+                    { binding: 2, visibility: 4, buffer: { type: 'uniform' } },
+                ] }],
+            }) : undefined,
         ]);
-        return new SphereLighting(context, { ...options }, pitch, diagnostics, a, b);
+        return new SphereLighting(context, { ...options }, pitch, diagnostics, a, b, lists);
     }
 
-    private constructor(private context: TechniqueContext, private options: SphereLightingOptions | EmitterLightingOptions, private pitch: number, private diagnostics: boolean, private traceKernel: ComputeKernel, private resolveKernel: ComputeKernel) {
+    private constructor(private context: TechniqueContext, private options: SphereLightingOptions | EmitterLightingOptions, private pitch: number, private diagnostics: boolean, private traceKernel: ComputeKernel, private resolveKernel: ComputeKernel, private listKernel?: ComputeKernel) {
         if ('sources' in options) {
             this.table = new EmitterTable();
             this.bytes = TABLE_BYTES;
         }
-        this.uniform = context.device.createBuffer({ size: this.bytes, usage: 0x48, label: 'radiance-cache/sphere' });
+        if ('sources' in options && options.visibilityPeriod) {
+            this.reuse = new EmitterReuse();
+            this.invalidation = context.device.createBuffer({ size: REUSE_BYTES, usage: 0x48, label: 'radiance-cache/emitter changes' });
+            this.bytes += REUSE_BYTES;
+        }
+        this.uniform = context.device.createBuffer({ size: this.table ? TABLE_BYTES : 48, usage: 0x48, label: 'radiance-cache/sphere' });
     }
 
-    update(enabled: boolean) {
+    get needsSceneChanges() { return !!this.reuse; }
+
+    update(enabled: boolean, frame?: TechniqueFrame) {
         const { device } = this.context;
         if ('sources' in this.options && this.table) {
             const table = this.table;
             const limit = Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize);
             table.pack(enabled ? this.options.sources() : [], this.options.capacity ?? 8, Math.floor(limit / TRIANGLE_BYTES));
+            if (this.invalidation && this.reuse && frame) {
+                device.queue.writeBuffer(this.invalidation, 0, this.reuse.pack(table, frame.changes, frame.frame));
+            }
             const size = Math.max(1, table.candidateCount) * TRIANGLE_BYTES;
             if (!this.triangles || this.triangles.size < size) {
                 this.bytes -= this.triangles?.size ?? 0;
@@ -260,6 +292,8 @@ export class SphereLighting {
         const grid = many ? lightGrid(width, height, layers, many.maxShadowRays ?? 96000, !!many.adaptiveVisibility) : null;
         const w = grid?.w ?? Math.ceil(width / this.pitch), h = grid?.h ?? Math.ceil(height / this.pitch);
         const active = this.table?.slots.size ?? 1;
+        this.activePairs = w * h * active;
+        const stride = this.reuse ? 64 : 32;
         this.maxRays = w * h * active * (many?.adaptiveVisibility ? 2 : 1);
         if (grid && this.table) {
             this.table.words.set([grid.pitch, w, h], 1);
@@ -271,18 +305,24 @@ export class SphereLighting {
                 this.bytes += x * y * z * 8;
                 return device.createTexture({ label: 'radiance-cache/sphere ' + label, size: [x, y, z], format: 'rgba16float', usage: 0x0d });
             };
-            const size = w * h * layers * 32;
+            const size = w * h * layers * stride;
             if (size > Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize)) {
                 throw new RangeError('Sphere history exceeds device limits. Increase the visibility grid pitch.');
             }
-            this.history = device.createBuffer({ label: 'radiance-cache/sphere history', size, usage: 0x88 });
+            this.history = device.createBuffer({ label: 'radiance-cache/sphere history', size, usage: this.reuse ? 0x8c : 0x88 });
+            if (this.listKernel) {
+                this.lists = device.createTexture({ label: 'radiance-cache/light lists', size: [w + 1, h + 1], format: 'r32uint', usage: 0x0d });
+                this.bytes += (w + 1) * (h + 1) * 4;
+            }
             this.bytes += this.history.size;
             this.visibility = texture('visibility', w, h, layers);
             this.outputs = { filtered: texture('filtered'), ...(this.diagnostics ? { raw: texture('raw'), direct: texture('direct') } : {}) };
         }
         const run = (name: string, kernel: ComputeKernel, x: number, y: number, textures: GPUTexture[], history?: GPUBuffer) => {
             const resources = [{ buffer: frame }, depth, normal, { buffer: this.uniform }, ...textures.map(t => t.createView(many && t === this.visibility ? { dimension: '2d-array' } : {})),
-                ...(history ? [{ buffer: history }] : []), ...(history && this.triangles ? [{ buffer: this.triangles }] : [])];
+                ...(history ? [{ buffer: history }] : []), ...(history && this.triangles ? [{ buffer: this.triangles }] : []),
+                ...(history && this.invalidation ? [{ buffer: this.invalidation }] : []),
+                ...(!history && this.lists ? [this.lists.createView()] : [])];
             const group = device.createBindGroup({ layout: kernel.ownLayouts[0], entries: resources.map((resource, binding) => ({ resource, binding })) });
             const pass = beginTimedPass(encoder, timer, name);
             kernel.bind(pass);
@@ -296,20 +336,79 @@ export class SphereLighting {
         }
         if (active < this.previousCount) {
             // An absent slot must not resurrect old visibility on reentry.
-            encoder.clearBuffer(this.history, w * h * active * 32);
+            encoder.clearBuffer(this.history, w * h * active * stride);
         }
         this.previousCount = active;
         if (active) run(many ? 'TraceEmitters' : 'TraceSphere', this.traceKernel, w, h, [this.visibility], this.history);
+        if (this.lists && this.listKernel && active) {
+            const group = device.createBindGroup({ layout: this.listKernel.ownLayouts[0], entries: [
+                { binding: 0, resource: this.visibility.createView({ dimension: '2d-array' }) },
+                { binding: 1, resource: this.lists.createView() },
+                { binding: 2, resource: { buffer: this.uniform } },
+            ] });
+            const pass = beginTimedPass(encoder, timer, 'BuildLightLists');
+            this.listKernel.bind(pass);
+            pass.setBindGroup(1, group);
+            pass.dispatchWorkgroups(Math.ceil((w + 1) / 8), Math.ceil((h + 1) / 8));
+            pass.end();
+        }
         const out = this.outputs;
         run(many ? 'ResolveEmitters' : 'ResolveSphere', this.resolveKernel, width, height, [this.visibility, filtered, out.filtered, ...(out.raw && out.direct ? [raw, out.raw, out.direct] : [])]);
     }
 
+    /** Optional single-frame audit. Never map history during a timed run. */
+    async readWork() {
+        if (!this.reuse || !this.history || !this.activePairs) return null;
+        const { device } = this.context;
+        const pairs = this.activePairs;
+        const list = this.lists;
+        const stride = list ? Math.ceil(list.width / 64) * 64 : 0;
+        const size = pairs * 64;
+        const layers = this.previousCount;
+        const copy = device.createBuffer({ size: size + stride * (list?.height ?? 0) * 4, usage: 0x09 });
+        try {
+            const encoder = device.createCommandEncoder();
+            encoder.copyBufferToBuffer(this.history, 0, copy, 0, size);
+            if (list) encoder.copyTextureToBuffer({ texture: list }, { buffer: copy, offset: size, bytesPerRow: stride * 4 }, [list.width, list.height]);
+            device.queue.submit([encoder.finish()]);
+            await copy.mapAsync(1);
+            const words = new Uint32Array(copy.getMappedRange());
+            const counts = [0, 0, 0, 0];
+            let stochastic = 0;
+            for (let i = 0; i < pairs; i++) {
+                const valid = words[i * 16 + 7] !== 0;
+                counts[valid ? words[i * 16 + 11] : 0]++;
+                if (valid) stochastic += words[i * 16 + 15];
+            }
+            let listFraction: number | undefined;
+            if (list && layers) {
+                let kept = 0;
+                for (let y = 0; y < list.height; y++) for (let x = 0; x < list.width; x++) {
+                    let mask = words[size / 4 + y * stride + x];
+                    while (mask) {
+                        kept++;
+                        mask &= mask - 1;
+                    }
+                }
+                listFraction = kept / (layers * list.width * list.height);
+            }
+            return { pairs, stochastic, listFraction, inactive: counts[0], traced: counts[1], stationary: counts[2], staggered: counts[3] };
+        } finally { copy.destroy(); }
+    }
+
+    invalidateVisibility() {
+        this.reuse?.reset();
+    }
+
     reset() {
+        this.invalidateVisibility();
         this.pendingReset = true;
     }
 
     private clear() {
         this.previousCount = 0;
+        this.lists?.destroy();
+        this.lists = undefined;
         this.history?.destroy();
         this.history = undefined;
         this.visibility?.destroy();
@@ -318,12 +417,13 @@ export class SphereLighting {
         this.outputs?.direct?.destroy();
         this.outputs = null;
         this.visibility = undefined;
-        this.bytes = this.uniform.size + (this.triangles?.size ?? 0);
+        this.bytes = this.uniform.size + (this.invalidation?.size ?? 0) + (this.triangles?.size ?? 0);
     }
 
     dispose() {
         this.clear();
         this.triangles?.destroy();
+        this.invalidation?.destroy();
         this.uniform.destroy();
     }
 }
