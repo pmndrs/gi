@@ -1,5 +1,9 @@
 # GI lab
 
+[Open the rendering lab](http://127.0.0.1:5196/audit/lab.html) · [Sponza investigation and recording guide](CURTAINS.md) · [Phases and parallel tasks](PHASES.md)
+
+The inspector launches a fresh fixed-step run on load. Use the setup below first. Close other GPU-heavy tabs before timed tests. To record the seventh-ball controls with the benchmark lock, run `node tools/audit/curtains.mjs` from the GI root. The runner prints a new directory containing raw JSON, images, the window summary and a standalone comparison. The audit pages are local development tools.
+
 The [audit](../../GI-AUDIT.md) covers the results and the next experiments. The lab runs from source in a development checkout. It is outside the published example gallery. Use Node 22.22 or newer, pnpm and Chrome with WebGPU.
 
 ## Start the scenes

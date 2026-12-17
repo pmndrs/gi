@@ -1,5 +1,6 @@
 import type { WebGPURenderer } from 'three/webgpu';
 import type { GIPlatform } from '@pmndrs/gi/core';
+import { notifyLab } from './capture.ts';
 import { sampleQuality } from './quality.ts';
 
 interface Run {
@@ -61,6 +62,7 @@ export async function measure(run: Run) {
                         gpu.push(Object.values(row).reduce((a, b) => a + b, 0));
                     }
                 }
+                if (params.has('lab') && tick % 30 === 0) notifyLab({ type: 'labProgress', label: 'Settling scene', progress: 0.6 * (tick + warm) / (frames + warm) });
                 tick++;
             } catch (e) {
                 renderer.setAnimationLoop(null);

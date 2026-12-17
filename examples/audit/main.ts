@@ -9,6 +9,7 @@ import { createRendererAndDevice } from '../shared/renderer.ts';
 import { SphereWorld } from '../together/x3-courtyard-balls/physics.ts';
 import { stage } from './scenes.ts';
 import { TimedCache } from './timed-cache.ts';
+import { capture, curtains, notifyLab } from './capture.ts';
 import { measure } from './measure.ts';
 
 const params = new URLSearchParams(location.search);
@@ -18,6 +19,8 @@ const height = Number(params.get('h') ?? 720);
 if (![360, 540, 720, 1080].includes(height)) throw new Error('Choose 360, 540, 720, or 1080 pixels.');
 const width = Math.round((height * 16) / 9);
 const batch = params.has('batch');
+const event = params.get('lab');
+if (event && !params.has('frames')) params.set('frames', '360');
 const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
@@ -34,6 +37,7 @@ for (const field of document.querySelectorAll('select')) field.value = params.ge
 const start = performance.now();
 function showError(reason: unknown) {
     document.querySelector('output')!.value = String(reason);
+    if (event) notifyLab({ type: 'labError', message: String(reason) });
 }
 window.addEventListener('error', (event) => showError(event.message));
 window.addEventListener('unhandledrejection', (event) => showError(event.reason));
@@ -84,6 +88,23 @@ function launch(aim?: T.Vector3) {
 if (id === 'sponza' && !params.has('static')) for (let i = 0; i < 6; i++) launch();
 const lamp = id === 'room' ? ball(1.15, 1.5, 1, 0.36, 0xffffff, 0) : id === 'classroom' && !params.has('static') ? ball(1.65, 1.45, 0.6, 0.22, 0xff8c33, 10) : null;
 
+// Inspect the signals actually received by the cache. Ablations affect its history
+// only. Geometry, emission and ray intersections still update on every render.
+let changes: object = {};
+class LabCache extends RadianceCacheTechnique {
+    override encode(encoder: GPUCommandEncoder, frame: Parameters<RadianceCacheTechnique['encode']>[1]) {
+        const { regions, global } = frame.changes;
+        changes = { regions, global };
+        if (!params.has('isolate')) return super.encode(encoder, frame);
+        const mode = params.get('isolate');
+        const retained = regions.filter((r) => {
+            const motion = r.reason === 'geometry' && r.moved !== undefined && r.emits;
+            return mode === 'spawn' ? motion : mode === 'all' ? false : !motion;
+        });
+        return super.encode(encoder, { ...frame, changes: { ...frame.changes, regions: retained } });
+    }
+}
+
 let gi: GIPlatform | undefined;
 let adapter: ThreeGI | undefined;
 let split: SplitRcTechnique | undefined;
@@ -132,12 +153,21 @@ if (method !== 'direct') {
         if (params.has('samples')) settings.sharc = { ...settings.sharc, minSamples: Number(params.get('samples')) };
         if (params.has('cells')) settings.sharc = { ...settings.sharc, cellPixels: Number(params.get('cells')) };
         if (params.has('rays')) settings.maxProbeRays = Number(params.get('rays'));
-        if (params.has('fraction')) settings.sharc = { ...settings.sharc, updateFraction: Number(params.get('fraction')), bounceRays: Number(params.get('bounce') ?? 2) };
+        if (params.has('fraction'))
+            settings.sharc = { ...settings.sharc, updateFraction: Number(params.get('fraction')), bounceRays: Number(params.get('bounce') ?? 2) };
         if (params.has('history')) settings.sharc = { ...settings.sharc, historyFrames: Number(params.get('history')) };
         if (params.has('cap')) settings.historySampleCap = Number(params.get('cap'));
         if (params.has('clip')) settings.denoiserHistoryClip = Number(params.get('clip'));
         if (params.has('noJitter')) settings.interpolationJitter = false;
-        const Cache = batch && params.has('profile') ? TimedCache : RadianceCacheTechnique;
+        if (params.has('local')) {
+            settings.compactDenoiserResets = true;
+            settings.geometryReceiverRadius = Number(params.get('local') || 1.5);
+        }
+        if (params.has('compact')) settings.compactDenoiserResets = true;
+        if (event && params.has('noDenoiserReset')) settings.denoiserChangeReset = false;
+        if (event && params.has('noProbeReset')) settings.probeChangeReset = false;
+        if (event && params.has('noWorldReset')) settings.sharc = { ...settings.sharc, changeReset: false };
+        const Cache = event && batch ? LabCache : batch && params.has('profile') ? TimedCache : RadianceCacheTechnique;
         cache = gi.addTechnique(new Cache(settings));
         gi.setOutput(cache);
         if (preset?.needs.ddgiVolume) {
@@ -200,8 +230,69 @@ function move(frame: number, delta: number) {
     }
 }
 if (batch) {
+    if (event && (id !== 'sponza' || params.has('rail') || params.has('static') || !['lit', 'none', 'switch', 'dark'].includes(event))) {
+        throw new Error('Choose a fixed Sponza view with lit, none, dark or switch');
+    }
+    if (event) controls.enabled = false;
+    const stationary = event === 'switch' ? ball(-2, 2, -1.3, 0.48, 0xff5022, 0) : null;
     const texture = () => split?.irradiance ?? cache?.probes?.denoisedIrradiance ?? cache?.probes?.irradiance;
     const result = await measure({ gi, device, renderer, render, move, power, texture, params, start, id });
+    if (event) {
+        if (world.balls.some((ball) => !ball.asleep)) throw new Error('Starter balls are still moving. Increase frames to 360.');
+        const canvas = renderer.domElement;
+        const initial = balls.map((mesh) => mesh.position.toArray());
+        const { frames, shots, preview } = await capture({
+            canvas,
+            device,
+            patches: curtains,
+            record: params.has('crops') ? ['Left curtain', 'Right curtain'] : [],
+            before: 60,
+            after: 120,
+            stages: () => ({ 'Raw GI': cache?.probes?.irradiance, 'Filtered GI': cache?.probes?.denoisedIrradiance, 'Split GI': split?.irradiance }),
+            draw(frame) {
+                if (frame === 0) {
+                    if (stationary) {
+                        stationary.material.emissiveIntensity = 2;
+                        adapter?.markChanged(stationary);
+                    } else if (event !== 'none') {
+                        launch();
+                        if (event === 'dark') balls[6].material.emissiveIntensity = 0;
+                    }
+                }
+                if (frame >= 0) move(frame, 1 / 60);
+                render();
+                const counters = gi?.stats.counters['radiance-cache'];
+                return {
+                    moving: counters?.['moving receiver regions'] ?? 0,
+                    recent: counters?.['GI1 recent regions'],
+                    reset: counters ? (counters['GI1 global reset'] ? 'global' : counters['GI1 recent regions'] ? 'local' : 'none') : undefined,
+                    transforms: balls.map((mesh) => [...mesh.position.toArray(), ...mesh.quaternion.toArray()]),
+                    changes,
+                    ball: (stationary ?? balls[6])?.position.toArray(),
+                };
+            },
+        });
+        const report = {
+            version: 1,
+            method,
+            event,
+            initial,
+            patches: curtains,
+            frames,
+            query: result.query,
+            width,
+            height,
+            summary: result.summary,
+            browser: result.browser,
+            adapter: result.adapter,
+            camera: camera.matrixWorld.toArray(),
+            projection: camera.projectionMatrix.toArray(),
+            preview,
+            shots,
+        };
+        Object.assign(result, { lab: report });
+        notifyLab({ type: 'labResult', report });
+    }
     const probes = await split?.readStats();
     Object.assign(window, {
         auditResult: { ...result, sunShadowMapInUse: adapter?.sunShadowMapInUse, probes, suggestedProbes: probes ? splitRcProbeBudget([probes]) : undefined },

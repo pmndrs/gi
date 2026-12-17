@@ -76,6 +76,10 @@ export interface RadianceCacheSettings {
     hemisphereCosine?: boolean;
     /** Expand changed material and emitter bounds by this many world units to include nearby receivers. */
     receiverRadius?: number;
+    /** Optional cap on the receiver margin for emissive geometry edits and motion only. */
+    geometryReceiverRadius?: number;
+    /** Bound the GI-1 reset region count across its entire eight-frame history. */
+    compactDenoiserResets?: boolean;
     /**
      * `gi1_use_direct_lighting` (gi1.h:53, default true). Probe rays that miss
      * read the sky, and rays that hit an emissive front face take its emission

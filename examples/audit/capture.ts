@@ -1,0 +1,133 @@
+import { DataUtils } from 'three/webgpu';
+import { TemporalProbe } from './temporal.ts';
+
+export const curtains = [
+    { name: 'Left curtain', x: 0.185, y: 0.24, w: 0.12, h: 0.15 },
+    { name: 'Right curtain', x: 0.69, y: 0.24, w: 0.12, h: 0.15 },
+    { name: 'Far wall', x: 0.45, y: 0.12, w: 0.1, h: 0.1 },
+    { name: 'Floor', x: 0.39, y: 0.81, w: 0.22, h: 0.12 },
+];
+
+export function notifyLab(message: object) {
+    if (window.parent !== window) window.parent.postMessage(message, location.origin);
+}
+
+interface Capture {
+    device: GPUDevice;
+    canvas: HTMLCanvasElement;
+    patches: typeof curtains;
+    record?: string[];
+    stages: () => Record<string, GPUTexture | null | undefined>;
+    draw: (frame: number) => object;
+    before: number;
+    after: number;
+}
+
+// Diagnostic readback only. All stages come from the same render, with a fixed simulation step.
+export async function capture({ device, canvas, patches, record = [], stages, draw, before, after }: Capture) {
+    const { width, height } = canvas;
+    const copy = document.createElement('canvas');
+    copy.width = width;
+    copy.height = height;
+    const context = copy.getContext('2d', { willReadFrequently: true })!;
+    const probes = new Map<string, TemporalProbe>();
+    const frames = [];
+    const shots = [];
+    const crops = new Map<string, CanvasRenderingContext2D>();
+    const thumb = document.createElement('canvas');
+    thumb.width = 640;
+    thumb.height = 360;
+    const thumbnail = thumb.getContext('2d')!;
+    let bytes = 0;
+    const areas = patches.map(({ name, x, y, w, h }) => {
+        const size = [Math.round(w * width), Math.round(h * height)];
+        const bytesPerRow = Math.ceil(size[0] / 32) * 256;
+        const offset = bytes;
+        bytes += bytesPerRow * size[1];
+        return { name, origin: [Math.round(x * width), Math.round(y * height)], size, bytesPerRow, offset };
+    });
+    const textures = () => Object.entries(stages()).filter((v): v is [string, GPUTexture] => !!v[1]);
+    const count = textures().length;
+    const read = count ? device.createBuffer({ size: bytes * count, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) : null;
+    const stride = 3;
+    try {
+        for (let frame = -before; frame < after; frame++) {
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            const info = draw(frame);
+            const sources = textures();
+            if (sources.length !== count) throw new Error('Stage count changed during capture');
+            if (read) {
+                const enc = device.createCommandEncoder();
+                sources.forEach(([, texture], layer) => {
+                    if (texture.width !== width || texture.height !== height || texture.format !== 'rgba16float') throw new Error('Expected full-size RGBA16F');
+                    for (const { origin, offset, bytesPerRow, size } of areas)
+                        enc.copyTextureToBuffer({ texture, origin }, { buffer: read, bytesPerRow, offset: offset + layer * bytes }, size);
+                });
+                device.queue.submit([enc.finish()]);
+            }
+            // Snapshot before yielding, while this frame's canvas is still available.
+            context.drawImage(canvas, 0, 0);
+            if (frame % 3 === 0 || Math.abs(frame) < 3 || frame === after - 1) {
+                thumbnail.drawImage(copy, 0, 0, thumb.width, thumb.height);
+                shots.push({ frame, src: thumb.toDataURL('image/jpeg', 0.8) });
+            }
+            if (read) await read.mapAsync(GPUMapMode.READ);
+            const raw = read ? new Uint16Array(read.getMappedRange()) : null;
+            const layers: Record<string, Record<string, ReturnType<TemporalProbe['push']>>> = {};
+            const images: Record<string, string> = {};
+            const half = DataUtils.fromHalfFloat;
+            for (const {
+                name,
+                size: [w, h],
+                origin: [x, y],
+                bytesPerRow,
+                offset,
+            } of areas) {
+                const pixels = context.getImageData(x, y, w, h);
+                const rgb = pixels.data;
+                if (record.includes(name)) {
+                    let crop = crops.get(name);
+                    if (!crop) {
+                        const area = document.createElement('canvas');
+                        area.width = w;
+                        area.height = h;
+                        crop = area.getContext('2d')!;
+                        crops.set(name, crop);
+                    }
+                    crop.putImageData(pixels, 0, 0);
+                    images[name] = crop.canvas.toDataURL('image/png');
+                }
+                for (let layer = 0; layer <= count; layer++) {
+                    const key = sources[layer]?.[0] ?? 'Display';
+                    const id = key + '/' + name;
+                    const probe = probes.get(id) ?? new TemporalProbe();
+                    probes.set(id, probe);
+                    const values = new Float32Array(Math.ceil(w / stride) * Math.ceil(h / stride));
+                    let k = 0;
+                    for (let j = 0; j < h; j += stride)
+                        for (let i = 0; i < w; i += stride) {
+                            if (raw && layer < count) {
+                                const at = (layer * bytes + offset + j * bytesPerRow) / 2 + i * 4;
+                                values[k++] = 0.2126 * half(raw[at]) + 0.7152 * half(raw[at + 1]) + 0.0722 * half(raw[at + 2]);
+                            } else {
+                                const at = (j * w + i) * 4;
+                                values[k++] = (0.2126 * rgb[at] + 0.7152 * rgb[at + 1] + 0.0722 * rgb[at + 2]) / 255;
+                            }
+                        }
+                    (layers[key] ??= {})[name] = probe.push(values);
+                }
+            }
+            read?.unmap();
+            frames.push({ frame, ...info, stages: layers, images });
+            if (frame % 5 === 0)
+                notifyLab({
+                    type: 'labProgress',
+                    label: frame < 0 ? 'Quiet control' : 'Recording event',
+                    progress: 0.6 + (0.4 * (frame + before)) / (before + after),
+                });
+        }
+    } finally {
+        read?.destroy();
+    }
+    return { frames, shots, preview: copy.toDataURL('image/jpeg', 0.86) };
+}

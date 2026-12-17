@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Rendering lab · pmndrs</title>
+    <style>
+        .example-nav {display:none!important}
+        :root {
+            color-scheme: dark;
+            --ink: #f0f3f7;
+            --sub: #a2abb9;
+            --panel: #16191e;
+            --edge: #303640;
+            --accent: #c2f77d;
+            --second: #b4a0ff;
+            --mono: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+            font: 14px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            color: var(--ink);
+            background: #0e1014;
+        }
+        * { box-sizing: border-box }
+        [hidden] { display: none !important }
+        body { max-width: 1440px; padding: 0 clamp(14px, 3vw, 48px) 36px; margin: auto }
+        .row, header, .brand, .tools, .foot, .heading, .legend, .track, button { display: flex; align-items: center; gap: 10px }
+        header, .heading, .foot, .track { justify-content: space-between; flex-wrap: wrap }
+        header { padding: 19px 0 }
+        .brand { font-size: 17px; font-weight: 620; letter-spacing: -.45px }
+        .brand svg { color: var(--accent); margin-right: 1px }
+        .brand span, .sub, label, summary, footer, .legend { color: var(--sub) }
+        .brand i { width: 1px; height: 18px; background: #404751; margin: 0 4px; transform: rotate(15deg) }
+        button, select {
+            color: var(--ink); background: #20242b; border: 1px solid #383f4a;
+            border-radius: 6px; padding: 8px 11px; font: inherit; cursor: pointer;
+        }
+        button { white-space: nowrap; justify-content: center; gap: 7px; font-weight: 550 }
+        button:hover:not(:disabled), select:hover:not(:disabled) { border-color: #81909e }
+        button:disabled, select:disabled, label:has(:disabled) { opacity: .55; cursor: default }
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+        input[type=checkbox] { margin: 0; accent-color: var(--accent); width: 14px; height: 14px }
+        label:has(input) { cursor: pointer; gap: 7px }
+        .tools { gap: 8px }
+        .tools button { background: var(--panel); padding: 7px 11px; font-size: 13px }
+        main { display: grid; grid-template-columns: minmax(0, 1fr) 302px; gap: 14px }
+        section, aside { background: var(--panel); border: 1px solid var(--edge); border-radius: 11px; overflow: hidden; min-width: 0 }
+        h1, h2 { margin: 0; font-size: 15px; letter-spacing: -.15px; font-weight: 600 }
+        h1 { font-size: 17px }
+        .heading { padding: 14px 18px }
+        .small, label, .foot, .legend, footer { font-size: 12px }
+        .preview { position: relative; width: 100%; aspect-ratio: 16/9; background: #070809 }
+        iframe, #targets, #still { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none }
+        .patch { position: absolute; background: transparent; border: 1px dashed #ffffff9c; border-radius: 2px; pointer-events: auto; padding: 0 }
+        .patch span {
+            position: absolute; top: 0; left: -1px; transform: translateY(-100%); font: 550 11px/1.5 var(--mono);
+            border-radius: 3px 3px 0 0; padding: 1px 5px; background: #0b1019dd; color: white;
+        }
+        .patch:hover, .patch.active { border: 1px solid var(--accent); box-shadow: inset 0 0 0 1px #080a0c55, 0 0 0 1px #080a0c55 }
+        .patch.active span, .patch:hover span { background: var(--accent); color: #17220c }
+        #magnify {margin-top:5px}
+        #magnify img {width:100%;height:auto;display:block;filter:brightness(var(--gain, 6));border-radius:5px;background:#111}
+        #magnify .row {justify-content:space-between;margin:8px 0 5px}
+        #magnify .row:first-child {margin-top:0}
+        #magnify select {padding:4px}
+        #magnify output {font-size:11px;color:var(--sub)}
+        .cropLabel {font-size:12px;color:var(--accent)}
+        #prevLabel {color:var(--second)}
+        .progress { height: 2px; background: var(--edge) }
+        #bar { height: 2px; width: 0; background: var(--accent); transition: width .18s ease }
+        .foot { padding: 11px 18px; gap: 6px; min-height: 40px; overflow-wrap: anywhere }
+        .foot .row { gap: 7px }
+        #dot { height: 7px; width: 7px; background: var(--accent); border-radius: 50%; flex: none }
+        .failed #dot { background: #ff8b73 }
+        .failed { color: #ffad99 }
+        .mono, output, dd { font-family: var(--mono); font-variant-numeric: tabular-nums }
+        aside { padding: 19px; display: flex; flex-direction: column; gap: 14px }
+        aside h2, .eyebrow { color: var(--sub); text-transform: uppercase; font: 600 11px/1.3 var(--mono); letter-spacing: 1.25px }
+        form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+        form > * { grid-column: 1/-1; min-width: 0 }
+        .half { grid-column: auto }
+        form select { width: 100%; margin-top: 5px; font-size: 14px; padding: 8px }
+        #run { border: 0; margin-top: 2px; background: var(--accent); color: #17220c; padding: 11px; font-weight: 650 }
+        #run:hover { background: #d3ffa0 }
+        .stats { border-top: 1px solid var(--edge); padding-top: 16px; margin-top: auto }
+        dl, dd { margin: 0 }
+        .stats dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 10px }
+        dt { font-size: 12px; color: var(--sub) }
+        dd { font-size: 17px; letter-spacing: -.7px; margin-top: 4px }
+        .plot { display: flex; flex-direction: column }
+        .choices { flex-wrap: wrap; gap: 6px }
+        .choices select { padding: 5px 6px; font-size: 12px; max-width: 100% }
+        .graph { position: relative; margin: 0 17px }
+        #chart { width: 100%; height: clamp(154px, 18vh, 240px); display: block; touch-action: pan-y; cursor: crosshair }
+        #wait { position: absolute; inset: 0; display: grid; place-content: center; font-size: 13px; pointer-events: none }
+        .track { padding: 9px 18px 14px }
+        .legend { flex-wrap: wrap; gap: 12px }
+        .legend span { display: flex; align-items: center; gap: 6px }
+        .legend span::before { content: ""; width: 16px; border-top: 2px solid var(--accent) }
+        #prior::before { border-top: 2px dashed var(--second) }
+        #cursor { font-size: 12px; color: var(--accent) }
+        .readings { display: grid; grid-template-columns: 1fr 1fr; gap: 15px }
+        #note { font-size: 12px; line-height: 1.55; margin: auto 0 0 }
+        footer { margin-top: 16px; line-height: 1.6 }
+        a { color: var(--accent); text-underline-offset: 3px }
+        @media (max-width: 1060px) and (min-width: 871px) {
+            aside { padding: 14px; gap: 10px }
+            form { gap: 9px }
+            .heading { padding: 11px 14px }
+        }
+        @media (max-width: 870px) {
+            main { grid-template-columns: 1fr }
+            form { grid-template-columns: 1fr 1fr }
+            form > * { grid-column: auto }
+            .stats { display: flex; align-items: center; gap: 20px }
+            .stats dl { flex: 1; margin-top: 0 }
+            .readings { grid-template-columns: repeat(4, 1fr) }
+        }
+        @media (max-width: 580px) {
+            .brand span, .brand i { display: none }
+            .brand { font-size: 15px; gap: 6px }
+            .tools button { font-size: 12px; padding: 6px 8px }
+            .tools svg { display: none }
+            .patch span { font-size: 8px; padding: 0 2px }
+            .readings { grid-template-columns: 1fr 1fr }
+            .stats { display: block }
+            .stats dl { margin-top: 9px }
+            aside { padding: 14px }
+            .heading { padding: 12px }
+            form select { font-size: 13px; padding: 7px 4px }
+            .foot { padding: 10px 12px }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="brand">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M12 2 22 7.5 12 13 2 7.5Z M2 12l10 5.5L22 12 M2 16.5 12 22l10-5.5"/>
+            </svg>
+            <span>pmndrs</span><i></i>Rendering lab
+        </div>
+        <div class="tools">
+            <input type="file" id="file" accept=".json" hidden>
+            <button id="swap" disabled>Swap</button>
+            <button id="import"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 11V2m-4 4 4-4 4 4M2 10v4h12v-4"/></svg>Import</button>
+            <button id="save" disabled><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2v9M4 7l4 4 4-4M2 10v4h12v-4"/></svg>Save JSON</button>
+        </div>
+    </header>
+    <main>
+        <section>
+            <div class="heading">
+                <div class="row"><h1>Sponza</h1><span class="sub small">Curtain motion study</span></div>
+                <label class="row"><input type="checkbox" id="overlay" checked>Sample areas</label>
+            </div>
+            <div class="preview" id="scene">
+                <img id="still" hidden alt="Imported Sponza capture">
+                <div id="targets"></div>
+            </div>
+            <div class="progress"><div id="bar"></div></div>
+            <div class="foot">
+                <div class="row"><i id="dot"></i><span role="status" id="status">Connecting…</span></div>
+                <span class="sub mono" id="identity"></span>
+                <div class="tools" id="replay" hidden><button id="play">Play</button><button id="full">End view</button><span id="shot" class="mono"></span></div>
+            </div>
+        </section>
+        <aside>
+            <h2>Capture setup</h2>
+            <form id="setup">
+                <label>Lighting
+                    <select name="method" id="method">
+                        <option value="realtime">Radiance cache</option>
+                        <option value="cascades">Split RC</option>
+                        <option value="direct">Direct only</option>
+                    </select>
+                </label>
+                <label>Event at frame 0
+                    <select name="lab" id="event">
+                        <option value="lit">Throw glowing ball</option>
+                        <option value="dark">Throw dark ball</option>
+                        <option value="none">No throw</option>
+                        <option value="switch">Stationary switch</option>
+                    </select>
+                </label>
+                <label class="half">Resolution<select name="h" id="height"><option>1080</option><option>720</option></select></label>
+                <label class="half">Receiver radius
+                    <select name="radius" id="radius">
+                        <option value="">Preset</option><option>0</option><option>1</option><option>3</option><option>5</option>
+                    </select>
+                </label>
+                <label>GI-1 reset policy
+                    <select name="local" id="local">
+                        <option value="">Original</option><option value="compact">Compact regions only</option>
+                        <option value="1">Compact + 1 m geometry margin</option>
+                        <option value="1.5">Compact + 1.5 m geometry margin</option>
+                        <option value="2">Compact + 2 m geometry margin</option>
+                    </select>
+                </label>
+                <label class="row"><input type="checkbox" name="isolate" id="isolate" value="1">Skip moving emitter updates</label>
+                <label class="row"><input type="checkbox" name="noDenoiserReset" id="noDenoiserReset" value="1">Skip GI-1 change resets</label>
+                <label class="row"><input type="checkbox" name="noJitter" id="noJitter" value="1">Disable interpolation jitter</label>
+                <button id="run"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="m3 1.5 11 6.5-11 6.5z"/></svg><span>Run capture</span></button>
+            </form>
+            <div id="magnify" hidden>
+                <div class="row"><b class="small" id="cropTitle"></b>
+                    <select id="gain" aria-label="Display gain"><option value="1">1× gain</option><option value="3">3× gain</option><option value="6" selected>6× gain</option><option value="10">10× gain</option></select>
+                </div>
+                <div class="row"><b id="curLabel" class="cropLabel"></b><output id="curTime"></output></div>
+                <img id="curImage" alt="Selected display area on this frame">
+                <div id="prevCrop">
+                    <div class="row"><b id="prevLabel" class="cropLabel"></b><output id="prevTime"></output></div>
+                    <img id="prevImage" alt="Same area from the comparison">
+                </div>
+            </div>
+            <div class="stats">
+                <h2>Pre-roll</h2>
+                <dl>
+                    <div><dt>FPS</dt><dd id="fps">—</dd></div>
+                    <div><dt>p95 ms</dt><dd id="p95">—</dd></div>
+                    <div><dt>GI MiB</dt><dd id="memory">—</dd></div>
+                </dl>
+            </div>
+        </aside>
+        <section class="plot">
+            <div class="heading">
+                <h2>Frame history</h2>
+                <div class="row choices">
+                    <select aria-label="Sample area" id="patch"></select>
+                    <select aria-label="Render stage" id="stage" disabled><option>Display</option></select>
+                    <select aria-label="Metric" id="metric">
+                        <option value="reversal">Reversals</option>
+                        <option value="reversal4">4-frame reversals</option>
+                        <option value="delta">Frame change</option>
+                        <option value="mean">Luminance</option>
+                    </select>
+                </div>
+            </div>
+            <div class="graph">
+                <canvas id="chart" role="slider" tabindex="0" aria-label="Inspect frame"></canvas>
+                <div class="sub" id="wait">Collecting frame samples…</div>
+            </div>
+            <div class="track">
+                <div class="legend"><span id="current">Current</span><span id="prior" hidden>Previous</span></div>
+                <output id="cursor"></output>
+            </div>
+        </section>
+        <aside>
+            <h2 id="readTitle">Reversals</h2>
+            <dl class="readings">
+                <div><dt>Before · mean</dt><dd id="before">—</dd></div>
+                <div><dt>After · mean</dt><dd id="after">—</dd></div>
+                <div><dt>After · peak</dt><dd id="peak">—</dd></div>
+                <div><dt>Peak frame</dt><dd id="when">—</dd></div>
+            </dl>
+            <div id="activity" class="small mono"></div>
+            <p class="sub" id="note"></p>
+        </aside>
+    </main>
+    <footer>
+        Curtain insets show the captured display pixels. Gain only brightens the insets. Select an outlined area to inspect it. Drag across the chart or use the arrow keys to read individual frames.
+        Amber shading indicates a global GI-1 reset on the current run. Run or import another capture to compare matching measurements. FPS is measured before diagnostic readback.
+        <a href="./?method=realtime&amp;h=1080&amp;merged&amp;map" target="_blank" rel="noopener">Open interactive scene ↗</a>
+    </footer>
+    <script type="module">
+        const $ = (id) => document.getElementById(id);
+        const chart = $('chart');
+        const ctx = chart.getContext('2d');
+        const patches = [
+            {name: 'Left curtain', x: .185, y: .24, w: .12, h: .15},
+            {name: 'Right curtain', x: .69, y: .24, w: .12, h: .15},
+            {name: 'Far wall', x: .45, y: .12, w: .1, h: .1},
+            {name: 'Floor', x: .39, y: .81, w: .22, h: .12},
+        ];
+        const methods = { realtime: 'Cache', cascades: 'Split RC', direct: 'Direct' };
+        const format = (n, digits = 1) => Number.isFinite(n) ? n.toFixed(digits) : '—';
+        const metricText = (v) => $('metric').value === 'mean' ? format(v, 4) : Number.isFinite(v) ? format(v * 100, 3) + '%' : '—';
+        const firstStage = (r) => Object.keys(r.frames[0].stages);
+        let report, previous, live, timer, active = false, selected = 0, chartWidth;
+        let series = [], comparison = [];
+
+        let playing, importedPreview, shots = [], inspecting = false;
+        const shotSrc = src => typeof src === 'string' && /^data:image\/(png|jpeg);base64,/.test(src);
+        $('gain').onchange = () => $('magnify').style.setProperty('--gain', $('gain').value);
+        function showCrops(frame) {
+            const name = $('patch').value;
+            $('cropTitle').textContent = name + ' · display';
+            const show = (r, id) => {
+                if (!r) return false;
+                const f = r.frames[frame - r.frames[0].frame];
+                const src = f?.images?.[name];
+                if (!shotSrc(src)) return false;
+                const img = $(id + 'Image');
+                if (img.getAttribute('src') !== src) img.src = src;
+                $(id + 'Label').textContent = label(r).replace(' · 1080p', '').replace(' · 720p', '');
+                $(id + 'Time').textContent = 'f ' + frame;
+                return true;
+            };
+            $('magnify').hidden = !show(report, 'cur');
+            $('prevCrop').hidden = !show(previous, 'prev');
+        }
+        function pause() {
+            clearInterval(playing);
+            playing = undefined;
+            $('play').textContent = 'Play';
+        }
+        function inspect() {
+            if (active || !shots.length) return;
+            inspecting = true;
+            const at = series[selected].at;
+            const shot = shots.reduce((best, next) => Math.abs(next.frame - at) < Math.abs(best.frame - at) ? next : best);
+            const img = $('still');
+            if (img.getAttribute('src') !== shot.src) img.src = shot.src;
+            img.hidden = false;
+            $('shot').textContent = 'Image ' + shot.frame;
+        }
+        $('play').onclick = () => {
+            if (playing) return pause();
+            selected = 0;
+            inspect();
+            draw();
+            $('play').textContent = 'Pause';
+            playing = setInterval(() => {
+                selected = Math.min(series.length - 1, selected + 1);
+                draw();
+                inspect();
+                if (selected === series.length - 1) pause();
+            }, 1000 / 60);
+        };
+        $('full').onclick = () => {
+            pause();
+            inspecting = false;
+            $('still').hidden = !importedPreview;
+            if (importedPreview) $('still').src = importedPreview;
+            $('shot').textContent = '';
+        };
+        function options(el, values) {
+            const old = el.value;
+            el.replaceChildren(...values.map(v => new Option(v, v)));
+            if (values.includes(old)) el.value = old;
+            el.disabled = values.length < 2;
+        }
+        function markAreas(areas) {
+            options($('patch'), areas.map(p => p.name));
+            $('targets').replaceChildren(...areas.map(p => {
+                const btn = document.createElement('button');
+                const name = document.createElement('span');
+                name.textContent = p.name;
+                btn.append(name);
+                btn.className = 'patch';
+                btn.value = p.name;
+                btn.style.left = p.x * 100 + '%';
+                btn.style.top = p.y * 100 + '%';
+                btn.style.width = p.w * 100 + '%';
+                btn.style.height = p.h * 100 + '%';
+                btn.onclick = () => { $('patch').value = p.name; refresh(); };
+                return btn;
+            }));
+        }
+        $('overlay').onchange = () => $('targets').hidden = !$('overlay').checked;
+
+        function readSeries(r) {
+            const patch = $('patch').value;
+            const stage = $('stage').value;
+            if (!r || !r.patches.some(p => p.name === patch) || !firstStage(r).includes(stage)) return [];
+            return r.frames.map(f => ({ at: f.frame, v: f.stages[stage][patch][$('metric').value] }));
+        }
+        function label(r) {
+            const settings = new URLSearchParams(r.query);
+            return [methods[r.method] || r.method, r.event, r.height + 'p',
+                settings.has('radius') && 'r' + settings.get('radius'),
+                settings.has('local') && 'local ' + (settings.get('local') || '1.5') + ' m',
+                settings.has('compact') && 'compact',
+                settings.has('isolate') && ('skip ' + (['spawn','all'].includes(settings.get('isolate')) ? settings.get('isolate') : 'motion')), settings.has('noDenoiserReset') && 'no resets', settings.has('noJitter') && 'no jitter'].filter(Boolean).join(' · ');
+        }
+        function refresh() {
+            for (const b of $('targets').children) {
+                const chosen = b.value === $('patch').value;
+                b.classList.toggle('active', chosen);
+                b.setAttribute('aria-pressed', chosen);
+            }
+            const metric = $('metric');
+            $('readTitle').textContent = metric.selectedOptions[0].text;
+            $('note').textContent = {
+                reversal: 'A reversal is the smaller of two opposite changes at a pixel, averaged over this area relative to its brightness. Motion can also produce reversals.',
+                reversal4: 'Reversals sampled four frames apart reveal slower fluctuations. Each measurement covers eight preceding frames and includes motion.',
+                delta: 'Average absolute change per pixel between consecutive frames, relative to this area’s brightness. Includes intentional lighting changes.',
+                mean: $('stage').value === 'Display' ? 'Mean displayed brightness in normalized sRGB. Changes include tone mapping and direct lighting.' :
+                    'Mean linear irradiance luminance across this area before tone mapping. Compare the same stage across captures.',
+            }[metric.value];
+            series = readSeries(report);
+            comparison = readSeries(previous);
+            if (!series.length) { draw(); return; }
+            const mean = (samples) => samples.reduce((sum, p) => sum + p.v, 0) / samples.length;
+            const skip = { reversal: 2, reversal4: 8, delta: 1, mean: 0 }[metric.value];
+            const before = series.slice(skip).filter(p => p.at < 0 && Number.isFinite(p.v));
+            const after = series.filter(p => p.at >= 0 && Number.isFinite(p.v));
+            const peak = after.reduce((best, item) => !best || item.v > best.v ? item : best, null);
+            $('before').textContent = metricText(mean(before));
+            $('after').textContent = metricText(mean(after));
+            $('peak').textContent = metricText(peak?.v);
+            $('when').textContent = peak?.at ?? '—';
+            $('current').textContent = label(report);
+            $('prior').hidden = !comparison.length;
+            if (comparison.length) $('prior').textContent = 'Previous · ' + label(previous);
+            if (!inspecting) selected = Math.max(0, series.findIndex(p => p === peak));
+            chart.setAttribute('aria-valuemin', series[0].at);
+            chart.setAttribute('aria-valuemax', series.at(-1).at);
+            draw();
+        }
+        for (const id of ['stage', 'patch', 'metric']) $(id).onchange = refresh;
+        const left = 64;
+        function draw() {
+            const width = chart.clientWidth, height = chart.clientHeight;
+            if (!width || !height) return;
+            const ratio = devicePixelRatio;
+            chart.width = Math.round(width * ratio);
+            chart.height = Math.round(height * ratio);
+            ctx.scale(ratio, ratio);
+            const right = width - 14, top = 17, bottom = height - 24;
+            chartWidth = right - left;
+            const start = series[0]?.at ?? -60, end = series.at(-1)?.at ?? 119;
+            const values = [...series, ...comparison].map(p => p.v).filter(Number.isFinite);
+            const min = $('metric').value === 'mean' && values.length ? Math.min(...values) * .997 : 0;
+            const span = (Math.max(...values, min + .00001) - min) * 1.04;
+            const x = frame => left + (frame - start) / (end - start) * chartWidth;
+            const y = value => bottom - (value - min) / span * (bottom - top);
+            ctx.font = '11px ui-monospace, Menlo, monospace';
+            ctx.lineWidth = 1;
+            ctx.textAlign = 'right';
+            for (let i = 0; i <= 4; i++) {
+                const v = min + span * i / 4;
+                const row = Math.round(y(v));
+                ctx.fillStyle = '#323841';
+                ctx.fillRect(left, row, chartWidth, 1);
+                ctx.fillStyle = '#a2abb9';
+                if (series.length) ctx.fillText(metricText(v), left - 8, row + 3, left - 10);
+            }
+            ctx.textAlign = 'center';
+            const stride = width > 450 ? 30 : 60;
+            for (let f = Math.ceil(start / stride) * stride; f <= end; f += stride) {
+                ctx.fillStyle = f ? '#a2abb9' : '#eef0f6';
+                ctx.fillText(f ? String(f) : 'Event', x(f), height - 6);
+            }
+            if (!series.length) return;
+            ctx.fillStyle = '#a6b1c210';
+            ctx.fillRect(left, top, x(0) - left, bottom - top);
+            ctx.fillStyle = '#f6a06528';
+            for (const f of report.frames) if (f.reset === 'global') ctx.fillRect(x(f.frame), top, x(1) - x(0), bottom - top);
+            ctx.fillStyle = '#7a8390';
+            ctx.fillRect(x(0), top, 1, bottom - top);
+            for (const [data, color] of [[comparison, '#b4a0ff'], [series, '#c2f77d']]) {
+                ctx.beginPath();
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1.65;
+                ctx.setLineDash(data === series ? [] : [4, 4]);
+                for (const p of data) if (Number.isFinite(p.v)) ctx.lineTo(x(p.at), y(p.v));
+                ctx.stroke();
+            }
+            const point = series[selected];
+            const f = report.frames[selected];
+            showCrops(f.frame);
+            $('activity').textContent = ['Frame ' + f.frame, f.reset && (f.reset === 'none' ? 'no reset' : f.reset + ' reset'), Number.isFinite(f.recent) && f.recent + ' recent regions',
+                Number.isFinite(f.moving) && f.moving + ' moving regions'].filter(Boolean).join(' · ');
+            ctx.fillStyle = '#c2f77d88';
+            ctx.fillRect(x(point.at), top, 1, bottom - top);
+            if (Number.isFinite(point.v)) {
+                ctx.beginPath();
+                ctx.arc(x(point.at), y(point.v), 3.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#c2f77d';
+                ctx.fill();
+            }
+            const prior = comparison.find(p => p.at === point.at);
+            const text = 'Frame ' + point.at + ' · ' + metricText(point.v) + (prior ? ' / ' + metricText(prior.v) : '');
+            $('cursor').textContent = text;
+            chart.setAttribute('aria-valuenow', point.at);
+            chart.setAttribute('aria-valuetext', text);
+        }
+        chart.onpointerdown = chart.onpointermove = e => {
+            if (!series.length) return;
+            if (e.type === 'pointerdown') chart.setPointerCapture(e.pointerId);
+            const p = (e.clientX - chart.getBoundingClientRect().left - left) / chartWidth;
+            selected = Math.round(Math.min(1, Math.max(0, p)) * (series.length - 1));
+            pause();
+            inspect();
+            draw();
+        };
+        chart.onkeydown = e => {
+            if (!series.length || !['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+            e.preventDefault();
+            const delta = e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 1;
+            selected = e.key === 'Home' ? 0 : e.key === 'End' ? series.length - 1 : Math.max(0, Math.min(series.length - 1, selected + delta));
+            pause();
+            inspect();
+            draw();
+        };
+        new ResizeObserver(draw).observe(chart);
+
+        function status(text, progress, failed = false) {
+            $('status').textContent = text;
+            $('status').closest('.foot').classList.toggle('failed', failed);
+            $('bar').style.width = Math.min(1, Math.max(0, progress)) * 100 + '%';
+        }
+        function finish() {
+            active = false;
+            clearTimeout(timer);
+            $('run').querySelector('span').textContent = 'Run capture';
+        }
+        function error(message) {
+            finish();
+            status(message, 0, true);
+            if (!report) $('wait').textContent = 'No samples yet';
+        }
+        function validate(r) {
+            const finite = Number.isFinite;
+            if (r?.version !== 1 || !Array.isArray(r.frames) || r.frames.length < 2 || r.frames.length > 10000 ||
+                !Array.isArray(r.patches) || !r.patches.length || r.patches.length > 32 ||
+                ![r.width, r.height].every(finite) || typeof r.method !== 'string' || typeof r.event !== 'string' ||
+                !r.summary || !(r.frames[0].frame < 0 && r.frames.at(-1).frame >= 0)) throw new Error('Expected a rendering lab v1 capture.');
+            const stages = firstStage(r);
+            if (!stages.length || !r.patches.every(p => typeof p.name === 'string' && [p.x,p.y,p.w,p.h].every(v => finite(v) && v >= 0 && v <= 1))) {
+                throw new Error('Invalid capture regions or stages.');
+            }
+            r.frames.forEach((f, i) => {
+                if (f.frame !== r.frames[0].frame + i) throw new Error('Missing frame in capture.');
+                for (const stage of stages) for (const p of r.patches) {
+                    const sample = f.stages?.[stage]?.[p.name];
+                    if (!finite(sample?.mean) || ![sample.delta, sample.reversal].every(n => n == null || finite(n))) {
+                        throw new Error('Invalid measurement in frame ' + f.frame);
+                    }
+                }
+            });
+        }
+        function accept(r, imported) {
+            validate(r);
+            finish();
+            pause();
+            inspecting = false;
+            shots = Array.isArray(r.shots) ? r.shots.filter(s => Number.isFinite(s?.frame) && shotSrc(s.src)) : [];
+            $('shot').textContent = '';
+            $('replay').hidden = !shots.length;
+            previous = report;
+            report = r;
+            options($('stage'), firstStage(r));
+            markAreas(r.patches);
+            $('identity').textContent = r.width + ' × ' + r.height + ' · ' + r.frames.length + ' frames';
+            $('fps').textContent = format(r.summary.fps);
+            $('p95').textContent = format(r.summary.p95);
+            $('memory').textContent = format(r.summary.MiB, 0);
+            $('save').disabled = false;
+            $('wait').hidden = true;
+            const image = typeof r.preview === 'string' && /^data:image\/(png|jpeg);base64,/.test(r.preview);
+            importedPreview = image ? r.preview : imported ? shots.at(-1)?.src : undefined;
+            if (imported && !image && importedPreview) $('still').src = importedPreview;
+            $('still').hidden = !importedPreview;
+            if (image) {
+                $('still').src = r.preview;
+                live?.remove();
+                live = null;
+            }
+            $('swap').disabled = !previous;
+            status(imported ? (importedPreview ? 'Imported capture' : 'Imported data · scene shown for orientation only') : 'Capture complete', 1);
+            refresh();
+        }
+        function cacheOptions() {
+            $('local').disabled = $('noJitter').disabled = $('noDenoiserReset').disabled = $('radius').disabled = $('isolate').disabled = $('method').value !== 'realtime';
+        }
+        $('method').onchange = cacheOptions;
+        function run() {
+            finish();
+            pause();
+            inspecting = false;
+            $('replay').hidden = true;
+            live?.remove();
+            $('magnify').hidden = true;
+            cacheOptions();
+            const p = new URLSearchParams(new FormData($('setup')));
+            if (p.get('local') === 'compact') { p.delete('local'); p.set('compact',''); }
+            if (!p.get('local')) p.delete('local');
+            if (!p.get('radius')) p.delete('radius');
+            $('still').hidden = true;
+            $('identity').textContent = methods[p.get('method')] + ' · ' + p.get('h') + 'p';
+            markAreas(patches);
+            status('Preparing Sponza…', .01);
+            $('swap').disabled = true;
+            $('run').querySelector('span').textContent = 'Restart capture';
+            if (!report) $('wait').textContent = 'Collecting frame samples…';
+            else $('current').textContent = 'Last completed · ' + label(report);
+            active = true;
+            live = document.createElement('iframe');
+            live.title = 'Sponza diagnostic replay';
+            live.tabIndex = -1;
+            live.src = './?batch&crops&merged&map&frames=360&' + p;
+            $('scene').prepend(live);
+            timer = setTimeout(() => error('Capture timed out. Check WebGPU availability and the local Sponza assets.'), 180000);
+        }
+        $('setup').onsubmit = e => { e.preventDefault(); run(); };
+        window.addEventListener('message', e => {
+            if (!active || e.origin !== location.origin || e.source !== live?.contentWindow) return;
+            const data = e.data;
+            if (data?.type === 'labProgress') status(data.label, data.progress);
+            if (data?.type === 'labError') error(data.message);
+            if (data?.type === 'labResult') {
+                try { accept(data.report, false); }
+                catch (err) { error(err.message); }
+            }
+        });
+        $('swap').onclick = () => {
+            if (!previous || active) return;
+            const frame = selected;
+            accept(previous, true);
+            if (frame < series.length) { selected = frame; draw(); inspect(); }
+        };
+        $('import').onclick = () => $('file').click();
+        $('file').onchange = async e => {
+            const file = e.target.files[0];
+            if (!file) return;
+            e.target.value = '';
+            try {
+                if (file.size > 64 * 1024 * 1024) throw new Error('Choose a capture smaller than 64 MiB.');
+                const data = JSON.parse(await file.text());
+                accept(data.lab ?? data, true);
+            } catch (err) { error('Import failed. ' + err.message); }
+        };
+        $('save').onclick = () => {
+            if (!report) return;
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type: 'application/json'}));
+            link.download = 'sponza-' + report.method + '-' + report.event + '-' + Date.now() + '.json';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+        };
+        refresh();
+        const pair = document.getElementById('saved-pair');
+        if (pair) {
+            for (const record of JSON.parse(pair.textContent)) accept(record, true);
+            $('setup').hidden = true;
+            selected = series.findIndex(p => p.at === 1);
+            if (selected >= 0) { draw(); inspect(); }
+            $('setup').previousElementSibling.textContent = 'Saved comparison';
+            $('status').textContent = 'Saved comparison · Swap to inspect the other run';
+            document.querySelector('footer a').remove();
+        } else run();
+    </script>
+</body>
+</html>

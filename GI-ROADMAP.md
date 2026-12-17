@@ -87,6 +87,10 @@ A developer should be able to pause on a problem surface, switch techniques, ins
 - [ ] Measure duplicated work across the libraries and share the expensive parts where the measurements justify it.
 - [ ] Publish one integrated showcase and repeat the exercise on an unfamiliar scene without custom shaders.
 
+## Rendering lab progress
+
+The [phased task board](tools/audit/PHASES.md) tracks dependencies, work that can run in parallel, and evidence required to finish each task. The [first curtain study](tools/audit/CURTAINS.md) reproduces the seventh throw, distinguishes two reset mechanisms and measures an experimental mitigation. The moving-light tradeoff is still open.
+
 ## First build sequence
 
 1. **Make motion failures reproducible.** Extend the existing [lab](tools/audit/README.md) with a timed seventh ball after the original six settle. Log exact transforms. Replay no throw, dark throw, lit throw and stationary light switch. Use identical camera, exposure, physics steps and material settings. Include the ordinary interactive tone mapping. Measure left and right curtain folds, a distant static surface and the nearby floor separately. Mask out the emitter and disocclusions. Capture raw irradiance, denoised irradiance and displayed color. Keep readback out of timing runs.

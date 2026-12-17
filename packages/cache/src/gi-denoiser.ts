@@ -20,6 +20,7 @@
 import { Gi1Denoiser } from 'denoiser/ffx';
 import type { ScreenHistoryTextures } from '@pmndrs/gi-core/platform/contract/compute';
 import type { FrameCamera, FrameScreen } from '@pmndrs/gi-core/platform/contract/frame';
+import { ResetWindow } from './reset-window.ts';
 import type { HistoryChanges } from './screen-probe-history.ts';
 
 /** The camera the denoiser saw last frame: its `prevView` and `prevProjection` next frame. */
@@ -30,6 +31,7 @@ interface PreviousCamera {
 
 export class RadianceCacheDenoiser {
     private readonly denoiser: Gi1Denoiser;
+    readonly resets = new ResetWindow();
     private width = 0;
     private height = 0;
     private previousCamera: PreviousCamera | null = null;
@@ -37,7 +39,7 @@ export class RadianceCacheDenoiser {
 
     constructor(device: GPUDevice) {
         // Capsaicin's InterpolateScreenProbes writes its denoiser hint in alpha (gi1.comp:1636-1638).
-        this.denoiser = new Gi1Denoiser(device, { hintInAlpha: true, timestamps: false });
+        this.denoiser = new Gi1Denoiser(device, { hintInAlpha: true, timestamps: false, changeFrames: 1 });
     }
 
     /** The denoised irradiance of the latest frame (rgba16float, rgb E), or null before the first. */
@@ -52,6 +54,7 @@ export class RadianceCacheDenoiser {
 
     /** Forget the history at the next frame (a cut, or the screen probes' history reset). */
     reset(): void {
+        this.resets.clear();
         this.denoiser.resetHistory();
         this.previousCamera = null;
     }
@@ -67,7 +70,7 @@ export class RadianceCacheDenoiser {
         history: ScreenHistoryTextures,
         camera: FrameCamera,
         changes: HistoryChanges,
-        options: { readonly historyClamp: 'neighbourhood' | 'none'; readonly historyClip: number; readonly changeReset: boolean },
+        options: { readonly historyClamp: 'neighbourhood' | 'none'; readonly historyClip: number; readonly changeReset: boolean; readonly compact?: boolean },
     ): GPUTexture {
         this.denoiser.historyClamp = options.historyClamp;
         this.denoiser.historyClip = options.historyClip;
@@ -80,7 +83,11 @@ export class RadianceCacheDenoiser {
             this.previousCamera = null;
         }
         // No previous frame of this size in the history (first frame, resize): start over.
-        if (!history.valid || !this.previousCamera) this.denoiser.resetHistory();
+        if (!history.valid || !this.previousCamera) this.reset();
+        // Retain the eight-frame window here so local changes can be coalesced
+        // before GI-1 applies its box limit. The shader gets one resolved list.
+        if (!options.changeReset) this.resets.clear();
+        else changes = this.resets.push(changes, !!options.compact);
         this.denoiser.normalEncoding = screen.normalEncoding === 'unorm' ? 'unorm' : 'signed';
         const previous = this.previousCamera ?? camera;
         // The platform's jitter is an NDC offset; the denoiser takes @pmndrs/upscaler's render

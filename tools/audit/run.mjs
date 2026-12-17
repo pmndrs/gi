@@ -35,7 +35,17 @@ async function run(query) {
         while (Date.now() < end) {
             await sleep(250);
             if (failure) throw new Error(failure);
-            const result = await c.evaluate('window.auditResult');
+            // Lossless crops can exceed the DevTools WebSocket message limit.
+            // Serialize once in the page and return bounded chunks after capture.
+            let result;
+            if (new URLSearchParams(query).has('crops')) {
+                const size = await c.evaluate('window.auditResult ? (window.auditExport = JSON.stringify(window.auditResult)).length : 0');
+                if (!size) continue;
+                const chunks = [];
+                for (let i = 0; i < size; i += 524288) chunks.push(await c.evaluate('window.auditExport.slice(' + i + ',' + (i + 524288) + ')'));
+                result = JSON.parse(chunks.join(''));
+                await c.evaluate('delete window.auditExport');
+            } else result = await c.evaluate('window.auditResult');
             if (!result) continue;
             const name = join(out, query.replace(/[^a-z0-9.-]/gi, '_'));
             await writeFile(name + '.json', JSON.stringify(result, null, 2));

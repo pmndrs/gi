@@ -468,7 +468,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      */
     encode(encoder: GPUCommandEncoder, frame: TechniqueFrame): number {
         void encoder;
-        const { stationary, moving } = receiverChanges(frame.changes, this.worldCacheInUse === 'sharc' ? this.settings.receiverRadius : 0);
+        const { stationary, moving } = receiverChanges(frame.changes, this.worldCacheInUse === 'sharc' ? this.settings.receiverRadius : 0, this.settings.geometryReceiverRadius);
         this.movingReceivers = moving;
         this.changeEvents.update(frame.frame, stationary);
         return 0;
@@ -586,7 +586,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         // The GI-1 reset is a short blend. Restrict it to the same local
         // moving receivers as the probes, without overflowing to a global reset.
         const denoiserChanges = !armed.everything && this.movingReceivers.length
-            ? { everything: false, boxes: [...armed.boxes, ...this.movingReceivers].slice(0, MAX_HISTORY_CHANGE_BOXES) }
+            ? { everything: false, boxes: [...armed.boxes, ...this.movingReceivers].slice(0, this.settings.compactDenoiserResets ? undefined : MAX_HISTORY_CHANGE_BOXES) }
             : armed;
         this.encodeDenoiser(encoder, frame, prepared, resources, denoiserChanges);
         const camera = frame.camera;
@@ -712,6 +712,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             historyClamp: this.settings.denoiserHistoryClamp,
             historyClip: this.settings.denoiserHistoryClip,
             changeReset: this.settings.denoiserChangeReset,
+            compact: this.settings.compactDenoiserResets,
         });
     }
 
@@ -879,6 +880,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
                   'screen width': layout.width,
                   'screen height': layout.height,
                   'probe pitch': layout.probePitch,
+                  'GI1 recent regions': this.denoiser?.resets.count ?? 0,
+                  'GI1 global reset': Number(this.denoiser?.resets.global ?? false),
                   'moving receiver regions': this.movingReceivers.length,
                   'spawn tiles': layout.maxProbeSpawnCount,
                   'probe rays at most': layout.maxRayCount,
@@ -1337,7 +1340,8 @@ function worldCacheCounters(cache: WorldCache | null): Record<string, number> {
 /** Use the local movement bounds for continuous motion. Accumulating the
  * whole trajectory into a hard reset every eight frames causes pulsing.
  * Material edits include switching off an emitter, when emits is false. */
-export function receiverChanges(changes: TechniqueFrame['changes'], radius = 0) {
+export function receiverChanges(changes: TechniqueFrame['changes'], radius = 0, geometryRadius = radius) {
+    if (!Number.isFinite(geometryRadius) || geometryRadius < 0) throw new RangeError('@pmndrs/gi: geometryReceiverRadius must be finite and nonnegative');
     if (!Number.isFinite(radius) || radius < 0) throw new RangeError('@pmndrs/gi: receiverRadius must be finite and nonnegative');
     const moving: HistoryChanges['boxes'][number][] = [];
     if (!radius || !changes.regions.length) return { stationary: changes, moving };
@@ -1349,7 +1353,8 @@ export function receiverChanges(changes: TechniqueFrame['changes'], radius = 0) 
         }
         const { min, max } = region.bounds;
         const animated = region.reason === 'geometry' && region.moved !== undefined;
-        const r = animated ? Math.min(radius, Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * 3) : radius;
+        const margin = region.reason === 'geometry' ? Math.min(radius, geometryRadius) : radius;
+        const r = animated ? Math.min(margin, Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * 3) : margin;
         const bounds = { min: [min[0] - r, min[1] - r, min[2] - r], max: [max[0] + r, max[1] + r, max[2] + r] } as const;
         if (animated) {
             // Bound the work even at the lab's 30-ball limit. Overflow
