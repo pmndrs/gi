@@ -38,6 +38,7 @@ import {
     SPLIT_RC_MAX_CHANGE_BOXES,
     SURFACE_LIGHT_COUNT,
     type SplitRcProbeStorageLayout,
+    type SplitRcStorageAccess,
     type SplitRcStorageRange,
 } from './wgsl/probes.ts';
 import { GPU_BUFFER_USAGE, GPU_MAP_MODE, GPU_SHADER_STAGE } from './gpu-constants.ts';
@@ -78,10 +79,10 @@ export const SCREEN_GROUP_LAYOUT: GPUBindGroupLayoutDescriptor = {
 /**
  * The start of every shader that finds probes, with the probe group bound
  * at `group`: the settings and layout as constants, the math, the frame
- * constants and the probe storage.
+ * constants and the probe storage, used as `access` says.
  */
-export function splitRcShaderHead(settings: SplitRcSettings, layout: SplitRcLayout, group: number): string {
-    return splitRcMathWgsl(settings) + splitRcLayoutWgsl(layout) + splitRcProbeStorageWgsl(group);
+export function splitRcShaderHead(settings: SplitRcSettings, layout: SplitRcLayout, group: number, access: SplitRcStorageAccess = 'atomic'): string {
+    return splitRcMathWgsl(settings) + splitRcLayoutWgsl(layout) + splitRcProbeStorageWgsl(group, access);
 }
 
 /** The screen textures the visible probes come from. */
@@ -351,6 +352,17 @@ export class SplitRcProbes {
     /** {@link shaderHead} with the probe group bound at `group` instead of 0: its layout is {@link PROBE_GROUP_LAYOUT} there. */
     shaderHeadAt(group: number): string {
         return splitRcShaderHead(this.settings, this.layout, group);
+    }
+
+    /**
+     * {@link shaderHead} for a pass that only reads the probe storage, while no
+     * other pass writes it: its words are plain, not atomics, which is faster on
+     * D3D12 ({@link SplitRcStorageAccess}). The bind group and its layout are the
+     * same. The functions that write the storage are left out, so a pass that
+     * calls one does not compile.
+     */
+    get readingShaderHead(): string {
+        return splitRcShaderHead(this.settings, this.layout, REBUILD_GROUP.probes, 'read');
     }
 
     /** The frame the last {@link rebuild} was for. Counts from 1; 0 before the first. */

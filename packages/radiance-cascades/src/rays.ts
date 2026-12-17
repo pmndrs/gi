@@ -155,7 +155,7 @@ export class SplitRcRays {
         groupLayouts[RAY_GROUP.rays] = groupLayout;
         groupLayouts[RAY_GROUP.screen] = probes.screenGroupLayout;
         const layout = device.createPipelineLayout({ label: 'Split RC rays', bindGroupLayouts: groupLayouts });
-        const module = device.createShaderModule({ label: 'Split RC ray passes', code: probes.shaderHead + splitRcRayPassesWgsl(placement) });
+        const module = device.createShaderModule({ label: 'Split RC ray passes', code: probes.readingShaderHead + splitRcRayPassesWgsl(placement) });
         const pipeline = (entryPoint: keyof RayPipelines) =>
             device.createComputePipelineAsync({ label: `Split RC ${entryPoint}`, layout, compute: { module, entryPoint } });
         // Its own module, compiled only when asked for: without training rays the ray passes are as they were.
@@ -163,7 +163,7 @@ export class SplitRcRays {
             device.createComputePipelineAsync({
                 label: 'Split RC generateHitSampleRays',
                 layout,
-                compute: { module: device.createShaderModule({ label: 'Split RC training rays from hits', code: probes.shaderHead + splitRcHitSampleRaysWgsl() }), entryPoint: 'generateHitSampleRays' },
+                compute: { module: device.createShaderModule({ label: 'Split RC training rays from hits', code: probes.readingShaderHead + splitRcHitSampleRaysWgsl() }), entryPoint: 'generateHitSampleRays' },
             });
         const [clearProbeRays, countRays, sumRaysIntoParents, assignRuns, generateRays, generateHitSampleRays] = await Promise.all([
             pipeline('clearProbeRays'),
