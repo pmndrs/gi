@@ -70,11 +70,19 @@ export class RadianceCacheDenoiser {
         history: ScreenHistoryTextures,
         camera: FrameCamera,
         changes: HistoryChanges,
-        options: { readonly historyClamp: 'neighbourhood' | 'none'; readonly historyClip: number; readonly changeReset: boolean; readonly compact?: boolean },
+        options: { readonly historyClamp: 'neighbourhood' | 'none'; readonly historyClip: number; readonly changeReset: boolean; readonly compact?: boolean; readonly adaptiveHistory?: number; readonly historyInAlpha?: boolean },
     ): GPUTexture {
         this.denoiser.historyClamp = options.historyClamp;
         this.denoiser.historyClip = options.historyClip;
         this.denoiser.changeReset = options.changeReset;
+        // denoiser 2.1.0 remains supported with the original settings.
+        const extended = this.denoiser as Gi1Denoiser & { adaptiveHistory?: number; historyInAlpha?: boolean };
+        if ('adaptiveHistory' in extended && 'historyInAlpha' in extended) {
+            extended.adaptiveHistory = options.adaptiveHistory ?? 0;
+            extended.historyInAlpha = !!options.historyInAlpha;
+        } else if (options.adaptiveHistory || options.historyInAlpha) {
+            throw new Error('These GI-1 options require an updated denoiser. For the lab set GI_DENOISER_SOURCE to the Denoiser checkout.');
+        }
         if (!screen.velocity) throw new Error('@pmndrs/gi: the GI denoiser reads FrameScreen.velocity');
         if (screen.width !== this.width || screen.height !== this.height) {
             this.denoiser.configure({ width: screen.width, height: screen.height });

@@ -1,0 +1,278 @@
+// CPU path trace of the incremental diffuse irradiance from the seventh
+// sphere. Run from the GI root after tools/audit/setup.mjs and a lit replay.
+import { execFileSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { MeshBVH } from 'three-mesh-bvh';
+
+const file = process.argv[2] ?? 'tools/audit/throw-fixture.json';
+if (!file) throw new Error('Pass a lit Sponza replay JSON path');
+const input = JSON.parse(readFileSync(file, 'utf8'));
+const run = input.lab ?? input;
+const frames = run.frames.filter((f) => f.frame >= 0);
+if (run.event !== 'lit' || frames.length !== 120 || frames.some((f, i) => f.frame !== i || f.transforms?.length !== 7 || !f.ball || f.transforms.some((m) => !m.slice(0, 3).every(Number.isFinite)))) {
+    throw new Error('Expected a lit throw with seven transforms per frame');
+}
+
+// Decode the same quantized geometry without browser image resources.
+// Ignore translucent decals. Opaque triangles here block light on either side.
+globalThis.ProgressEvent ??= class { constructor(type, init) { this.type = type; Object.assign(this, init); } };
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const positions = [], indices = [], uvs = [], surfaceIds = [], surfaces = [];
+const textureSize = 128;
+const textures = new Map();
+function loadTexture(gltf, root, info) {
+    if (!info) return null;
+    const tex = gltf.textures[info.index];
+    const path = join(root, gltf.images[tex.extensions.EXT_texture_avif.source].uri);
+    if (!textures.has(path)) {
+        const data = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-vf', 'scale=' + textureSize + ':' + textureSize, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
+        assert.equal(data.length, textureSize ** 2 * 3);
+        textures.set(path, data);
+    }
+    return textures.get(path);
+}
+const linear = Array.from({length: 256}, (_, i) => new T.Color(i * 0x010101).r);
+function reflectance(wall) {
+    const surface = surfaces[surfaceIds[wall.face.a]];
+    const { base, metal, factor, metallic } = surface;
+    const coord = (u) => Math.min(textureSize - 1, Math.floor((u - Math.floor(u)) * textureSize));
+    const offset = wall.uv ? 3 * (coord(wall.uv.x) + textureSize * coord(wall.uv.y)) : 0;
+    const diffuse = 1 - metallic * (metal ? metal[offset + 2] / 255 : 1);
+    return new T.Color(...[0, 1, 2].map((k) => diffuse * factor[k] * (base ? linear[base[offset + k]] : 1)));
+}
+for (const asset of ['ultra-light/sponza', 'curtains/curtains']) {
+    const name = 'examples/audit/local/' + asset;
+    const gltf = JSON.parse(readFileSync(name + '.gltf', 'utf8'));
+    gltf.buffers[0].uri = 'data:application/octet-stream;base64,' + readFileSync(name + '.bin').toString('base64');
+    const materials = gltf.materials.map(({ name: material, pbrMetallicRoughness: pbr }) => ({
+        material, factor: pbr.baseColorFactor ?? [1, 1, 1], metallic: pbr.metallicFactor ?? 1,
+        base: loadTexture(gltf, dirname(name), pbr.baseColorTexture),
+        metal: loadTexture(gltf, dirname(name), pbr.metallicRoughnessTexture),
+    }));
+    gltf.materials = gltf.materials.map(({ alphaMode }, i) => ({ name: 'm' + i, alphaMode }));
+    delete gltf.textures;
+    delete gltf.images;
+    const { scene } = await loader.parseAsync(JSON.stringify(gltf), '');
+    scene.updateMatrixWorld(true);
+    scene.traverse((mesh) => {
+        if (!mesh.isMesh || mesh.material.transparent) return;
+        const surface = surfaces.length;
+        const material = materials[Number(mesh.material.name.slice(1))];
+        assert.ok(material);
+        surfaces.push({ ...material, asset, mesh: mesh.name });
+        const uv = mesh.geometry.getAttribute('uv');
+        assert.ok(uv || !material.base);
+        const p = new T.Vector3();
+        const start = positions.length / 3;
+        const attr = mesh.geometry.getAttribute('position');
+        for (let i = 0; i < attr.count; i++) {
+            p.fromBufferAttribute(attr, i).applyMatrix4(mesh.matrixWorld);
+            positions.push(p.x, p.y, p.z);
+            surfaceIds.push(surface);
+            uvs.push(uv?.getX(i) ?? 0, uv?.getY(i) ?? 0);
+        }
+        const index = mesh.geometry.index;
+        for (let i = 0; i < (index ? index.count : attr.count); i++) indices.push(start + (index ? index.getX(i) : i));
+    });
+}
+const geo = new T.BufferGeometry();
+geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+geo.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
+geo.setIndex(indices);
+const bvh = new MeshBVH(geo);
+const camera = new T.Matrix4().fromArray(run.camera);
+const unproject = new T.Matrix4().fromArray(run.projection).invert();
+const origin = new T.Vector3().setFromMatrixPosition(camera);
+const radius = 0.48;
+const rgb = new T.Color(0xff5022);
+const intensity = (c) => 2 * (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b);
+const poses = frames.map(({ transforms }) => transforms.map((p) => new T.Sphere(new T.Vector3().fromArray(p), radius)));
+const hit = new T.Vector3();
+
+function receivers(patch) {
+    const samples = [];
+    const w = Math.round(patch.w * run.width), h = Math.round(patch.h * run.height);
+    for (let j = 0; j < 8; j++) {
+        for (let i = 0; i < 12; i++) {
+            const x = Math.round(run.width * patch.x) + Math.floor((i + 0.5) * w / 12) + 0.5;
+            const y = Math.round(run.height * patch.y) + Math.floor((j + 0.5) * h / 8) + 0.5;
+            const dir = new T.Vector3(x * 2 / run.width - 1, 1 - y * 2 / run.height, 0.5)
+                .applyMatrix4(unproject).transformDirection(camera);
+            const ray = new T.Ray(origin, dir);
+            const wall = bvh.raycastFirst(ray, T.DoubleSide);
+            if (!wall) continue;
+            // Use only static surfaces that remain visible for the full throw.
+            if (poses.some((pose) => pose.some((s) => ray.intersectSphere(s, hit) && origin.distanceTo(hit) < wall.distance))) continue;
+            const n = wall.face.normal.clone();
+            if (n.dot(dir) > 0) n.negate();
+            samples.push({ x: x - 0.5, y: y - 0.5, id: surfaceIds[wall.face.a], point: wall.point.clone().addScaledVector(n, 0.0005), normal: n });
+        }
+    }
+    if (!samples.length) throw new Error('No stationary receivers in ' + patch.name);
+    return samples;
+}
+
+const ray = new T.Ray(), up = new T.Vector3(), tangent = new T.Vector3(), bitangent = new T.Vector3(), axis = new T.Vector3();
+const count = Number(process.argv[3] ?? 64);
+if (!Number.isInteger(count) || count < 8 || count % 8 !== 0) throw new Error('Paths per point must be a positive multiple of eight');
+const directSamples = 64;
+function orient(direction, z, theta) {
+    up.set(0, 1, 0);
+    if (Math.abs(direction.y) > 0.99) up.set(1, 0, 0);
+    tangent.crossVectors(up, direction).normalize();
+    bitangent.crossVectors(direction, tangent);
+    const r = Math.sqrt(1 - z * z);
+    return ray.direction.copy(direction).multiplyScalar(z).addScaledVector(tangent, r * Math.cos(theta)).addScaledVector(bitangent, r * Math.sin(theta));
+}
+function intersects(ball, distance) {
+    return ray.intersectSphere(ball, hit) && ray.origin.distanceToSquared(hit) < distance * distance;
+}
+function shadow(tree, spheres, distance) {
+    if (tree.raycastFirst(ray, T.DoubleSide, 0.0001, distance)) return 'architecture';
+    for (let k = 0; k < spheres.length - 1; k++) if (intersects(spheres[k], distance)) return 'sphere';
+    return 'clear';
+}
+// A synthetic wall in front of a source must suppress it. A wall beyond
+// the source cannot attenuate it. Verify the sphere occluder independently.
+const panel = new MeshBVH(new T.PlaneGeometry(2, 2));
+ray.origin.set(0, 0, 1);
+ray.direction.set(0, 0, -1);
+assert.equal(shadow(panel, [], 2), 'architecture');
+assert.equal(shadow(panel, [], 0.9), 'clear');
+assert.equal(shadow(panel, [new T.Sphere(new T.Vector3(0, 0, 0.5), 0.1), null], 0.9), 'sphere');
+
+function connect(vertex, pose, samples, stats, random) {
+    const { point, normal } = vertex;
+    axis.subVectors(pose[6].center, point);
+    const distance = axis.length();
+    if (distance <= radius) return 0;
+    axis.normalize();
+    const extent = 1 - Math.sqrt(1 - (radius / distance) ** 2);
+    if (normal.dot(axis) < -radius / distance) return 0;
+    ray.origin.copy(point);
+    let sum = 0;
+    for (let i = 0; i < samples; i++) {
+        const z = 1 - (random ? random() : (i + 0.5) / samples) * extent;
+        const dir = orient(axis, z, random ? random() * 2 * Math.PI : i * Math.PI * (3 - Math.sqrt(5)));
+        const cosine = normal.dot(dir);
+        if (cosine <= 0) continue;
+        const t = distance * z - Math.sqrt(Math.max(0, radius ** 2 - distance ** 2 * (1 - z * z)));
+        const state = shadow(bvh, pose, t);
+        if (stats) {
+            stats[state]++;
+            stats.unoccluded += 2 * Math.PI * extent * cosine * intensity(rgb) / samples;
+        }
+        if (state === 'clear') sum += cosine;
+    }
+    return 2 * Math.PI * extent * sum / samples;
+}
+
+let seed = 1245291;
+function random() {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return ((seed >>> 0) + 0.5) / 4294967296;
+}
+
+// Cache static geometry intersections for an identical set of cosine paths
+// at every pose. Moving blockers terminate each segment at evaluation time.
+function staticPath(receiver) {
+    const out = [];
+    let vertex = receiver;
+    const throughput = rgb.clone();
+    for (let depth = 1; depth <= 2; depth++) {
+        ray.origin.copy(vertex.point);
+        orient(vertex.normal, Math.sqrt(random()), 2 * Math.PI * random());
+        const wall = bvh.raycastFirst(ray, T.DoubleSide, 0.0001);
+        if (!wall) break;
+        throughput.multiply(reflectance(wall));
+        if (intensity(throughput) < 1e-8) break;
+        const normal = wall.face.normal.clone();
+        if (normal.dot(ray.direction) > 0) normal.negate();
+        vertex = {
+            point: wall.point.clone().addScaledVector(normal, 0.0005), normal,
+            segment: ray.clone(), distance: wall.distance, weight: intensity(throughput),
+            lightSeed: (Math.floor(random() * 4294967296) ^ 0x41ac3523) || 1,
+        };
+        out.push(vertex);
+    }
+    return out;
+}
+function reflected(path, pose, result) {
+    for (let depth = 0; depth < path.length; depth++) {
+        const vertex = path[depth];
+        ray.copy(vertex.segment);
+        if (pose.some((s) => intersects(s, vertex.distance))) return;
+        seed = vertex.lightSeed;
+        result[depth] += vertex.weight * connect(vertex, pose, 1, null, random);
+    }
+}
+const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
+function summarize(framesInWindow, denominator) {
+    const average = (name) => mean(framesInWindow.map((r) => r[name]));
+    const batches = Array.from({ length: 8 }, (_, i) => mean(framesInWindow.map((v) => v.groups[i])));
+    const indirect = mean(batches);
+    const se = Math.sqrt(mean(batches.map((v) => (v - indirect) ** 2)) / 7);
+    const direct = average('direct');
+    const open = average('unoccluded') / denominator;
+    return {
+        direct, oneBounce: average('one'), twoBounces: average('two'), total: direct + indirect, indirectSE: se,
+        unoccludedDirect: open, blockedFraction: open > 0 ? Math.max(0, 1 - direct / open) : null,
+        architectureRays: average('architecture'), sphereRays: average('sphere'), visibleRays: average('clear'),
+    };
+}
+
+const windows = [[0, 4], [5, 10], [11, 20], [26, 54], [80, 89], [110, 119]];
+const patches = [];
+for (const patch of run.patches) {
+    const samples = receivers(patch);
+    const paths = samples.map((sample) => Array.from({ length: count }, () => staticPath(sample)));
+    const nextSeed = seed;
+    const early = samples.map(() => ({ direct: 0, indirect: 0, unoccluded: 0 }));
+    const rows = poses.map((pose, frame) => {
+        const row = { direct: 0, one: 0, two: 0, groups: Array(8).fill(0), unoccluded: 0, clear: 0, architecture: 0, sphere: 0 };
+        for (let i = 0; i < samples.length; i++) {
+            const prev = row.unoccluded;
+            const contribution = intensity(rgb) * connect(samples[i], pose, directSamples, row);
+            row.direct += contribution / samples.length;
+            if (frame < 5) {
+                early[i].direct += contribution / 5;
+                early[i].unoccluded += (row.unoccluded - prev) / 5;
+            }
+            for (let j = 0; j < count; j++) {
+                const terms = [0, 0];
+                reflected(paths[i][j], pose, terms);
+                const scale = 1 / (count * samples.length);
+                if (frame < 5) early[i].indirect += (terms[0] + terms[1]) / (5 * count);
+                row.one += terms[0] * scale;
+                row.two += terms[1] * scale;
+                row.groups[j % 8] += 8 * (terms[0] + terms[1]) * scale;
+            }
+        }
+        assert.ok(row.direct <= row.unoccluded / samples.length + 1e-9);
+        return row;
+    });
+    seed = nextSeed;
+    const summary = windows.map(([start, end]) => ({ start, end, ...summarize(rows.slice(start, end + 1), samples.length) }));
+    const ids = [...new Set(samples.map((p) => p.id))];
+    const surfacesHit = ids.map((id) => {
+        const { material, asset, mesh } = surfaces[id];
+        return { id, asset, mesh, material, points: samples.filter((p) => p.id === id).length };
+    });
+    const points = samples.map(({ x, y, id }, i) => ({
+        x, y, id, ...early[i],
+        visibility: early[i].unoccluded <= 1e-7 ? 'back' : early[i].direct === 0 ? 'blocked' :
+            early[i].direct < 0.9999 * early[i].unoccluded ? 'partial' : 'visible',
+    }));
+    patches.push({ name: patch.name, surfaces: surfacesHit, points, summary,
+        direct: rows.map((r) => r.direct), total: rows.map((r) => r.direct + r.one + r.two) });
+    console.error(patch.name, summary[0], summary[3]);
+}
+console.log(JSON.stringify({ source: file, triangles: indices.length / 3, textureSize, pathsPerPoint: count, directSamples, patches },
+    (k, v) => typeof v === 'number' ? +v.toFixed(8) : v));

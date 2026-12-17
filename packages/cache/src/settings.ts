@@ -82,6 +82,12 @@ export interface RadianceCacheSettings {
      * previous hit distance instead of the geometry margin. Nearby affected cells
      * skip neighbor filtering. The world cache and denoiser still use the margin. */
     directionalMotion?: boolean;
+    /** Allocate a share of guided probe rays to moving emitter directions. Requires directionalMotion. */
+    motionGuiding?: boolean;
+    /** Opt-in GI-1 sustained change response, from zero (off) to one. Requires a supporting denoiser. */
+    adaptiveHistory?: number;
+    /** Diagnostic only. Output GI-1 sample count in filtered irradiance alpha. */
+    historyInAlpha?: boolean;
     /** Bound the GI-1 reset region count across its entire eight-frame history. */
     compactDenoiserResets?: boolean;
     /**

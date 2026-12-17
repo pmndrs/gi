@@ -1,4 +1,5 @@
 import { DataUtils } from 'three/webgpu';
+import { diagnosticBytes, historyStats, ReceiverWindow, sphereProjection, type AreaDiagnostics, type ReceiverInputs } from './receivers.ts';
 import { TemporalProbe } from './temporal.ts';
 
 export const curtains = [
@@ -26,6 +27,7 @@ interface Capture {
     canvas: HTMLCanvasElement;
     patches: typeof curtains;
     record?: string[];
+    diagnostics?: ReceiverInputs;
     stages: () => Record<string, GPUTexture | null | undefined>;
     draw: (frame: number) => object;
     before: number;
@@ -33,7 +35,7 @@ interface Capture {
 }
 
 // Diagnostic readback only. All stages come from the same render, with a fixed simulation step.
-export async function capture({ device, canvas, patches, record = [], stages, draw, before, after }: Capture) {
+export async function capture({ device, canvas, patches, record = [], diagnostics, stages, draw, before, after }: Capture) {
     const { width, height } = canvas;
     const copy = document.createElement('canvas');
     copy.width = width;
@@ -59,10 +61,14 @@ export async function capture({ device, canvas, patches, record = [], stages, dr
     const count = textures().length;
     const read = count ? device.createBuffer({ size: bytes * count, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) : null;
     const stride = 3;
+    const windows = new Map<string, ReceiverWindow>();
+    const maps = new Map<string, CanvasRenderingContext2D>();
     try {
         for (let frame = -before; frame < after; frame++) {
             await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
             const info = draw(frame);
+            const projected = diagnostics && sphereProjection(diagnostics, width, height);
+            const diagnosticAreas: Record<string, AreaDiagnostics> = {};
             const sources = textures();
             if (sources.length !== count) throw new Error('Stage count changed during capture');
             if (read) {
@@ -106,17 +112,33 @@ export async function capture({ device, canvas, patches, record = [], stages, dr
                     crop.putImageData(pixels, 0, 0);
                     images[name] = crop.canvas.toDataURL('image/png');
                 }
+                const cols = Math.ceil(w / stride), rows = Math.ceil(h / stride);
+                const samples = cols * rows;
+                const covered = new Uint8Array(samples);
+                let mask: ReturnType<ReceiverWindow['push']> | undefined;
+                if (projected) {
+                    let k = 0;
+                    for (let j = 0; j < h; j += stride)
+                        for (let i = 0; i < w; i += stride) covered[k++] = Number(projected(x + i, y + j));
+                    const win = windows.get(name) ?? new ReceiverWindow(samples);
+                    windows.set(name, win);
+                    mask = win.push(covered);
+                }
+                let counts: Float32Array | undefined;
+                const receivers: AreaDiagnostics['receivers'] = {};
                 for (let layer = 0; layer <= count; layer++) {
                     const key = sources[layer]?.[0] ?? 'Display';
                     const id = key + '/' + name;
                     const probe = probes.get(id) ?? new TemporalProbe();
                     probes.set(id, probe);
-                    const values = new Float32Array(Math.ceil(w / stride) * Math.ceil(h / stride));
+                    const values = new Float32Array(samples);
+                    if (mask && key === 'Filtered GI') counts = new Float32Array(samples);
                     let k = 0;
                     for (let j = 0; j < h; j += stride)
                         for (let i = 0; i < w; i += stride) {
                             if (raw && layer < count) {
                                 const at = (layer * bytes + offset + j * bytesPerRow) / 2 + i * 4;
+                                if (counts && key === 'Filtered GI') counts[k] = half(raw[at + 3]);
                                 values[k++] = 0.2126 * half(raw[at]) + 0.7152 * half(raw[at + 1]) + 0.0722 * half(raw[at + 2]);
                             } else {
                                 const at = (j * w + i) * 4;
@@ -124,10 +146,36 @@ export async function capture({ device, canvas, patches, record = [], stages, dr
                             }
                         }
                     (layers[key] ??= {})[name] = probe.push(values);
+                    if (mask) {
+                        const masked = probes.get('masked/' + id) ?? new TemporalProbe();
+                        probes.set('masked/' + id, masked);
+                        // Keep the entire time series aligned even on fully occluded frames.
+                        const stats = masked.push(values, mask.eligible);
+                        if (mask.fraction > 0) receivers[key] = stats;
+                    }
+                }
+                if (mask) {
+                    let context = maps.get(name);
+                    if (!context) {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = cols;
+                        canvas.height = rows;
+                        context = canvas.getContext('2d')!;
+                        maps.set(name, context);
+                    }
+                    const packed = context.createImageData(cols, rows);
+                    diagnosticBytes(packed.data, counts, covered, mask.eligible);
+                    context.putImageData(packed, 0, 0);
+                    diagnosticAreas[name] = {
+                        width: cols, height: rows, coverage: mask.coverage, fraction: mask.fraction,
+                        map: context.canvas.toDataURL('image/png'),
+                        history: counts && historyStats(counts, mask.eligible),
+                        receivers,
+                    };
                 }
             }
             read?.unmap();
-            frames.push({ frame, ...info, stages: layers, images });
+            frames.push({ frame, ...info, stages: layers, images, diagnostics: diagnostics ? diagnosticAreas : undefined });
             if (frame % 5 === 0)
                 notifyLab({
                     type: 'labProgress',

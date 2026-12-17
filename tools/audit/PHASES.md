@@ -8,13 +8,15 @@
 
 The [Sponza investigation](CURTAINS.md) identified three sources of the curtain artifact. The [directional motion experiment](RECEIVERS.md) reduces it at a fixed ray budget and measures the remaining lighting delay. The [Classroom replay](CLASSROOM.md) works with the cache and Split RC. The inspector now has per-pixel change and reversal maps for displayed crops. The [CPU references](REFERENCES.md) cover the moving room and direct visibility in Sponza. A complete multibounce Sponza reference remains open.
 
+The [second study](ADAPTIVE.md) adds a two-bounce CPU estimate, per-surface visibility, sample-count and exclusion maps, adaptive GI-1 history, and fixed-budget motion guiding. The moving lamp now meets the three-frame target on one M5 Pro. The newly spawned emitter still takes too long to illuminate distant cloth.
+
 **Next parallel assignments**
 
-- **D · Reference** — Add full lit and dark path-traced snapshots using matched material normals, surface IDs, exposure and indirect bounces. Start with frames 0, 5, 15 and 40.
-- **C and G · Diagnostics** — Record receiver IDs and a per-pixel GI-1 history weight. Show where the denoiser suppressed a real increase versus where a ray missed the emitter. Include the floor, where the new candidate scores worse.
-- **F · Replay** — Version asset hashes, revisions, solver settings and timing sections. Verify that a changed material or camera breaks the fixture check.
-- **I · Solver** — Compare a reliability-weighted history limit in GI-1 against directional probes alone. Use confidence from fresh emitter visibility. Include stale light removal, a blocker and a camera disocclusion test.
-- **J and K · GPU operator** — Run serially with [native calibration](NATIVE.md). Repeat both orders on another adapter. Recheck Split RC pacing and report failed runs too.
+- **D · Reference** — Compare the CPU samples against a converged path-traced snapshot. Check texture LOD, alpha, normal maps and wall geometry for the exact receiver points. Do this before attributing every difference to GI.
+- **C and G · Diagnostics** — Record fresh direct emitter hits with age and material ID at the same coordinates as the CPU points. Split the cloth from the surrounding architecture. Keep GPU timestamps out of readback frames.
+- **F · Replay** — Version asset hashes, revisions, solver settings and timing sections. Verify that a changed material or camera invalidates a fixture.
+- **I · Solver** — Test using confirmed emitter hits at newly visible receivers beyond the 1 m margin. Preserve history on the blocked cloth point and check light removal. A global residual test caused excessive noise.
+- **J and K · GPU operator** — Repeat timing in both orders on another adapter. Track floor reversals and device pacing separately. Continue [native calibration](NATIVE.md).
 
 ## Phase 1 — Reproduce and isolate
 

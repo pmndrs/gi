@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rendering lab · Sponza light response</title>
+<style>
+*{box-sizing:border-box} body{background:#0d1015;color:#edf1f6;font:15px/1.55 system-ui,sans-serif;margin:0}
+main{max-width:1240px;margin:auto;padding:36px 4vw}header,.row,nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+header{border-bottom:1px solid #323a47;padding-bottom:24px}b{font-weight:620}h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.04em;margin:25px 0 3px}
+h2{font-size:17px;margin:0}p{margin:4px 0 15px;color:#aab5c5}select,button{font:inherit;background:#1c222b;color:inherit;border:1px solid #384252;border-radius:7px;padding:6px 12px;cursor:pointer}
+button[aria-pressed=true]{color:#15210e;background:#bcf77c;border-color:#bcf77c}nav{justify-content:start;margin:26px 0 16px;gap:7px}
+section{border:1px solid #323a47;border-radius:12px;background:#161b22;padding:22px;margin:16px 0}
+#plot{display:block;width:100%;height:290px;cursor:crosshair}input{width:100%;accent-color:#bcf77c}small,.sub{color:#aab5c5}output,.mono{font:14px ui-monospace,monospace}
+#details{display:grid;grid-template-columns:1fr 1fr;gap:26px;align-items:center}
+#map{display:grid;position:relative;background:#0c1016;overflow:hidden;border:1px solid #393f49;border-radius:6px}
+#map button{position:absolute;transform:translate(-50%,-50%);padding:0;width:4%;aspect-ratio:1;max-width:16px;border:1px solid transparent;border-radius:100%}
+#map button[aria-pressed=true],#map button:focus{outline:2px solid white;outline-offset:2px}#info{margin-top:15px;overflow-wrap:anywhere}#values{display:flex;gap:20px;flex-wrap:wrap;margin:12px 0 3px}
+#values span{display:inline-block;font-variant-numeric:tabular-nums}#info div{color:#aab5c5;margin:5px 0}
+@media(max-width:680px){main{padding:20px 12px}section{padding:14px}#details{grid-template-columns:1fr}#values{gap:8px}#plot{height:220px}}
+</style></head>
+<body><main>
+<header><b><span style="color:#bcf77c">pmndrs</span>　 /　 Rendering lab</b><small>SPONZA　·　1920 × 1080　·　60 Hz simulation</small></header>
+<h1>Where does the new light go?</h1>
+<p>Compare a glowing throw with the same throw in the dark. The difference isolates the seventh ball’s contribution, including any change in how the cache reuses history.</p>
+<nav id="tabs" aria-label="Receiver patch"></nav>
+<section>
+<div class="row"><h2>Added irradiance</h2><select id="stage" aria-label="Lighting stage"><option value="filtered">After GI-1</option><option value="raw">Before GI-1</option></select></div>
+<div id="values"></div>
+<canvas id="plot" aria-label="Lighting response over 120 frames"></canvas>
+<input id="frame" type="range" min="0" max="119" value="6" aria-label="Frame after launch">
+<div class="row"><output id="clock"></output><small>Drag the slider or use the arrow keys to inspect a frame.</small></div>
+</section>
+<section id="details">
+<div><div id="map"></div><small>CPU sample positions within the patch · frames 0–4</small></div>
+<div><h2>Which surfaces can see the ball?</h2>
+<p>Choose a dot to inspect its surface and lighting at launch. The dots stay fixed as you scrub the chart.</p>
+<div id="key"></div><div id="info"></div></div></section>
+<p>Green shows the adaptive denoiser with guided rays. Purple shows the earlier directional cache. The CPU reference estimates direct light plus two diffuse reflections at 96 points per patch. GPU values use the lab’s denser grid. Noise, other lighting changes and the approximate CPU materials can all affect the difference.</p>
+</main>
+<script id="data" type="application/json"><!--trace--></script>
+<script>
+const $=id=>document.getElementById(id), data=JSON.parse($('data').textContent);
+const colors=['#fcce83','#b1a1ff','#bcf77c'], labels=['CPU estimate','Directional','Adaptive + guided'];
+const visibility={visible:'#baf575',partial:'#ffcc79',blocked:'#fb7185',back:'#828b9f'};
+let patch;
+const text=(el,t,color)=>{const span=document.createElement('span');span.textContent=t;span.style.color=color;el.append(span)};
+function plot(){
+ const f=+$('frame').value, stage=$('stage').value, series=[patch.reference,patch.original.map(v=>v[stage]),patch.candidate.map(v=>v[stage])];
+ const canvas=$('plot'),g=canvas.getContext('2d'),w=canvas.clientWidth,h=canvas.clientHeight,d=window.devicePixelRatio||1;
+ canvas.width=w*d;canvas.height=h*d;g.scale(d,d);g.font='11px ui-monospace,monospace';
+ const hi=Math.max(...series.flat())*1.08,lo=Math.min(0,...series.flat()),x=i=>51+(w-66)*i/119,y=v=>14+(h-42)*(hi-v)/(hi-lo);
+ const line=(x1,y1,x2,y2,c)=>{g.strokeStyle=c;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()};
+ g.fillStyle='#aab5c5';
+ for(let i=0;i<=4;i++){let v=lo+(hi-lo)*i/4;line(51,y(v),w-15,y(v),'#303948');g.fillText(v.toFixed(4),0,y(v)+3)}
+ for(let i of [0,30,60,90,119])g.fillText(i,x(i)-6,h-6);
+ line(x(f),14,x(f),h-28,'#e2e5ed');$('values').replaceChildren();
+ series.forEach((s,j)=>{g.lineWidth=2;g.strokeStyle=colors[j];g.beginPath();s.forEach((v,i)=>g.lineTo(x(i),y(v)));g.stroke();g.fillStyle=colors[j];g.beginPath();g.arc(x(f),y(s[f]),4,0,7);g.fill();text($('values'),labels[j]+'  '+s[f].toFixed(5),colors[j])});
+ $('clock').textContent='Frame '+f+'  ·  '+Math.round(1000*f/60)+' ms';
+}
+function select(p){
+ patch=p;plot();const [x,y,w,h]=p.bounds;
+ for(const b of $('tabs').children)b.setAttribute('aria-pressed',b.textContent===p.name);
+ $('map').replaceChildren();$('map').style.aspectRatio=w+'/'+h;
+ const show=(point,b)=>{
+  for(const node of $('map').children)node.setAttribute('aria-pressed',b===node);
+  const s=p.surfaces.find(m=>m.id===point.id);$('info').replaceChildren();
+  text($('info'),point.visibility+' · pixel '+point.x+', '+point.y,visibility[point.visibility]);
+  for(const t of ['Surface '+s.id+' · '+s.material,s.mesh,'Direct '+point.direct.toFixed(5)+' · Reflected '+point.indirect.toFixed(5),'Without blockers '+point.unoccluded.toFixed(5)]){
+    const el=document.createElement('div');el.textContent=t;$('info').append(el)}
+ };
+ for(const point of p.points){
+  const b=document.createElement('button');b.style.background=visibility[point.visibility];b.style.left=(point.x-x+.5)*100/w+'%';b.style.top=(point.y-y+.5)*100/h+'%';
+  b.title=point.visibility+' at '+point.x+', '+point.y;b.setAttribute('aria-label',b.title);b.onclick=()=>show(point,b);$('map').append(b);
+ }
+ const i=Math.max(0,p.points.findIndex(t=>t.visibility==='blocked'));show(p.points[i],$('map').children[i]);
+}
+for(const p of data){const b=document.createElement('button');b.textContent=p.name;b.onclick=()=>select(p);$('tabs').append(b)}
+for(const [k,v] of Object.entries(visibility))text($('key'),'● '+k+'　',v);
+$('stage').onchange=$('frame').oninput=window.onresize=plot;
+$('plot').onpointerdown=e=>{$('frame').value=Math.round(119*(e.offsetX-51)/($('plot').clientWidth-66));plot()};
+select(data[0]);
+</script></body></html>

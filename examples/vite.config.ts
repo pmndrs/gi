@@ -11,6 +11,8 @@ import { optionalSiblings, optionalSiblingsPlugin } from '../tools/optional-sibl
 // edits to it show up here at once.
 const root = __dirname;
 const repoRoot = resolve(root, '..');
+// Local development only. Keep library builds and normal examples on the pinned release.
+const ffx = process.env.GI_DENOISER_SOURCE ? resolve(repoRoot, process.env.GI_DENOISER_SOURCE, 'packages/denoiser-ffx/src') : undefined;
 
 /** The method folders, in the landing page's order. */
 const METHOD_FOLDERS = ['ddgi', 'cache', 'together', 'cascades'];
@@ -42,6 +44,9 @@ function exampleNav(): Plugin {
             order: 'pre',
             handler(_html, context) {
                 if (context.path === '/index.html') return;
+                if (ffx && context.path === '/audit/lab.html') {
+                    return [{ tag: 'meta', attrs: { name: 'gi-local-ffx', content: '1' }, injectTo: 'head' }];
+                }
                 return [{ tag: 'script', attrs: { type: 'module', src: '/shared/nav.ts' }, injectTo: 'body' }];
             },
         },
@@ -63,6 +68,7 @@ export default defineConfig({
         // Exact-match entries per public subpath: a plain '@pmndrs/gi' key is a
         // prefix alias and would send '@pmndrs/gi/core' to 'index.ts/core'.
         alias: [
+            ...(ffx ? [{ find: /^denoiser\/ffx$/, replacement: resolve(ffx, 'index.ts') }] : []),
             { find: /^@pmndrs\/gi$/, replacement: resolve(repoRoot, 'packages/gi/src/index.ts') },
             { find: /^@pmndrs\/gi\/(core|ddgi|three|radiance-cascades|radiance-cache)$/, replacement: resolve(repoRoot, 'packages/gi/src/$1.ts') },
         ],
@@ -104,6 +110,6 @@ export default defineConfig({
         port: 5203,
         open: false,
         // The scene builders and manifests live in scenes/, outside this folder.
-        fs: { allow: [repoRoot, ...optionalSiblings().flatMap((sibling) => (sibling.folder ? [sibling.folder] : []))] },
+        fs: { allow: [repoRoot, ...(ffx ? [ffx] : []), ...optionalSiblings().flatMap((sibling) => (sibling.folder ? [sibling.folder] : []))] },
     },
 });

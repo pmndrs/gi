@@ -741,6 +741,7 @@ export const SAMPLE_GROUP: GPUBindGroupLayoutDescriptor = {
         texture(13),
         storage(14, 'storage'),
         storage(15, 'storage'),
+        { binding: 17, visibility: COMPUTE, buffer: { type: 'uniform' } },
         storage(19, 'storage'),
     ],
 };
@@ -811,6 +812,91 @@ fn rcStoreEvictedRadiance(ray: u32, packed: vec2u) {
 }
 `;
 
+/** Boxes of this frame's scene changes the blend can test a cell against (`RcHistoryChanges`); more make it reset everything. */
+export const MAX_HISTORY_CHANGE_BOXES = 16;
+/** Bytes of `RcHistoryChanges`: a header, then a min and a max per box. */
+export const HISTORY_CHANGES_BYTES = 16 + MAX_HISTORY_CHANGE_BOXES * 32;
+
+/**
+ * Where this frame's scene changes are (register D46): the platform's dirty
+ * regions (`SceneChanges.regions`: lights with their reach, geometry and
+ * materials), and a flag for a change with no bounds (`SceneChanges.global`:
+ * the sun, the environment, too many lights) or more regions than fit. A cell
+ * whose last ray crossed one forgets its count, so its next sample replaces it
+ * rather than joining the running mean.
+ */
+export function historyChangesWgsl(binding: number): string {
+    return /* wgsl */ `
+struct RcHistoryChanges {
+    boxCount: u32,
+    everything: u32,          // 1: a change with no bounds, every cell forgets its count
+    rejectReceivers: u32,
+    totalBoxCount: u32, // hard changes followed by moving emitter neighborhoods
+    boxes: array<vec4f, ${2 * MAX_HISTORY_CHANGE_BOXES}>, // min then max of each box (xyz)
+}
+@group(1) @binding(${binding}) var<uniform> rcChanges: RcHistoryChanges;
+
+// Whether the segment from origin along direction for length crosses box i (slab test).
+fn rcSegmentCrossesBox(origin: vec3f, direction: vec3f, length: f32, box: u32) -> bool {
+    let lower = rcChanges.boxes[2u * box].xyz;
+    let upper = rcChanges.boxes[2u * box + 1u].xyz;
+    let safe = select(direction, vec3f(1e-30), abs(direction) < vec3f(1e-30));
+    let inverse = 1.0 / safe;
+    let t0 = (lower - origin) * inverse;
+    let t1 = (upper - origin) * inverse;
+    let near = max(max(min(t0.x, t1.x), min(t0.y, t1.y)), min(t0.z, t1.z));
+    let far = min(min(max(t0.x, t1.x), max(t0.y, t1.y)), max(t0.z, t1.z));
+    return near <= far && far >= 0.0 && near <= length;
+}
+
+// The lighting a cell saw may have changed: its last ray (from the probe along the cell's
+// centre direction, to its hit distance) crosses a changed box.
+fn rcCellLightingChanged(origin: vec3f, direction: vec3f, hitDistance: f32) -> bool {
+    if (rcChanges.everything != 0u) {
+        return true;
+    }
+    for (var box = 0u; box < min(rcChanges.boxCount, ${MAX_HISTORY_CHANGE_BOXES}u); box++) {
+        if (rcSegmentCrossesBox(origin, direction, max(hitDistance, 0.0), box)) {
+            return true;
+        }
+    }
+    return false;
+}
+`;
+}
+
+export const MOTION_WGSL = /* wgsl */ `
+// How much history to keep along a probe cell's direction. The tight bounds
+// are the old and new emitter positions, both needed to remove stale light.
+fn rcMotionCap(p: vec3f, normal: vec3f, dir: vec3f, hit: f32) -> u32 {
+    var cap = 0xffffffffu;
+    for (var i = rcChanges.boxCount; i < rcChanges.totalBoxCount; i++) {
+        let lo = rcChanges.boxes[2u * i].xyz;
+        let hi = rcChanges.boxes[2u * i + 1u].xyz;
+        if (rcChanges.boxes[2u * i].w == 0.0) {
+            if (all(p >= lo) && all(p <= hi)) { cap = min(cap, 2u); }
+            continue;
+        }
+        let v = 0.5 * (lo + hi) - p;
+        let r = 0.5 * length(hi - lo);
+        let axial = dot(v, dir);
+        let d2 = dot(v, v);
+        if (dot(v, normal) <= -r || axial < -r || d2 > 36.0 * r * r) { continue; }
+        if (hit > 0.0 && hit < axial - r) { continue; }
+        // Approximate half the angular width of an 8x8 hemisphere cell.
+        let spread = r + 0.18 * max(axial, 0.0);
+        if (d2 - axial * axial > spread * spread) { continue; }
+        // Tested motion bands in bounding sphere radii. Within 3.5 radii
+        // prefer a current measurement. Keep six samples out to 6 radii.
+        if (d2 <= 12.25 * r * r) { return 1u; }
+        cap = min(cap, 6u);
+    }
+    return cap;
+}
+`;
+
+export const HISTORY_CHANGES_WGSL = historyChangesWgsl(17);
+
 export const SAMPLE_WGSL = /* wgsl */ `
 ${CAPSAICIN_WGSL}
 ${FRAME_WGSL}
@@ -824,6 +910,8 @@ ${WIDE_RADIANCE_SUMS_WGSL}
 ${HISTORY_WGSL}
 ${PROBE_CELL_WGSL}
 ${PROBE_SPAWN_PROBE_WGSL}
+${HISTORY_CHANGES_WGSL}
+${MOTION_WGSL}
 @group(1) @binding(2) var<storage, read> rcProbeSpawn: RcProbeSpawn;
 // The previous history sample count of each atlas cell (D46), which this kernel writes for the
 // blend. This frame's (as reprojected) and the cached tiles' are in the history words.
@@ -855,6 +943,8 @@ var<workgroup> rcRadianceReuseSampleCount: atomic<u32>;
 // lds_ScreenProbes_Radiance: the cells' sampling CDF (exclusive sums over the total).
 var<workgroup> rcCellCdf: array<f32, 64>;
 var<workgroup> rcCellCdfTotal: f32;
+// Parallel prefix sums for moving emitters share the radiance scan's barriers.
+var<workgroup> rcMotionPrefix: array<f32, 64>;
 // The probe's rays that follow the CDF when guiding: those whose own cell has history (D64).
 var<workgroup> rcGuidedRayCount: atomic<u32>;
 
@@ -909,16 +999,20 @@ fn rcClaimCachedTile(entry: u32) -> bool {
 // total in rcCellCdfTotal. Capsaicin divides by max(total, 1e-5); ours keeps a total of 0 as 0
 // and the caller samples its own cell instead (register D42). A uniform share of 0 is
 // Capsaicin's guiding (RC4.5): its divisor, and an all-black CDF sends every ray to the last cell.
-fn rcScanCellRadiance(localId: u32, weight: f32) {
+fn rcScanCellRadiance(localId: u32, weight: f32, score: f32, guiding: bool) {
     rcCellCdf[localId] = weight;
+    if (guiding) { rcMotionPrefix[localId] = score; }
     workgroupBarrier();
     for (var offset = 1u; offset < 64u; offset <<= 1u) {
         var addend = 0.0;
+        var motionAddend = 0.0;
         if (localId >= offset) {
             addend = rcCellCdf[localId - offset];
+            if (guiding) { motionAddend = rcMotionPrefix[localId - offset]; }
         }
         workgroupBarrier();
         rcCellCdf[localId] += addend;
+        if (guiding) { rcMotionPrefix[localId] += motionAddend; }
         workgroupBarrier();
     }
     // Inclusive sums now; the exclusive one is the previous cell's inclusive sum.
@@ -926,7 +1020,15 @@ fn rcScanCellRadiance(localId: u32, weight: f32) {
     let exclusive = select(0.0, rcCellCdf[max(localId, 1u) - 1u], localId > 0u);
     workgroupBarrier();
     if (rcFrame.rayGuidingUniformShare > 0.0) {
-        rcCellCdf[localId] = select(0.0, exclusive / total, total > 0.0);
+        var prior = select(0.0, exclusive / total, total > 0.0);
+        if (guiding && total > 0.0 && rcMotionPrefix[63] > 0.0) {
+            let mass = rcMotionPrefix[63];
+            let prefix = select(0.0, rcMotionPrefix[max(localId, 1u) - 1u], localId > 0u);
+            // Budget at most 3/8 of guided draws for motion. Both the sampled
+            // directions and D64's expected counts below use this same CDF.
+            prior = mix(prior, prefix / mass, min(mass / 16.0, 0.375));
+        }
+        rcCellCdf[localId] = prior;
     } else {
         rcCellCdf[localId] = exclusive / max(total, 1e-5);
     }
@@ -1133,7 +1235,20 @@ fn ${ENTRY_POINT.sample}(
     if (totalWeight > 0.0) {
         atomicAdd(&rcGuidedRayCount, 1u);
     }
-    rcScanCellRadiance(localId, rcLuminance(previousRadiance.xyz) * cellDirection.z);
+    // Only change the guided share. Every lane still emits exactly one ray.
+    // The first upper bound's spare w enables guiding for this dispatch.
+    let guiding = rcChanges.boxes[1].w > 0.0 && rcChanges.totalBoxCount > rcChanges.boxCount &&
+        rcFrame.rayGuidingCorrection != 0u && rcFrame.rayGuidingUniformShare > 0.0 &&
+        rcFrame.rayGuidingUniformShare < 1.0;
+    var score = 0.0;
+    if (guiding) {
+        let dir = rcFromProbeFrame(cellDirection, normal);
+        let cap = rcMotionCap(worldPosition, normal, dir, previousRadiance.w);
+        // Tight old/new emitter cones only. Broad overflow boxes (cap 2)
+        // contain no directional information. Prefer near over distant lights.
+        score = select(select(0.0, 1.0, cap == 6u), 4.0, cap == 1u);
+    }
+    rcScanCellRadiance(localId, rcLuminance(previousRadiance.xyz) * cellDirection.z, score, guiding);
 
     if (!isProbe) {
         return; // out of bounds
@@ -1307,91 +1422,6 @@ export const BLEND_GROUP: GPUBindGroupLayoutDescriptor = {
         storage(19, 'read-only-storage'),
     ],
 };
-
-/** Boxes of this frame's scene changes the blend can test a cell against (`RcHistoryChanges`); more make it reset everything. */
-export const MAX_HISTORY_CHANGE_BOXES = 16;
-/** Bytes of `RcHistoryChanges`: a header, then a min and a max per box. */
-export const HISTORY_CHANGES_BYTES = 16 + MAX_HISTORY_CHANGE_BOXES * 32;
-
-/**
- * Where this frame's scene changes are (register D46): the platform's dirty
- * regions (`SceneChanges.regions`: lights with their reach, geometry and
- * materials), and a flag for a change with no bounds (`SceneChanges.global`:
- * the sun, the environment, too many lights) or more regions than fit. A cell
- * whose last ray crossed one forgets its count, so its next sample replaces it
- * rather than joining the running mean.
- */
-export function historyChangesWgsl(binding: number): string {
-    return /* wgsl */ `
-struct RcHistoryChanges {
-    boxCount: u32,
-    everything: u32,          // 1: a change with no bounds, every cell forgets its count
-    rejectReceivers: u32,
-    totalBoxCount: u32, // hard changes followed by moving emitter neighborhoods
-    boxes: array<vec4f, ${2 * MAX_HISTORY_CHANGE_BOXES}>, // min then max of each box (xyz)
-}
-@group(1) @binding(${binding}) var<uniform> rcChanges: RcHistoryChanges;
-
-// Whether the segment from origin along direction for length crosses box i (slab test).
-fn rcSegmentCrossesBox(origin: vec3f, direction: vec3f, length: f32, box: u32) -> bool {
-    let lower = rcChanges.boxes[2u * box].xyz;
-    let upper = rcChanges.boxes[2u * box + 1u].xyz;
-    let safe = select(direction, vec3f(1e-30), abs(direction) < vec3f(1e-30));
-    let inverse = 1.0 / safe;
-    let t0 = (lower - origin) * inverse;
-    let t1 = (upper - origin) * inverse;
-    let near = max(max(min(t0.x, t1.x), min(t0.y, t1.y)), min(t0.z, t1.z));
-    let far = min(min(max(t0.x, t1.x), max(t0.y, t1.y)), max(t0.z, t1.z));
-    return near <= far && far >= 0.0 && near <= length;
-}
-
-// The lighting a cell saw may have changed: its last ray (from the probe along the cell's
-// centre direction, to its hit distance) crosses a changed box.
-fn rcCellLightingChanged(origin: vec3f, direction: vec3f, hitDistance: f32) -> bool {
-    if (rcChanges.everything != 0u) {
-        return true;
-    }
-    for (var box = 0u; box < min(rcChanges.boxCount, ${MAX_HISTORY_CHANGE_BOXES}u); box++) {
-        if (rcSegmentCrossesBox(origin, direction, max(hitDistance, 0.0), box)) {
-            return true;
-        }
-    }
-    return false;
-}
-`;
-}
-
-export const MOTION_WGSL = /* wgsl */ `
-// How much history to keep along a probe cell's direction. The tight bounds
-// are the old and new emitter positions, both needed to remove stale light.
-fn rcMotionCap(p: vec3f, normal: vec3f, dir: vec3f, hit: f32) -> u32 {
-    var cap = 0xffffffffu;
-    for (var i = rcChanges.boxCount; i < rcChanges.totalBoxCount; i++) {
-        let lo = rcChanges.boxes[2u * i].xyz;
-        let hi = rcChanges.boxes[2u * i + 1u].xyz;
-        if (rcChanges.boxes[2u * i].w == 0.0) {
-            if (all(p >= lo) && all(p <= hi)) { cap = min(cap, 2u); }
-            continue;
-        }
-        let v = 0.5 * (lo + hi) - p;
-        let r = 0.5 * length(hi - lo);
-        let axial = dot(v, dir);
-        let d2 = dot(v, v);
-        if (dot(v, normal) <= -r || axial < -r || d2 > 36.0 * r * r) { continue; }
-        if (hit > 0.0 && hit < axial - r) { continue; }
-        // Approximate half the angular width of an 8x8 hemisphere cell.
-        let spread = r + 0.18 * max(axial, 0.0);
-        if (d2 - axial * axial > spread * spread) { continue; }
-        // Tested motion bands in bounding sphere radii. Within 3.5 radii
-        // prefer a current measurement. Keep six samples out to 6 radii.
-        if (d2 <= 12.25 * r * r) { return 1u; }
-        cap = min(cap, 6u);
-    }
-    return cap;
-}
-`;
-
-export const HISTORY_CHANGES_WGSL = historyChangesWgsl(17);
 
 export const BLEND_WGSL = /* wgsl */ `
 ${CAPSAICIN_WGSL}

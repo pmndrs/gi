@@ -200,15 +200,20 @@
                 <label>Cache history
                     <select name="local" id="local">
                         <option value="">Original</option><option value="aim">Directional + compact 1 m</option>
+                        <option value="guide">Directional + guided rays</option>
+                        <option value="adapt">Directional + adaptive GI-1</option>
+                        <option value="both">Directional + guided rays + adaptive GI-1</option>
                         <option value="compact">Compact regions only</option>
                         <option value="1">Compact + 1 m geometry margin</option>
                         <option value="1.5">Compact + 1.5 m geometry margin</option>
                         <option value="2">Compact + 2 m geometry margin</option>
                     </select>
                 </label>
+                <label class="row"><input type="checkbox" name="rays" id="rayLimit" value="110000">Cap primary rays at 110,000</label>
                 <label class="row"><input type="checkbox" name="isolate" id="isolate" value="1">Skip moving emitter updates</label>
                 <label class="row"><input type="checkbox" name="noDenoiserReset" id="noDenoiserReset" value="1">Skip GI-1 change resets</label>
                 <label class="row"><input type="checkbox" name="noJitter" id="noJitter" value="1">Disable interpolation jitter</label>
+                <label class="row"><input type="checkbox" name="diagnostics" id="diagnostics">Record receivers and GI-1 history</label>
                 <button id="run"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="m3 1.5 11 6.5-11 6.5z"/></svg><span>Run capture</span></button>
             </form>
             <div id="magnify" hidden>
@@ -216,6 +221,8 @@
                 <div class="row mapControls">
                     <select id="mapMode" aria-label="Display inset view">
                         <option value="image">Original pixels</option>
+                        <option value="mask" hidden>Receiver mask</option>
+                        <option value="history" hidden>GI-1 history</option>
                         <option value="delta">Change map</option>
                         <option value="reversal">Reversal map</option>
                         <option value="reversal4">4-frame reversals</option>
@@ -234,6 +241,7 @@
                     <div class="row"><span>0</span><span id="mapMid"></span><span id="mapMax"></span></div>
                     Display luma change in 8-bit levels
                 </div>
+                <div class="sub small" id="diagnosticKey" hidden></div>
                 <div id="curCrop">
                     <div class="row"><b id="curLabel" class="cropLabel"></b><output id="curTime"></output></div>
                     <img id="curImage" alt="Selected display area on this frame">
@@ -261,12 +269,18 @@
                 <h2>Frame history</h2>
                 <div class="row choices">
                     <select aria-label="Sample area" id="patch"></select>
+                    <label class="row" id="receiversOnly" hidden><input type="checkbox" id="receivers">Receivers only</label>
                     <select aria-label="Render stage" id="stage" disabled><option>Display</option></select>
                     <select aria-label="Metric" id="metric">
                         <option value="reversal">Reversals</option>
                         <option value="reversal4">4-frame reversals</option>
                         <option value="delta">Frame change</option>
                         <option value="mean">Luminance</option>
+                        <option value="coverage" hidden>Sphere coverage</option>
+                        <option value="fraction" hidden>Receiver coverage</option>
+                        <option value="history" hidden>GI-1 samples</option>
+                        <option value="short" hidden>Short history</option>
+                        <option value="empty" hidden>Empty history</option>
                     </select>
                 </div>
             </div>
@@ -293,6 +307,7 @@
     </main>
     <footer>
         Insets use the recorded display crops. Gain only affects original pixels. Heatmaps use every pixel of the lossless PNGs, even when the chart samples a GI stage. Both maps share a fixed scale from zero to the selected maximum. Change compares consecutive frames. Reversals measure the smaller of two opposing changes ending on the selected frame. Intentional motion also registers. Select an outlined area to inspect it. Drag across the chart or use the arrow keys to read individual frames.
+        Receiver diagnostics use a three-pixel grid. They exclude the projected analytic spheres, including dark balls, and their previous eight positions. A sphere behind an occluder still counts. The remaining samples include shadows and indirect changes. GI-1 sample count describes accumulated weight after the latest update. Low counts alone do not prove a reset.
         Amber shading indicates a global GI-1 reset on the current run. Run or import another capture to compare matching measurements. FPS is measured before diagnostic readback.
         <a href="./?method=realtime&amp;h=1080&amp;merged&amp;map" target="_blank" rel="noopener">Open interactive scene ↗</a>
     </footer>
@@ -329,9 +344,25 @@
         $('fixture').onchange = fixtureOptions;
         if (new URLSearchParams(location.search).get('scene') === 'classroom') $('fixture').value = 'classroom';
         fixtureOptions();
+        const config = new URLSearchParams(location.search);
+        const extended = !!document.querySelector('meta[name="gi-local-ffx"]');
+        for (const opt of $('local').options) {
+            if (['adapt','both'].includes(opt.value)) opt.disabled = !extended;
+        }
+        if (config.has('directional')) {
+            const adaptive = config.has('adaptive') && extended;
+            $('local').value = config.has('guide') ? (adaptive ? 'both' : 'guide') : (adaptive ? 'adapt' : 'aim');
+        }
+        $('rayLimit').checked = config.get('rays') === '110000';
+        $('noJitter').checked = config.has('noJitter');
+        $('diagnostics').checked = config.has('diagnostics') && extended;
+        if (!extended) {
+            $('diagnostics').disabled = true;
+            $('diagnostics').parentElement.title = 'For GI-1 history and adaptive response, start Vite with GI_DENOISER_SOURCE pointing to the Denoiser checkout.';
+        }
         const methods = { realtime: 'Cache', cascades: 'Split RC', direct: 'Direct' };
         const format = (n, digits = 1) => Number.isFinite(n) ? n.toFixed(digits) : '—';
-        const metricText = (v) => $('metric').value === 'mean' ? format(v, 4) : Number.isFinite(v) ? format(v * 100, 3) + '%' : '—';
+        const metricText = (v) => $('metric').value === 'history' ? format(v, 2) : $('metric').value === 'mean' ? format(v, 4) : Number.isFinite(v) ? format(v * 100, 3) + '%' : '—';
         const firstStage = (r) => Object.keys(r.frames[0].stages);
         let report, previous, live, timer, active = false, selected = 0, chartWidth;
         let series = [], comparison = [];
@@ -418,24 +449,73 @@
                 return { error: err.message };
             }
         }
+        // The diagnostics PNG carries numeric channels. Read directly so
+        // the display gain and the luma heatmap never alter sample counts.
+        async function readDiagnostic(d, mode) {
+            try {
+                if (!d || !d.map?.startsWith('data:image/png;base64,')) throw new Error('Diagnostic map unavailable');
+                const img = new Image();
+                img.src = d.map;
+                await img.decode();
+                const { width, height } = d;
+                if (img.naturalWidth !== width || img.naturalHeight !== height || width * height > 2097152)
+                    throw new Error('Unexpected diagnostic dimensions');
+                scratch.canvas.width = width;
+                scratch.canvas.height = height;
+                scratch.drawImage(img, 0, 0);
+                const pixels = scratch.getImageData(0, 0, width, height);
+                const b = pixels.data;
+                for (let i = 0; i < b.length; i += 4) {
+                    const eligible = b[i + 2] > 0;
+                    const shade = mode === 'history'
+                        ? colors[Math.min(255, Math.round(255 * b[i] / (4 * 32)))]
+                        : b[i + 1] ? [255, 160, 81] : eligible ? [150, 207, 137] : [150, 130, 231];
+                    b[i] = shade[0];
+                    b[i + 1] = shade[1];
+                    b[i + 2] = shade[2];
+                }
+                const text = mode === 'history' ? (d.history
+                    ? 'Receivers · mean ' + format(d.history.mean, 2) + ' · peak ' + format(d.history.peak, 2)
+                    : 'No receiver samples')
+                    : format(100 * d.fraction) + '% kept · ' + format(100 * d.coverage) + '% spheres';
+                return { width, height, pixels, text };
+            } catch (err) {
+                return { error: err.message };
+            }
+        }
         let cropVersion = 0;
         let rendered;
         function showCrops(frame) {
             const version = ++cropVersion;
             const name = $('patch').value;
-            const mode = $('mapMode').value;
+            const control = $('mapMode');
+            const first = report.frames[0];
+            const diag = first.diagnostics?.[name];
+            const hasHistory = !!diag && firstStage(report).includes('Filtered GI');
+            for (const option of control.options) {
+                option.disabled = option.hidden = option.value === 'mask' ? !diag :
+                    option.value === 'history' ? !hasHistory : !shotSrc(first.images?.[name]);
+            }
+            if (control.selectedOptions[0]?.disabled) control.value = diag ? 'mask' : 'image';
+            const mode = control.value;
             const heat = mode !== 'image';
-            const max = Number($('mapScale').value);
-            $('cropTitle').textContent = name + ' · display';
+            const diagnostic = mode === 'history' || mode === 'mask';
+            const max = mode === 'history' ? 64 : Number($('mapScale').value);
+            $('cropTitle').textContent = name + (diagnostic ? ' · diagnostics' : ' · display');
             $('gain').hidden = heat;
-            $('mapScale').hidden = $('heatLegend').hidden = !heat;
+            $('mapScale').hidden = !heat || diagnostic;
+            $('heatLegend').hidden = !heat || mode === 'mask';
+            $('heatLegend').lastChild.textContent = mode === 'history' ? 'Effective sample count · all pixels' : 'Display luma change in 8-bit levels';
+            $('diagnosticKey').hidden = mode !== 'mask';
+            $('diagnosticKey').textContent = 'Green · receiver    Orange · sphere    Violet · recent sphere';
             $('mapMid').textContent = max / 2;
             $('mapMax').textContent = max + '+';
             const jobs = [];
             for (const [id, r] of [['cur', report], ['prev', previous]]) {
                 const f = r?.frames[frame - r.frames[0].frame];
                 const src = f?.images?.[name];
-                const hasCrop = shotSrc(src);
+                const d = f?.diagnostics?.[name];
+                const hasCrop = diagnostic ? !!d && (mode !== 'history' || firstStage(r).includes('Filtered GI')) : shotSrc(src);
                 $(id + 'Crop').hidden = !hasCrop;
                 if (!hasCrop) continue;
                 $(id + 'Label').textContent = (id === 'cur' ? 'A · ' : 'B · ') + label(r);
@@ -450,7 +530,8 @@
                     if (img.getAttribute('src') !== src) img.src = src;
                     time.textContent = 'f ' + frame;
                 } else {
-                    jobs.push(patchHistory(r, frame, name, mode).then(data => ({ map, info, time, data })));
+                    const task = diagnostic ? readDiagnostic(d, mode) : patchHistory(r, frame, name, mode);
+                    jobs.push(task.then(data => ({ map, info, time, data })));
                 }
             }
             $('magnify').hidden = $('curCrop').hidden && $('prevCrop').hidden;
@@ -469,6 +550,11 @@
                         map.height = data.height;
                     }
                     const ctx = map.getContext('2d');
+                    if (data.pixels) {
+                        ctx.putImageData(data.pixels, 0, 0);
+                        info.textContent = data.text;
+                        continue;
+                    }
                     const pixels = ctx.createImageData(map.width, map.height);
                     const stats = colorize(pixels.data, max, ...data.layers);
                     ctx.putImageData(pixels, 0, 0);
@@ -543,21 +629,47 @@
         }
         $('overlay').onchange = () => $('targets').hidden = !$('overlay').checked;
 
+        const sampleMetrics = ['history', 'short', 'empty'];
+        const diagMetrics = ['coverage', 'fraction', ...sampleMetrics];
+        function configureDiagnostics() {
+            const supported = !!report?.frames[0].diagnostics?.[$('patch').value];
+            const metric = $('metric');
+            for (const option of metric.options) {
+                if (!diagMetrics.includes(option.value)) continue;
+                option.disabled = option.hidden = !supported ||
+                    (sampleMetrics.includes(option.value) && !firstStage(report).includes('Filtered GI'));
+            }
+            if (metric.selectedOptions[0]?.disabled) metric.value = 'reversal';
+            if (!supported) $('receivers').checked = false;
+            $('receiversOnly').hidden = !supported || diagMetrics.includes(metric.value);
+            $('stage').hidden = diagMetrics.includes(metric.value);
+        }
         function readSeries(r) {
             const patch = $('patch').value;
             const stage = $('stage').value;
-            if (!r || !r.patches.some(p => p.name === patch) || !firstStage(r).includes(stage)) return [];
-            return r.frames.map(f => ({ at: f.frame, v: f.stages[stage][patch][$('metric').value] }));
+            if (!r || !r.patches.some(p => p.name === patch)) return [];
+            const key = $('metric').value;
+            const samples = sampleMetrics.includes(key);
+            const diag = diagMetrics.includes(key);
+            if ((!diag && !firstStage(r).includes(stage)) || (samples && !firstStage(r).includes('Filtered GI'))) return [];
+            if ((diag || $('receivers').checked) && !r.frames[0].diagnostics?.[patch]) return [];
+            return r.frames.map(f => {
+                const d = f.diagnostics?.[patch];
+                const v = samples ? d?.history?.[key === 'history' ? 'mean' : key] : diag ? d?.[key] :
+                    $('receivers').checked ? d?.receivers?.[stage]?.[key] : f.stages[stage][patch][key];
+                return { at: f.frame, v };
+            });
         }
         function label(r) {
             const settings = new URLSearchParams(r.query);
             return [methods[r.method] || r.method, r.event, r.height + 'p',
                 settings.has('radius') && 'r' + settings.get('radius'),
                 settings.has('local') && 'local ' + (settings.get('local') || '1.5') + ' m',
-                settings.has('compact') && 'compact', settings.has('directional') && 'directional',
+                settings.has('compact') && 'compact', settings.has('directional') && 'directional', settings.has('guide') && 'guided', settings.has('rays') && (Number(settings.get('rays')) / 1000 + 'k rays'), settings.has('adaptive') && 'adaptive',
                 settings.has('isolate') && ('skip ' + (['spawn','all'].includes(settings.get('isolate')) ? settings.get('isolate') : 'motion')), settings.has('noDenoiserReset') && 'no resets', settings.has('noJitter') && 'no jitter'].filter(Boolean).join(' · ');
         }
         function refresh() {
+            configureDiagnostics();
             for (const b of $('targets').children) {
                 const chosen = b.value === $('patch').value;
                 b.classList.toggle('active', chosen);
@@ -566,6 +678,11 @@
             const metric = $('metric');
             $('readTitle').textContent = metric.selectedOptions[0].text;
             $('note').textContent = {
+                history: 'Mean effective GI-1 sample count on receivers, including zeros. These weights can be fractional. Brightness changes, disocclusions and resets can all reduce them.',
+                short: 'Share of receiver samples with positive GI-1 weight no greater than four. Samples with no retained history are counted separately.',
+                empty: 'Share of receiver samples with no retained GI-1 history.',
+                fraction: 'Share of samples outside every sphere projection over the last nine frames. The chart’s receiver-only mode uses this subset.',
+                coverage: 'Share of this area covered by projected balls or the lamp on this frame. Spheres hidden behind walls still count.',
                 reversal: 'A reversal is the smaller of two opposite changes at a pixel, averaged over this area relative to its brightness. Motion can also produce reversals.',
                 reversal4: 'Reversals sampled four frames apart reveal slower fluctuations. Each measurement covers eight preceding frames and includes motion.',
                 delta: 'Average absolute change per pixel between consecutive frames, relative to this area’s brightness. Includes intentional lighting changes.',
@@ -576,7 +693,7 @@
             comparison = readSeries(previous);
             if (!series.length) { draw(); return; }
             const mean = (samples) => samples.reduce((sum, p) => sum + p.v, 0) / samples.length;
-            const skip = { reversal: 2, reversal4: 8, delta: 1, mean: 0 }[metric.value];
+            const skip = { reversal: 2, reversal4: 8, delta: 1, mean: 0 }[metric.value] ?? 0;
             const before = series.slice(skip).filter(p => p.at < 0 && Number.isFinite(p.v));
             const after = series.filter(p => p.at >= 0 && Number.isFinite(p.v));
             const peak = after.reduce((best, item) => !best || item.v > best.v ? item : best, null);
@@ -592,7 +709,7 @@
             chart.setAttribute('aria-valuemax', series.at(-1).at);
             draw();
         }
-        for (const id of ['stage', 'patch', 'metric']) $(id).onchange = refresh;
+        for (const id of ['stage', 'patch', 'metric', 'receivers']) $(id).onchange = refresh;
         const left = 64;
         function draw() {
             const width = chart.clientWidth, height = chart.clientHeight;
@@ -638,13 +755,21 @@
                 ctx.strokeStyle = color;
                 ctx.lineWidth = 1.65;
                 ctx.setLineDash(data === series ? [] : [4, 4]);
-                for (const p of data) if (Number.isFinite(p.v)) ctx.lineTo(x(p.at), y(p.v));
+                let line = false;
+                for (const p of data) {
+                    if (Number.isFinite(p.v)) {
+                        if (line) ctx.lineTo(x(p.at), y(p.v));
+                        else ctx.moveTo(x(p.at), y(p.v));
+                    }
+                    line = Number.isFinite(p.v);
+                }
                 ctx.stroke();
             }
             const point = series[selected];
             const f = report.frames[selected];
             showCrops(f.frame);
-            $('activity').textContent = ['Frame ' + f.frame, f.reset && (f.reset === 'none' ? 'no reset' : f.reset + ' reset'), Number.isFinite(f.recent) && f.recent + ' recent regions',
+            const d = f.diagnostics?.[$('patch').value];
+            $('activity').textContent = ['Frame ' + f.frame, d && format(d.fraction * 100) + '% receivers', d?.history && format(d.history.mean, 2) + ' GI-1 samples', f.reset && (f.reset === 'none' ? 'no reset' : f.reset + ' reset'), Number.isFinite(f.recent) && f.recent + ' recent regions',
                 Number.isFinite(f.moving) && f.moving + ' moving regions'].filter(Boolean).join(' · ');
             ctx.fillStyle = '#c2f77d88';
             ctx.fillRect(x(point.at), top, 1, bottom - top);
@@ -749,7 +874,7 @@
             refresh();
         }
         function cacheOptions() {
-            $('local').disabled = $('noJitter').disabled = $('noDenoiserReset').disabled = $('radius').disabled = $('isolate').disabled = $('method').value !== 'realtime';
+            $('rayLimit').disabled = $('local').disabled = $('noJitter').disabled = $('noDenoiserReset').disabled = $('radius').disabled = $('isolate').disabled = $('method').value !== 'realtime';
         }
         $('method').onchange = cacheOptions;
         function run() {
@@ -762,13 +887,17 @@
             cacheOptions();
             const p = new URLSearchParams(new FormData($('setup')));
             if (p.get('local') === 'compact') { p.delete('local'); p.set('compact',''); }
-            if (p.get('local') === 'aim') { p.set('local','1'); p.set('directional',''); }
+            const policy = p.get('local');
+            if (['guide','both'].includes(policy)) p.set('guide','');
+            if (['adapt','both'].includes(policy)) p.set('adaptive','');
+            if (['aim','guide','adapt','both'].includes(policy)) { p.set('local','1'); p.set('directional',''); }
             if (!p.get('local')) p.delete('local');
             if (!p.get('radius')) p.delete('radius');
             $('still').hidden = true;
             $('identity').textContent = methods[p.get('method')] + ' · ' + p.get('h') + 'p';
             heading(p.get('scene'));
-            markAreas(p.get('scene') === 'classroom' ? classroomPatches : curtains);
+            const targets = p.has('diagnostics') ? [...curtains, {name:'Ball path', x:.34, y:.56, w:.12, h:.19}] : curtains;
+            markAreas(p.get('scene') === 'classroom' ? classroomPatches : targets);
             status('Preparing ' + $('title').textContent + '…', .01);
             $('swap').disabled = true;
             $('run').querySelector('span').textContent = 'Restart capture';

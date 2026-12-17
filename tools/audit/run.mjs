@@ -38,7 +38,7 @@ async function run(query) {
             // Lossless crops can exceed the DevTools WebSocket message limit.
             // Serialize once in the page and return bounded chunks after capture.
             let result;
-            if (new URLSearchParams(query).has('crops')) {
+            if (new URLSearchParams(query).has('crops') || new URLSearchParams(query).has('diagnostics')) {
                 const size = await c.evaluate('window.auditResult ? (window.auditExport = JSON.stringify(window.auditResult)).length : 0');
                 if (!size) continue;
                 const chunks = [];

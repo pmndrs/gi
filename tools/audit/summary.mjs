@@ -6,6 +6,7 @@ const root = process.argv[2] ?? 'bench/results/incoming/audit';
 const rows = [];
 for (const file of (await readdir(root)).filter((name) => name.endsWith('.json')).sort()) {
     const run = JSON.parse(await readFile(join(root, file), 'utf8'));
+    if (!run.summary && Array.isArray(run.regions) && Array.isArray(run.swings)) continue;
     const p = new URLSearchParams(run.query);
     // Exclude startup smoke checks and the Shadow Tree development-server
     // trials that fell back to a main-thread BVH build.

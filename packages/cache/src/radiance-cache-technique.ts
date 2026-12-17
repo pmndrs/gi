@@ -520,7 +520,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const armedEvents = this.changeEvents.armedEvents(frame.frame);
         const armed = historyChangesFromEvents(armedEvents);
         const reject = this.worldCacheInUse === 'sharc' && !!this.settings.receiverRadius && this.settings.probeChangeReset && armedAtChangeEdge(armedEvents);
-        context.device.queue.writeBuffer(prepared.historyChanges, 0, historyChangesWords(armed, reject, this.movingReceivers, this.emitterBounds));
+        context.device.queue.writeBuffer(prepared.historyChanges, 0, historyChangesWords(armed, reject, this.movingReceivers, this.emitterBounds, !!this.settings.motionGuiding && !!this.settings.directionalMotion));
         const changes: WorldCacheChanges = { events: this.changeEvents.events(frame.frame), everything: armed.everything, boxes: armed.boxes, movingReceivers: this.movingReceivers };
         const { kernels, history } = prepared;
         const timer = context.timer;
@@ -722,6 +722,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             historyClip: this.settings.denoiserHistoryClip,
             changeReset: this.settings.denoiserChangeReset,
             compact: this.settings.compactDenoiserResets,
+            adaptiveHistory: this.settings.adaptiveHistory,
+            historyInAlpha: this.settings.historyInAlpha,
         });
     }
 
@@ -1175,6 +1177,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
                 [13, history.cachedTileAtlas.createView()],
                 [14, { buffer: scanBuffers.cachedTileLRUFlags }],
                 [15, counters],
+                [17, { buffer: prepared.historyChanges }],
                 [19, { buffer: history.previousCellCounts }],
             ]),
             populate: group('PopulateScreenProbes', kernels.populate, [

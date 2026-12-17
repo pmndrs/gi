@@ -585,7 +585,7 @@ export function historyChangesFromEvents(armed: readonly Pick<ChangeEvent, 'box'
 }
 
 /** `RcHistoryChanges` (wgsl/screen-probes.ts) for `changes`. */
-export function historyChangesWords(changes: HistoryChanges, rejectReceivers = false, moving: readonly Aabb[] = [], emitters: readonly Aabb[] = []): ArrayBuffer {
+export function historyChangesWords(changes: HistoryChanges, rejectReceivers = false, moving: readonly Aabb[] = [], emitters: readonly Aabb[] = [], motionGuiding = false): ArrayBuffer {
     const words = new ArrayBuffer(HISTORY_CHANGES_BYTES);
     const uints = new Uint32Array(words);
     const floats = new Float32Array(words);
@@ -602,5 +602,8 @@ export function historyChangesWords(changes: HistoryChanges, rejectReceivers = f
         floats.set([bounds.min[0], bounds.min[1], bounds.min[2], emitter ? 1 : 0], 4 + index * 8);
         floats.set([bounds.max[0], bounds.max[1], bounds.max[2], 0], 8 + index * 8);
     });
+    // The first upper bound's unused w is a per-dispatch switch, even if
+    // a hard reset occupies the first slot. All bounds tests read xyz.
+    if (motionGuiding && emitters.length) floats[11] = 1;
     return words;
 }

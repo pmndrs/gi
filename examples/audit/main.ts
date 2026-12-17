@@ -169,6 +169,10 @@ if (method !== 'direct') {
             settings.compactDenoiserResets = true;
             settings.geometryReceiverRadius = Number(params.get('local') || 1.5);
         }
+        if (params.has('raw')) settings.denoiser = false;
+        if (params.has('adaptive')) settings.adaptiveHistory = Number(params.get('adaptive') || 1);
+        if (params.has('diagnostics') && event) settings.historyInAlpha = true;
+        if (params.has('guide')) settings.motionGuiding = true;
         if (params.has('directional')) settings.directionalMotion = true;
         if (params.has('compact')) settings.compactDenoiserResets = true;
         if (event && params.has('noDenoiserReset')) settings.denoiserChangeReset = false;
@@ -256,11 +260,16 @@ if (batch) {
         const subject = classroomLab ? lamp : null;
         const tracked = subject ? [subject] : balls;
         const initial = tracked.map((mesh) => mesh.position.toArray());
-        const patches = classroomLab ? classroomPatches : curtains;
+        const patches = classroomLab
+            ? classroomPatches
+            : params.has('diagnostics')
+              ? [...curtains, { name: 'Ball path', x: 0.34, y: 0.56, w: 0.12, h: 0.19 }]
+              : curtains;
         const { frames, shots, preview } = await capture({
             canvas,
             device,
             patches,
+            diagnostics: params.has('diagnostics') ? { camera, spheres: () => [...tracked, ...(stationary ? [stationary] : [])] } : undefined,
             record: params.has('crops') ? patches.slice(0, 2).map((patch) => patch.name) : [],
             before: 60,
             after: 120,
