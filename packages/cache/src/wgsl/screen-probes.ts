@@ -38,6 +38,7 @@
  * `PopulateScreenProbes` and `BlendScreenProbes`.
  */
 
+import { EMITTER_WGSL } from '../emitter-table.ts';
 import { WORLD_CACHE_SEPARATE_EMISSION } from '../world-cache/world-cache.ts';
 import { CAPSAICIN_WGSL } from './capsaicin.ts';
 
@@ -1308,7 +1309,7 @@ export const POPULATE_GROUP: GPUBindGroupLayoutDescriptor = {
 };
 
 /** `PopulateScreenProbesMain`, around the platform's side of the ray scratch (`HitShading.direct.traceWgsl('rcRayScratch', ...)`). */
-export function populateWgsl(directScratchWgsl: string, sphere = false): string {
+export function populateWgsl(directScratchWgsl: string, sphere: boolean | 'many' = false): string {
     return /* wgsl */ `
 ${CAPSAICIN_WGSL}
 ${FRAME_WGSL}
@@ -1325,7 +1326,16 @@ ${WORKGROUP_INDEX_WGSL}
 @group(1) @binding(5) var<storage, read_write> rcRayScratch: GiRayScratch;
 
 ${directScratchWgsl}
-${sphere ? '@group(1) @binding(6) var<uniform> rcEmitter: vec4u;' : ''}
+${sphere === 'many' ? `
+${EMITTER_WGSL}
+@group(1) @binding(6) var<uniform> rcTable: RcEmitterTable;
+fn rcHasEmitter(instance: u32) -> bool {
+    for (var i = 0u; i < rcTable.grid.x; i++) {
+        if (rcTable.lights[i].info.x == instance + 1u) { return true; }
+    }
+    return false;
+}
+` : sphere ? '@group(1) @binding(6) var<uniform> rcEmitter: vec4u;' : ''}
 
 ${RAY_ORIGIN_WGSL}
 // PopulateScreenProbesMain (gi1.comp:1159-1164) running PopulateScreenProbes
@@ -1364,7 +1374,7 @@ fn ${ENTRY_POINT.populate}(
             rcProbeRays.rays[did].hitBarycentrics = hit.barycentrics;
             // No ray is lit here, so none carries the bypass flag: the world cache takes every
             // hit (and leaves the misses alone).
-            rcProbeRays.rays[did].flags = ${sphere ? `select(0u, ${WORLD_CACHE_SEPARATE_EMISSION}u, rcEmitter.x != 0u && hit.instance == rcEmitter.x - 1u && hit.t >= 0.0)` : '0u'};
+            rcProbeRays.rays[did].flags = ${sphere === 'many' ? `select(0u, ${WORLD_CACHE_SEPARATE_EMISSION}u, hit.t >= 0.0 && rcHasEmitter(hit.instance))` : sphere ? `select(0u, ${WORLD_CACHE_SEPARATE_EMISSION}u, rcEmitter.x != 0u && hit.instance == rcEmitter.x - 1u && hit.t >= 0.0)` : '0u'};
 
             var radiance = vec3f(0.0);
             var hitDistance = RC_LARGEST_HALF;

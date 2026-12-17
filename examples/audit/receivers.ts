@@ -5,6 +5,8 @@ export interface ReceiverInputs {
     camera: PerspectiveCamera;
     /** Root-level uniform spheres of unit source radius, expressed in world space. */
     spheres: () => Object3D[];
+    /** Optional enclosing sphere for a mesh centered at its root. */
+    worldRadius?: (mesh: Object3D) => number;
 }
 
 export interface AreaDiagnostics {
@@ -20,11 +22,11 @@ export interface AreaDiagnostics {
 // Fixed camera, unit-radius spherical emitters. Trace pixel centers against
 // the analytic spheres in view space. A nearer wall can only cause excess
 // exclusions, so this mask never assumes what is visible behind an emitter.
-export function sphereProjection({ camera, spheres }: ReceiverInputs, width: number, height: number) {
+export function sphereProjection({ camera, spheres, worldRadius }: ReceiverInputs, width: number, height: number) {
     const p = camera.projectionMatrix.elements;
     const data = spheres().map(mesh => {
         const { x, y, z } = mesh.position.clone().applyMatrix4(camera.matrixWorldInverse);
-        const radius = mesh.scale.x;
+        const radius = worldRadius?.(mesh) ?? mesh.scale.x;
         return { x, y, z, d: x * x + y * y + z * z - radius * radius };
     });
     return (i: number, j: number) => {

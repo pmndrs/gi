@@ -42,3 +42,15 @@ it('scores the same two complete swing cycles for brightness and delay', () => {
     expect(measurementWindow('step')).toEqual({ start: 60, end: 120 });
     expect(measurementWindow('scene')).toEqual({ start: 0, end: 60 });
 });
+
+it('keeps unmasked flashes and excludes whole emitter tiles only in receiver statistics', () => {
+    const a = new Float32Array(16).fill(1);
+    const b = a.slice();
+    b[2] = 10;
+    const covered = new Uint8Array(16);
+    covered[0] = 1;
+    const score = localChanges([a, b, a], 16, covered);
+    expect(score.peakReversal).toBeGreaterThan(0);
+    expect(score.receiverTileFraction).toBe(0.5);
+    expect(score.receiverPeakReversal).toBe(0);
+});

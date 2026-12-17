@@ -62,6 +62,7 @@ import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surfa
 import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueRequirements, TechniqueScreenFrame } from '@pmndrs/gi-core/platform/contract/technique';
 import type { ComputeKernel, WgslModule } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { cameraRelativeInverseViewProjection, cameraRelativeViewProjection } from './camera.ts';
+import { splitEmitterMotion } from './emitter-motion.ts';
 import { SphereLighting } from './sphere-light.ts';
 import { RadianceCacheDenoiser } from './gi-denoiser.ts';
 import { ScreenIrradiance, screenProbeCellSize } from './screen-irradiance.ts';
@@ -329,6 +330,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      */
     private readonly changeEvents = new ChangeEventTracker({ maxEvents: 15 });
     private emitterBounds: HistoryChanges['boxes'] = [];
+    private indirectReceivers: HistoryChanges['boxes'] = [];
     private movingReceivers: HistoryChanges['boxes'] = [];
     /** Camera-cut detection (cut-detection.ts), made in `prepare` when `settings.cutDetection` is on. */
     private cutDetection: ScreenCutDetection | null = null;
@@ -353,6 +355,10 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     private sphere: SphereLighting | null = null;
 
     /** Totals with the explicit term and its isolated diagnostic output. */
+    get emitterOutputs() {
+        return this.sphere?.outputs ?? null;
+    }
+
     get sphereOutputs() {
         return this.sphere?.outputs ?? null;
     }
@@ -387,8 +393,10 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const device = context.device;
 
         // The world cache first: a device that can't hold it gets GILimitError before anything else is made.
-        const sphere = this.settings.sphereLighting;
-        if (sphere && this.wantedWorldCache(context) !== 'sharc') throw new Error('Sphere lighting requires SHaRC');
+        const many = this.settings.emitterLighting;
+        if (many && this.settings.sphereLighting) throw new Error('Choose one explicit lighting mode');
+        const sphere = many ?? this.settings.sphereLighting;
+        if (sphere && this.wantedWorldCache(context) !== 'sharc') throw new Error('Explicit emitter lighting requires SHaRC');
         const cache = await this.prepareWorldCache(context);
 
         // gi/direct first: the populate kernel includes its side of the ray scratch (the probe
@@ -406,7 +414,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             kernel('CompactScreenProbes', COMPACT_WGSL, ENTRY_POINT.compact, COMPACT_GROUP, [context.compute.indirectModule]),
             kernel('SampleScreenProbes', SAMPLE_WGSL, ENTRY_POINT.sample, SAMPLE_GROUP),
             // Hit shading brings the scene copy and the rays in as its dependencies.
-            kernel(`PopulateScreenProbes (${workList})`, populateWgsl(context.shade.direct.traceWgsl('rcRayScratch', workList), !!sphere), ENTRY_POINT.populate, sphere ? { entries: [...POPULATE_GROUP.entries, { binding: 6, visibility: 4, buffer: { type: 'uniform' } }] } : POPULATE_GROUP, [context.shade.module]),
+            kernel(`PopulateScreenProbes (${workList})`, populateWgsl(context.shade.direct.traceWgsl('rcRayScratch', workList), many ? 'many' : !!sphere), ENTRY_POINT.populate, sphere ? { entries: [...POPULATE_GROUP.entries, { binding: 6, visibility: 4, buffer: { type: 'uniform' } }] } : POPULATE_GROUP, [context.shade.module]),
             kernel('BlendScreenProbes', BLEND_WGSL, ENTRY_POINT.blend, BLEND_GROUP),
             kernel('debug-view', DEBUG_WGSL, DEBUG_ENTRY_POINT, DEBUG_GROUP),
         ]);
@@ -480,8 +488,12 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      */
     encode(encoder: GPUCommandEncoder, frame: TechniqueFrame): number {
         void encoder;
+        const radius = this.worldCacheInUse === 'sharc' ? this.settings.receiverRadius ?? 0 : 0;
+        const slots = this.settings.separateEmitterMotion ? this.sphere?.update(this.settings.useDirectLighting) : undefined;
+        const split = splitEmitterMotion(frame.changes, radius > 0 ? slots : undefined, Math.min(radius, this.settings.geometryReceiverRadius ?? radius));
+        this.indirectReceivers = split.world;
         const { stationary, moving, emitters } = receiverChanges(
-            frame.changes,
+            split.changes,
             this.worldCacheInUse === 'sharc' ? this.settings.receiverRadius : 0,
             this.settings.geometryReceiverRadius,
             this.settings.directionalMotion,
@@ -509,6 +521,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             if (context.queries.rays.building) return;
             this.treesPending = false;
             this.changeEvents.clear();
+            this.indirectReceivers = [];
             this.movingReceivers = [];
             this.emitterBounds = [];
         }
@@ -526,14 +539,14 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const frame = this.encodeMotion(encoder, hostFrame);
         const screen = frame.screen;
         this.writeFrameUniforms(context.device, prepared, layout, frame);
-        this.sphere?.update(this.settings.useDirectLighting);
+        if (!this.settings.separateEmitterMotion) this.sphere?.update(this.settings.useDirectLighting);
         // D46 and the world cache's per-frame view (P6.1: the SHaRC cache lets go of its history
         // there): the events armed this frame. E8 and E9 read every event with its epoch.
         const armedEvents = this.changeEvents.armedEvents(frame.frame);
         const armed = historyChangesFromEvents(armedEvents);
         const reject = this.worldCacheInUse === 'sharc' && !!this.settings.receiverRadius && this.settings.probeChangeReset && armedAtChangeEdge(armedEvents);
         context.device.queue.writeBuffer(prepared.historyChanges, 0, historyChangesWords(armed, reject, this.movingReceivers, this.emitterBounds, !!this.settings.motionGuiding && !!this.settings.directionalMotion));
-        const changes: WorldCacheChanges = { events: this.changeEvents.events(frame.frame), everything: armed.everything, boxes: armed.boxes, movingReceivers: this.movingReceivers };
+        const changes: WorldCacheChanges = { events: this.changeEvents.events(frame.frame), everything: armed.everything, boxes: armed.boxes, movingReceivers: this.indirectReceivers.length ? [...this.movingReceivers, ...this.indirectReceivers] : this.movingReceivers };
         const { kernels, history } = prepared;
         const timer = context.timer;
         const maxPerDimension = context.device.limits.maxComputeWorkgroupsPerDimension;
@@ -909,7 +922,9 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
                   'probe pitch': layout.probePitch,
                   'GI1 recent regions': this.denoiser?.resets.count ?? 0,
                   'GI1 global reset': Number(this.denoiser?.resets.global ?? false),
-                  'moving receiver regions': this.movingReceivers.length,
+                  'moving receiver regions': this.movingReceivers.length + this.indirectReceivers.length,
+                  'indirect receiver regions': this.indirectReceivers.length,
+                  ...this.sphere?.stats,
                   'spawn tiles': layout.maxProbeSpawnCount,
                   'probe rays at most': layout.maxRayCount,
               }

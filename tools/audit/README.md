@@ -2,6 +2,8 @@
 
 [Open the rendering lab](http://127.0.0.1:5196/audit/lab.html) · [Sponza investigation and recording guide](CURTAINS.md) · [Directional motion](RECEIVERS.md) · [Phases and parallel tasks](PHASES.md)
 
+The [moving emitter experiment](MULTI.md) runs six continuously moving balls, a rotating torus and an icosahedron under one shadow budget. It includes a three-source direct lighting reference and a lit versus dark curtain replay.
+
 The [sphere lighting experiment](SPHERES.md) measures a direct visibility ray toward the seventh ball, checks individual curtain folds and times the throw itself.
 
 The [adaptive history experiment](ADAPTIVE.md) includes ray allocation, retained sample heatmaps and a two-bounce light response viewer. The adaptive options require the local Denoiser revision. Follow the linked startup instructions to run that configuration.

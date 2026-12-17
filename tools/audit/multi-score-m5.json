@@ -1,0 +1,453 @@
+{
+  "fixture": [
+    {
+      "file": "bench/results/incoming/many-final/scene_room_multi_fixture_swing_h_1080_frames_15_method_realtime_directSeries_local_1_directional_adaptive_guide_rays_110000_indirectMotion.json",
+      "query": "batch=&scene=room&multi=&fixture=&swing=&h=1080&frames=15&method=realtime&directSeries=&local=1&directional=&adaptive=&guide=&rays=110000&indirectMotion=",
+      "only": "all",
+      "frames": 160,
+      "referenceMean": 1.21132856,
+      "measuredMean": 1.210561425,
+      "meanBias": -0.000633301,
+      "meanAbsoluteError": 0.000767135,
+      "relativeMae": 0.000633301,
+      "relativeRmse": 0.000642672,
+      "relativePeak": 0.000781874
+    },
+    {
+      "file": "bench/results/incoming/many-final/scene_room_multi_fixture_swing_h_1080_frames_15_method_realtime_directSeries_local_1_directional_adaptive_guide_rays_110000_indirectMotion_only_sphere.json",
+      "query": "batch=&scene=room&multi=&fixture=&swing=&h=1080&frames=15&method=realtime&directSeries=&local=1&directional=&adaptive=&guide=&rays=110000&indirectMotion=&only=sphere",
+      "only": "sphere",
+      "frames": 160,
+      "referenceMean": 0.433318659,
+      "measuredMean": 0.433170532,
+      "meanBias": -0.000341842,
+      "meanAbsoluteError": 0.000148127,
+      "relativeMae": 0.000341842,
+      "relativeRmse": 0.000361536,
+      "relativePeak": 0.000515894
+    },
+    {
+      "file": "bench/results/incoming/many-final/scene_room_multi_fixture_swing_h_1080_frames_15_method_realtime_directSeries_local_1_directional_adaptive_guide_rays_110000_indirectMotion_only_rectangle.json",
+      "query": "batch=&scene=room&multi=&fixture=&swing=&h=1080&frames=15&method=realtime&directSeries=&local=1&directional=&adaptive=&guide=&rays=110000&indirectMotion=&only=rectangle",
+      "only": "rectangle",
+      "frames": 160,
+      "referenceMean": 0.426049145,
+      "measuredMean": 0.425727005,
+      "meanBias": -0.000756109,
+      "meanAbsoluteError": 0.00032214,
+      "relativeMae": 0.000756109,
+      "relativeRmse": 0.000811261,
+      "relativePeak": 0.001233331
+    },
+    {
+      "file": "bench/results/incoming/many-final/scene_room_multi_fixture_swing_h_1080_frames_15_method_realtime_directSeries_local_1_directional_adaptive_guide_rays_110000_indirectMotion_only_mesh.json",
+      "query": "batch=&scene=room&multi=&fixture=&swing=&h=1080&frames=15&method=realtime&directSeries=&local=1&directional=&adaptive=&guide=&rays=110000&indirectMotion=&only=mesh",
+      "only": "mesh",
+      "frames": 160,
+      "referenceMean": 0.351960756,
+      "measuredMean": 0.351668807,
+      "meanBias": -0.000829495,
+      "meanAbsoluteError": 0.00029195,
+      "relativeMae": 0.000829495,
+      "relativeRmse": 0.000837493,
+      "relativePeak": 0.001068975
+    }
+  ],
+  "curtain": {
+    "lit": "batch=&method=realtime&merged=&map=&h=1080&frames=360&diagnostics=&local=1&directional=&adaptive=&rays=110000&points=&lab=lit&guide=&multi=&seventh=&capacity=1&shadows=57600&indirectMotion=",
+    "dark": "batch=&method=realtime&merged=&map=&h=1080&frames=360&diagnostics=&local=1&directional=&adaptive=&rays=110000&points=&lab=dark&guide=&multi=&seventh=&capacity=1&shadows=57600&indirectMotion=",
+    "explicit": true,
+    "regions": [
+      {
+        "patch": "Left curtain",
+        "displayReversals": {
+          "quiet": 0.00105076,
+          "spawn": 0.00185534,
+          "collision": 0.00098671,
+          "post": 0.00101976
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.02917926,
+            "raw": 0.02566482,
+            "filtered": 0.02579684,
+            "rawGain": 0.87955692,
+            "filteredGain": 0.88408136,
+            "directOnly": 0.02746103,
+            "direct": 0.02580129,
+            "directGain": 0.93956018
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.0267744,
+            "raw": 0.02350686,
+            "filtered": 0.02355449,
+            "rawGain": 0.87796029,
+            "filteredGain": 0.87973923,
+            "directOnly": 0.02511591,
+            "direct": 0.02355813,
+            "directGain": 0.93797626
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.02198193,
+            "raw": 0.0192072,
+            "filtered": 0.01902332,
+            "rawGain": 0.87377223,
+            "filteredGain": 0.86540718,
+            "directOnly": 0.02043867,
+            "direct": 0.01904707,
+            "directGain": 0.93191317
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.01599918,
+            "raw": 0.01397896,
+            "filtered": 0.01384453,
+            "rawGain": 0.87372978,
+            "filteredGain": 0.86532747,
+            "directOnly": 0.01460721,
+            "direct": 0.01341644,
+            "directGain": 0.91848069
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.01201909,
+            "raw": 0.01143409,
+            "filtered": 0.0112265,
+            "rawGain": 0.95132743,
+            "filteredGain": 0.93405574,
+            "directOnly": 0.01076609,
+            "direct": 0.01015664,
+            "directGain": 0.94339195
+          }
+        ]
+      },
+      {
+        "patch": "Right curtain",
+        "displayReversals": {
+          "quiet": 0.00101929,
+          "spawn": 0.00153031,
+          "collision": 0.00118714,
+          "post": 0.00110212
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.01131896,
+            "raw": 0.00940893,
+            "filtered": 0.00923843,
+            "rawGain": 0.83125393,
+            "filteredGain": 0.81619071,
+            "directOnly": 0.0102833,
+            "direct": 0.00892704,
+            "directGain": 0.86811057
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.01130399,
+            "raw": 0.00916592,
+            "filtered": 0.00919984,
+            "rawGain": 0.81085705,
+            "filteredGain": 0.81385776,
+            "directOnly": 0.01027437,
+            "direct": 0.00884469,
+            "directGain": 0.86085031
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.01085543,
+            "raw": 0.00880393,
+            "filtered": 0.00877836,
+            "rawGain": 0.81101624,
+            "filteredGain": 0.80866073,
+            "directOnly": 0.00984152,
+            "direct": 0.00844384,
+            "directGain": 0.85798132
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.00945547,
+            "raw": 0.00753584,
+            "filtered": 0.00752892,
+            "rawGain": 0.79698206,
+            "filteredGain": 0.79625021,
+            "directOnly": 0.00852294,
+            "direct": 0.00719365,
+            "directGain": 0.84403329
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.00747574,
+            "raw": 0.00605515,
+            "filtered": 0.00616498,
+            "rawGain": 0.80997333,
+            "filteredGain": 0.82466485,
+            "directOnly": 0.00660541,
+            "direct": 0.00558122,
+            "directGain": 0.84494656
+          }
+        ]
+      },
+      {
+        "patch": "Far wall",
+        "displayReversals": {
+          "quiet": 0.00004441,
+          "spawn": 0.00006358,
+          "collision": 0.00004938,
+          "post": 0.0000495
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.00182796,
+            "raw": 0.00176181,
+            "filtered": 0.00144596,
+            "rawGain": 0.96381212,
+            "filteredGain": 0.79102387,
+            "directOnly": 0.00157728,
+            "direct": 0.00139904,
+            "directGain": 0.88699453
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.00184716,
+            "raw": 0.00141149,
+            "filtered": 0.00147082,
+            "rawGain": 0.76414063,
+            "filteredGain": 0.7962602,
+            "directOnly": 0.00159446,
+            "direct": 0.00140812,
+            "directGain": 0.88313071
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.0018448,
+            "raw": 0.00182417,
+            "filtered": 0.00148621,
+            "rawGain": 0.98881722,
+            "filteredGain": 0.80562121,
+            "directOnly": 0.00159295,
+            "direct": 0.00141503,
+            "directGain": 0.8883096
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.0017738,
+            "raw": 0.00152141,
+            "filtered": 0.0015493,
+            "rawGain": 0.85771226,
+            "filteredGain": 0.87343556,
+            "directOnly": 0.00154165,
+            "direct": 0.00136093,
+            "directGain": 0.88277242
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.00145268,
+            "raw": 0.00130355,
+            "filtered": 0.00124798,
+            "rawGain": 0.89734147,
+            "filteredGain": 0.85908803,
+            "directOnly": 0.00125093,
+            "direct": 0.00112798,
+            "directGain": 0.90171526
+          }
+        ]
+      },
+      {
+        "patch": "Floor",
+        "displayReversals": {
+          "quiet": 0.00119072,
+          "spawn": 0.00101385,
+          "collision": 0.00133904,
+          "post": 0.00096559
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.04126422,
+            "raw": 0.04053575,
+            "filtered": 0.04035086,
+            "rawGain": 0.98234621,
+            "filteredGain": 0.97786557,
+            "directOnly": 0.0400031,
+            "direct": 0.04005036,
+            "directGain": 1.00118132
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.04101845,
+            "raw": 0.04004017,
+            "filtered": 0.04011804,
+            "rawGain": 0.97615024,
+            "filteredGain": 0.97804866,
+            "directOnly": 0.03978569,
+            "direct": 0.03983738,
+            "directGain": 1.00129928
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.04212445,
+            "raw": 0.04138931,
+            "filtered": 0.04130266,
+            "rawGain": 0.98254838,
+            "filteredGain": 0.98049138,
+            "directOnly": 0.04095001,
+            "direct": 0.0410323,
+            "directGain": 1.00200941
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.0440883,
+            "raw": 0.04349658,
+            "filtered": 0.04347803,
+            "rawGain": 0.98657875,
+            "filteredGain": 0.98615801,
+            "directOnly": 0.0429961,
+            "direct": 0.04331667,
+            "directGain": 1.00745582
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.05035185,
+            "raw": 0.05136618,
+            "filtered": 0.0514292,
+            "rawGain": 1.02014484,
+            "filteredGain": 1.02139643,
+            "directOnly": 0.04939038,
+            "direct": 0.0507729,
+            "directGain": 1.02799171
+          }
+        ]
+      }
+    ],
+    "categories": [
+      {
+        "visibility": "visible",
+        "count": 147,
+        "cpuDirect": 0.02418615,
+        "cpuTotal": 0.02563976,
+        "raw": {
+          "mean": 0.02286015,
+          "mae": 0.00355489
+        },
+        "filtered": {
+          "mean": 0.02278494,
+          "mae": 0.00326955
+        },
+        "direct": {
+          "mean": 0.02258569,
+          "mae": 0.00214005
+        }
+      },
+      {
+        "visibility": "blocked",
+        "count": 10,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00153907,
+        "raw": {
+          "mean": 0.00004775,
+          "mae": 0.00159498
+        },
+        "filtered": {
+          "mean": -0.00009193,
+          "mae": 0.001631
+        },
+        "direct": {
+          "mean": 0,
+          "mae": 0
+        }
+      },
+      {
+        "visibility": "partial",
+        "count": 12,
+        "cpuDirect": 0.00567433,
+        "cpuTotal": 0.00641844,
+        "raw": {
+          "mean": 0.00591845,
+          "mae": 0.00196018
+        },
+        "filtered": {
+          "mean": 0.00570312,
+          "mae": 0.00195831
+        },
+        "direct": {
+          "mean": 0.00580331,
+          "mae": 0.00149037
+        }
+      },
+      {
+        "visibility": "back",
+        "count": 23,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00114658,
+        "raw": {
+          "mean": -0.0000241,
+          "mae": 0.00121044
+        },
+        "filtered": {
+          "mean": -0.00000882,
+          "mae": 0.00115539
+        },
+        "direct": {
+          "mean": 0,
+          "mae": 0
+        }
+      }
+    ],
+    "pointWindow": {
+      "start": 0,
+      "endExclusive": 5
+    },
+    "points": [
+      {
+        "pixel": "422,269",
+        "visibility": "visible",
+        "surfaceId": 381,
+        "unoccluded": 0.01237165,
+        "cpuDirect": 0.01237165,
+        "cpuTotal": 0.01522576,
+        "direct": 0.01001353,
+        "raw": 0.01004203,
+        "filtered": 0.01001307,
+        "directErrorOverOpen": -0.19060645,
+        "filteredErrorOverOpen": -0.42134128
+      },
+      {
+        "pixel": "441,269",
+        "visibility": "blocked",
+        "surfaceId": 381,
+        "unoccluded": 0.03798592,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00004901,
+        "direct": 0,
+        "raw": 0.00020917,
+        "filtered": 0.0000148,
+        "directErrorOverOpen": 0,
+        "filteredErrorOverOpen": -0.0009006
+      }
+    ]
+  }
+}

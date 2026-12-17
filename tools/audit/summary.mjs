@@ -6,7 +6,7 @@ const root = process.argv[2] ?? 'bench/results/incoming/audit';
 const rows = [];
 for (const file of (await readdir(root)).filter((name) => name.endsWith('.json')).sort()) {
     const run = JSON.parse(await readFile(join(root, file), 'utf8'));
-    if (file === 'sphere-score.json') continue;
+    if (file === 'sphere-score.json' || file === 'multi-score.json') continue;
     if (!run.summary && Array.isArray(run.regions) && Array.isArray(run.swings)) continue;
     const p = new URLSearchParams(run.query);
     // Exclude startup smoke checks and the Shadow Tree development-server
@@ -17,6 +17,7 @@ for (const file of (await readdir(root)).filter((name) => name.endsWith('.json')
     const scene = p.has('shadow') ? 'shadow-tree' : (p.get('scene') ?? 'sponza');
     const filters = Object.entries(run.perPass ?? {}).filter(([k]) => k.includes('/gi1 '));
     const method = p.get('method') ?? (p.get('gi') === '0' ? 'direct' : 'cache');
+    const cache = run.stats?.counters?.['radiance-cache'];
     rows.push({
         scene,
         method,
@@ -36,6 +37,14 @@ for (const file of (await readdir(root)).filter((name) => name.endsWith('.json')
         sharcBounce1Ms: run.perPass?.['radiance-cache/SharcBounce1'],
         sharcBounce2Ms: run.perPass?.['radiance-cache/SharcBounce2'],
         sharcLightMs: run.perPass?.['radiance-cache/SharcLight'],
+        emitters: cache?.['explicit emitters'],
+        sourceTriangles: cache?.['emitter triangles'],
+        candidateTriangles: cache?.['emitter candidates'],
+        hitOnlyOverflow: cache?.['hit-only overflow'],
+        maxShadowRays: cache?.['shadow rays at most'],
+        indirectRegions: cache?.['indirect receiver regions'],
+        emitterTraceMs: run.perPass?.['radiance-cache/TraceEmitters'],
+        emitterResolveMs: run.perPass?.['radiance-cache/ResolveEmitters'],
         sphereTraceMs: run.perPass?.['radiance-cache/TraceSphere'],
         sphereResolveMs: run.perPass?.['radiance-cache/ResolveSphere'],
         gi1ReprojectMs: run.perPass?.['radiance-cache/gi1 reproject'],
@@ -48,6 +57,10 @@ for (const file of (await readdir(root)).filter((name) => name.endsWith('.json')
         peakDelta: q?.peakDelta,
         p99Reversal: q?.p99Reversal,
         peakReversal: q?.peakReversal,
+        receiverTileFraction: run.moving?.summary?.receiverTileFraction,
+        receiverP99Reversal: run.moving?.summary?.receiverP99Reversal,
+        receiverPeakReversal: run.moving?.summary?.receiverPeakReversal,
+        movingPeakReversal: run.moving?.summary?.peakReversal,
         movingP99Reversal: run.moving?.summary?.p99Reversal,
         movingPeakDelta: run.moving?.summary?.peakDelta,
         plateau: q?.plateau,

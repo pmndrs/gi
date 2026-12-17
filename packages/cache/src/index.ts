@@ -44,3 +44,4 @@ export {
     type CompareValues,
 } from './compare-toggles.ts';
 export type { SphereEmitter, SphereLightingOptions } from './sphere-light.ts';
+export type { DirectEmitter, EmitterLightingOptions, MeshEmitter } from './emitter-table.ts';

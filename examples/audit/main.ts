@@ -11,6 +11,8 @@ import { stage } from './scenes.ts';
 import { TimedCache } from './timed-cache.ts';
 import { capture, classroomPatches, curtains, notifyLab } from './capture.ts';
 import { measure } from './measure.ts';
+import { emitterReader } from './emitters.ts';
+import { multiFixture } from './multi-fixture.ts';
 import { SWING_PERIOD } from './quality.ts';
 
 const params = new URLSearchParams(location.search);
@@ -27,7 +29,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['film', 'map']) {
+for (const key of ['fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -36,6 +38,7 @@ for (const key of ['film', 'map']) {
     form.appendChild(input);
 }
 for (const field of document.querySelectorAll('select')) field.value = params.get(field.name) ?? field.value;
+for (const field of document.querySelectorAll<HTMLInputElement>('input[type=checkbox]')) field.checked = params.has(field.name);
 const start = performance.now();
 function showError(reason: unknown) {
     document.querySelector('output')!.value = String(reason);
@@ -61,7 +64,6 @@ if (params.has('film') && id === 'sponza') {
     renderer.toneMappingExposure = 10;
 }
 const merged = params.has('merged');
-document.querySelector<HTMLInputElement>('[name=merged]')!.checked = merged;
 const sunShadowMap = params.has('map');
 if (merged)
     scene.traverse((o) => {
@@ -80,16 +82,50 @@ function ball(x: number, y: number, z: number, r: number, color: number, power: 
 }
 let stationary: ReturnType<typeof ball> | null = null;
 const balls: ReturnType<typeof ball>[] = [];
+const scripted = id === 'sponza' && params.has('orbitLights') && !params.has('static') ? 6 : 0;
 function launch(aim?: T.Vector3) {
     if (balls.length >= 30) return;
     const i = balls.length;
     const mesh = ball(-2 + (i % 3) * 2.2, 2 + (i % 3) * 0.63, i % 2 ? 1.3 : -1.3, 0.48, [0xff5022, 0x1ddcff, 0xffb222, 0xe039ff, 0x42ff95, 0xff326c][i % 6], 2);
     const velocity = aim ? aim.sub(mesh.position).add(new T.Vector3(0, 4.905, 0)) : new T.Vector3(1.2 + (i % 3), 0.75, i % 2 ? -1 : 1);
-    world.add(mesh.position, velocity, 0.48);
+    if (i >= scripted) world.add(mesh.position, velocity, 0.48);
     balls.push(mesh);
 }
 if (id === 'sponza' && !params.has('static')) for (let i = 0; i < 6; i++) launch();
-const lamp = id === 'room'
+const fixture = params.has('fixture') && id === 'room';
+const fixtureAt = (frame: number) => multiFixture(frame).filter(l => !params.has('only') || params.get('only') === l.kind);
+const extras: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[] = [];
+function areaSource(geometry: T.BufferGeometry, color: number, intensity: number) {
+    const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({ color: 0x111111, emissive: color, emissiveIntensity: intensity }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+    return mesh;
+}
+if (fixture) {
+    for (const item of fixtureAt(0)) {
+        if (item.radius) extras.push(ball(...item.position, item.radius, 0xffffff, item.radiance));
+        else {
+            const geometry = new T.BufferGeometry();
+            geometry.setAttribute('position', new T.Float32BufferAttribute(item.triangles.flat(2), 3));
+            geometry.computeVertexNormals();
+            const mesh = areaSource(geometry, 0xffffff, item.radiance);
+            mesh.position.set(...item.position);
+            extras.push(mesh);
+        }
+    }
+} else if (params.has('shapes') && id === 'sponza') {
+    extras.push(areaSource(new T.TorusGeometry(0.43, 0.10, 8, 32), 0xffab50, 5));
+    extras.push(areaSource(new T.IcosahedronGeometry(0.44, 0), 0x45caff, 4));
+    positionShapes(0);
+}
+function positionShapes(frame: number) {
+    const t = frame / 60;
+    extras.forEach((mesh, i) => {
+        mesh.position.set(1 + 2.5 * Math.sin(t * 0.85 + i * Math.PI), 2.1 + 0.52 * Math.cos(1.9 * t + i), (i ? 1 : -1) * (1.8 + 0.55 * Math.cos(t)));
+        mesh.rotation.set(t * 0.6, t * 0.9 + Math.PI / 2, t);
+    });
+}
+const lamp = id === 'room' && !fixture
     ? ball(1.15, 1.5, 1, 0.36, 0xffffff, 0)
     : id === 'classroom' && !params.has('static')
       ? ball(1.65, 1.45, 0.6, 0.22, 0xff8c33, classroomLab && event === 'switch' ? 0 : 10)
@@ -180,7 +216,23 @@ if (method !== 'direct') {
         if (params.has('raw')) settings.denoiser = false;
         if (params.has('adaptive')) settings.adaptiveHistory = Number(params.get('adaptive') || 1);
         if (params.has('diagnostics') && event) settings.historyInAlpha = true;
-        if (params.has('sphere')) {
+        if (params.has('indirectMotion')) settings.separateEmitterMotion = true;
+        if (params.has('multi')) {
+            const read = emitterReader();
+            settings.emitterLighting = {
+                capacity: Number(params.get('capacity') ?? (fixture ? 3 : 8)),
+                maxShadowRays: Number(params.get('shadows') ?? 96000),
+                geometricNormals: !params.has('shadingNormals'),
+                adaptiveVisibility: params.has('refine'),
+                diagnostics: !!event || params.has('directSeries'),
+                ...(params.has('visibility') ? { visibilityHistory: Number(params.get('visibility')) } : {}),
+                sources() {
+                    if (!adapter || !gi) return [];
+                    const lights = params.has('seventh') ? balls.slice(6, 7) : [...extras, ...balls, ...(lamp ? [lamp] : []), ...(stationary ? [stationary] : [])];
+                    return read(adapter, gi, lights, sphere);
+                },
+            };
+        } else if (params.has('sphere')) {
             let version = -1;
             let slot: number | undefined;
             let tracked: ReturnType<typeof ball> | undefined;
@@ -261,9 +313,19 @@ function swingLamp(frame: number) {
 }
 function move(frame: number, delta: number) {
     if (params.has('static')) return;
+    if (fixture) fixtureAt(frame).forEach((item, i) => extras[i].position.set(...item.position));
+    else if (extras.length) positionShapes(frame);
+    for (const mesh of extras) adapter?.markChanged(mesh);
     world.step(delta);
     balls.forEach((mesh, i) => {
-        const body = world.balls[i];
+        if (i < scripted) {
+            // Keep all six lights in motion without injecting energy into the physics simulation.
+            const t = frame / 60 + i * Math.PI / 3;
+            mesh.position.set(-2 + (i % 3) * 2.45 + 0.55 * Math.sin(t), 1.28 + 0.7 * Math.sin(2 * t + i), (i % 2 ? 1 : -1) * (0.78 + 0.2 * Math.cos(t)));
+            adapter?.markChanged(mesh);
+            return;
+        }
+        const body = world.balls[i - scripted];
         if (!body || body.asleep) return;
         mesh.position.copy(body.position);
         mesh.quaternion.copy(body.quaternion);
@@ -281,6 +343,9 @@ function move(frame: number, delta: number) {
     }
 }
 if (batch) {
+    if ((event || params.has('profileThrow')) && (scripted || params.has('shapes'))) {
+        throw new Error('The controlled throw requires the standard starting lights');
+    }
     if (event && (params.has('rail') || params.has('static') || (id !== 'sponza' && !classroomLab))) {
         throw new Error('Choose a fixed Sponza or Classroom view without rail or static');
     }
@@ -289,7 +354,7 @@ if (batch) {
     }
     if (event) controls.enabled = false;
     stationary = id === 'sponza' && event === 'switch' ? ball(-2, 2, -1.3, 0.48, 0xff5022, 0) : null;
-    const texture = () => split?.irradiance ?? cache?.sphereOutputs?.filtered ?? cache?.probes?.denoisedIrradiance ?? cache?.probes?.irradiance;
+    const texture = () => params.has('directSeries') ? cache?.emitterOutputs?.direct : split?.irradiance ?? cache?.sphereOutputs?.filtered ?? cache?.probes?.denoisedIrradiance ?? cache?.probes?.irradiance;
     // Time the seventh throw without any diagnostic readbacks. Reproduce
     // the physics pre-roll before measure() starts its renderer warmup.
     const profileThrow = params.has('profileThrow');
@@ -304,7 +369,17 @@ if (batch) {
         if (frame === 0) launch();
         move(frame, delta);
     } : move;
-    const result = await measure({ gi, device, renderer, render, move: advance, power, texture, params, start, id });
+    // These two centered meshes and the balls have analytic enclosing spheres.
+    const occluders = scripted && !params.has('rail') ? {
+        camera,
+        spheres: () => [...balls, ...extras],
+        worldRadius: (mesh: T.Object3D) => {
+            const geometry = (mesh as T.Mesh).geometry;
+            if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+            return geometry.boundingSphere!.radius * mesh.scale.x;
+        },
+    } : undefined;
+    const result = await measure({ occluders, gi, device, renderer, render, move: advance, power, texture, params, start, id });
     if (event) {
         if (world.balls.some((ball) => !ball.asleep)) throw new Error('Starter balls are still moving. Increase frames to 360.');
         const canvas = renderer.domElement;
@@ -333,7 +408,7 @@ if (batch) {
             stages: () => ({
                 'Raw GI': cache?.sphereOutputs?.raw ?? cache?.probes?.irradiance,
                 'Filtered GI': cache?.sphereOutputs?.filtered ?? cache?.probes?.denoisedIrradiance,
-                'Sphere direct': cache?.sphereOutputs?.direct,
+                [params.has('multi') && !params.has('seventh') ? 'Emitter direct' : 'Sphere direct']: cache?.emitterOutputs?.direct,
                 'Split GI': split?.irradiance,
             }),
             draw(frame) {
@@ -390,10 +465,10 @@ if (batch) {
     });
 } else {
     const action = document.querySelector<HTMLButtonElement>('button#action')!;
-    if (id === 'classroom' && !lamp) action.hidden = true;
+    if ((id === 'classroom' && !lamp) || fixture) action.hidden = true;
     if (lamp) action.textContent = 'Toggle lamp';
     action.onclick = () => (lamp ? power(lamp.material.emissiveIntensity ? 0 : 10) : launch());
-    if (!lamp)
+    if (!lamp && !fixture)
         renderer.domElement.oncontextmenu = (event) => {
             event.preventDefault();
             const rect = renderer.domElement.getBoundingClientRect();
@@ -416,7 +491,15 @@ if (batch) {
         render();
         count++;
         if (now - tick > 500) {
-            document.querySelector('output')!.value = ((1000 * count) / (now - tick)).toFixed(1) + ' fps';
+            const counters = gi?.stats.counters['radiance-cache'];
+            const emitters = counters?.['explicit emitters'];
+            const overflow = counters?.['hit-only overflow'];
+            let status = ((1000 * count) / (now - tick)).toFixed(1) + ' fps';
+            if (params.has('multi') && emitters !== undefined) {
+                status += ' · ' + emitters + ' sampled';
+                if (overflow) status += ' · ' + overflow + ' hit-only';
+            }
+            document.querySelector('output')!.value = status;
             tick = now;
             count = 0;
         }

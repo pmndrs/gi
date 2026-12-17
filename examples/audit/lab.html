@@ -210,6 +210,8 @@
                     </select>
                 </label>
                 <label class="row"><input type="checkbox" name="sphere" id="sphere" value="6">Trace the event sphere directly (6 px)</label>
+                <label class="row"><input type="checkbox" name="multi" id="multi">Sample all balls directly</label>
+                <label class="row"><input type="checkbox" name="indirectMotion" id="indirectMotion">Keep sampled motion in the world cache</label>
                 <label class="row"><input type="checkbox" name="rays" id="rayLimit" value="110000">Cap primary rays at 110,000</label>
                 <label class="row"><input type="checkbox" name="isolate" id="isolate" value="1">Skip moving emitter updates</label>
                 <label class="row"><input type="checkbox" name="noDenoiserReset" id="noDenoiserReset" value="1">Skip GI-1 change resets</label>
@@ -354,7 +356,13 @@
             const adaptive = config.has('adaptive') && extended;
             $('local').value = config.has('guide') ? (adaptive ? 'both' : 'guide') : (adaptive ? 'adapt' : 'aim');
         }
-        $('sphere').checked = config.has('sphere');
+        $('multi').checked = config.has('multi');
+        $('sphere').checked = config.has('sphere') && !$('multi').checked;
+        $('indirectMotion').checked = config.has('indirectMotion');
+        for (const [a, b] of [['multi','sphere'], ['sphere','multi']]) $(a).onchange = () => {
+            if ($(a).checked) $(b).checked = false;
+            cacheOptions();
+        };
         $('rayLimit').checked = config.get('rays') === '110000';
         $('noJitter').checked = config.has('noJitter');
         $('diagnostics').checked = config.has('diagnostics') && extended;
@@ -667,7 +675,7 @@
             return [methods[r.method] || r.method, r.event, r.height + 'p',
                 settings.has('radius') && 'r' + settings.get('radius'),
                 settings.has('local') && 'local ' + (settings.get('local') || '1.5') + ' m',
-                settings.has('compact') && 'compact', settings.has('directional') && 'directional', settings.has('guide') && 'guided', settings.has('rays') && (Number(settings.get('rays')) / 1000 + 'k rays'), settings.has('adaptive') && 'adaptive', settings.has('sphere') && ('sphere ' + (settings.get('sphere') || 6) + ' px'),
+                settings.has('compact') && 'compact', settings.has('directional') && 'directional', settings.has('guide') && 'guided', settings.has('rays') && (Number(settings.get('rays')) / 1000 + 'k rays'), settings.has('adaptive') && 'adaptive', settings.has('multi') && 'all emitters', settings.has('indirectMotion') && 'split motion', settings.has('sphere') && ('sphere ' + (settings.get('sphere') || 6) + ' px'),
                 settings.has('isolate') && ('skip ' + (['spawn','all'].includes(settings.get('isolate')) ? settings.get('isolate') : 'motion')), settings.has('noDenoiserReset') && 'no resets', settings.has('noJitter') && 'no jitter'].filter(Boolean).join(' · ');
         }
         function refresh() {
@@ -876,7 +884,8 @@
             refresh();
         }
         function cacheOptions() {
-            $('sphere').disabled = $('rayLimit').disabled = $('local').disabled = $('noJitter').disabled = $('noDenoiserReset').disabled = $('radius').disabled = $('isolate').disabled = $('method').value !== 'realtime';
+            $('indirectMotion').disabled = $('method').value !== 'realtime' || !($('multi').checked || $('sphere').checked);
+            $('multi').disabled = $('sphere').disabled = $('rayLimit').disabled = $('local').disabled = $('noJitter').disabled = $('noDenoiserReset').disabled = $('radius').disabled = $('isolate').disabled = $('method').value !== 'realtime';
         }
         $('method').onchange = cacheOptions;
         function run() {

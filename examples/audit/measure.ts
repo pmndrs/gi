@@ -1,7 +1,7 @@
 import type { WebGPURenderer } from 'three/webgpu';
 import type { GIPlatform } from '@pmndrs/gi/core';
 import { notifyLab } from './capture.ts';
-import { sampleQuality } from './quality.ts';
+import { sampleQuality, type QualityRun } from './quality.ts';
 
 interface Run {
     renderer: WebGPURenderer;
@@ -14,6 +14,7 @@ interface Run {
     start: number;
     params: URLSearchParams;
     id: string;
+    occluders?: QualityRun['occluders'];
 }
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 function percentile(xs: number[], p: number) {
