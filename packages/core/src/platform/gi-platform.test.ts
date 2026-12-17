@@ -7,7 +7,7 @@ import type { GIPlatform } from './contract/platform.ts';
 import type { SurfaceLightLookup } from './contract/surface-light.ts';
 import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueScreenFrame } from './contract/technique.ts';
 import type { WgslModule } from './contract/wgsl.ts';
-import { DEFAULT_UNITS_PER_FRAME, GIPlatformImpl } from './gi-platform.ts';
+import { createGI, DEFAULT_UNITS_PER_FRAME, GIPlatformImpl } from './gi-platform.ts';
 import { checkComputeLimits, checkLimitNeeds, isSupported, KERNEL_COMPUTE_LIMITS, mergeLimitNeeds, optionalFeatures, requiredLimits } from './device-requirements.ts';
 import { countGroupStorageBuffers, countStorageBuffers, orderModules, placeModules, PlatformKernelBuilder } from './kernel-builder.ts';
 import { createFakeGpu, FakeBuffer, type FakeEncoder, type FakeGpu } from './scene/testing/fake-gpu.ts';
@@ -475,6 +475,14 @@ describe('the rays backend over the scene copy', () => {
 });
 
 describe('the platform object', () => {
+    it('only merges static meshes when the host opts in', () => {
+        for (const options of [{}, { mergeStaticInstances: false }, { mergeStaticInstances: true }]) {
+            const gi = createGI(createPlatformGpu().device, options) as GIPlatformImpl;
+            expect(gi.rays.traceLevers.mergedStatics).toBe(options.mergeStaticInstances === true);
+            gi.dispose();
+        }
+    });
+
     it("gives hosts hit shading's live sampleTextures setting, on by default (DECISIONS 2026-11-18)", () => {
         const platform = new GIPlatformImpl(createPlatformGpu().device);
         expect(platform.hitShadingSettings.sampleTextures).toBe(true);

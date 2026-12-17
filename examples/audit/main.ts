@@ -1,0 +1,233 @@
+import * as T from 'three/webgpu';
+import { mrt, normalView, output, packNormalToRGB, pass } from 'three/tsl';
+import { createGI, type GIPlatform } from '@pmndrs/gi/core';
+import { DDGITechnique } from '@pmndrs/gi/ddgi';
+import { RadianceCacheTechnique, applyCompareValues, DEFAULT_RADIANCE_CACHE_SETTINGS, variantPreset } from '@pmndrs/gi/radiance-cache';
+import { SplitRcTechnique, SPLIT_RC_LOW_MEMORY } from '@pmndrs/gi/radiance-cascades';
+import { ThreeGI, ddgi, screenInputs, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT, giAlbedo } from '@pmndrs/gi/three';
+import { createRendererAndDevice } from '../shared/renderer.ts';
+import { SphereWorld } from '../together/x3-courtyard-balls/physics.ts';
+import { stage } from './scenes.ts';
+import { TimedCache } from './timed-cache.ts';
+import { measure } from './measure.ts';
+
+const params = new URLSearchParams(location.search);
+const id = params.get('scene') ?? 'sponza';
+const method = params.get('method') ?? 'cache';
+const height = Number(params.get('h') ?? 720);
+if (![360, 540, 720, 1080].includes(height)) throw new Error('Choose 360, 540, 720, or 1080 pixels.');
+const width = Math.round((height * 16) / 9);
+const batch = params.has('batch');
+const form = document.querySelector('form')!;
+form.hidden = batch;
+if (batch) form.style.display = 'none';
+document.querySelector('.example-nav')?.remove();
+for (const key of ['film', 'map']) {
+    if (!params.has(key)) continue;
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = key;
+    input.value = params.get(key)!;
+    form.appendChild(input);
+}
+for (const field of document.querySelectorAll('select')) field.value = params.get(field.name) ?? field.value;
+const start = performance.now();
+function showError(reason: unknown) {
+    document.querySelector('output')!.value = String(reason);
+}
+window.addEventListener('error', (event) => showError(event.message));
+window.addEventListener('unhandledrejection', (event) => showError(event.reason));
+const { renderer, device } = await createRendererAndDevice({ antialias: false });
+const { scene, camera, controls, boxes, probes } = await stage(renderer, id);
+// Keep the canvas aspect independent of both the browser window and its DPR.
+const resize = () => {
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    renderer.domElement.style.removeProperty('width');
+    renderer.domElement.style.removeProperty('height');
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+};
+resize();
+window.addEventListener('resize', resize);
+if (params.has('film') && id === 'sponza') {
+    renderer.toneMapping = T.AgXToneMapping;
+    renderer.toneMappingExposure = 10;
+}
+const merged = params.has('merged');
+document.querySelector<HTMLInputElement>('[name=merged]')!.checked = merged;
+const sunShadowMap = params.has('map');
+if (merged)
+    scene.traverse((o) => {
+        if (o instanceof T.Mesh) o.userData.giStatic = true;
+    });
+
+const world = new SphereWorld(boxes);
+const sphere = new T.SphereGeometry(1, 32, 16);
+function ball(x: number, y: number, z: number, r: number, color: number, power: number) {
+    const mesh = new T.Mesh(sphere, new T.MeshStandardMaterial({ color: 0x222222, emissive: color, emissiveIntensity: power }));
+    mesh.position.set(x, y, z);
+    mesh.scale.setScalar(r);
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+    return mesh;
+}
+const balls: ReturnType<typeof ball>[] = [];
+function launch(aim?: T.Vector3) {
+    if (balls.length >= 30) return;
+    const i = balls.length;
+    const mesh = ball(
+        -2 + (i % 3) * 2.2,
+        2 + (i % 3) * 0.63,
+        i % 2 ? 1.3 : -1.3,
+        0.48,
+        [0xff5022, 0x1ddcff, 0xffb222, 0xe039ff, 0x42ff95, 0xff326c][i % 6],
+        2,
+    );
+    const velocity = aim ? aim.sub(mesh.position).add(new T.Vector3(0, 4.905, 0)) : new T.Vector3(1.2 + (i % 3), 0.75, i % 2 ? -1 : 1);
+    world.add(mesh.position, velocity, 0.48);
+    balls.push(mesh);
+}
+if (id === 'sponza' && !params.has('static')) for (let i = 0; i < 6; i++) launch();
+const lamp =
+    id === 'room' ? ball(1.15, 1.5, 1, 0.36, 0xffffff, 0) : id === 'classroom' && !params.has('static') ? ball(1.65, 1.45, 0.6, 0.22, 0xff8c33, 10) : null;
+
+let gi: GIPlatform | undefined;
+let adapter: ThreeGI | undefined;
+let split: SplitRcTechnique | undefined;
+let cache: RadianceCacheTechnique | undefined;
+let render = () => renderer.render(scene, camera);
+if (method !== 'direct') {
+    const options = { gpuTiming: batch, sunShadowMap };
+    gi = createGI(device, { ...options, mergeStaticInstances: merged });
+    let under: DDGITechnique | undefined;
+    if (['split', 'stride', 'low', 'motion'].includes(method)) {
+        split = gi.addTechnique(
+            new SplitRcTechnique({
+                ...(method === 'low' ? SPLIT_RC_LOW_MEMORY : method === 'stride' ? { rayStride: 4 } : {}),
+                // Preserve the low preset's coarse spacing, but leave space for new
+                // cells as the camera moves. Give each direction more samples at 720p.
+                ...(method === 'motion' ? { ...SPLIT_RC_LOW_MEMORY, maxProbes: 16384, rayStride: height <= 720 ? 3 : 4, changeKeptRays: 0.25 } : {}),
+                ...(params.has('stride') ? { rayStride: Number(params.get('stride')) } : {}),
+                ...(params.has('decay') ? { decay: Number(params.get('decay')) } : {}),
+                ...(params.has('keep') ? { changeKeptRays: Number(params.get('keep')) } : {}),
+            }),
+        );
+        gi.setOutput(split);
+    } else if (method === 'ddgi') {
+        under = gi.addTechnique(new DDGITechnique({ volume: probes }));
+        gi.setOutput(under);
+    } else {
+        const settings = { ...DEFAULT_RADIANCE_CACHE_SETTINGS };
+        const preset = variantPreset(method === 'grid' ? 'gi12-ddgi' : method);
+        if (preset) applyCompareValues(settings, preset.values);
+        else if (method === 'responsive') {
+            settings.sharc = { historyFrames: 6 };
+            settings.historySampleCap = 3;
+            settings.denoiserHistoryClip = 1;
+        } else if (method !== 'cache') throw new Error('Unknown method ' + method);
+        if (params.has('fraction'))
+            settings.sharc = { ...settings.sharc, updateFraction: Number(params.get('fraction')), bounceRays: Number(params.get('bounce') ?? 2) };
+        if (params.has('history')) settings.sharc = { ...settings.sharc, historyFrames: Number(params.get('history')) };
+        if (params.has('cap')) settings.historySampleCap = Number(params.get('cap'));
+        if (params.has('clip')) settings.denoiserHistoryClip = Number(params.get('clip'));
+        if (params.has('noJitter')) settings.interpolationJitter = false;
+        const Cache = batch && params.has('profile') ? TimedCache : RadianceCacheTechnique;
+        cache = gi.addTechnique(new Cache(settings));
+        gi.setOutput(cache);
+        if (preset?.needs.ddgiVolume) {
+            under = gi.addTechnique(new DDGITechnique({ volume: probes }));
+            gi.setFallback(cache, under);
+        }
+    }
+    const preparing = gi.prepare();
+    const threeGI = (adapter = new ThreeGI(gi, scene, { preparing, renderer, sunShadowMap, budget: { units: 256 }, updateMatrixWorld: true }));
+    await preparing;
+    threeGI.update(camera, 0);
+    await gi.whenTreesBuilt();
+    while (under?.warmingUp) {
+        threeGI.update(camera, 0);
+        await device.queue.onSubmittedWorkDone();
+    }
+    if (method === 'ddgi') {
+        render = () => {
+            threeGI.update(camera, 1 / 60);
+            renderer.render(scene, camera);
+        };
+    } else {
+        const pipeline = new T.RenderPipeline(renderer);
+        const scenePass = pass(scene, camera);
+        const screen = screenInputs(scenePass, threeGI);
+        scenePass.setMRT(mrt({ output, [GI_ALBEDO_OUTPUT]: giAlbedo, [GI_NORMAL_OUTPUT]: packNormalToRGB(normalView), ...screen.outputs }));
+        pipeline.outputNode = screen.encodeBefore(ddgi(scenePass, threeGI));
+        render = () => {
+            threeGI.update(camera, 1 / 60);
+            pipeline.render();
+        };
+    }
+}
+function power(value: number) {
+    if (!lamp) return;
+    lamp.material.emissiveIntensity = value;
+    adapter?.markChanged(lamp);
+}
+function move(frame: number, delta: number) {
+    if (params.has('static')) return;
+    world.step(delta);
+    balls.forEach((mesh, i) => {
+        const body = world.balls[i];
+        if (!body || body.asleep) return;
+        mesh.position.copy(body.position);
+        mesh.quaternion.copy(body.quaternion);
+        adapter?.markChanged(mesh);
+    });
+    if (lamp && id === 'classroom') {
+        lamp.position.x = 1.65 + Math.sin(frame / 35) * 1.2;
+        adapter?.markChanged(lamp);
+    }
+    if (id === 'sponza' && params.has('rail')) {
+        camera.position.z = 1.5 * Math.sin(frame / 45);
+        controls.update();
+    }
+}
+if (batch) {
+    const texture = () => split?.irradiance ?? cache?.probes?.denoisedIrradiance ?? cache?.probes?.irradiance;
+    const result = await measure({ gi, device, renderer, render, move, power, texture, params, start, id });
+    Object.assign(window, { auditResult: { ...result, sunShadowMapInUse: adapter?.sunShadowMapInUse, probes: await split?.readStats() } });
+} else {
+    const action = document.querySelector<HTMLButtonElement>('button#action')!;
+    if (id === 'classroom' && !lamp) action.hidden = true;
+    if (lamp) action.textContent = 'Toggle lamp';
+    action.onclick = () => (lamp ? power(lamp.material.emissiveIntensity ? 0 : 10) : launch());
+    if (!lamp)
+        renderer.domElement.oncontextmenu = (event) => {
+            event.preventDefault();
+            const rect = renderer.domElement.getBoundingClientRect();
+            const ray = new T.Raycaster();
+            ray.setFromCamera(
+                new T.Vector2((2 * (event.clientX - rect.left)) / rect.width - 1, 1 - (2 * (event.clientY - rect.top)) / rect.height),
+                camera,
+            );
+            const hit = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), -0.48), new T.Vector3());
+            if (hit) launch(hit);
+        };
+    if (id === 'room') power(10);
+    let last = performance.now(),
+        tick = last,
+        count = 0,
+        time = 0;
+    renderer.setAnimationLoop(() => {
+        const now = performance.now(),
+            delta = (now - last) / 1000;
+        last = now;
+        time += delta;
+        move(time * 60, delta);
+        render();
+        count++;
+        if (now - tick > 500) {
+            document.querySelector('output')!.value = ((1000 * count) / (now - tick)).toFixed(1) + ' fps';
+            tick = now;
+            count = 0;
+        }
+    });
+}

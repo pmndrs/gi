@@ -208,7 +208,9 @@ export class GIPlatformImpl implements GIPlatform {
             diagnostics: options.gpuTiming === true,
             warn: (message) => this.warnOnce(message),
             meshTrees: options.meshTrees,
-            traceLevers: options.traceLevers,
+            traceLevers: options.mergeStaticInstances === undefined
+                ? options.traceLevers
+                : { ...options.traceLevers, mergedStatics: options.mergeStaticInstances },
         });
         this.kernels = new PlatformKernelBuilder(ownDevice, this.label);
         this.compute = new PlatformGpuCompute(ownDevice, { label: this.label });

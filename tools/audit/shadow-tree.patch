@@ -1,0 +1,146 @@
+diff --git a/src/main.tsx b/src/main.tsx
+index 46c1616..0ea7de1 100644
+--- a/src/main.tsx
++++ b/src/main.tsx
+@@ -9,14 +9,17 @@ import {
+   float,
+   pass,
+   mrt,
+-  normalView,
++  normalView, packNormalToRGB, sample, unpackRGBToNormal,
+   output,
+   velocity,
+   vec4,
+   mix,
+ } from "three/tsl";
+ import type { DDGIVolume } from "@pmndrs/gi/three";
+-import { requiredLimits } from "@pmndrs/gi/core";
++import { ThreeGI, ddgi, screenInputs, giAlbedo } from "@pmndrs/gi/three";
++import { RadianceCacheTechnique } from "@pmndrs/gi/radiance-cache";
++import { SplitRcTechnique, SPLIT_RC_LOW_MEMORY } from "@pmndrs/gi/radiance-cascades";
++import { createGI, requiredLimits } from "@pmndrs/gi/core";
+ import {
+   QualityMode,
+   getQualityModeRatio,
+@@ -95,7 +98,21 @@ function World({
+       const lamps = houseLights(court, play);
+       rig.frame(0, innerWidth / innerHeight, reduced.matches);
+       update(0, camera as T.PerspectiveCamera, true);
+-      if (gi && gpu) {
++      const method = options.get("method");
++      let adapter: ThreeGI | undefined;
++      let inputSize = () => [0,0];
++      if (gi && gpu && (method==="cache" || method==="motion")) {
++        const device = (renderer.backend as unknown as {device: GPUDevice}).device;
++        const platform = createGI(device, {gpuTiming:true,mergeStaticInstances:options.has("merged")});
++        if (method==="cache") platform.setOutput(platform.addTechnique(new RadianceCacheTechnique()));
++        else platform.setOutput(platform.addTechnique(new SplitRcTechnique({...SPLIT_RC_LOW_MEMORY, maxProbes:16384, rayStride:3, changeKeptRays:0.25})));
++        const preparing = platform.prepare();
++        adapter = new ThreeGI(platform, scene, {preparing,renderer,updateMatrixWorld:true});
++        await preparing;
++        adapter.light.intensity = 1.35;
++        adapter.update(camera!,0);
++        await platform.whenTreesBuilt();
++      } else if (gi && gpu) {
+         report("Lighting the gallery…");
+         const { DDGIVolume } = await import("@pmndrs/gi/three");
+         if (dropped) return;
+@@ -125,7 +142,8 @@ function World({
+         pipeline = new T.RenderPipeline(renderer);
+         // Share color, depth, normals, and velocity across contact shadows and reconstruction.
+         const source = pass(scene, camera);
+-        const quality = QualityMode.Quality;
++        const screen = adapter ? screenInputs(source,adapter) : undefined;
++        const quality = options.has("performance") ? QualityMode.Performance : QualityMode.Quality;
+         const scale = upscale ? 1 / getQualityModeRatio(quality) : 1;
+         source.setResolutionScale(scale);
+         // Glass and glow sprites blend into color, but the normals and motion
+@@ -138,7 +156,7 @@ function World({
+         const motion = velocity as typeof velocity & T.Node<"vec2">;
+         const buffers = mrt(
+           upscale
+-            ? { output, normal, velocity: vec4(motion, 0, writesDepth) }
++            ? { output, ...(screen ? {...screen.outputs,giAlbedo,normal:packNormalToRGB(normalView)} : {normal}), velocity: vec4(motion, 0, writesDepth) }
+             : { output, normal },
+         );
+         const depthBlend = new T.BlendMode(T.NormalBlending);
+@@ -146,8 +164,11 @@ function World({
+         if (upscale) buffers.setBlendMode("velocity", depthBlend);
+         source.setMRT(buffers);
+         const depth = source.getTextureNode("depth");
+-        const color = source.getTextureNode("output");
+-        const contact = ao(depth, source.getTextureNode("normal"), camera);
++        const raw = source.getTextureNode("output");
++        inputSize = () => [(source.getTexture("output").image as {width:number,height:number}).width,(source.getTexture("output").image as {width:number,height:number}).height];
++        const color = adapter && screen ? vec4(screen.encodeBefore(ddgi(source,adapter)) as T.Node<"vec4">) : raw;
++        const normals = source.getTextureNode("normal");
++        const contact = ao(depth, screen ? sample((uv)=>unpackRGBToNormal(normals.sample(uv).rgb)) : normals, camera);
+         contact.resolutionScale = 0.5;
+         contact.radius.value = 0.46;
+         contact.thickness.value = 0.32;
+@@ -176,6 +197,15 @@ function World({
+           source.dispose();
+         };
+       }
++      play.ready = true;
++      if (options.has("bay")) {
++        play.start();
++        play.back();
++        play.visit(play.next);
++        if (!play.inBay) throw new Error("The benchmark needs a puzzle bay");
++      }
++      let frame = -100, previous = 0, passFrame = -1;
++      const times:number[] = [], gpuTimes:number[] = [];
+       let warmed = false,
+         frames = 0,
+         last = performance.now();
+@@ -184,7 +214,9 @@ function World({
+         // hint timer until the player has explicitly entered.
+         if (warmed && !play.ready) return;
+         if (warmed && !frames) last = performance.now();
+-        const dt = play.ready ? Math.min(delta, 0.08) : 0;
++        if (frame > 180) return;
++        const dt = 1/60;
++        if (frame >= 0 && options.has("bay")) play.move(Math.sin(frame*0.085)*0.52);
+ 
+         play.update(dt, reduced.matches);
+         rig.frame(dt, aspect, reduced.matches);
+@@ -192,9 +224,29 @@ function World({
+         update(dt, camera as T.PerspectiveCamera, reduced.matches);
+         lamps(dt, reduced.matches);
+         if (volume) volume.intensity = play.showGI ? 1.35 : 0;
++        adapter?.update(camera!,dt);
+         if (pipeline) pipeline.render();
+         else renderer.render(scene, camera);
+         const now = performance.now();
++        const platform = volume?.platform ?? adapter?.gi;
++        if (frame > 0) {
++          times.push(now-previous);
++          const passes = platform?.stats.passes;
++          if (passes?.length && passes[0].frame > passFrame) {
++            passFrame = passes[0].frame;
++            gpuTimes.push(passes.reduce((s,p)=>s+(p.gpuMs??0),0));
++          }
++        }
++        previous = now;
++        if (frame++ === 180) {
++          const stats = platform?.stats;
++          if (options.has("bay") && !play.inBay) throw new Error("Left puzzle bay");
++          if (gi && !stats) throw new Error("GI unavailable");
++          const avg = (xs:number[])=>xs.reduce((s,x)=>s+x,0)/xs.length;
++          const [width,height] = inputSize();
++          Object.assign(window,{auditResult:{query:location.search.slice(1),width,height,output:[renderer.domElement.width,renderer.domElement.height],
++            mode:play.mode,stats,intervals:times,gpu:gpuTimes,summary:{fps:1000/avg(times), p95:times.slice().sort((x,y)=>x-y)[170],giMs:gpuTimes.length? avg(gpuTimes):null,MiB:(stats?.memory.total??0)/1048576,late:times.filter(t=>t>20).length}}});
++        }
+         frames++;
+         if (!play.ready || now - last >= 1000) {
+           const stats = volume?.platform?.stats;
+@@ -278,7 +330,7 @@ function App() {
+       >
+         <World play={play} ready={ready} report={report} />
+       </Canvas>
+-      <Overlay play={play} message={message} features={features} />
++
+     </div>
+   );
+ }

@@ -1,0 +1,105 @@
+import type { WebGPURenderer } from 'three/webgpu';
+import type { GIPlatform } from '@pmndrs/gi/core';
+import { sampleQuality } from './quality.ts';
+
+interface Run {
+    renderer: WebGPURenderer;
+    device: GPUDevice;
+    gi?: GIPlatform;
+    render: () => void;
+    move: (frame: number, delta: number) => void;
+    texture: () => GPUTexture | null | undefined;
+    power: (value: number) => void;
+    start: number;
+    params: URLSearchParams;
+    id: string;
+}
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+function percentile(xs: number[], p: number) {
+    return xs.slice().sort((a, b) => a - b)[Math.ceil(xs.length * p) - 1];
+}
+
+export async function measure(run: Run) {
+    const { renderer, device, gi, render, move, params, start, id } = run;
+    const warm = Number(params.get('warm') ?? 60);
+    const frames = Number(params.get('frames') ?? 120);
+    if (!Number.isInteger(warm) || warm < 1 || !Number.isInteger(frames) || frames < 1) throw new Error('Use positive frame counts.');
+    const cpu: number[] = [],
+        intervals: number[] = [],
+        gpu: number[] = [];
+    const times: Record<string, number>[] = [];
+    let previous = 0,
+        tick = -warm,
+        lastPass = -1,
+        loaded = 0;
+    document.querySelector('.example-nav')?.remove();
+    await new Promise<void>((resolve, reject) => {
+        renderer.setAnimationLoop(() => {
+            try {
+                const now = performance.now();
+                if (tick === 0) {
+                    loaded = now - start;
+                    lastPass = gi?.stats.frame ?? -1;
+                }
+                if (tick > 0) intervals.push(now - previous);
+                previous = now;
+                if (tick === frames) {
+                    renderer.setAnimationLoop(null);
+                    resolve();
+                    return;
+                }
+                if (tick >= 0) move(tick, 1 / 60);
+                render();
+                if (tick >= 0) {
+                    cpu.push(performance.now() - now);
+                    const passes = gi?.stats.passes ?? [];
+                    if (passes.length && passes[0].frame > lastPass) {
+                        const row: Record<string, number> = {};
+                        lastPass = passes[0].frame;
+                        for (const { name, gpuMs } of passes) row[name] = (row[name] ?? 0) + (gpuMs ?? 0);
+                        times.push(row);
+                        gpu.push(Object.values(row).reduce((a, b) => a + b, 0));
+                    }
+                }
+                tick++;
+            } catch (e) {
+                renderer.setAnimationLoop(null);
+                reject(e);
+            }
+        });
+    });
+    await device.queue.onSubmittedWorkDone();
+    const stats = gi?.stats;
+    const names = new Set(times.flatMap((row) => Object.keys(row)));
+    const perPass = Object.fromEntries([...names].map((k) => [k, mean(times.map((row) => row[k] ?? 0))]));
+    const summary = {
+        fps: 1000 / mean(intervals),
+        p95: percentile(intervals, 0.95),
+        cpuMs: mean(cpu),
+        giMs: gpu.length ? mean(gpu) : null,
+        giP95: percentile(gpu, 0.95),
+        samples: gpu.length,
+        late: intervals.filter((x) => x > 20).length,
+        MiB: stats ? Math.round(stats.memory.total / 1048576) : 0,
+    };
+    if (gi && !gpu.length) throw new Error('Missing GPU timestamps');
+    if (params.has('profile') && stats?.counters['radiance-cache'] && !names.has('radiance-cache/gi1 reproject')) {
+        throw new Error('Gi1 timings missing. Check the denoiser version and pass labels.');
+    }
+    const quality = (id === 'room' || params.has('quality')) && run.texture() ? await sampleQuality(run, params.has('settle')) : undefined;
+    return {
+        summary,
+        quality,
+        perPass,
+        loadedWithWarmupMs: loaded,
+        stats,
+        intervals,
+        cpu,
+        gpu,
+        query: params.toString(),
+        width: renderer.domElement.width,
+        height: renderer.domElement.height,
+        browser: navigator.userAgent,
+        adapter: [device.adapterInfo.vendor, device.adapterInfo.architecture, device.adapterInfo.description],
+    };
+}

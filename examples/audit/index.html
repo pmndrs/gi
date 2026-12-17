@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>GI · Light in motion</title>
+        <style>
+            body {
+                margin: 0;
+                background: #101417;
+                color: #f5f6f4;
+                font: 14px system-ui;
+            }
+            canvas {
+                position: fixed;
+                inset: 0;
+                margin: auto;
+                width: min(100vw, 177.7778vh);
+                height: auto;
+                aspect-ratio: 16/9;
+            }
+            form {
+                position: fixed;
+                bottom: 16px;
+                left: 16px;
+                z-index: 3;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 12px;
+                background: #14181dea;
+                border: 1px solid #ffffff22;
+                border-radius: 10px;
+                flex-wrap: wrap;
+            }
+            select,
+            button {
+                font: inherit;
+                background: #283038;
+                color: inherit;
+                border: 0;
+                border-radius: 5px;
+                padding: 6px;
+            }
+            output {
+                font-variant-numeric: tabular-nums;
+                color: #a8ebce;
+            }
+        </style>
+    </head>
+    <body>
+        <form>
+            <b>GI lab</b>
+            <select name="scene" aria-label="Scene">
+                <option value="sponza">Ultra-light Sponza</option>
+                <option value="classroom">Classroom</option>
+                <option value="room">Light step</option>
+            </select>
+            <select name="method" aria-label="Technique">
+                <option value="cache">Cache · default</option>
+                <option value="responsive">Cache · short history</option>
+                <option value="grid">Cache + DDGI</option>
+                <option value="budgeted">Budgeted + DDGI</option>
+                <option value="split">Split RC · default</option>
+                <option value="stride">Split RC · stride 4</option>
+                <option value="motion">Split RC · motion</option>
+                <option value="low">Split RC · low memory</option>
+                <option value="ddgi">DDGI</option>
+                <option value="direct">Direct</option>
+            </select>
+            <select name="h" aria-label="Height">
+                <option>720</option>
+                <option>1080</option>
+                <option>540</option>
+                <option>360</option>
+            </select>
+            <label><input name="merged" type="checkbox" /> Group static meshes</label>
+            <button>Load</button><button type="button" id="action">Throw ball</button><output>Preparing…</output>
+        </form>
+        <script type="module" src="./main.ts"></script>
+    </body>
+</html>

@@ -35,6 +35,7 @@
         "@pmndrs/motion-vectors": "0.1.1",
         "@pmndrs/raytracer": "0.1.0",
         "@pmndrs/reflections": "0.1.0",
+        "@pmndrs/sponza": "^0.2.0",
         "@pmndrs/upscaler": "0.6.0",
         "@types/node": "24.19.2",
         "@types/three": "0.187.0",

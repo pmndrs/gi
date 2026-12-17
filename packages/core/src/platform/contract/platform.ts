@@ -87,6 +87,14 @@ export interface GIPlatformOptions {
      * platform's life. The trade is in `SunShadowMap`.
      */
     readonly sunShadowMap?: boolean;
+    /**
+     * Group explicitly static, unshared meshes into world-space BVHs. Useful when
+     * many instance bounds overlap. Set InstanceDescriptor.static (three.js:
+     * mesh.userData.giStatic) before adding each fixed mesh. Leave moving objects
+     * unmarked. Moving a grouped instance can require rebuilding a group. Off by
+     * default. Measure load time and memory as well as frame time.
+     */
+    readonly mergeStaticInstances?: boolean;
 }
 
 export interface GIPlatform {

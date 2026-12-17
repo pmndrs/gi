@@ -38,6 +38,9 @@ importers:
       '@pmndrs/reflections':
         specifier: 0.1.0
         version: 0.1.0(@babylonjs/core@9.33.2)(@pmndrs/bvh@0.1.3(@babylonjs/core@9.33.2)(three@0.187.0))(@pmndrs/raytracer@0.1.0(@babylonjs/core@9.33.2)(three@0.187.0))(three@0.187.0)
+      '@pmndrs/sponza':
+        specifier: ^0.2.0
+        version: 0.2.0
       '@pmndrs/upscaler':
         specifier: 0.6.0
         version: 0.6.0(@babylonjs/core@9.33.2)(three@0.187.0)
@@ -870,6 +873,9 @@ packages:
         optional: true
       three:
         optional: true
+
+  '@pmndrs/sponza@0.2.0':
+    resolution: {integrity: sha512-ZAYAjI3UIFy0J1MCnbuSjQCjvQRdiwZLWjUYxjh8FANq3oRF7y6EIa/nksRdVe66kd718Jxm7P4Q8cCaCsxEvw==}
 
   '@pmndrs/upscaler@0.6.0':
     resolution: {integrity: sha512-L8yyjU1vc3vB283OThPb1NO2DS4o1Ul7k7YcI6uPFtuPtXmlad/S+NUgUBFc3oRaAnIId0y9Go7BD/iz305H6g==}
@@ -2185,6 +2191,8 @@ snapshots:
       '@pmndrs/bvh': 0.1.3(@babylonjs/core@9.33.2)(three@0.187.0)
       '@pmndrs/raytracer': 0.1.0(@babylonjs/core@9.33.2)(three@0.187.0)
       three: 0.187.0
+
+  '@pmndrs/sponza@0.2.0': {}
 
   '@pmndrs/upscaler@0.6.0(@babylonjs/core@9.33.2)(three@0.187.0)':
     dependencies:

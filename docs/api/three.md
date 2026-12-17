@@ -315,7 +315,7 @@ The extra submit is needed because three r187 records into its own command encod
 
 | Option | What it does |
 | --- | --- |
-| `budget` | GPU time per frame for GI updates, default `{ gpuMs: 2 }`. You can change it at any time. |
+| `budget` | World-space update budget, default `{ gpuMs: 2 }`. You can change it at any time. This limits DDGI probe work. Screen stages run separately. Tune Split RC with `rayStride` and the standalone cache with `sharc.updateFraction` and render resolution. |
 | `volume` | A `DDGIVolume`. The GI light follows its `intensity` and `priority`. |
 | `light` | Settings for the GI light: `intensity`, `priority`, `replaceEnvironmentDiffuse`. |
 | `environment` | A platform environment to use instead of the scene's (the viewer's sky files, say). |
@@ -729,7 +729,7 @@ Every name `@pmndrs/gi/three` exports, in one place. A unit test (`tools/docs/do
 
 | Name | What it is |
 | --- | --- |
-| `GI_USER_DATA` | The `userData` keys the adapter reads on objects and lights: `giContributes`, `giLightGroup`, `giCastsShadows`, `giRange`, `giSingleSided`, `giBlocksLight`, `giDeforming`, `giDeformBounds` ([What is mirrored](#what-is-mirrored)), and `giStatic`. `giStatic` is a hint that the object never moves. It only matters with the tracer's `mergedStatics` lever, which is off by default and for the repository's tools only for now: objects so marked, whose mesh nothing else uses, merge into one tree. Moving, hiding or showing one takes the hint away ([#53](https://github.com/pmndrs/gi/issues/53)). |
+| `GI_USER_DATA` | The `userData` keys the adapter reads on objects and lights: `giContributes`, `giLightGroup`, `giCastsShadows`, `giRange`, `giSingleSided`, `giBlocksLight`, `giDeforming`, `giDeformBounds` ([What is mirrored](#what-is-mirrored)), and `giStatic`. `giStatic` is a hint that the object never moves. With `createGI(device, { mergeStaticInstances: true })`, meshes marked `mesh.userData.giStatic = true` before the first update can share a tree when their geometry is unshared. Leave moving meshes unmarked. Grouping is off by default. Moving, hiding or showing one takes the hint away ([#53](https://github.com/pmndrs/gi/issues/53)). |
 | `GI_MATERIAL_USER_DATA` | The material `userData` keys for what GI sees of a material: `giAlbedo`, `giAlbedoMap`, `giEmissive`. |
 | `PmndrsSkyLike` | What the adapter reads from a pmndrs/sky `Sky` (the `sky` option). |
 | `wrapGpuTexture(gpuTexture, options)`, `GpuTextureWrapOptions` | A same-device `GPUTexture` as a three `ExternalTexture`, described the way three needs it. |
