@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'fs';
 import { resolve } from 'path';
 import { defineConfig, type Plugin } from 'vite';
 import { optionalSiblings, optionalSiblingsPlugin } from '../tools/optional-siblings.ts';
+import { sponzaPackagePlugin } from '../tools/examples/sponza-package.ts';
 
 // The examples site: a landing page and the examples, grouped by method in
 // one folder each (`ddgi/01-hello/`, `cache/c1-no-volume/`, `cascades/11-…/`,
@@ -58,7 +59,9 @@ export default defineConfig({
     // Optional siblings (`@pathtracer/mlp`, the radiance cache's neural tail, which example 12 leaves off): the pinned
     // clone in the dev server, else a module that throws when loaded. A build gets that module too (unless
     // GI_BUNDLE_OPTIONAL_SIBLINGS=1), so the published site never bundles the private sibling.
-    plugins: [exampleNav(), optionalSiblingsPlugin()],
+    // X3's Sponza comes from the `@pmndrs/sponza` package: served at <base>assets/sponza/, and only the folders X3 loads
+    // copied into the build (tools/examples/sponza-package.ts).
+    plugins: [exampleNav(), optionalSiblingsPlugin(), sponzaPackagePlugin()],
     resolve: {
         // Exact-match entries per public subpath: a plain '@pmndrs/gi' key is a
         // prefix alias and would send '@pmndrs/gi/core' to 'index.ts/core'.

@@ -9,11 +9,14 @@
  *
  * **Sponza** is Intel's New Sponza with its curtains add-on, as
  * scenes/manifests/sponza.json combines them (both at the origin, in
- * metres), in the compressed web copy under `public/assets/sponza/`
- * (tools/assets/sponza-web.ts; DECISIONS 2026-11-29). Its sun, sky, probe
- * box and exposure are the manifest's.
+ * metres), from the `@pmndrs/sponza` package's web copy (its `standard`
+ * base and `curtains` add-on, sponza-files.ts), which the site serves under
+ * `assets/sponza/` (tools/examples/sponza-package.ts; issue #192). Its sun,
+ * sky, probe box and exposure are the manifest's.
  *
- * Its collision boxes were measured from the 1k conversion itself: its
+ * Its collision boxes were measured from the 1k conversion of Intel's
+ * packages (the package's `standard` base keeps that geometry; its curtains
+ * are simplified, but fill the same bounds): its
  * triangles that cross the band 0.3 to 2.4 m above the floor, mapped on a
  * 0.1 m grid of the floor plan, give the walls and piers; the lowest
  * triangle above the floor, per 0.1 m along each colonnade, gives the
@@ -54,12 +57,13 @@ import { COURTYARD_HALF_SIZE_M, COURTYARD_WALL_HEIGHT_M, COURTYARD_WALL_THICKNES
 import { orbitCamera } from '../../shared/renderer.ts';
 import { loadScene } from '../../shared/scene.ts';
 import type { Box } from './physics.ts';
+import { SPONZA_PARTS, SPONZA_SITE_FOLDER } from './sponza-files.ts';
 
-/** The compressed copy the site serves (tools/assets/sponza-web.ts), and the credit its licence asks for. */
-const SPONZA_FILES = ['sponza-main.glb', 'sponza-curtains.glb'].map((file) => `${import.meta.env.BASE_URL}assets/sponza/${file}`);
+/** The package's files the site serves (sponza-files.ts), and the credit the licence asks for (the package's README). */
+const SPONZA_FILES = SPONZA_PARTS.map((part) => `${import.meta.env.BASE_URL}${SPONZA_SITE_FOLDER}/${part}`);
 export const SPONZA_CREDIT = {
-    text: 'Sponza: Intel\'s New Sponza (2022) with its curtains add-on. Commissioned by Frank Meinl, sponsored by Anton Kaplanyan; curtains by the Sponza Addon Package Crew. Intel Sample Library, CC BY 4.0 with Intel\'s preface ("For personal use and educational use. Limited commercial use for marketing and print purposes."). Compressed for the web.',
-    href: 'https://github.com/pmndrs/gi/blob/main/examples/public/assets/sponza/LICENSE.md',
+    text: 'Sponza: Intel Sponza (2022), Intel Corporation, with its curtains add-on by the Sponza Addon Package Crew. Commissioned by Frank Meinl, sponsored by Anton Kaplanyan. CC BY 4.0 with Intel\'s preface ("For personal use and educational use. Limited commercial use for marketing and print purposes."). Optimised for the web by pmndrs (@pmndrs/sponza).',
+    href: 'https://www.npmjs.com/package/@pmndrs/sponza',
 };
 
 export interface Place {
@@ -162,22 +166,18 @@ const SPONZA_BOXES: readonly Box[] = [
 
 /**
  * Sponza from the site's copy, lit as its manifest says. Throws if it can't be loaded.
- * `files` are the copy's two parts; the page loads the site's own, and the
- * `x3-frame-time` GPU page passes other builds of the copy to time them.
+ * `files` are the copy's two parts (SPONZA_PARTS); the page loads the site's own, and the
+ * `x3-frame-time` GPU page passes the package's files, or another build laid out like it, to time them.
  */
 export async function loadSponza(renderer: THREE.WebGPURenderer, onProgress: (share: number) => void, files: readonly string[] = SPONZA_FILES): Promise<Place> {
     const manifest = sponzaManifest as unknown as SceneManifest;
-    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    const shares = files.map(() => 0);
-    const parts = await Promise.all(
-        files.map((url, index) =>
-            loader.loadAsync(url, (event) => {
-                if (!event.lengthComputable) return;
-                shares[index] = event.loaded / event.total;
-                onProgress(shares.reduce((sum, share) => sum + share, 0) / shares.length);
-            }),
-        ),
-    );
+    // Each part is a `.gltf` that names its `.bin` and textures, fetched after it. The loader's own progress
+    // covers only the small `.gltf`, so progress counts the files the manager has finished out of those it has
+    // been asked for so far (the count grows as each `.gltf` is read).
+    const manager = new THREE.LoadingManager();
+    manager.onProgress = (_url, loaded, total) => onProgress(loaded / total);
+    const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
+    const parts = await Promise.all(files.map((url) => loader.loadAsync(url)));
     const scene = new THREE.Scene();
     for (const part of parts) {
         part.scene.traverse((object) => {

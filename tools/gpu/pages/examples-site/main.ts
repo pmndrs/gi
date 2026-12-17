@@ -9,7 +9,7 @@
  * contract.ts EXAMPLES_SITE_BASE), so a link or asset that ignores the base
  * fails to load. Then:
  *
- * 1. **The site:** under 50 MB, with X3's Sponza copy (`assets/sponza/`) counted on its own against its own cap; every page's scripts, styles and links
+ * 1. **The site:** under 50 MB, with X3's Sponza (`assets/sponza/`, from `@pmndrs/sponza`) counted on its own against its own cap; every page's scripts, styles and links
  *    resolve inside the base and load; the landing page links every example
  *    page the build made.
  * 2. **Every example, as a visitor opens it:** each page in an iframe, in
@@ -40,18 +40,19 @@
 import { reportGpuTest, summarizeAdapter } from '../../client.ts';
 import { EXAMPLES_SITE_BASE, EXAMPLES_SITE_DOWNLOADS, EXAMPLES_SITE_DOWNLOADS_LIST, EXAMPLES_SITE_FILES, type AdapterSummary } from '../../contract.ts';
 import { imageMean, waitForRailControl } from '../rc-rail/frame.ts';
+import { SPONZA_SITE_FOLDER } from '../../../../examples/together/x3-courtyard-balls/sponza-files.ts';
 
 /** The built site may be at most this big (docs/internal/design/m5-release.md). */
 const MAX_SITE_BYTES = 50 * 2 ** 20;
 /**
- * X3's compressed copy of Intel's Sponza (DECISIONS 2026-11-29, 2026-12-05,
- * 2026-12-06 and docs/decisions/2026-12-09-sponza-copy-meshopt-codec-v1.md)
- * is counted on its own, against its own cap a little above its size (57.6
- * MiB since issue #192 moved its geometry to meshopt's codec version 1), so
- * it can't use up the rest of the site's 50 MB.
+ * X3's Sponza, the `@pmndrs/sponza` package's `standard` base and curtains
+ * add-on with Intel's licence (tools/examples/sponza-package.ts), is counted
+ * on its own, against its own cap a little above its size (78.3 MiB for
+ * 0.2.0; docs/decisions/2026-12-16-x3-sponza-from-pmndrs-sponza.md), so it
+ * can't use up the rest of the site's 50 MB.
  */
-const SPONZA_FOLDER = 'assets/sponza/';
-const MAX_SPONZA_BYTES = 58 * 2 ** 20;
+const SPONZA_FOLDER = `${SPONZA_SITE_FOLDER}/`;
+const MAX_SPONZA_BYTES = 79 * 2 ** 20;
 /** GI frames an example must have run before it's judged. */
 const MIN_GI_FRAMES = 60;
 /**
