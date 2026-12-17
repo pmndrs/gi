@@ -27,23 +27,37 @@
  *    (ddgi-shared/harness.ts `TestView`) at each camera bookmark: the
  *    indirect image (albedo / π × the field), the full image (direct light
  *    by `giDirectIrradiance`'s shadow rays, plus the field), and the world
- *    position each pixel's primary ray hit.
+ *    position each pixel's primary ray hit. Rendered twice, a paused frame
+ *    apart (two draws: see "Stochastic surfaces" below).
  * 4. A static object moves (the 90th-percentile-sized shown single-use
  *    mesh, up by MOVE_DISTANCE in world space): with the lever on it leaves its group, and
  *    the group's tree is rebuilt without it. AFTER_MOVE_FRAMES more frames,
  *    then the test view again. Merged, the page requires the object to have
  *    left and nothing to be building by then.
  *
- * The merged mode's images are compared with the instanced mode's (compare.ts):
+ * The merged mode's first draw is compared with the instanced mode's (compare.ts):
  * - the share of pixels whose primary ray hit somewhere else (MOVED_HIT_DISTANCE),
  *   which is the trees' own agreement as the test view sees it;
  * - per image, the means (MEAN_TOLERANCE) and the share of pixels off by more
- *   than PIXEL_TOLERANCE (MAX_DIFFERING_SHARE).
- * The tolerances are a first guess, not yet calibrated on a GPU: the same rays on the
- * same hits should differ by float rounding only (a merged group's triangles
- * are in world space, an instance's in its mesh's), so they leave room for
- * grazing edges and nothing more. A mesh missing from a group, in the wrong
- * place or with the wrong material moves these by far more.
+ *   than PIXEL_TOLERANCE.
+ *
+ * **Stochastic surfaces.** A transparent material (Sponza's curtains, Bistro's
+ * glass) is traced with stochastic alpha: a ray passes or stops by a hash of
+ * the frame, the instance, the triangle and the barycentrics
+ * (`giMaterialStochasticValue`, packages/core/src/platform/trace/material-test-wgsl.ts).
+ * Merged, a mesh's triangles belong to its group's instance and are
+ * renumbered, so every such pixel is a fresh draw from the same odds, not the
+ * same draw. The first Mac run (2026-12-17) failed on exactly that: up to
+ * 9% of Sponza's upper-gallery pixels hit the wall a few centimetres behind
+ * a curtain in one mode and the curtain in the other, the same share as the
+ * instanced mode against itself one frame later. So the per-pixel shares are
+ * judged against the instanced mode's own draw-to-draw change (its first
+ * draw against its second, a frame apart): merged may differ from instanced
+ * at most NOISE_FACTOR times as often as instanced differs from itself, plus
+ * HIT_SLACK for grazing edges (IMAGE_SLACK for the images, whose fields also
+ * differ by the probe rays' own draws). A mesh missing from a group, in the wrong
+ * place or with the wrong material shows up as an excess over that, and in
+ * the means.
  *
  * Environment: `VITE_DDGI_MERGED_SCENES` (default `sponza,bistro-interior`;
  * `bistro-exterior` adds a scene with repeated meshes, which stay instanced).
@@ -101,16 +115,29 @@ const VIEW_HEIGHT = 180;
 
 /** Two hits further apart than this (metres) are on different surfaces, not the same surface in another float space. */
 const MOVED_HIT_DISTANCE = 0.001;
-/** At most this share of pixels may hit elsewhere: grazing edges and silhouettes, nothing wider. */
-const MAX_MOVED_HIT_SHARE = 0.001;
 /** The merged image's mean within this of the instanced one's. */
 const MEAN_TOLERANCE = 0.01;
 /** A pixel counts as differing when its rgb sum is off by more than this share of the instanced one's. */
 const PIXEL_TOLERANCE = 0.05;
 /** Below this rgb sum, a pixel's difference is measured against this instead (deep shadow, black). */
 const PIXEL_FLOOR = 0.01;
-/** At most this share of pixels may differ. */
-const MAX_DIFFERING_SHARE = 0.01;
+/**
+ * Per-pixel shares (hits elsewhere, pixels differing) may be at most this many times the instanced
+ * mode's own draw-to-draw share, plus a slack (see "Stochastic surfaces" in the file comment). On the
+ * M5 Pro (2026-12-17) merged against instanced came to 0.96-1.08 times the instanced draw-to-draw
+ * share for hits, on every view of Sponza and Bistro interior. 1.2 leaves room for that spread, and
+ * on Sponza's upper gallery (9.3% draw to draw) still fails a missing or misplaced mesh covering 2% of the view.
+ */
+const NOISE_FACTOR = 1.2;
+/** On top of that, for hits: grazing edges and silhouettes, as a share of the view's pixels. Measured excess: at most 0.03%. */
+const HIT_SLACK = 0.002;
+/**
+ * On top of that, for the images: the field's own stochastic difference. DDGI's probe rays meet the
+ * transparent surfaces as fresh draws too, so the two modes' fields differ a little, which two draws of
+ * one field can't show. Measured excess over the draw-to-draw share: at most 0.53% of the pixels
+ * (Bistro interior's indirect image, both views), with the image means within 0.41%.
+ */
+const IMAGE_SLACK = 0.01;
 
 const round = (value: number, digits = 5) => Number(value.toFixed(digits));
 
@@ -188,12 +215,27 @@ async function runFrames(session: Session, device: GPUDevice, count: number): Pr
     await yieldToCallbacks();
 }
 
+/** One render of every camera, at the platform's current frame (which the stochastic surfaces' hash reads). */
 async function renderViews(session: Session, view: TestView, cameras: readonly CameraBookmark[]): Promise<TestViewImages[]> {
     const field = session.ddgi.field;
     assert(field, 'DDGI has no field');
     const images: TestViewImages[] = [];
     for (const camera of cameras) images.push(await view.render(field, camera, VIEW_WIDTH, VIEW_HEIGHT));
     return images;
+}
+
+/** Two draws of every camera: now, and after one paused frame (no probe updates, the field unchanged). Both modes do the same, so their frame numbers stay level. */
+interface TwoDraws {
+    readonly first: TestViewImages[];
+    readonly second: TestViewImages[];
+}
+
+async function renderTwice(session: Session, device: GPUDevice, view: TestView, cameras: readonly CameraBookmark[]): Promise<TwoDraws> {
+    const first = await renderViews(session, view, cameras);
+    session.frame({ paused: true });
+    await device.queue.onSubmittedWorkDone();
+    const second = await renderViews(session, view, cameras);
+    return { first, second };
 }
 
 interface ModeResult {
@@ -206,8 +248,8 @@ interface ModeResult {
     readonly leftItsGroup: boolean;
     readonly mergedAfterMove: MergedStaticCounts;
     readonly counters: Readonly<Record<string, number>>;
-    readonly before: TestViewImages[];
-    readonly after: TestViewImages[];
+    readonly before: TwoDraws;
+    readonly after: TwoDraws;
 }
 
 /**
@@ -230,7 +272,7 @@ async function runMode(device: GPUDevice, manifest: SceneManifest, loaded: Loade
         const view = await TestView.create(device, session.platform);
         await padToFrame(session, device, START_FRAME, label);
         await runFrames(session, device, CONVERGE_FRAMES);
-        const before = await renderViews(session, view, manifest.cameras);
+        const before = await renderTwice(session, device, view, manifest.cameras);
 
         const unmergedBefore = session.platform.rays.mergedStaticCounts.unmerged;
         moved.position.copy(movedPosition(moved));
@@ -240,7 +282,7 @@ async function runMode(device: GPUDevice, manifest: SceneManifest, loaded: Loade
         const leftItsGroup = mergedAfterMove.unmerged > unmergedBefore;
         assert(!session.platform.rays.building, `${label}: still building ${AFTER_MOVE_FRAMES} frames after the move`);
         if (mode === 'merged') assert(leftItsGroup, `${label}: the moved object never left its group in ${AFTER_MOVE_FRAMES} frames`);
-        const after = await renderViews(session, view, manifest.cameras);
+        const after = await renderTwice(session, device, view, manifest.cameras);
 
         const result: ModeResult = {
             mode,
@@ -272,9 +314,15 @@ async function runMode(device: GPUDevice, manifest: SceneManifest, loaded: Loade
 
 interface ViewComparison {
     readonly camera: string;
+    /** Instanced first draw against merged first draw. */
     readonly movedHitShare: number;
     readonly indirect: ImageComparison;
     readonly full: ImageComparison;
+    /** The same shares for the instanced mode against itself one frame later, and the merged mode likewise. */
+    readonly noise: {
+        readonly instanced: { readonly movedHitShare: number; readonly indirectDiffering: number; readonly fullDiffering: number };
+        readonly merged: { readonly movedHitShare: number; readonly indirectDiffering: number; readonly fullDiffering: number };
+    };
 }
 
 function rounded(comparison: ImageComparison): ImageComparison {
@@ -288,24 +336,43 @@ function rounded(comparison: ImageComparison): ImageComparison {
     };
 }
 
-function compareViews(cameras: readonly CameraBookmark[], instanced: readonly TestViewImages[], merged: readonly TestViewImages[]): ViewComparison[] {
+function drawToDraw(draws: TwoDraws, index: number) {
+    const [first, second] = [draws.first[index], draws.second[index]];
+    return {
+        movedHitShare: round(movedHitShare(first.position, second.position, MOVED_HIT_DISTANCE), 6),
+        indirectDiffering: round(compareImages(first.indirect, second.indirect, PIXEL_TOLERANCE, PIXEL_FLOOR).differingShare, 6),
+        fullDiffering: round(compareImages(first.full, second.full, PIXEL_TOLERANCE, PIXEL_FLOOR).differingShare, 6),
+    };
+}
+
+function compareViews(cameras: readonly CameraBookmark[], instanced: TwoDraws, merged: TwoDraws): ViewComparison[] {
     return cameras.map((camera, index) => ({
         camera: camera.name,
-        movedHitShare: round(movedHitShare(instanced[index].position, merged[index].position, MOVED_HIT_DISTANCE), 6),
-        indirect: rounded(compareImages(instanced[index].indirect, merged[index].indirect, PIXEL_TOLERANCE, PIXEL_FLOOR)),
-        full: rounded(compareImages(instanced[index].full, merged[index].full, PIXEL_TOLERANCE, PIXEL_FLOOR)),
+        movedHitShare: round(movedHitShare(instanced.first[index].position, merged.first[index].position, MOVED_HIT_DISTANCE), 6),
+        indirect: rounded(compareImages(instanced.first[index].indirect, merged.first[index].indirect, PIXEL_TOLERANCE, PIXEL_FLOOR)),
+        full: rounded(compareImages(instanced.first[index].full, merged.first[index].full, PIXEL_TOLERANCE, PIXEL_FLOOR)),
+        noise: { instanced: drawToDraw(instanced, index), merged: drawToDraw(merged, index) },
     }));
 }
+
+/** The most a per-pixel share may be, given the instanced mode's own draw-to-draw share. */
+const allowedShare = (noise: number, slack: number) => NOISE_FACTOR * noise + slack;
+const percent = (share: number, digits = 2) => `${(share * 100).toFixed(digits)}%`;
 
 /** What fails the gates, in words; empty when the two modes agree. */
 function failures(scene: string, stage: string, views: readonly ViewComparison[]): string[] {
     const found: string[] = [];
     for (const view of views) {
         const at = `${scene} ${stage}, camera ${view.camera}`;
-        if (view.movedHitShare > MAX_MOVED_HIT_SHARE) found.push(`${at}: ${(view.movedHitShare * 100).toFixed(3)}% of primary rays hit elsewhere merged (at most ${MAX_MOVED_HIT_SHARE * 100}%)`);
-        for (const [name, image] of [['indirect', view.indirect], ['full', view.full]] as const) {
-            if (image.meanRelative > MEAN_TOLERANCE) found.push(`${at}: the ${name} image's mean is ${(image.meanRelative * 100).toFixed(2)}% off merged (at most ${MEAN_TOLERANCE * 100}%)`);
-            if (image.differingShare > MAX_DIFFERING_SHARE) found.push(`${at}: ${(image.differingShare * 100).toFixed(2)}% of the ${name} image's pixels differ by over ${PIXEL_TOLERANCE * 100}% merged (at most ${MAX_DIFFERING_SHARE * 100}%)`);
+        const noise = view.noise.instanced;
+        if (view.movedHitShare > allowedShare(noise.movedHitShare, HIT_SLACK)) {
+            found.push(`${at}: ${percent(view.movedHitShare, 3)} of primary rays hit elsewhere merged (instanced against itself a frame later: ${percent(noise.movedHitShare, 3)}; at most ${percent(allowedShare(noise.movedHitShare, HIT_SLACK), 3)})`);
+        }
+        for (const [name, image, imageNoise] of [['indirect', view.indirect, noise.indirectDiffering], ['full', view.full, noise.fullDiffering]] as const) {
+            if (image.meanRelative > MEAN_TOLERANCE) found.push(`${at}: the ${name} image's mean is ${percent(image.meanRelative)} off merged (at most ${percent(MEAN_TOLERANCE)})`);
+            if (image.differingShare > allowedShare(imageNoise, IMAGE_SLACK)) {
+                found.push(`${at}: ${percent(image.differingShare)} of the ${name} image's pixels differ by over ${percent(PIXEL_TOLERANCE, 0)} merged (instanced against itself: ${percent(imageNoise)}; at most ${percent(allowedShare(imageNoise, IMAGE_SLACK))})`);
+            }
         }
     }
     return found;
@@ -315,8 +382,9 @@ function summarize(views: readonly ViewComparison[]): string {
     return views
         .map(
             (view) =>
-                `${view.camera}: hits elsewhere ${(view.movedHitShare * 100).toFixed(3)}%, indirect mean ${(view.indirect.meanRelative * 100).toFixed(3)}% / ${(view.indirect.differingShare * 100).toFixed(2)}% pixels, ` +
-                `full mean ${(view.full.meanRelative * 100).toFixed(3)}% / ${(view.full.differingShare * 100).toFixed(2)}% pixels`,
+                `${view.camera}: hits elsewhere ${percent(view.movedHitShare, 3)} (instanced draw to draw ${percent(view.noise.instanced.movedHitShare, 3)}, merged ${percent(view.noise.merged.movedHitShare, 3)}), ` +
+                `indirect mean ${percent(view.indirect.meanRelative, 3)} / ${percent(view.indirect.differingShare)} pixels (draw to draw ${percent(view.noise.instanced.indirectDiffering)}), ` +
+                `full mean ${percent(view.full.meanRelative, 3)} / ${percent(view.full.differingShare)} pixels (draw to draw ${percent(view.noise.instanced.fullDiffering)})`,
         )
         .join('; ');
 }
@@ -337,7 +405,7 @@ await runThreePage(async ({ device, data, log: logLine }) => {
         startFrame: START_FRAME,
         moveDistance: MOVE_DISTANCE,
         view: [VIEW_WIDTH, VIEW_HEIGHT],
-        gates: { movedHitDistance: MOVED_HIT_DISTANCE, maxMovedHitShare: MAX_MOVED_HIT_SHARE, meanTolerance: MEAN_TOLERANCE, pixelTolerance: PIXEL_TOLERANCE, pixelFloor: PIXEL_FLOOR, maxDifferingShare: MAX_DIFFERING_SHARE },
+        gates: { movedHitDistance: MOVED_HIT_DISTANCE, meanTolerance: MEAN_TOLERANCE, pixelTolerance: PIXEL_TOLERANCE, pixelFloor: PIXEL_FLOOR, noiseFactor: NOISE_FACTOR, hitSlack: HIT_SLACK, imageSlack: IMAGE_SLACK },
     };
     const scenes: Record<string, unknown>[] = [];
     data.scenes = scenes;
@@ -364,11 +432,8 @@ await runThreePage(async ({ device, data, log: logLine }) => {
 
         const before = compareViews(manifest.cameras, instanced.before, merged.before);
         const after = compareViews(manifest.cameras, instanced.after, merged.after);
-        // How much of each view the move changed at all (instanced, before against after): a move the cameras
-        // don't see is still in the field, but the after-move comparison then says less about the object itself.
-        const moveVisible = manifest.cameras.map((view, index) => ({ camera: view.name, share: round(movedHitShare(instanced.before[index].position, instanced.after[index].position, MOVED_HIT_DISTANCE), 6) }));
         log(`${sceneId} before the move: ${summarize(before)}`);
-        log(`${sceneId} after the move: ${summarize(after)}; the move changed ${moveVisible.map((entry) => `${(entry.share * 100).toFixed(2)}% of ${entry.camera}`).join(', ')}`);
+        log(`${sceneId} after the move: ${summarize(after)}`);
         problems.push(...failures(sceneId, 'before the move', before), ...failures(sceneId, 'after the move', after));
         scenes.push({
             scene: sceneId,
@@ -385,7 +450,6 @@ await runThreePage(async ({ device, data, log: logLine }) => {
                 probes: result.probes,
                 counters: result.counters,
             })),
-            moveVisible,
             before,
             after,
         });
