@@ -78,6 +78,10 @@ export interface RadianceCacheSettings {
     receiverRadius?: number;
     /** Optional cap on the receiver margin for emissive geometry edits and motion only. */
     geometryReceiverRadius?: number;
+    /** Experimental SHaRC motion response. Screen probes test the emitter cone and
+     * previous hit distance instead of the geometry margin. Nearby affected cells
+     * skip neighbor filtering. The world cache and denoiser still use the margin. */
+    directionalMotion?: boolean;
     /** Bound the GI-1 reset region count across its entire eight-frame history. */
     compactDenoiserResets?: boolean;
     /**

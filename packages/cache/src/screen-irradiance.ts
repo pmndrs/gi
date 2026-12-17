@@ -65,6 +65,7 @@ export interface ScreenIrradianceInputs {
     readonly frameUniforms: GPUBuffer;
     /** The compacted probes (`RcProbeSpawn`: the count, then the seeds). */
     readonly probeSpawn: GPUBuffer;
+    readonly historyChanges: GPUBuffer;
     /** The blended probe atlas (`rgba16float`). */
     readonly probeAtlas: GPUTexture;
     /** The probe mask (`r32uint`), level 0 written by `BlendScreenProbes`, with room for its mip chain. */
@@ -364,6 +365,7 @@ export class ScreenIrradiance {
             current &&
             current.sized === sized &&
             current.inputs.frameUniforms === inputs.frameUniforms &&
+            current.inputs.historyChanges === inputs.historyChanges &&
             current.inputs.probeSpawn === inputs.probeSpawn &&
             current.inputs.probeAtlas === inputs.probeAtlas &&
             current.inputs.probeMask === inputs.probeMask &&
@@ -393,6 +395,7 @@ export class ScreenIrradiance {
                 from.createView(),
                 to.createView(),
                 { buffer: direction },
+                { buffer: inputs.historyChanges },
             ]);
         const groups: InputGroups = {
             sized,

@@ -13,8 +13,8 @@ const pair = await Promise.all(
         return report;
     }),
 );
-const identity = (r) => JSON.stringify([r.width, r.height, r.event, r.camera, r.projection, r.patches, r.frames.map((f) => [f.frame, f.transforms])]);
-if (identity(pair[0]) !== identity(pair[1])) throw new Error('Camera, event, regions or transforms differ.');
+const identity = (r) => JSON.stringify([r.scene ?? 'sponza', r.width, r.height, r.event, r.camera, r.projection, r.patches, r.frames.map((f) => [f.frame, f.transforms])]);
+if (identity(pair[0]) !== identity(pair[1])) throw new Error('Scene, camera, event, regions or transforms differ.');
 const records = JSON.stringify(pair).replaceAll('<', '\\u003c');
 const tag = '<script type="application/json" id="saved-pair">' + records + '</script>';
 await writeFile(

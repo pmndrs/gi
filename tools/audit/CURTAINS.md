@@ -2,6 +2,8 @@
 
 December 17, 2026 · Apple M5 Pro · Chrome WebGPU on Metal · 1920 × 1080 · [Inspector](http://127.0.0.1:5196/audit/lab.html) · [Measurements](curtains-m5.csv) · [Lab tasks](PHASES.md)
 
+See the [directional motion follow-up](RECEIVERS.md) for the matched lamp comparison and remaining response delay.
+
 ## Finding
 
 A new emitter makes both curtains flash, then the left curtain keeps fluctuating. The scene's direct-only pass was stable. The problem already appears in raw probe irradiance, and shortening the GI-1 denoiser's history lets more of that noise through. The original benchmark missed the interaction because it never inserted a new emitter into settled lighting.

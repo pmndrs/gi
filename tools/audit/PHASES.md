@@ -6,15 +6,15 @@
 
 ## Current status
 
-The [first Sponza study](CURTAINS.md) and [recorded measurements](curtains-m5.csv) cover A, stage measurements for B, the luminance portion of C and initial comparisons for E and I. The inspector can replay paired captures and plot reset timing. Lossless crops contain the displayed curtain pixels. Raw and filtered GI are recorded as patch statistics. Keep C, D, F, G, I and J open until we have object masks, chroma, matched references, versioned assets, spatial reset maps and independent image review.
+The [Sponza investigation](CURTAINS.md) identified three sources of the curtain artifact. The [directional motion experiment](RECEIVERS.md) reduces it at a fixed ray budget and measures the remaining lighting delay. The [Classroom replay](CLASSROOM.md) works with the cache and Split RC. The inspector now has per-pixel change and reversal maps for displayed crops. The [CPU references](REFERENCES.md) cover the moving room and direct visibility in Sponza. A complete multibounce Sponza reference remains open.
 
 **Next parallel assignments**
 
-- **Reference** — D can use the exported camera, projection and transforms now. Check material and emitter parity before reporting error.
-- **Metrics** — C can add pixel masks and color tests using synthetic inputs while reference work runs.
-- **Replay and UI** — F can version and validate the fixture manifest. G can develop per-pixel overlays against a synthetic mask.
-- **Scene adapter** — H can prepare the Classroom event and sample regions independently. Reuse the existing capture interface.
-- **GPU operator** — Verify each result serially. J depends on C, D and the candidate in I. Reserve native comparisons for separate runs.
+- **D · Reference** — Add full lit and dark path-traced snapshots using matched material normals, surface IDs, exposure and indirect bounces. Start with frames 0, 5, 15 and 40.
+- **C and G · Diagnostics** — Record receiver IDs and a per-pixel GI-1 history weight. Show where the denoiser suppressed a real increase versus where a ray missed the emitter. Include the floor, where the new candidate scores worse.
+- **F · Replay** — Version asset hashes, revisions, solver settings and timing sections. Verify that a changed material or camera breaks the fixture check.
+- **I · Solver** — Compare a reliability-weighted history limit in GI-1 against directional probes alone. Use confidence from fresh emitter visibility. Include stale light removal, a blocker and a camera disocclusion test.
+- **J and K · GPU operator** — Run serially with [native calibration](NATIVE.md). Repeat both orders on another adapter. Recheck Split RC pacing and report failed runs too.
 
 ## Phase 1 — Reproduce and isolate
 
@@ -34,7 +34,7 @@ The [first Sponza study](CURTAINS.md) and [recorded measurements](curtains-m5.cs
 
 - [ ] **F. Replay format** — The replay lead owns a versioned record of asset hashes, revisions, GPU, browser, effective settings, frame IDs, camera, events, transforms, resolutions and stage units. Round-trip one run and reject mismatched frames or fixtures.
 - [ ] **G. Inspector** — The UI engineer consumes a saved capture from B and F. Scrub linked views, select a patch, overlay the history reset mask and plot light against event time. Test with synthetic data while the GPU is busy.
-- [ ] **H. Second consumer** — An adapter engineer reuses F and G on the Classroom lamp with Split RC and the cache. Keep scene coordinates and solver-specific inputs outside the metrics. A missing filter pass must remain visibly unavailable.
+- [x] **H. Second consumer** — An adapter engineer reuses F and G on the Classroom lamp with Split RC and the cache. Keep scene coordinates and solver-specific inputs outside the metrics. A missing filter pass must remain visibly unavailable.
 
 **Exit.** A clean checkout reproduces one reported defect from the saved record and local assets. Both scenes work in the same inspector. Move shared code to the rendering project only after the second consumer establishes what is common.
 

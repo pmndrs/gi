@@ -240,6 +240,7 @@ The experimental preset uses SHaRC with two bounce rays, 32-pixel world cells, a
 | `maxProbeRays` | Uncapped | 131,072 | Upper bound on primary probe rays per frame. Use zero or an integer ≥64. A change to the resolved pitch rebuilds screen buffers. Bounce and shadow rays are additional. |
 | `receiverRadius` | 0 | 5 | SHaRC receiver margin in world units for material or emitter changes. Moving emitters use up to three times their largest bounding-box extent, capped by this setting. Adjust for the scene scale. |
 | `geometryReceiverRadius` | Inherit `receiverRadius` | Inherit | Optional additional cap in world units for emissive geometry edits and movement. Material switches keep their original margin. |
+| `directionalMotion` | Off | Off | Experimental. With SHaRC, a positive receiver radius and probe change resets, limit screen probe history by emitter angle and previous hit distance. Nearby affected directions skip neighbor filtering. The geometry margin still controls world cache and denoiser changes. See [measurements and limitations](../../tools/audit/RECEIVERS.md). |
 | `compactDenoiserResets` | Off | Off | Merge excess changed regions over the full eight-frame GI-1 history to stay within its 16-box limit. Actual global changes still affect all receivers. |
 | `hemisphereCosine` | Off | On | Use the first spherical harmonic band on aligned surfaces. Fade back to the full clamped lobe as normals diverge. SSGI keeps its cone. |
 

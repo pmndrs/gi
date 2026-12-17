@@ -1360,6 +1360,37 @@ fn rcCellLightingChanged(origin: vec3f, direction: vec3f, hitDistance: f32) -> b
 }
 `;
 }
+
+export const MOTION_WGSL = /* wgsl */ `
+// How much history to keep along a probe cell's direction. The tight bounds
+// are the old and new emitter positions, both needed to remove stale light.
+fn rcMotionCap(p: vec3f, normal: vec3f, dir: vec3f, hit: f32) -> u32 {
+    var cap = 0xffffffffu;
+    for (var i = rcChanges.boxCount; i < rcChanges.totalBoxCount; i++) {
+        let lo = rcChanges.boxes[2u * i].xyz;
+        let hi = rcChanges.boxes[2u * i + 1u].xyz;
+        if (rcChanges.boxes[2u * i].w == 0.0) {
+            if (all(p >= lo) && all(p <= hi)) { cap = min(cap, 2u); }
+            continue;
+        }
+        let v = 0.5 * (lo + hi) - p;
+        let r = 0.5 * length(hi - lo);
+        let axial = dot(v, dir);
+        let d2 = dot(v, v);
+        if (dot(v, normal) <= -r || axial < -r || d2 > 36.0 * r * r) { continue; }
+        if (hit > 0.0 && hit < axial - r) { continue; }
+        // Approximate half the angular width of an 8x8 hemisphere cell.
+        let spread = r + 0.18 * max(axial, 0.0);
+        if (d2 - axial * axial > spread * spread) { continue; }
+        // Tested motion bands in bounding sphere radii. Within 3.5 radii
+        // prefer a current measurement. Keep six samples out to 6 radii.
+        if (d2 <= 12.25 * r * r) { return 1u; }
+        cap = min(cap, 6u);
+    }
+    return cap;
+}
+`;
+
 export const HISTORY_CHANGES_WGSL = historyChangesWgsl(17);
 
 export const BLEND_WGSL = /* wgsl */ `
@@ -1377,6 +1408,7 @@ ${RADIANCE_BACKUP_WGSL}
 ${PROBE_CELL_WGSL}
 ${PROBE_SPAWN_PROBE_WGSL}
 ${HISTORY_CHANGES_WGSL}
+${MOTION_WGSL}
 @group(1) @binding(2) var<storage, read> rcProbeSpawn: RcProbeSpawn;
 @group(1) @binding(3) var<storage, read> rcProbeRays: RcProbeRays;
 // The ray scratch's results alone (RayScratch.rayResults): g_ScreenProbes_ProbeSpawnRadianceBuffer.
@@ -1482,12 +1514,8 @@ fn ${ENTRY_POINT.blend}(
     var historySampleCap = max(rcFrame.historySampleCap, 1u);
     if (rcChanges.totalBoxCount > rcChanges.boxCount && rcFrame.probeChangeReset != 0u) {
         let p = rcTransformPointProjection((vec2f(seed) + 0.5) / vec2f(rcFrame.bufferDimensions), rcLoadDepth(seed));
-        for (var i = rcChanges.boxCount; i < rcChanges.totalBoxCount; i++) {
-            if (all(p >= rcChanges.boxes[2u*i].xyz) && all(p <= rcChanges.boxes[2u*i+1u].xyz)) {
-                historySampleCap = min(historySampleCap, 2u);
-                break;
-            }
-        }
+        let dir = rcFromProbeFrame(rcMapToHemiOctahedron((vec2f(cell) + 0.5) / f32(RC_PROBE_SIZE)), normal);
+        historySampleCap = min(historySampleCap, rcMotionCap(p, normal, dir, previousRadiance.w));
     }
     if (sampleCount > 0u) {
         let frameMean = rcRecoverRadianceSum(localId) / f32(sampleCount);

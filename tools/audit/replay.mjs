@@ -17,6 +17,11 @@ const queries = [
     'scene=room&method=realtime&h=1080&frames=15',
     'scene=room&method=cascades&h=1080&frames=15',
 ];
+if (process.argv.includes('--directional')) {
+    for (const [i, query] of queries.entries()) {
+        if (query.includes('method=realtime')) queries[i] += '&local=1&directional';
+    }
+}
 if (process.argv.includes('--baseline'))
     queries.push(
         ...[

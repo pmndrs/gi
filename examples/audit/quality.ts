@@ -40,6 +40,14 @@ export function stability(frames: Float32Array[]) {
     return { mean: sum / size, relativeRms: Math.sqrt(variance / size) / (sum / size), relativeDelta: delta / sum };
 }
 
+export const SWING_PERIOD = 80;
+
+/** Use the same complete cycles for level, local changes and phase. */
+export function measurementWindow(mode: 'step' | 'swing' | 'scene') {
+    if (mode === 'swing') return { start: SWING_PERIOD, end: 3 * SWING_PERIOD };
+    return mode === 'step' ? { start: 60, end: 120 } : { start: 0, end: 60 };
+}
+
 /** Run only after timing. In the box the center patch is entirely back wall, away from the lamp. */
 export async function sampleQuality({ id, texture, device, renderer, power, render, move }: QualityRun, settle = false, movingFrom?: number) {
     const source = texture()!;
@@ -54,7 +62,8 @@ export async function sampleQuality({ id, texture, device, renderer, power, rend
     const stride = step ? 2 : 8;
     const series: number[] = [];
     const frames: Float32Array[] = [];
-    const count = step ? 240 : 60;
+    const { start, end } = measurementWindow(swing ? 'swing' : step ? 'step' : 'scene');
+    const count = swing ? end : step ? 240 : 60;
     // Let motion history age out before testing a stationary image.
     let remaining = settle && !step ? 120 : 0;
     let busy = false;
@@ -94,7 +103,7 @@ export async function sampleQuality({ id, texture, device, renderer, power, rend
                 read.unmap();
                 if (!Number.isFinite(sum)) throw new Error('Non-finite irradiance');
                 series.push(sum / k);
-                if (!step || (index >= 60 && index < 120)) frames.push(luma);
+                if (index >= start && index < end) frames.push(luma);
                 if (series.length === count) resolve();
                 busy = false;
             }
@@ -111,7 +120,7 @@ export async function sampleQuality({ id, texture, device, renderer, power, rend
         ...stability(frames),
         ...localChanges(frames, Math.ceil(w / stride)),
         ...(swing
-            ? tracking(series.slice(80), 80)
+            ? tracking(series.slice(start, end), SWING_PERIOD)
             : step
               ? {
                     plateau: high,

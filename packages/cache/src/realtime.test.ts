@@ -60,6 +60,30 @@ describe('receiver history', () => {
         expect(receiverChanges(changes).stationary).toBe(changes);
         expect(() => receiverChanges(changes, -1)).toThrow();
     });
+    it('tags only tight moving emitter bounds and keeps the broad region for SHaRC and GI-1', () => {
+        const { moving, emitters } = receiverChanges(changes, 5, 1, true);
+        expect(moving).toEqual([{ min: [-1, -1, -1], max: [2, 2, 2] }]);
+        expect(emitters).toEqual([bounds]);
+        const hard = { everything: false, boxes: [bounds] };
+        const words = historyChangesWords(hard, false, moving, emitters);
+        expect(Array.from(new Uint32Array(words, 0, 4))).toEqual([1, 0, 0, 2]);
+        expect(Array.from(new Float32Array(words, 16, 16))).toEqual([0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0]);
+        const regular = receiverChanges(changes, 5, 1);
+        expect(regular.emitters).toHaveLength(0);
+        expect(Array.from(new Float32Array(historyChangesWords(hard, false, moving), 48, 8))).toEqual([-1, -1, -1, 0, 2, 2, 2, 0]);
+        expect(receiverChanges(changes, 0, 1, true).emitters).toHaveLength(0);
+    });
+    it('keeps both poses, and handles overflow as a soft union without inventing a directional footprint', () => {
+        const regions = Array.from({ length: 18 }, (_, i) => ({
+            ...changes.regions[0],
+            bounds: { min: [i, 0, 0], max: [i + 1, 1, 1] } as const,
+        }));
+        const { moving, emitters } = receiverChanges({ ...changes, regions }, 5, 1, true);
+        expect(emitters).toEqual(regions.slice(0, 15).map((r) => r.bounds));
+        expect(moving).toHaveLength(16);
+        const words = historyChangesWords({ everything: false, boxes: [] }, false, moving, emitters);
+        expect(Array.from(new Float32Array(words, 16 + 15 * 32, 8))).toEqual([14, -1, -1, 0, 19, 2, 2, 0]);
+    });
     it('prioritizes hard resets over excess moving regions', () => {
         const words = historyChangesWords({ everything: false, boxes: [bounds] }, true, Array(30).fill(bounds));
         expect(Array.from(new Uint32Array(words, 0, 4))).toEqual([1, 0, 1, 16]);

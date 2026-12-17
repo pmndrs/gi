@@ -64,6 +64,14 @@
         #magnify output {font-size:11px;color:var(--sub)}
         .cropLabel {font-size:12px;color:var(--accent)}
         #prevLabel {color:var(--second)}
+        #magnify .mapControls {gap:6px; flex-wrap:wrap}
+        #magnify select {font-size:12px}
+        #magnify canvas {width:100%; display:block; border-radius:5px; image-rendering:pixelated}
+        #magnify .cropInfo {display:block; font-size:11px; color:var(--sub); min-height:1.4em; margin-top:4px}
+        #magnify [id$=Time] {white-space:nowrap}
+        #heatLegend {color:var(--sub); font-size:11px}
+        #heatRamp {height:7px; border-radius:2px}
+        #heatLegend .row {margin:3px 0; font:11px var(--mono)}
         .progress { height: 2px; background: var(--edge) }
         #bar { height: 2px; width: 0; background: var(--accent); transition: width .18s ease }
         .foot { padding: 11px 18px; gap: 6px; min-height: 40px; overflow-wrap: anywhere }
@@ -148,11 +156,11 @@
     <main>
         <section>
             <div class="heading">
-                <div class="row"><h1>Sponza</h1><span class="sub small">Curtain motion study</span></div>
+                <div class="row"><h1 id="title">Sponza</h1><span id="study" class="sub small">Curtain motion study</span></div>
                 <label class="row"><input type="checkbox" id="overlay" checked>Sample areas</label>
             </div>
             <div class="preview" id="scene">
-                <img id="still" hidden alt="Imported Sponza capture">
+                <img id="still" hidden alt="Imported capture">
                 <div id="targets"></div>
             </div>
             <div class="progress"><div id="bar"></div></div>
@@ -165,7 +173,10 @@
         <aside>
             <h2>Capture setup</h2>
             <form id="setup">
-                <label>Lighting
+                <label class="half">Scene
+                    <select name="scene" id="fixture"><option value="sponza">Sponza</option><option value="classroom">Classroom</option></select>
+                </label>
+                <label class="half">Lighting
                     <select name="method" id="method">
                         <option value="realtime">Radiance cache</option>
                         <option value="cascades">Split RC</option>
@@ -186,9 +197,10 @@
                         <option value="">Preset</option><option>0</option><option>1</option><option>3</option><option>5</option>
                     </select>
                 </label>
-                <label>GI-1 reset policy
+                <label>Cache history
                     <select name="local" id="local">
-                        <option value="">Original</option><option value="compact">Compact regions only</option>
+                        <option value="">Original</option><option value="aim">Directional + compact 1 m</option>
+                        <option value="compact">Compact regions only</option>
                         <option value="1">Compact + 1 m geometry margin</option>
                         <option value="1.5">Compact + 1.5 m geometry margin</option>
                         <option value="2">Compact + 2 m geometry margin</option>
@@ -200,14 +212,39 @@
                 <button id="run"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="m3 1.5 11 6.5-11 6.5z"/></svg><span>Run capture</span></button>
             </form>
             <div id="magnify" hidden>
-                <div class="row"><b class="small" id="cropTitle"></b>
+                <b class="small" id="cropTitle"></b>
+                <div class="row mapControls">
+                    <select id="mapMode" aria-label="Display inset view">
+                        <option value="image">Original pixels</option>
+                        <option value="delta">Change map</option>
+                        <option value="reversal">Reversal map</option>
+                        <option value="reversal4">4-frame reversals</option>
+                    </select>
                     <select id="gain" aria-label="Display gain"><option value="1">1× gain</option><option value="3">3× gain</option><option value="6" selected>6× gain</option><option value="10">10× gain</option></select>
+                    <select id="mapScale" aria-label="Heatmap ceiling in display luma levels" hidden>
+                        <option value="0.5">Max 0.5</option>
+                        <option value="1" selected>Max 1</option>
+                        <option value="2">Max 2</option>
+                        <option value="8">Max 8</option>
+                        <option value="32">Max 32</option>
+                    </select>
                 </div>
-                <div class="row"><b id="curLabel" class="cropLabel"></b><output id="curTime"></output></div>
-                <img id="curImage" alt="Selected display area on this frame">
+                <div id="heatLegend" hidden>
+                    <div id="heatRamp"></div>
+                    <div class="row"><span>0</span><span id="mapMid"></span><span id="mapMax"></span></div>
+                    Display luma change in 8-bit levels
+                </div>
+                <div id="curCrop">
+                    <div class="row"><b id="curLabel" class="cropLabel"></b><output id="curTime"></output></div>
+                    <img id="curImage" alt="Selected display area on this frame">
+                    <canvas id="curHeat" aria-label="Current capture heatmap" hidden></canvas>
+                    <output id="curInfo" class="cropInfo" hidden></output>
+                </div>
                 <div id="prevCrop">
                     <div class="row"><b id="prevLabel" class="cropLabel"></b><output id="prevTime"></output></div>
                     <img id="prevImage" alt="Same area from the comparison">
+                    <canvas id="prevHeat" aria-label="Previous capture heatmap" hidden></canvas>
+                    <output id="prevInfo" class="cropInfo" hidden></output>
                 </div>
             </div>
             <div class="stats">
@@ -255,7 +292,7 @@
         </aside>
     </main>
     <footer>
-        Curtain insets show the captured display pixels. Gain only brightens the insets. Select an outlined area to inspect it. Drag across the chart or use the arrow keys to read individual frames.
+        Insets use the recorded display crops. Gain only affects original pixels. Heatmaps use every pixel of the lossless PNGs, even when the chart samples a GI stage. Both maps share a fixed scale from zero to the selected maximum. Change compares consecutive frames. Reversals measure the smaller of two opposing changes ending on the selected frame. Intentional motion also registers. Select an outlined area to inspect it. Drag across the chart or use the arrow keys to read individual frames.
         Amber shading indicates a global GI-1 reset on the current run. Run or import another capture to compare matching measurements. FPS is measured before diagnostic readback.
         <a href="./?method=realtime&amp;h=1080&amp;merged&amp;map" target="_blank" rel="noopener">Open interactive scene ↗</a>
     </footer>
@@ -263,12 +300,35 @@
         const $ = (id) => document.getElementById(id);
         const chart = $('chart');
         const ctx = chart.getContext('2d');
-        const patches = [
+        const curtains = [
             {name: 'Left curtain', x: .185, y: .24, w: .12, h: .15},
             {name: 'Right curtain', x: .69, y: .24, w: .12, h: .15},
             {name: 'Far wall', x: .45, y: .12, w: .1, h: .1},
             {name: 'Floor', x: .39, y: .81, w: .22, h: .12},
         ];
+        const classroomPatches = [
+            { name: 'Left desk', x: 0.04, y: 0.767, w: 0.1, h: 0.052 },
+            { name: 'Right desk', x: 0.604, y: 0.84, w: 0.15, h: 0.068 },
+            { name: 'Chalkboard', x: 0.436, y: 0.5, w: 0.065, h: 0.042 },
+            { name: 'Left wall', x: 0.205, y: 0.305, w: 0.039, h: 0.155 },
+        ];
+        function heading(name) {
+            const classroom = name === 'classroom';
+            $('title').textContent = classroom ? 'Classroom' : 'Sponza';
+            $('study').textContent = classroom ? 'Swinging lamp study' : 'Curtain motion study';
+        }
+        function fixtureOptions() {
+            const classroom = $('fixture').value === 'classroom';
+            const events = $('event');
+            if (classroom && events.value === 'dark') events.value = 'lit';
+            events.options[0].textContent = classroom ? 'Swing lamp' : 'Throw glowing ball';
+            events.options[1].hidden = events.options[1].disabled = classroom;
+            events.options[2].textContent = classroom ? 'Hold lamp still' : 'No throw';
+            document.querySelector('footer a').href = './?method=realtime&h=1080&merged&map&scene=' + $('fixture').value;
+        }
+        $('fixture').onchange = fixtureOptions;
+        if (new URLSearchParams(location.search).get('scene') === 'classroom') $('fixture').value = 'classroom';
+        fixtureOptions();
         const methods = { realtime: 'Cache', cascades: 'Split RC', direct: 'Direct' };
         const format = (n, digits = 1) => Number.isFinite(n) ? n.toFixed(digits) : '—';
         const metricText = (v) => $('metric').value === 'mean' ? format(v, 4) : Number.isFinite(v) ? format(v * 100, 3) + '%' : '—';
@@ -279,25 +339,146 @@
         let playing, importedPreview, shots = [], inspecting = false;
         const shotSrc = src => typeof src === 'string' && /^data:image\/(png|jpeg);base64,/.test(src);
         $('gain').onchange = () => $('magnify').style.setProperty('--gain', $('gain').value);
-        function showCrops(frame) {
-            const name = $('patch').value;
-            $('cropTitle').textContent = name + ' · display';
-            const show = (r, id) => {
-                if (!r) return false;
-                const f = r.frames[frame - r.frames[0].frame];
-                const src = f?.images?.[name];
-                if (!shotSrc(src)) return false;
-                const img = $(id + 'Image');
-                if (img.getAttribute('src') !== src) img.src = src;
-                $(id + 'Label').textContent = label(r).replace(' · 1080p', '').replace(' · 720p', '');
-                $(id + 'Time').textContent = 'f ' + frame;
-                return true;
-            };
-            $('magnify').hidden = !show(report, 'cur');
-            $('prevCrop').hidden = !show(previous, 'prev');
+        // Map the saved 8-bit sRGB display pixels. Keep the same absolute scale
+        // across captures, independent of the patch-normalized chart readings.
+        const rampStops = [[10, 14, 26], [46, 69, 161], [26, 185, 186], [255, 157, 49], [255, 251, 193]];
+        $('heatRamp').style.background = 'linear-gradient(to right,' + rampStops.map(rgb => 'rgb(' + rgb.join(',') + ')').join(',') + ')';
+        const colors = Array.from({ length: 256 }, (_, i) => {
+            const t = i / 255 * (rampStops.length - 1);
+            const s = Math.min(Math.floor(t), rampStops.length - 2);
+            return rampStops[s].map((v, c) => Math.round(v + (rampStops[s + 1][c] - v) * (t - s)));
+        });
+
+        function displayLuma(bytes) {
+            const values = new Float32Array(bytes.length / 4);
+            for (let i = 0; i < values.length; i++) {
+                const j = i * 4;
+                values[i] = bytes[j] * .2126 + bytes[j + 1] * .7152 + bytes[j + 2] * .0722;
+            }
+            return values;
         }
+        function colorize(dst, max, current, prior, older) {
+            let sum = 0, peak = 0;
+            for (let i = 0; i < current.length; i++) {
+                const step = current[i] - prior[i];
+                let v = Math.abs(step);
+                if (older) {
+                    const previousStep = prior[i] - older[i];
+                    v = step * previousStep < 0 ? Math.min(v, Math.abs(previousStep)) : 0;
+                }
+                sum += v;
+                peak = Math.max(peak, v);
+                const rgb = colors[Math.min(255, Math.round(255 * v / max))];
+                dst[4 * i] = rgb[0];
+                dst[4 * i + 1] = rgb[1];
+                dst[4 * i + 2] = rgb[2];
+                dst[4 * i + 3] = 255;
+            }
+            return { mean: sum / current.length, peak };
+        }
+
+        // Reuse the last samples for both runs during playback. A frame can
+        // supply several crops, so include the patch in the cache key.
+        const decoded = new Map();
+        const scratch = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        async function decodePatch(src) {
+            const image = new Image();
+            image.src = src;
+            await image.decode();
+            const width = image.naturalWidth, height = image.naturalHeight;
+            if (!width || !height || width * height > 2097152) throw new Error('Unsupported crop size');
+            if (scratch.canvas.width !== width || scratch.canvas.height !== height) {
+                scratch.canvas.width = width;
+                scratch.canvas.height = height;
+            }
+            scratch.clearRect(0, 0, width, height);
+            scratch.drawImage(image, 0, 0);
+            return { width, height, values: displayLuma(scratch.getImageData(0, 0, width, height).data) };
+        }
+        function sample(frame, name) {
+            if (!frame) throw new Error('Waiting for preceding frames');
+            const src = frame.images?.[name];
+            if (typeof src !== 'string' || !src.startsWith('data:image/png;base64,')) throw new Error('Needs lossless PNGs for this area');
+            const last = decoded.get(frame);
+            if (last?.name === name) return last.data;
+            const data = decodePatch(src);
+            decoded.set(frame, { name, data });
+            if (decoded.size > 24) decoded.delete(decoded.keys().next().value);
+            return data;
+        }
+        async function patchHistory(r, frame, name, mode) {
+            const at = frame - r.frames[0].frame;
+            const offsets = mode === 'delta' ? [0, 1] : mode === 'reversal4' ? [0, 4, 8] : [0, 1, 2];
+            try {
+                const batch = await Promise.all(offsets.map(async dt => sample(r.frames[at - dt], name)));
+                const { width, height } = batch[0];
+                if (batch.some(item => item.width !== width || item.height !== height)) throw new Error('Crop dimensions changed');
+                return { width, height, layers: batch.map(item => item.values) };
+            } catch (err) {
+                return { error: err.message };
+            }
+        }
+        let cropVersion = 0;
+        let rendered;
+        function showCrops(frame) {
+            const version = ++cropVersion;
+            const name = $('patch').value;
+            const mode = $('mapMode').value;
+            const heat = mode !== 'image';
+            const max = Number($('mapScale').value);
+            $('cropTitle').textContent = name + ' · display';
+            $('gain').hidden = heat;
+            $('mapScale').hidden = $('heatLegend').hidden = !heat;
+            $('mapMid').textContent = max / 2;
+            $('mapMax').textContent = max + '+';
+            const jobs = [];
+            for (const [id, r] of [['cur', report], ['prev', previous]]) {
+                const f = r?.frames[frame - r.frames[0].frame];
+                const src = f?.images?.[name];
+                const hasCrop = shotSrc(src);
+                $(id + 'Crop').hidden = !hasCrop;
+                if (!hasCrop) continue;
+                $(id + 'Label').textContent = (id === 'cur' ? 'A · ' : 'B · ') + label(r);
+                const img = $(id + 'Image');
+                const map = $(id + 'Heat');
+                const time = $(id + 'Time');
+                const info = $(id + 'Info');
+                img.hidden = heat;
+                info.hidden = !heat;
+                if (!heat) {
+                    map.hidden = true;
+                    if (img.getAttribute('src') !== src) img.src = src;
+                    time.textContent = 'f ' + frame;
+                } else {
+                    jobs.push(patchHistory(r, frame, name, mode).then(data => ({ map, info, time, data })));
+                }
+            }
+            $('magnify').hidden = $('curCrop').hidden && $('prevCrop').hidden;
+            // Paint both sides together, dropping stale decodes after a scrub or swap.
+            rendered = Promise.all(jobs).then(results => {
+                if (version !== cropVersion) return;
+                for (const { map, info, time, data } of results) {
+                    time.textContent = 'f ' + frame;
+                    map.hidden = !!data.error;
+                    if (data.error) {
+                        info.textContent = data.error;
+                        continue;
+                    }
+                    if (map.width !== data.width || map.height !== data.height) {
+                        map.width = data.width;
+                        map.height = data.height;
+                    }
+                    const ctx = map.getContext('2d');
+                    const pixels = ctx.createImageData(map.width, map.height);
+                    const stats = colorize(pixels.data, max, ...data.layers);
+                    ctx.putImageData(pixels, 0, 0);
+                    info.textContent = 'Mean ' + format(stats.mean, 3) + ' · Peak ' + format(stats.peak, 3);
+                }
+            });
+        }
+        $('mapScale').onchange = $('mapMode').onchange = () => showCrops(series[selected].at);
         function pause() {
-            clearInterval(playing);
+            clearTimeout(playing);
             playing = undefined;
             $('play').textContent = 'Play';
         }
@@ -317,12 +498,18 @@
             inspect();
             draw();
             $('play').textContent = 'Pause';
-            playing = setInterval(() => {
-                selected = Math.min(series.length - 1, selected + 1);
+            // Keep the chart, image and maps on the same step even on a slow decode.
+            const step = async () => {
+                const id = playing;
+                await rendered;
+                if (playing !== id) return;
+                if (selected === series.length - 1) return pause();
+                selected++;
                 draw();
                 inspect();
-                if (selected === series.length - 1) pause();
-            }, 1000 / 60);
+                playing = setTimeout(step, 1000 / 60);
+            };
+            playing = setTimeout(step, 1000 / 60);
         };
         $('full').onclick = () => {
             pause();
@@ -367,7 +554,7 @@
             return [methods[r.method] || r.method, r.event, r.height + 'p',
                 settings.has('radius') && 'r' + settings.get('radius'),
                 settings.has('local') && 'local ' + (settings.get('local') || '1.5') + ' m',
-                settings.has('compact') && 'compact',
+                settings.has('compact') && 'compact', settings.has('directional') && 'directional',
                 settings.has('isolate') && ('skip ' + (['spawn','all'].includes(settings.get('isolate')) ? settings.get('isolate') : 'motion')), settings.has('noDenoiserReset') && 'no resets', settings.has('noJitter') && 'no jitter'].filter(Boolean).join(' · ');
         }
         function refresh() {
@@ -536,9 +723,11 @@
             shots = Array.isArray(r.shots) ? r.shots.filter(s => Number.isFinite(s?.frame) && shotSrc(s.src)) : [];
             $('shot').textContent = '';
             $('replay').hidden = !shots.length;
+            decoded.clear();
             previous = report;
             report = r;
             options($('stage'), firstStage(r));
+            heading(r.scene);
             markAreas(r.patches);
             $('identity').textContent = r.width + ' × ' + r.height + ' · ' + r.frames.length + ' frames';
             $('fps').textContent = format(r.summary.fps);
@@ -573,23 +762,25 @@
             cacheOptions();
             const p = new URLSearchParams(new FormData($('setup')));
             if (p.get('local') === 'compact') { p.delete('local'); p.set('compact',''); }
+            if (p.get('local') === 'aim') { p.set('local','1'); p.set('directional',''); }
             if (!p.get('local')) p.delete('local');
             if (!p.get('radius')) p.delete('radius');
             $('still').hidden = true;
             $('identity').textContent = methods[p.get('method')] + ' · ' + p.get('h') + 'p';
-            markAreas(patches);
-            status('Preparing Sponza…', .01);
+            heading(p.get('scene'));
+            markAreas(p.get('scene') === 'classroom' ? classroomPatches : curtains);
+            status('Preparing ' + $('title').textContent + '…', .01);
             $('swap').disabled = true;
             $('run').querySelector('span').textContent = 'Restart capture';
             if (!report) $('wait').textContent = 'Collecting frame samples…';
             else $('current').textContent = 'Last completed · ' + label(report);
             active = true;
             live = document.createElement('iframe');
-            live.title = 'Sponza diagnostic replay';
+            live.title = $('title').textContent + ' diagnostic replay';
             live.tabIndex = -1;
             live.src = './?batch&crops&merged&map&frames=360&' + p;
             $('scene').prepend(live);
-            timer = setTimeout(() => error('Capture timed out. Check WebGPU availability and the local Sponza assets.'), 180000);
+            timer = setTimeout(() => error('Capture timed out. Check WebGPU availability and the local scene assets.'), 180000);
         }
         $('setup').onsubmit = e => { e.preventDefault(); run(); };
         window.addEventListener('message', e => {
@@ -623,7 +814,7 @@
             if (!report) return;
             const link = document.createElement('a');
             link.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type: 'application/json'}));
-            link.download = 'sponza-' + report.method + '-' + report.event + '-' + Date.now() + '.json';
+            link.download = (report.scene === 'classroom' ? 'classroom-' : 'sponza-') + report.method + '-' + report.event + '-' + Date.now() + '.json';
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 2000);
         };

@@ -60,6 +60,7 @@ import { RADIANCE_CACHE_DEBUG_VIEW, type RadianceCacheDebugViewId } from '../../
 import { PROBE_SPAWN_SEEDS_OFFSET } from '../../../../packages/cache/src/wgsl/screen-probes.ts';
 import { SH_BLOCK_SIZE, SH_COEFFICIENTS } from '../../../../packages/cache/src/wgsl/spherical-harmonics.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
+import { checkMotion } from './motion.ts';
 import { readBuffer } from '../ddgi-shared/harness.ts';
 import { halves, readTexture } from '../radiance-cache-probes/readback.ts';
 import { PageScreen, frameCamera, type PageCamera } from '../radiance-cache-probes/screen.ts';
@@ -471,6 +472,8 @@ try {
         if (failures.length < 30) failures.push(message);
     };
     const data: Record<string, unknown> = { width: WIDTH, height: HEIGHT };
+
+    data.motionCaps = await checkMotion(device);
 
     // 1. Lambert: a constant sky of radiance L reads E = pi L.
     const lambert = await runFloor(device, 'lambert', { type: 'color', color: [CONSTANT_SKY, CONSTANT_SKY, CONSTANT_SKY], intensity: 1 });

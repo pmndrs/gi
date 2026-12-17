@@ -327,6 +327,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      * at most, plus one with none: the world cache's uniform holds 16.
      */
     private readonly changeEvents = new ChangeEventTracker({ maxEvents: 15 });
+    private emitterBounds: HistoryChanges['boxes'] = [];
     private movingReceivers: HistoryChanges['boxes'] = [];
     /** Camera-cut detection (cut-detection.ts), made in `prepare` when `settings.cutDetection` is on. */
     private cutDetection: ScreenCutDetection | null = null;
@@ -468,8 +469,14 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      */
     encode(encoder: GPUCommandEncoder, frame: TechniqueFrame): number {
         void encoder;
-        const { stationary, moving } = receiverChanges(frame.changes, this.worldCacheInUse === 'sharc' ? this.settings.receiverRadius : 0, this.settings.geometryReceiverRadius);
+        const { stationary, moving, emitters } = receiverChanges(
+            frame.changes,
+            this.worldCacheInUse === 'sharc' ? this.settings.receiverRadius : 0,
+            this.settings.geometryReceiverRadius,
+            this.settings.directionalMotion,
+        );
         this.movingReceivers = moving;
+        this.emitterBounds = emitters;
         this.changeEvents.update(frame.frame, stationary);
         return 0;
     }
@@ -492,6 +499,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             this.treesPending = false;
             this.changeEvents.clear();
             this.movingReceivers = [];
+            this.emitterBounds = [];
         }
         // Sized by the host's depth and normals (neither reads velocity).
         const resources = this.resourcesFor(context, prepared, hostFrame.screen);
@@ -512,7 +520,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const armedEvents = this.changeEvents.armedEvents(frame.frame);
         const armed = historyChangesFromEvents(armedEvents);
         const reject = this.worldCacheInUse === 'sharc' && !!this.settings.receiverRadius && this.settings.probeChangeReset && armedAtChangeEdge(armedEvents);
-        context.device.queue.writeBuffer(prepared.historyChanges, 0, historyChangesWords(armed, reject, this.movingReceivers));
+        context.device.queue.writeBuffer(prepared.historyChanges, 0, historyChangesWords(armed, reject, this.movingReceivers, this.emitterBounds));
         const changes: WorldCacheChanges = { events: this.changeEvents.events(frame.frame), everything: armed.everything, boxes: armed.boxes, movingReceivers: this.movingReceivers };
         const { kernels, history } = prepared;
         const timer = context.timer;
@@ -682,6 +690,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
                 layout: resources.layout,
                 frameUniforms: prepared.frameUniforms,
                 probeSpawn: prepared.probeSpawn,
+                historyChanges: prepared.historyChanges,
                 probeAtlas: resources.probeAtlas,
                 probeMask: resources.probeMask,
                 depth: screen.depth,
@@ -1340,11 +1349,12 @@ function worldCacheCounters(cache: WorldCache | null): Record<string, number> {
 /** Use the local movement bounds for continuous motion. Accumulating the
  * whole trajectory into a hard reset every eight frames causes pulsing.
  * Material edits include switching off an emitter, when emits is false. */
-export function receiverChanges(changes: TechniqueFrame['changes'], radius = 0, geometryRadius = radius) {
+export function receiverChanges(changes: TechniqueFrame['changes'], radius = 0, geometryRadius = radius, directional = false) {
     if (!Number.isFinite(geometryRadius) || geometryRadius < 0) throw new RangeError('@pmndrs/gi: geometryReceiverRadius must be finite and nonnegative');
     if (!Number.isFinite(radius) || radius < 0) throw new RangeError('@pmndrs/gi: receiverRadius must be finite and nonnegative');
     const moving: HistoryChanges['boxes'][number][] = [];
-    if (!radius || !changes.regions.length) return { stationary: changes, moving };
+    const emitters: typeof moving = [];
+    if (!radius || !changes.regions.length) return { stationary: changes, moving, emitters };
     const regions: TechniqueFrame['changes']['regions'][number][] = [];
     for (const region of changes.regions) {
         if (!region.emits && region.reason !== 'material') {
@@ -1359,8 +1369,12 @@ export function receiverChanges(changes: TechniqueFrame['changes'], radius = 0, 
         if (animated) {
             // Bound the work even at the lab's 30-ball limit. Overflow
             // only broadens a soft update, never a hard history reset.
-            if (moving.length < MAX_HISTORY_CHANGE_BOXES) moving.push(bounds);
-            else {
+            if (moving.length < MAX_HISTORY_CHANGE_BOXES) {
+                moving.push(bounds);
+                if (directional) emitters.push(region.bounds);
+            } else {
+                // An expanded union has no single emitter footprint.
+                if (directional) emitters.length = MAX_HISTORY_CHANGE_BOXES - 1;
                 const old = moving[MAX_HISTORY_CHANGE_BOXES - 1];
                 const lo = (i: number) => Math.min(old.min[i], bounds.min[i]);
                 const hi = (i: number) => Math.max(old.max[i], bounds.max[i]);
@@ -1368,5 +1382,5 @@ export function receiverChanges(changes: TechniqueFrame['changes'], radius = 0, 
             }
         } else regions.push({ ...region, bounds });
     }
-    return { stationary: { ...changes, regions }, moving };
+    return { stationary: { ...changes, regions }, moving, emitters };
 }

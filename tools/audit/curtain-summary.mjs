@@ -17,7 +17,8 @@ for (const dir of dirs) {
         const r = data.lab ?? data;
         if (!r.frames || !r.patches) continue;
         if (r.version !== 1 || r.frames.length !== 180 || r.frames.some((f, i) => f.frame !== i - 60)) throw new Error('Incomplete timeline in ' + file);
-        for (const { name, start, end } of windows) {
+        const phases = r.scene === 'classroom' ? [windows[0], { name: 'event', start: 0, end: 120 }] : windows;
+        for (const { name, start, end } of phases) {
             const frames = r.frames.filter((f) => f.frame >= start && f.frame < end);
             for (const stage of Object.keys(frames[0].stages)) {
                 for (const patch of r.patches) {
@@ -29,6 +30,7 @@ for (const dir of dirs) {
                     };
                     rows.push({
                         batch: dir.split(/[\\/]/).at(-1),
+                        scene: r.scene ?? 'sponza',
                         method: r.method,
                         event: r.event,
                         window: name,

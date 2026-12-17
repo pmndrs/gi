@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { localChanges, response, stability, tracking } from '../../examples/audit/quality.ts';
+import { localChanges, measurementWindow, response, stability, tracking } from '../../examples/audit/quality.ts';
 
 describe('GI lab', () => {
     it('counts the first frame of a sustained crossing and rejects spikes', () => {
@@ -30,4 +30,15 @@ it('finds the delay and amplitude of a periodic receiver signal', () => {
     const values = Array.from({ length: 160 }, (_, i) => 4 + 2 * Math.cos((2 * Math.PI * (i - 9)) / 80));
     expect(tracking(values, 80).delayFrames).toBeCloseTo(9);
     expect(tracking(values, 80).amplitude).toBeCloseTo(2);
+});
+
+it('scores the same two complete swing cycles for brightness and delay', () => {
+    const { start, end } = measurementWindow('swing');
+    const series = Array.from({ length: 240 }, (_, i) => (i < 80 ? 0 : 2 + Math.cos((i * 2 * Math.PI) / 80)));
+    const selected = series.slice(start, end);
+    expect(selected.length).toBe(160);
+    expect(stability(selected.map((v) => Float32Array.of(v))).mean).toBeCloseTo(2, 6);
+    expect(tracking(selected, 80).amplitude).toBeCloseTo(1, 6);
+    expect(measurementWindow('step')).toEqual({ start: 60, end: 120 });
+    expect(measurementWindow('scene')).toEqual({ start: 0, end: 60 });
 });

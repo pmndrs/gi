@@ -9,8 +9,9 @@ import { createRendererAndDevice } from '../shared/renderer.ts';
 import { SphereWorld } from '../together/x3-courtyard-balls/physics.ts';
 import { stage } from './scenes.ts';
 import { TimedCache } from './timed-cache.ts';
-import { capture, curtains, notifyLab } from './capture.ts';
+import { capture, classroomPatches, curtains, notifyLab } from './capture.ts';
 import { measure } from './measure.ts';
+import { SWING_PERIOD } from './quality.ts';
 
 const params = new URLSearchParams(location.search);
 const id = params.get('scene') ?? 'sponza';
@@ -20,6 +21,7 @@ if (![360, 540, 720, 1080].includes(height)) throw new Error('Choose 360, 540, 7
 const width = Math.round((height * 16) / 9);
 const batch = params.has('batch');
 const event = params.get('lab');
+const classroomLab = batch && !!event && id === 'classroom';
 if (event && !params.has('frames')) params.set('frames', '360');
 const form = document.querySelector('form')!;
 form.hidden = batch;
@@ -86,7 +88,11 @@ function launch(aim?: T.Vector3) {
     balls.push(mesh);
 }
 if (id === 'sponza' && !params.has('static')) for (let i = 0; i < 6; i++) launch();
-const lamp = id === 'room' ? ball(1.15, 1.5, 1, 0.36, 0xffffff, 0) : id === 'classroom' && !params.has('static') ? ball(1.65, 1.45, 0.6, 0.22, 0xff8c33, 10) : null;
+const lamp = id === 'room'
+    ? ball(1.15, 1.5, 1, 0.36, 0xffffff, 0)
+    : id === 'classroom' && !params.has('static')
+      ? ball(1.65, 1.45, 0.6, 0.22, 0xff8c33, classroomLab && event === 'switch' ? 0 : 10)
+      : null;
 
 // Inspect the signals actually received by the cache. Ablations affect its history
 // only. Geometry, emission and ray intersections still update on every render.
@@ -163,6 +169,7 @@ if (method !== 'direct') {
             settings.compactDenoiserResets = true;
             settings.geometryReceiverRadius = Number(params.get('local') || 1.5);
         }
+        if (params.has('directional')) settings.directionalMotion = true;
         if (params.has('compact')) settings.compactDenoiserResets = true;
         if (event && params.has('noDenoiserReset')) settings.denoiserChangeReset = false;
         if (event && params.has('noProbeReset')) settings.probeChangeReset = false;
@@ -206,6 +213,11 @@ function power(value: number) {
     lamp.material.emissiveIntensity = value;
     adapter?.markChanged(lamp);
 }
+function swingLamp(frame: number) {
+    if (!lamp) return;
+    lamp.position.x = 1.65 + Math.sin(frame / 35) * 1.2;
+    adapter?.markChanged(lamp);
+}
 function move(frame: number, delta: number) {
     if (params.has('static')) return;
     world.step(delta);
@@ -217,40 +229,47 @@ function move(frame: number, delta: number) {
         adapter?.markChanged(mesh);
     });
     if (lamp && id === 'room' && params.has('swing')) {
-        lamp.position.x = 1.25 - 0.55 * Math.cos((frame * 2 * Math.PI) / 80);
+        lamp.position.x = 1.25 - 0.55 * Math.cos((frame * 2 * Math.PI) / SWING_PERIOD);
         adapter?.markChanged(lamp);
     }
-    if (lamp && id === 'classroom') {
-        lamp.position.x = 1.65 + Math.sin(frame / 35) * 1.2;
-        adapter?.markChanged(lamp);
-    }
+    // During a lab replay only the capture timeline drives the lamp.
+    if (id === 'classroom' && !classroomLab) swingLamp(frame);
     if (id === 'sponza' && params.has('rail')) {
         camera.position.z = 1.5 * Math.sin(frame / 45);
         controls.update();
     }
 }
 if (batch) {
-    if (event && (id !== 'sponza' || params.has('rail') || params.has('static') || !['lit', 'none', 'switch', 'dark'].includes(event))) {
-        throw new Error('Choose a fixed Sponza view with lit, none, dark or switch');
+    if (event && (params.has('rail') || params.has('static') || (id !== 'sponza' && !classroomLab))) {
+        throw new Error('Choose a fixed Sponza or Classroom view without rail or static');
+    }
+    if (event && !['lit', 'none', 'switch'].includes(event) && !(id === 'sponza' && event === 'dark')) {
+        throw new Error('Choose lit, none, switch or, for Sponza only, dark');
     }
     if (event) controls.enabled = false;
-    const stationary = event === 'switch' ? ball(-2, 2, -1.3, 0.48, 0xff5022, 0) : null;
+    const stationary = id === 'sponza' && event === 'switch' ? ball(-2, 2, -1.3, 0.48, 0xff5022, 0) : null;
     const texture = () => split?.irradiance ?? cache?.probes?.denoisedIrradiance ?? cache?.probes?.irradiance;
     const result = await measure({ gi, device, renderer, render, move, power, texture, params, start, id });
     if (event) {
         if (world.balls.some((ball) => !ball.asleep)) throw new Error('Starter balls are still moving. Increase frames to 360.');
         const canvas = renderer.domElement;
-        const initial = balls.map((mesh) => mesh.position.toArray());
+        const subject = classroomLab ? lamp : null;
+        const tracked = subject ? [subject] : balls;
+        const initial = tracked.map((mesh) => mesh.position.toArray());
+        const patches = classroomLab ? classroomPatches : curtains;
         const { frames, shots, preview } = await capture({
             canvas,
             device,
-            patches: curtains,
-            record: params.has('crops') ? ['Left curtain', 'Right curtain'] : [],
+            patches,
+            record: params.has('crops') ? patches.slice(0, 2).map((patch) => patch.name) : [],
             before: 60,
             after: 120,
             stages: () => ({ 'Raw GI': cache?.probes?.irradiance, 'Filtered GI': cache?.probes?.denoisedIrradiance, 'Split GI': split?.irradiance }),
             draw(frame) {
-                if (frame === 0) {
+                if (subject) {
+                    if (frame === 0 && event === 'switch') power(10);
+                    if (frame >= 0 && event === 'lit') swingLamp(frame + 1);
+                } else if (frame === 0) {
                     if (stationary) {
                         stationary.material.emissiveIntensity = 2;
                         adapter?.markChanged(stationary);
@@ -259,25 +278,26 @@ if (batch) {
                         if (event === 'dark') balls[6].material.emissiveIntensity = 0;
                     }
                 }
-                if (frame >= 0) move(frame, 1 / 60);
+                if (!subject && frame >= 0) move(frame, 1 / 60);
                 render();
                 const counters = gi?.stats.counters['radiance-cache'];
                 return {
                     moving: counters?.['moving receiver regions'] ?? 0,
                     recent: counters?.['GI1 recent regions'],
                     reset: counters ? (counters['GI1 global reset'] ? 'global' : counters['GI1 recent regions'] ? 'local' : 'none') : undefined,
-                    transforms: balls.map((mesh) => [...mesh.position.toArray(), ...mesh.quaternion.toArray()]),
+                    transforms: tracked.map((mesh) => [...mesh.position.toArray(), ...mesh.quaternion.toArray()]),
                     changes,
-                    ball: (stationary ?? balls[6])?.position.toArray(),
+                    ball: (subject ?? stationary ?? balls[6])?.position.toArray(),
                 };
             },
         });
         const report = {
             version: 1,
+            scene: id,
             method,
             event,
             initial,
-            patches: curtains,
+            patches,
             frames,
             query: result.query,
             width,

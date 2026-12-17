@@ -8,6 +8,15 @@ export const curtains = [
     { name: 'Floor', x: 0.39, y: 0.81, w: 0.22, h: 0.12 },
 ];
 
+// Normalized rectangles in the pathtracer Classroom camera. The 0.22 m lamp
+// projects within x=[0.260, 0.814], y=[0.297, 0.472] across its entire swing.
+export const classroomPatches = [
+    { name: 'Left desk', x: 0.04, y: 0.767, w: 0.1, h: 0.052 },
+    { name: 'Right desk', x: 0.604, y: 0.84, w: 0.15, h: 0.068 },
+    { name: 'Chalkboard', x: 0.436, y: 0.5, w: 0.065, h: 0.042 },
+    { name: 'Left wall', x: 0.205, y: 0.305, w: 0.039, h: 0.155 },
+];
+
 export function notifyLab(message: object) {
     if (window.parent !== window) window.parent.postMessage(message, location.origin);
 }

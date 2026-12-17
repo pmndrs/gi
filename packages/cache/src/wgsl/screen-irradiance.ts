@@ -60,7 +60,7 @@
  */
 
 import { CAPSAICIN_WGSL } from './capsaicin.ts';
-import { FRAME_WGSL, HISTORY_WGSL, PROBE_SPAWN_STRUCT_WGSL, screenDepthWgsl, screenNormalWgsl, UNIFORM_ENTRY, WORKGROUP_INDEX_WGSL } from './screen-probes.ts';
+import { historyChangesWgsl, MOTION_WGSL, FRAME_WGSL, HISTORY_WGSL, PROBE_SPAWN_STRUCT_WGSL, screenDepthWgsl, screenNormalWgsl, UNIFORM_ENTRY, WORKGROUP_INDEX_WGSL } from './screen-probes.ts';
 import { shIrradianceWgsl, SPHERICAL_HARMONICS_WGSL } from './spherical-harmonics.ts';
 
 const COMPUTE = 0x4;
@@ -631,10 +631,13 @@ export const FILTER_GROUP: GPUBindGroupLayoutDescriptor = {
         { binding: 6, visibility: COMPUTE, texture: { sampleType: 'unfilterable-float', viewDimension: '2d' } },
         { binding: 7, visibility: COMPUTE, storageTexture: { access: 'write-only', format: 'rgba16float', viewDimension: '2d' } },
         { binding: 8, visibility: COMPUTE, buffer: { type: 'uniform', minBindingSize: BLUR_DIRECTION_BYTES } },
+        { binding: 9, visibility: COMPUTE, buffer: { type: 'uniform' } },
     ],
 };
 
 export const FILTER_WGSL = /* wgsl */ `
+${historyChangesWgsl(9)}
+${MOTION_WGSL}
 ${CAPSAICIN_WGSL}
 ${FRAME_WGSL}
 ${SCREEN_PROBES_CONSTANTS_WGSL}
@@ -713,6 +716,15 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.filter}(
     var totalWeight = 1.0;
 
     let direction = rcFromProbeFrame(rcMapToHemiOctahedron((vec2f(cell) + 0.5) / f32(RC_PROBE_SIZE)), normal);
+
+    // Adjacent probes may have sampled the previous emitter pose. Keep
+    // the fresh directional estimate here while other cells still filter.
+    if (!isFill && rcFrame.probeChangeReset != 0u && rcChanges.totalBoxCount > rcChanges.boxCount && rcChanges.boxes[2u * rcChanges.boxCount].w > 0.0) {
+        if (rcMotionCap(worldPos, normal, direction, hitDistance) == 1u) {
+            textureStore(rcProbeBuffer, pos, radiance);
+            return;
+        }
+    }
 
     for (var i = 0; i < 2 * RC_FILTER_RADIUS; i++) {
         let stepOffset = (((i & 1) << 1u) - 1) * ((i >> 1u) + 1); // -1, +1, -2, +2, -3, +3

@@ -1,10 +1,15 @@
 # GI lab
 
-[Open the rendering lab](http://127.0.0.1:5196/audit/lab.html) · [Sponza investigation and recording guide](CURTAINS.md) · [Phases and parallel tasks](PHASES.md)
+[Open the rendering lab](http://127.0.0.1:5196/audit/lab.html) · [Sponza investigation and recording guide](CURTAINS.md) · [Directional motion](RECEIVERS.md) · [Phases and parallel tasks](PHASES.md)
 
-The inspector launches a fresh fixed-step run on load. Use the setup below first. Close other GPU-heavy tabs before timed tests. To record the seventh-ball controls with the benchmark lock, run `node tools/audit/curtains.mjs` from the GI root. The runner prints a new directory containing raw JSON, images, the window summary and a standalone comparison. The audit pages are local development tools.
+The inspector launches a fresh fixed-step run on load. Use the setup below first. Close other GPU-heavy tabs before timed tests. To record the seventh-ball controls with the benchmark lock, run `node tools/audit/curtains.mjs` from the GI root. The runner prints a new directory containing raw JSON, images, the window summary and two standalone comparisons. The audit pages are local development tools.
 
 The [audit](../../GI-AUDIT.md) covers the results and the next experiments. The lab runs from source in a development checkout. It is outside the published example gallery. Use Node 22.22 or newer, pnpm and Chrome with WebGPU.
+
+Use **Cache history → Directional + compact 1 m** and run the same event again. Compare original pixels, change maps and reversal maps in the side panel. Heatmaps show absolute changes in displayed luma levels on a shared scale. The plots normalize by local brightness. The stage selector changes the plots. Only the displayed crops have pixel recordings.
+
+- [Classroom lamp](CLASSROOM.md) uses the same inspector with desk and wall patches. [Launch Classroom](http://127.0.0.1:5196/audit/lab.html?scene=classroom).
+- [CPU lighting references](REFERENCES.md) check how much light should reach the receiver. [Native calibration](NATIVE.md) lists the missing controls for hardware comparisons.
 
 ## Start the scenes
 

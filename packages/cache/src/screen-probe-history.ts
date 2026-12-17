@@ -585,7 +585,7 @@ export function historyChangesFromEvents(armed: readonly Pick<ChangeEvent, 'box'
 }
 
 /** `RcHistoryChanges` (wgsl/screen-probes.ts) for `changes`. */
-export function historyChangesWords(changes: HistoryChanges, rejectReceivers = false, moving: readonly Aabb[] = []): ArrayBuffer {
+export function historyChangesWords(changes: HistoryChanges, rejectReceivers = false, moving: readonly Aabb[] = [], emitters: readonly Aabb[] = []): ArrayBuffer {
     const words = new ArrayBuffer(HISTORY_CHANGES_BYTES);
     const uints = new Uint32Array(words);
     const floats = new Float32Array(words);
@@ -595,8 +595,12 @@ export function historyChangesWords(changes: HistoryChanges, rejectReceivers = f
     const boxes = [...changes.boxes, ...moving].slice(0, MAX_HISTORY_CHANGE_BOXES);
     uints[3] = boxes.length;
     boxes.forEach((box, index) => {
-        floats.set([box.min[0], box.min[1], box.min[2], 0], 4 + index * 8);
-        floats.set([box.max[0], box.max[1], box.max[2], 0], 8 + index * 8);
+        const i = index - changes.boxes.length;
+        // The final overflow region may be a union. Keep its conservative response.
+        const emitter = i >= 0 ? emitters[i] : undefined;
+        const bounds = emitter ?? box;
+        floats.set([bounds.min[0], bounds.min[1], bounds.min[2], emitter ? 1 : 0], 4 + index * 8);
+        floats.set([bounds.max[0], bounds.max[1], bounds.max[2], 0], 8 + index * 8);
     });
     return words;
 }
