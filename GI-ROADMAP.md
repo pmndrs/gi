@@ -6,6 +6,20 @@ Proposal for discussion · December 17, 2026 · Baseline [d1975e8f](REALTIME.md)
 
 Start with one public demonstration. Walk from a sunny Sponza courtyard into shade, throw an emissive object past the curtains, turn away from it, close a door on its light, then turn back. Freeze time and compare the last view to a converged path trace with the same materials and exposure. Replace Sponza with an unfamiliar scene without touching the shaders. That second scene is the test of the framework.
 
+## Where we are today
+
+The [original audit](GI-AUDIT.md) and [real-time results](REALTIME.md) cover the first WebGPU tests on the M5 Pro. The following numbers are observations from the 1080p lab. Both real-time presets are opt-in. Neither sustained 60 fps across all runs.
+
+| Measured result | Real-time cache | Real-time Split RC |
+| --- | ---: | ---: |
+| Sponza, fixed camera, full run / repeat | 30.3 / 59.2 fps | 37.7 / 60.0 fps |
+| Sponza, moving camera, full run / repeat | 35.9 / 42.0 fps | 48.8 / 60.0 fps |
+| Classroom, full run / repeat | 43.7 / 60.0 fps | 60.0 / 60.0 fps |
+| Lamp rise / fall | 10 / 9 frames | 6 / 9 frames |
+| Moving lamp delay | 9.64 frames | 3.10 frames |
+
+The reported boiling on Sponza's curtains after throwing another glowing ball remains unresolved. The previous quality replay started with six balls and sampled after a hold. It missed the interaction of adding a new emitter to a settled scene. Shortening history around moving emitters may expose noise. The throw test below separates that hypothesis from slow updates and other causes.
+
 ## Three milestones
 
 These are proposed engineering budgets. Keep the [existing spec](SPEC.md#how-well-judge-it) and its hardware-specific release criteria. Report each rung separately.
@@ -37,6 +51,41 @@ Measure incremental GPU time under load, paired with direct-only rendering. Incl
 | Denoiser and upscaler | Agree on motion units, depth, normals, jitter, exposure, camera cuts, history validity and changing light. Expose timings on a shared encoder. | A fast pan, resize and light switch survive with each stage independently enabled and combined. Measure lag after the final image. Label reconstructed output separately. |
 | Pathtracer and reflections | Reuse the reference harness for matched cameras and materials. Separate diffuse indirect, emission, direct and specular outputs. | Pause a replay and compare a selected surface to a converged reference. Detect light counted twice or lost at the diffuse/specular boundary. |
 | Examples and tooling | Ship a small inspector, replay export and integration tests against published packages and linked siblings. | One bug report captures settings, revisions, adapter, camera, light events and timings. A clean checkout can replay it without the original app's private assets using a reduced fixture. |
+
+## What using the suite could feel like
+
+The proposed React Three Fiber interface below illustrates the goal. It is not a published API. In this example the developer assigns six GPU milliseconds to the enabled lighting effects combined. The milestone table above measures diffuse GI separately.
+
+```tsx
+<Lighting budget={6} quality="high" dynamic reflections />
+```
+
+The inspector should explain how the renderer divides that budget, what it had to reduce, and how to override those choices. Each library should remain usable independently.
+
+## Shared rendering laboratory
+
+Use the rendering project for shared fixtures, assets and repeatable scene descriptions. Keep technique-specific measurements in the owning packages. Carry the same scene, camera, lighting and exposure through every comparison.
+
+| Fixture | What it should reveal |
+| --- | --- |
+| Ultra-light Sponza with a new ball thrown after settling | Curtain noise, history rejection and localized lighting response |
+| Blender Classroom | Interior daylight, contact detail and indirect brightness |
+| Two rooms with a closing door | Leaks, occlusion and stale light |
+| Dark room with a swinging lantern | Tracking delay, energy loss and trails |
+| Forest with animated foliage | Alpha-tested geometry, moving shadows and BVH updates |
+| Animated character indoors | Skinned geometry and moving occlusion |
+| Large outdoor environment | Streaming, memory limits and continuity across regions |
+| Unfamiliar user-provided GLB | Setup friction and dependence on scene-specific tuning |
+
+A developer should be able to pause on a problem surface, switch techniques, inspect cache age and invalidated regions, view a temporal error heatmap, and compare the result to a path-traced reference. Save the camera and event sequence alongside frame timings and memory so a future build can replay the same failure.
+
+## Project priorities
+
+- [ ] Build the shared diagnostics, starting with the curtain reproduction and matched reference images.
+- [ ] Establish the cost of equivalent work on native Metal and WebGPU. Separate traversal, shading, cache updates and filtering.
+- [ ] Push both live solvers toward the 6 ms production goal, subject to the quality criteria above.
+- [ ] Measure duplicated work across the libraries and share the expensive parts where the measurements justify it.
+- [ ] Publish one integrated showcase and repeat the exercise on an unfamiliar scene without custom shaders.
 
 ## First build sequence
 
