@@ -46,3 +46,9 @@ Next:
 - Bistro exterior on both pages (`VITE_MERGED_COST_SCENES` / `VITE_DDGI_MERGED_SCENES=bistro-exterior`).
 - The cost page moves objects in local space (`position.y` += 0.05). A move's cost doesn't depend on its distance, so its numbers stand.
 - An agent worktree on the Mac needs `assets/downloads` linked to the main checkout's.
+
+Run on Windows afterwards (main session, 2026-12-17, branch at `4f13712e`, headless Chrome 158.0.8127.109, D3D12, driver 592.00): `ddgi-merged-statics`, a correctness run.
+- RTX 3060 Laptop (`nvidia/ampere`, bench lock without the cool wait): PASS, 82 s. Merged against instanced: hits elsewhere 0.93-1.02 times the instanced mode's own draw-to-draw share (Sponza upper gallery 9.2% against 9.4%, colonnade 1.7-1.8%; Bistro interior bar 2.5-2.6%, dining room 0.4%); image means within 0.33%. The moved object (`column_2ndfloor_17_3`) left its group (one regroup, 447 meshes still merged).
+- Intel UHD (`intel/gen-12lp`, no lock): PASS, 359 s. Hits elsewhere 0.94-1.03 times draw to draw; image means within 0.59%.
+- So the picture holds on all three GPUs.
+Not run: the cost holds (`trace-merged-statics-cost`) on the RTX. Its VALID holds from #251 (move frame 121-161 ms on Sponza, 27-41 ms Bistro interior) measure the same code path this branch leaves untouched, and the card was held at 780 MHz all day, so a new hold would have measured a capped clock. Owed only if the 1.55 GB move frame's time on a cool, full-clock card is wanted. The recommendation to keep `mergedStatics` off stands.
