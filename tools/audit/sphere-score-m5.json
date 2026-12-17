@@ -1,0 +1,1566 @@
+{
+  "hit": {
+    "lit": "batch=&method=realtime&merged=&map=&h=1080&frames=360&diagnostics=&local=1&directional=&adaptive=&rays=110000&points=&lab=lit",
+    "dark": "batch=&method=realtime&merged=&map=&h=1080&frames=360&diagnostics=&local=1&directional=&adaptive=&rays=110000&points=&lab=dark",
+    "explicit": false,
+    "regions": [
+      {
+        "patch": "Left curtain",
+        "displayReversals": {
+          "quiet": 0.00116162,
+          "spawn": 0.00240073,
+          "collision": 0.00132475,
+          "post": 0.00158033
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.02917926,
+            "raw": 0.01242945,
+            "filtered": 0.00215121,
+            "rawGain": 0.42596865,
+            "filteredGain": 0.07372394,
+            "directOnly": 0.02746103,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.0267744,
+            "raw": 0.02297472,
+            "filtered": 0.0129295,
+            "rawGain": 0.85808534,
+            "filteredGain": 0.48290531,
+            "directOnly": 0.02511591,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.02198193,
+            "raw": 0.02189438,
+            "filtered": 0.01959838,
+            "rawGain": 0.99601718,
+            "filteredGain": 0.89156776,
+            "directOnly": 0.02043867,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.01599918,
+            "raw": 0.0157587,
+            "filtered": 0.01717769,
+            "rawGain": 0.98496923,
+            "filteredGain": 1.07366065,
+            "directOnly": 0.01460721,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.01201909,
+            "raw": 0.009412,
+            "filtered": 0.01074167,
+            "rawGain": 0.78308757,
+            "filteredGain": 0.89371741,
+            "directOnly": 0.01076609,
+            "direct": null,
+            "directGain": null
+          }
+        ]
+      },
+      {
+        "patch": "Right curtain",
+        "displayReversals": {
+          "quiet": 0.00100624,
+          "spawn": 0.00207331,
+          "collision": 0.00109031,
+          "post": 0.00114646
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.01131896,
+            "raw": 0.00132945,
+            "filtered": -0.00007458,
+            "rawGain": 0.11745337,
+            "filteredGain": -0.00658894,
+            "directOnly": 0.0102833,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.01130399,
+            "raw": 0.0054565,
+            "filtered": 0.00177801,
+            "rawGain": 0.48270566,
+            "filteredGain": 0.15729048,
+            "directOnly": 0.01027437,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.01085543,
+            "raw": 0.00554606,
+            "filtered": 0.00401029,
+            "rawGain": 0.51090192,
+            "filteredGain": 0.3694271,
+            "directOnly": 0.00984152,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.00945547,
+            "raw": 0.00688083,
+            "filtered": 0.00624016,
+            "rawGain": 0.72770893,
+            "filteredGain": 0.65995239,
+            "directOnly": 0.00852294,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.00747574,
+            "raw": 0.00663077,
+            "filtered": 0.00684472,
+            "rawGain": 0.88697172,
+            "filteredGain": 0.91559096,
+            "directOnly": 0.00660541,
+            "direct": null,
+            "directGain": null
+          }
+        ]
+      },
+      {
+        "patch": "Far wall",
+        "displayReversals": {
+          "quiet": 0.00004655,
+          "spawn": 0.0000485,
+          "collision": 0.00004635,
+          "post": 0.00004868
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.00182796,
+            "raw": -0.00027117,
+            "filtered": -0.00007173,
+            "rawGain": -0.1483457,
+            "filteredGain": -0.03924046,
+            "directOnly": 0.00157728,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.00184716,
+            "raw": 0.00014837,
+            "filtered": -0.00006561,
+            "rawGain": 0.08032331,
+            "filteredGain": -0.03551939,
+            "directOnly": 0.00159446,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.0018448,
+            "raw": 0.00091919,
+            "filtered": 0.00008314,
+            "rawGain": 0.49825997,
+            "filteredGain": 0.04506722,
+            "directOnly": 0.00159295,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.0017738,
+            "raw": 0.00186094,
+            "filtered": 0.00112674,
+            "rawGain": 1.04912617,
+            "filteredGain": 0.63521254,
+            "directOnly": 0.00154165,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.00145268,
+            "raw": 0.0013932,
+            "filtered": 0.00135392,
+            "rawGain": 0.95905499,
+            "filteredGain": 0.93201531,
+            "directOnly": 0.00125093,
+            "direct": null,
+            "directGain": null
+          }
+        ]
+      },
+      {
+        "patch": "Floor",
+        "displayReversals": {
+          "quiet": 0.00119319,
+          "spawn": 0.0011614,
+          "collision": 0.00189827,
+          "post": 0.00204075
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.04126422,
+            "raw": 0.01080232,
+            "filtered": 0.00081117,
+            "rawGain": 0.26178418,
+            "filteredGain": 0.01965795,
+            "directOnly": 0.0400031,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.04101845,
+            "raw": 0.02326611,
+            "filtered": 0.00876988,
+            "rawGain": 0.56721085,
+            "filteredGain": 0.2138033,
+            "directOnly": 0.03978569,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.04212445,
+            "raw": 0.02588382,
+            "filtered": 0.01741477,
+            "rawGain": 0.61446072,
+            "filteredGain": 0.4134124,
+            "directOnly": 0.04095001,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.0440883,
+            "raw": 0.03864106,
+            "filtered": 0.03414546,
+            "rawGain": 0.87644704,
+            "filteredGain": 0.77447894,
+            "directOnly": 0.0429961,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.05035185,
+            "raw": 0.05337653,
+            "filtered": 0.05334053,
+            "rawGain": 1.06007088,
+            "filteredGain": 1.05935591,
+            "directOnly": 0.04939038,
+            "direct": null,
+            "directGain": null
+          }
+        ]
+      }
+    ],
+    "categories": [
+      {
+        "visibility": "visible",
+        "count": 147,
+        "cpuDirect": 0.02418615,
+        "cpuTotal": 0.02563976,
+        "raw": {
+          "mean": 0.00792271,
+          "mae": 0.01782257
+        },
+        "filtered": {
+          "mean": 0.00121981,
+          "mae": 0.02441995
+        },
+        "direct": null
+      },
+      {
+        "visibility": "blocked",
+        "count": 10,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00153907,
+        "raw": {
+          "mean": 0.0024222,
+          "mae": 0.00372959
+        },
+        "filtered": {
+          "mean": 0.00011141,
+          "mae": 0.00167549
+        },
+        "direct": null
+      },
+      {
+        "visibility": "partial",
+        "count": 12,
+        "cpuDirect": 0.00567433,
+        "cpuTotal": 0.00641844,
+        "raw": {
+          "mean": -0.00043119,
+          "mae": 0.00684963
+        },
+        "filtered": {
+          "mean": -0.0000764,
+          "mae": 0.00649484
+        },
+        "direct": null
+      },
+      {
+        "visibility": "back",
+        "count": 23,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00114658,
+        "raw": {
+          "mean": -0.00052143,
+          "mae": 0.00166801
+        },
+        "filtered": {
+          "mean": -0.00018491,
+          "mae": 0.00133149
+        },
+        "direct": null
+      }
+    ],
+    "pointWindow": {
+      "start": 0,
+      "endExclusive": 5
+    },
+    "points": [
+      {
+        "pixel": "422,269",
+        "visibility": "visible",
+        "surfaceId": 381,
+        "unoccluded": 0.01237165,
+        "cpuDirect": 0.01237165,
+        "cpuTotal": 0.01522576,
+        "direct": null,
+        "raw": 0.00171828,
+        "filtered": 0.00000131,
+        "directErrorOverOpen": null,
+        "filteredErrorOverOpen": -1.23059156
+      },
+      {
+        "pixel": "441,269",
+        "visibility": "blocked",
+        "surfaceId": 381,
+        "unoccluded": 0.03798592,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00004901,
+        "direct": null,
+        "raw": 0.01593415,
+        "filtered": 0.00128813,
+        "directErrorOverOpen": null,
+        "filteredErrorOverOpen": 0.0326205
+      }
+    ]
+  },
+  "guided": {
+    "lit": "batch=&method=realtime&merged=&map=&h=1080&frames=360&diagnostics=&local=1&directional=&adaptive=&rays=110000&points=&lab=lit&guide=&crops=",
+    "dark": "batch=&method=realtime&merged=&map=&h=1080&frames=360&diagnostics=&local=1&directional=&adaptive=&rays=110000&points=&lab=dark&guide=",
+    "explicit": false,
+    "regions": [
+      {
+        "patch": "Left curtain",
+        "displayReversals": {
+          "quiet": 0.00106862,
+          "spawn": 0.0023486,
+          "collision": 0.00119773,
+          "post": 0.00153302
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.02917926,
+            "raw": 0.01344927,
+            "filtered": 0.00139446,
+            "rawGain": 0.46091882,
+            "filteredGain": 0.04778942,
+            "directOnly": 0.02746103,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.0267744,
+            "raw": 0.02411645,
+            "filtered": 0.01316408,
+            "rawGain": 0.90072793,
+            "filteredGain": 0.49166667,
+            "directOnly": 0.02511591,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.02198193,
+            "raw": 0.02108608,
+            "filtered": 0.01996584,
+            "rawGain": 0.95924607,
+            "filteredGain": 0.90828421,
+            "directOnly": 0.02043867,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.01599918,
+            "raw": 0.01574002,
+            "filtered": 0.01706519,
+            "rawGain": 0.98380167,
+            "filteredGain": 1.06662904,
+            "directOnly": 0.01460721,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.01201909,
+            "raw": 0.00970716,
+            "filtered": 0.0111683,
+            "rawGain": 0.80764517,
+            "filteredGain": 0.92921344,
+            "directOnly": 0.01076609,
+            "direct": null,
+            "directGain": null
+          }
+        ]
+      },
+      {
+        "patch": "Right curtain",
+        "displayReversals": {
+          "quiet": 0.00103361,
+          "spawn": 0.00199575,
+          "collision": 0.00102089,
+          "post": 0.00107751
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.01131896,
+            "raw": 0.00302659,
+            "filtered": 0.00029845,
+            "rawGain": 0.26739117,
+            "filteredGain": 0.02636726,
+            "directOnly": 0.0102833,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.01130399,
+            "raw": 0.00690266,
+            "filtered": 0.00304205,
+            "rawGain": 0.61063925,
+            "filteredGain": 0.26911294,
+            "directOnly": 0.01027437,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.01085543,
+            "raw": 0.00635097,
+            "filtered": 0.0049387,
+            "rawGain": 0.58505006,
+            "filteredGain": 0.45495204,
+            "directOnly": 0.00984152,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.00945547,
+            "raw": 0.00650338,
+            "filtered": 0.00614453,
+            "rawGain": 0.68779024,
+            "filteredGain": 0.64983866,
+            "directOnly": 0.00852294,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.00747574,
+            "raw": 0.00694482,
+            "filtered": 0.00689764,
+            "rawGain": 0.92898094,
+            "filteredGain": 0.92266986,
+            "directOnly": 0.00660541,
+            "direct": null,
+            "directGain": null
+          }
+        ]
+      },
+      {
+        "patch": "Far wall",
+        "displayReversals": {
+          "quiet": 0.00004867,
+          "spawn": 0.00005233,
+          "collision": 0.00004987,
+          "post": 0.00004876
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.00182796,
+            "raw": 0.0002207,
+            "filtered": 0.0001295,
+            "rawGain": 0.12073568,
+            "filteredGain": 0.070844,
+            "directOnly": 0.00157728,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.00184716,
+            "raw": 0.0001801,
+            "filtered": 0.00017069,
+            "rawGain": 0.09750103,
+            "filteredGain": 0.09240672,
+            "directOnly": 0.00159446,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.0018448,
+            "raw": 0.00075841,
+            "filtered": 0.00027941,
+            "rawGain": 0.4111069,
+            "filteredGain": 0.15145815,
+            "directOnly": 0.00159295,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.0017738,
+            "raw": 0.00125286,
+            "filtered": 0.00090832,
+            "rawGain": 0.70631413,
+            "filteredGain": 0.51207577,
+            "directOnly": 0.00154165,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.00145268,
+            "raw": 0.00103804,
+            "filtered": 0.00105258,
+            "rawGain": 0.71456893,
+            "filteredGain": 0.72457802,
+            "directOnly": 0.00125093,
+            "direct": null,
+            "directGain": null
+          }
+        ]
+      },
+      {
+        "patch": "Floor",
+        "displayReversals": {
+          "quiet": 0.00117924,
+          "spawn": 0.00101977,
+          "collision": 0.00177299,
+          "post": 0.00196506
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.04126422,
+            "raw": 0.01290737,
+            "filtered": 0.00158012,
+            "rawGain": 0.31279811,
+            "filteredGain": 0.03829274,
+            "directOnly": 0.0400031,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.04101845,
+            "raw": 0.02377961,
+            "filtered": 0.01057131,
+            "rawGain": 0.57972961,
+            "filteredGain": 0.25772085,
+            "directOnly": 0.03978569,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.04212445,
+            "raw": 0.02499165,
+            "filtered": 0.01770982,
+            "rawGain": 0.59328134,
+            "filteredGain": 0.42041665,
+            "directOnly": 0.04095001,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.0440883,
+            "raw": 0.03921951,
+            "filtered": 0.034402,
+            "rawGain": 0.8895673,
+            "filteredGain": 0.78029772,
+            "directOnly": 0.0429961,
+            "direct": null,
+            "directGain": null
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.05035185,
+            "raw": 0.05216613,
+            "filtered": 0.05246579,
+            "rawGain": 1.03603204,
+            "filteredGain": 1.04198336,
+            "directOnly": 0.04939038,
+            "direct": null,
+            "directGain": null
+          }
+        ]
+      }
+    ],
+    "categories": [
+      {
+        "visibility": "visible",
+        "count": 147,
+        "cpuDirect": 0.02418615,
+        "cpuTotal": 0.02563976,
+        "raw": {
+          "mean": 0.00903384,
+          "mae": 0.01669256
+        },
+        "filtered": {
+          "mean": 0.00086233,
+          "mae": 0.02477743
+        },
+        "direct": null
+      },
+      {
+        "visibility": "blocked",
+        "count": 10,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00153907,
+        "raw": {
+          "mean": 0.00381099,
+          "mae": 0.00371348
+        },
+        "filtered": {
+          "mean": 0.0000387,
+          "mae": 0.00174587
+        },
+        "direct": null
+      },
+      {
+        "visibility": "partial",
+        "count": 12,
+        "cpuDirect": 0.00567433,
+        "cpuTotal": 0.00641844,
+        "raw": {
+          "mean": 0.00105988,
+          "mae": 0.00610415
+        },
+        "filtered": {
+          "mean": -0.00003742,
+          "mae": 0.006488
+        },
+        "direct": null
+      },
+      {
+        "visibility": "back",
+        "count": 23,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00114658,
+        "raw": {
+          "mean": -0.00022899,
+          "mae": 0.00157296
+        },
+        "filtered": {
+          "mean": -0.000234,
+          "mae": 0.00138058
+        },
+        "direct": null
+      }
+    ],
+    "pointWindow": {
+      "start": 0,
+      "endExclusive": 5
+    },
+    "points": [
+      {
+        "pixel": "422,269",
+        "visibility": "visible",
+        "surfaceId": 381,
+        "unoccluded": 0.01237165,
+        "cpuDirect": 0.01237165,
+        "cpuTotal": 0.01522576,
+        "direct": null,
+        "raw": 0.00081193,
+        "filtered": -0.00030685,
+        "directErrorOverOpen": null,
+        "filteredErrorOverOpen": -1.25550047
+      },
+      {
+        "pixel": "441,269",
+        "visibility": "blocked",
+        "surfaceId": 381,
+        "unoccluded": 0.03798592,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00004901,
+        "direct": null,
+        "raw": 0.0165911,
+        "filtered": 0.00127647,
+        "directErrorOverOpen": null,
+        "filteredErrorOverOpen": 0.03231367
+      }
+    ]
+  },
+  "explicit": {
+    "lit": "batch=&method=realtime&merged=&map=&h=1080&frames=360&diagnostics=&local=1&directional=&adaptive=&rays=110000&points=&lab=lit&guide=&sphere=6&crops=",
+    "dark": "batch=&method=realtime&merged=&map=&h=1080&frames=360&diagnostics=&local=1&directional=&adaptive=&rays=110000&points=&lab=dark&guide=&sphere=6",
+    "explicit": true,
+    "regions": [
+      {
+        "patch": "Left curtain",
+        "displayReversals": {
+          "quiet": 0.0011008,
+          "spawn": 0.00309741,
+          "collision": 0.00118227,
+          "post": 0.00138897
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.02917926,
+            "raw": 0.02877455,
+            "filtered": 0.02811502,
+            "rawGain": 0.98613022,
+            "filteredGain": 0.96352752,
+            "directOnly": 0.02746103,
+            "direct": 0.02794777,
+            "directGain": 1.01772476
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.0267744,
+            "raw": 0.02497091,
+            "filtered": 0.02567528,
+            "rawGain": 0.93264125,
+            "filteredGain": 0.95894885,
+            "directOnly": 0.02511591,
+            "direct": 0.02562531,
+            "directGain": 1.02028198
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.02198193,
+            "raw": 0.02005454,
+            "filtered": 0.02066336,
+            "rawGain": 0.91231935,
+            "filteredGain": 0.94001573,
+            "directOnly": 0.02043867,
+            "direct": 0.02085131,
+            "directGain": 1.02018932
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.01599918,
+            "raw": 0.01320954,
+            "filtered": 0.01354607,
+            "rawGain": 0.82563856,
+            "filteredGain": 0.84667277,
+            "directOnly": 0.01460721,
+            "direct": 0.0145852,
+            "directGain": 0.99849354
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.01201909,
+            "raw": 0.00710006,
+            "filtered": 0.00785858,
+            "rawGain": 0.59073191,
+            "filteredGain": 0.65384151,
+            "directOnly": 0.01076609,
+            "direct": 0.01045454,
+            "directGain": 0.97106178
+          }
+        ]
+      },
+      {
+        "patch": "Right curtain",
+        "displayReversals": {
+          "quiet": 0.00094752,
+          "spawn": 0.00199749,
+          "collision": 0.00118337,
+          "post": 0.00112399
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.01131896,
+            "raw": 0.00897243,
+            "filtered": 0.00924597,
+            "rawGain": 0.79269032,
+            "filteredGain": 0.81685685,
+            "directOnly": 0.0102833,
+            "direct": 0.00980773,
+            "directGain": 0.95375295
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.01130399,
+            "raw": 0.00886964,
+            "filtered": 0.0091576,
+            "rawGain": 0.78464684,
+            "filteredGain": 0.81012103,
+            "directOnly": 0.01027437,
+            "direct": 0.00988508,
+            "directGain": 0.96211029
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.01085543,
+            "raw": 0.00864713,
+            "filtered": 0.0085488,
+            "rawGain": 0.79657185,
+            "filteredGain": 0.78751371,
+            "directOnly": 0.00984152,
+            "direct": 0.00942206,
+            "directGain": 0.95737857
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.00945547,
+            "raw": 0.00808777,
+            "filtered": 0.00777438,
+            "rawGain": 0.85535357,
+            "filteredGain": 0.82220979,
+            "directOnly": 0.00852294,
+            "direct": 0.00805929,
+            "directGain": 0.94560025
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.00747574,
+            "raw": 0.00680372,
+            "filtered": 0.00671363,
+            "rawGain": 0.91010656,
+            "filteredGain": 0.89805558,
+            "directOnly": 0.00660541,
+            "direct": 0.00612612,
+            "directGain": 0.92743976
+          }
+        ]
+      },
+      {
+        "patch": "Far wall",
+        "displayReversals": {
+          "quiet": 0.00004395,
+          "spawn": 0.00006384,
+          "collision": 0.00005178,
+          "post": 0.00005131
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.00182796,
+            "raw": 0.00108032,
+            "filtered": 0.0012279,
+            "rawGain": 0.59099761,
+            "filteredGain": 0.67173242,
+            "directOnly": 0.00157728,
+            "direct": 0.00139842,
+            "directGain": 0.8866052
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.00184716,
+            "raw": 0.00099385,
+            "filtered": 0.00119197,
+            "rawGain": 0.53804218,
+            "filteredGain": 0.64529873,
+            "directOnly": 0.00159446,
+            "direct": 0.00141234,
+            "directGain": 0.88578261
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.0018448,
+            "raw": 0.00120218,
+            "filtered": 0.00117125,
+            "rawGain": 0.65165872,
+            "filteredGain": 0.63489267,
+            "directOnly": 0.00159295,
+            "direct": 0.0014177,
+            "directGain": 0.88998471
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.0017738,
+            "raw": 0.00143276,
+            "filtered": 0.00134572,
+            "rawGain": 0.80773481,
+            "filteredGain": 0.75866501,
+            "directOnly": 0.00154165,
+            "direct": 0.00136566,
+            "directGain": 0.88584469
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.00145268,
+            "raw": 0.00132203,
+            "filtered": 0.00117202,
+            "rawGain": 0.91006278,
+            "filteredGain": 0.80679847,
+            "directOnly": 0.00125093,
+            "direct": 0.00111992,
+            "directGain": 0.89526974
+          }
+        ]
+      },
+      {
+        "patch": "Floor",
+        "displayReversals": {
+          "quiet": 0.0011582,
+          "spawn": 0.00102699,
+          "collision": 0.00134349,
+          "post": 0.00146739
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.04126422,
+            "raw": 0.0361719,
+            "filtered": 0.03986073,
+            "rawGain": 0.87659236,
+            "filteredGain": 0.96598772,
+            "directOnly": 0.0400031,
+            "direct": 0.03988982,
+            "directGain": 0.99716818
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.04101845,
+            "raw": 0.02651274,
+            "filtered": 0.03713012,
+            "rawGain": 0.64636133,
+            "filteredGain": 0.90520534,
+            "directOnly": 0.03978569,
+            "direct": 0.0396719,
+            "directGain": 0.99713987
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.04212445,
+            "raw": 0.02687184,
+            "filtered": 0.03273594,
+            "rawGain": 0.63791551,
+            "filteredGain": 0.77712445,
+            "directOnly": 0.04095001,
+            "direct": 0.04085329,
+            "directGain": 0.99763803
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.0440883,
+            "raw": 0.03915831,
+            "filtered": 0.03543641,
+            "rawGain": 0.88817918,
+            "filteredGain": 0.80375995,
+            "directOnly": 0.0429961,
+            "direct": 0.04308641,
+            "directGain": 1.00210042
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.05035185,
+            "raw": 0.04964667,
+            "filtered": 0.04829372,
+            "rawGain": 0.98599495,
+            "filteredGain": 0.95912504,
+            "directOnly": 0.04939038,
+            "direct": 0.05284354,
+            "directGain": 1.06991569
+          }
+        ]
+      }
+    ],
+    "categories": [
+      {
+        "visibility": "visible",
+        "count": 147,
+        "cpuDirect": 0.02418615,
+        "cpuTotal": 0.02563976,
+        "raw": {
+          "mean": 0.02347715,
+          "mae": 0.007742
+        },
+        "filtered": {
+          "mean": 0.02366237,
+          "mae": 0.00628766
+        },
+        "direct": {
+          "mean": 0.02400259,
+          "mae": 0.00557383
+        }
+      },
+      {
+        "visibility": "blocked",
+        "count": 10,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00153907,
+        "raw": {
+          "mean": -0.00200425,
+          "mae": 0.00390985
+        },
+        "filtered": {
+          "mean": 0.00016994,
+          "mae": 0.00185339
+        },
+        "direct": {
+          "mean": 0,
+          "mae": 0
+        }
+      },
+      {
+        "visibility": "partial",
+        "count": 12,
+        "cpuDirect": 0.00567433,
+        "cpuTotal": 0.00641844,
+        "raw": {
+          "mean": 0.00012671,
+          "mae": 0.00751315
+        },
+        "filtered": {
+          "mean": 0.0031183,
+          "mae": 0.00543633
+        },
+        "direct": {
+          "mean": 0.00334155,
+          "mae": 0.00497541
+        }
+      },
+      {
+        "visibility": "back",
+        "count": 23,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00114658,
+        "raw": {
+          "mean": 0.00318553,
+          "mae": 0.00462282
+        },
+        "filtered": {
+          "mean": 0.00353509,
+          "mae": 0.00467393
+        },
+        "direct": {
+          "mean": 0.00375618,
+          "mae": 0.00375618
+        }
+      }
+    ],
+    "pointWindow": {
+      "start": 0,
+      "endExclusive": 5
+    },
+    "points": [
+      {
+        "pixel": "422,269",
+        "visibility": "visible",
+        "surfaceId": 381,
+        "unoccluded": 0.01237165,
+        "cpuDirect": 0.01237165,
+        "cpuTotal": 0.01522576,
+        "direct": 0.01209067,
+        "raw": 0.01150165,
+        "filtered": 0.01206833,
+        "directErrorOverOpen": -0.02271165,
+        "filteredErrorOverOpen": -0.25521514
+      },
+      {
+        "pixel": "441,269",
+        "visibility": "blocked",
+        "surfaceId": 381,
+        "unoccluded": 0.03798592,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00004901,
+        "direct": 0,
+        "raw": 0.00188165,
+        "filtered": 0.00209714,
+        "directErrorOverOpen": 0,
+        "filteredErrorOverOpen": 0.05391807
+      }
+    ]
+  },
+  "matched": {
+    "lit": "batch=&method=realtime&merged=&map=&h=1080&frames=360&diagnostics=&local=1&directional=&adaptive=&rays=110000&points=&lab=lit&guide=&sphere=6&matchMotion=",
+    "dark": "batch=&method=realtime&merged=&map=&h=1080&frames=360&diagnostics=&local=1&directional=&adaptive=&rays=110000&points=&lab=dark&guide=&sphere=6&matchMotion=",
+    "explicit": true,
+    "regions": [
+      {
+        "patch": "Left curtain",
+        "displayReversals": {
+          "quiet": 0.00106045,
+          "spawn": 0.00304197,
+          "collision": 0.00110512,
+          "post": 0.00142595
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.02917926,
+            "raw": 0.02808414,
+            "filtered": 0.0276836,
+            "rawGain": 0.96246923,
+            "filteredGain": 0.94874236,
+            "directOnly": 0.02746103,
+            "direct": 0.02794777,
+            "directGain": 1.01772476
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.0267744,
+            "raw": 0.02535082,
+            "filtered": 0.02524856,
+            "rawGain": 0.94683055,
+            "filteredGain": 0.94301123,
+            "directOnly": 0.02511591,
+            "direct": 0.02560867,
+            "directGain": 1.01961932
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.02198193,
+            "raw": 0.02088268,
+            "filtered": 0.0205795,
+            "rawGain": 0.94999302,
+            "filteredGain": 0.93620078,
+            "directOnly": 0.02043867,
+            "direct": 0.02084978,
+            "directGain": 1.02011452
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.01599918,
+            "raw": 0.01542458,
+            "filtered": 0.01496844,
+            "rawGain": 0.96408566,
+            "filteredGain": 0.93557545,
+            "directOnly": 0.01460721,
+            "direct": 0.0145852,
+            "directGain": 0.9984932
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.01201909,
+            "raw": 0.01115565,
+            "filtered": 0.01130656,
+            "rawGain": 0.92816095,
+            "filteredGain": 0.94071681,
+            "directOnly": 0.01076609,
+            "direct": 0.01045454,
+            "directGain": 0.97106178
+          }
+        ]
+      },
+      {
+        "patch": "Right curtain",
+        "displayReversals": {
+          "quiet": 0.00106844,
+          "spawn": 0.00186034,
+          "collision": 0.00119876,
+          "post": 0.00115644
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.01131896,
+            "raw": 0.0095734,
+            "filtered": 0.00957332,
+            "rawGain": 0.84578442,
+            "filteredGain": 0.84577735,
+            "directOnly": 0.0102833,
+            "direct": 0.00980773,
+            "directGain": 0.95375295
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.01130399,
+            "raw": 0.0096915,
+            "filtered": 0.0096223,
+            "rawGain": 0.85735214,
+            "filteredGain": 0.85123041,
+            "directOnly": 0.01027437,
+            "direct": 0.00988249,
+            "directGain": 0.96185833
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.01085543,
+            "raw": 0.0092277,
+            "filtered": 0.00916784,
+            "rawGain": 0.85005384,
+            "filteredGain": 0.84453955,
+            "directOnly": 0.00984152,
+            "direct": 0.00942208,
+            "directGain": 0.95738033
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.00945547,
+            "raw": 0.0081399,
+            "filtered": 0.00801431,
+            "rawGain": 0.86086678,
+            "filteredGain": 0.84758452,
+            "directOnly": 0.00852294,
+            "direct": 0.00805929,
+            "directGain": 0.94560019
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.00747574,
+            "raw": 0.00648097,
+            "filtered": 0.00646611,
+            "rawGain": 0.86693357,
+            "filteredGain": 0.86494581,
+            "directOnly": 0.00660541,
+            "direct": 0.00612612,
+            "directGain": 0.92743976
+          }
+        ]
+      },
+      {
+        "patch": "Far wall",
+        "displayReversals": {
+          "quiet": 0.00004714,
+          "spawn": 0.00006961,
+          "collision": 0.00005543,
+          "post": 0.00005424
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.00182796,
+            "raw": 0.00159131,
+            "filtered": 0.00172219,
+            "rawGain": 0.87053874,
+            "filteredGain": 0.94213768,
+            "directOnly": 0.00157728,
+            "direct": 0.00139842,
+            "directGain": 0.8866052
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.00184716,
+            "raw": 0.00149145,
+            "filtered": 0.0017055,
+            "rawGain": 0.8074287,
+            "filteredGain": 0.9233093,
+            "directOnly": 0.00159446,
+            "direct": 0.00141379,
+            "directGain": 0.8866908
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.0018448,
+            "raw": 0.00174236,
+            "filtered": 0.00169188,
+            "rawGain": 0.94447095,
+            "filteredGain": 0.91710755,
+            "directOnly": 0.00159295,
+            "direct": 0.00141804,
+            "directGain": 0.890195
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.0017738,
+            "raw": 0.00112464,
+            "filtered": 0.00136974,
+            "rawGain": 0.63402864,
+            "filteredGain": 0.77220656,
+            "directOnly": 0.00154165,
+            "direct": 0.00136567,
+            "directGain": 0.88584667
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.00145268,
+            "raw": 0.00116813,
+            "filtered": 0.001035,
+            "rawGain": 0.80412066,
+            "filteredGain": 0.71247625,
+            "directOnly": 0.00125093,
+            "direct": 0.00111992,
+            "directGain": 0.89526974
+          }
+        ]
+      },
+      {
+        "patch": "Floor",
+        "displayReversals": {
+          "quiet": 0.00119584,
+          "spawn": 0.00099139,
+          "collision": 0.0013477,
+          "post": 0.00146384
+        },
+        "response": [
+          {
+            "start": 0,
+            "endExclusive": 5,
+            "twoBounces": 0.04126422,
+            "raw": 0.0394515,
+            "filtered": 0.0395705,
+            "rawGain": 0.95607042,
+            "filteredGain": 0.95895427,
+            "directOnly": 0.0400031,
+            "direct": 0.03988982,
+            "directGain": 0.99716818
+          },
+          {
+            "start": 5,
+            "endExclusive": 11,
+            "twoBounces": 0.04101845,
+            "raw": 0.03931484,
+            "filtered": 0.03936194,
+            "rawGain": 0.95846723,
+            "filteredGain": 0.95961549,
+            "directOnly": 0.03978569,
+            "direct": 0.0396719,
+            "directGain": 0.99713985
+          },
+          {
+            "start": 11,
+            "endExclusive": 21,
+            "twoBounces": 0.04212445,
+            "raw": 0.04092397,
+            "filtered": 0.04061249,
+            "rawGain": 0.97150159,
+            "filteredGain": 0.96410731,
+            "directOnly": 0.04095001,
+            "direct": 0.04085329,
+            "directGain": 0.99763803
+          },
+          {
+            "start": 26,
+            "endExclusive": 55,
+            "twoBounces": 0.0440883,
+            "raw": 0.04330857,
+            "filtered": 0.04323596,
+            "rawGain": 0.98231436,
+            "filteredGain": 0.98066743,
+            "directOnly": 0.0429961,
+            "direct": 0.04308641,
+            "directGain": 1.00210042
+          },
+          {
+            "start": 95,
+            "endExclusive": 120,
+            "twoBounces": 0.05035185,
+            "raw": 0.05340463,
+            "filtered": 0.05331425,
+            "rawGain": 1.06062895,
+            "filteredGain": 1.05883399,
+            "directOnly": 0.04939038,
+            "direct": 0.05284354,
+            "directGain": 1.06991569
+          }
+        ]
+      }
+    ],
+    "categories": [
+      {
+        "visibility": "visible",
+        "count": 147,
+        "cpuDirect": 0.02418615,
+        "cpuTotal": 0.02563976,
+        "raw": {
+          "mean": 0.0236926,
+          "mae": 0.00663489
+        },
+        "filtered": {
+          "mean": 0.02369105,
+          "mae": 0.00616939
+        },
+        "direct": {
+          "mean": 0.02400259,
+          "mae": 0.00557383
+        }
+      },
+      {
+        "visibility": "blocked",
+        "count": 10,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00153907,
+        "raw": {
+          "mean": -0.00128316,
+          "mae": 0.00282223
+        },
+        "filtered": {
+          "mean": -0.00042931,
+          "mae": 0.00196839
+        },
+        "direct": {
+          "mean": 0,
+          "mae": 0
+        }
+      },
+      {
+        "visibility": "partial",
+        "count": 12,
+        "cpuDirect": 0.00567433,
+        "cpuTotal": 0.00641844,
+        "raw": {
+          "mean": 0.00322646,
+          "mae": 0.00543761
+        },
+        "filtered": {
+          "mean": 0.00342268,
+          "mae": 0.00520259
+        },
+        "direct": {
+          "mean": 0.00334155,
+          "mae": 0.00497541
+        }
+      },
+      {
+        "visibility": "back",
+        "count": 23,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00114658,
+        "raw": {
+          "mean": 0.00381174,
+          "mae": 0.0045825
+        },
+        "filtered": {
+          "mean": 0.00375535,
+          "mae": 0.00456809
+        },
+        "direct": {
+          "mean": 0.00375618,
+          "mae": 0.00375618
+        }
+      }
+    ],
+    "pointWindow": {
+      "start": 0,
+      "endExclusive": 5
+    },
+    "points": [
+      {
+        "pixel": "422,269",
+        "visibility": "visible",
+        "surfaceId": 381,
+        "unoccluded": 0.01237165,
+        "cpuDirect": 0.01237165,
+        "cpuTotal": 0.01522576,
+        "direct": 0.01209067,
+        "raw": 0.01224418,
+        "filtered": 0.01197153,
+        "directErrorOverOpen": -0.02271165,
+        "filteredErrorOverOpen": -0.26303965
+      },
+      {
+        "pixel": "441,269",
+        "visibility": "blocked",
+        "surfaceId": 381,
+        "unoccluded": 0.03798592,
+        "cpuDirect": 0,
+        "cpuTotal": 0.00004901,
+        "direct": 0,
+        "raw": -0.00736483,
+        "filtered": -0.00067949,
+        "directErrorOverOpen": 0,
+        "filteredErrorOverOpen": -0.01917828
+      }
+    ]
+  }
+}

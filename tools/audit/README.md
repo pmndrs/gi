@@ -2,6 +2,8 @@
 
 [Open the rendering lab](http://127.0.0.1:5196/audit/lab.html) · [Sponza investigation and recording guide](CURTAINS.md) · [Directional motion](RECEIVERS.md) · [Phases and parallel tasks](PHASES.md)
 
+The [sphere lighting experiment](SPHERES.md) measures a direct visibility ray toward the seventh ball, checks individual curtain folds and times the throw itself.
+
 The [adaptive history experiment](ADAPTIVE.md) includes ray allocation, retained sample heatmaps and a two-bounce light response viewer. The adaptive options require the local Denoiser revision. Follow the linked startup instructions to run that configuration.
 
 The inspector launches a fresh fixed-step run on load. Use the setup below first. Close other GPU-heavy tabs before timed tests. To record the seventh-ball controls with the benchmark lock, run `node tools/audit/curtains.mjs` from the GI root. The runner prints a new directory containing raw JSON, images, the window summary and two standalone comparisons. The audit pages are local development tools.

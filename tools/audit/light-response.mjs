@@ -17,5 +17,10 @@ const data = patches.map((p, index) => {
         surfaces: material(p), points: p.points, reference: p.total, original: pair[0].trace, candidate: pair[1].trace,
     };
 });
-const html = readFileSync(new URL('./light-response.html', import.meta.url), 'utf8');
+let html = readFileSync(new URL('./light-response.html', import.meta.url), 'utf8');
+if (process.argv.includes('--sphere')) {
+    html = html.replace("'Directional','Adaptive + guided'", "'Guided','Explicit sphere'")
+        .replace('Green shows the adaptive denoiser with guided rays. Purple shows the earlier directional cache.',
+            'Both runs use adaptive history and guided rays. Green adds explicit visibility for the seventh sphere. The raw and filtered totals each include this term once.');
+}
 writeFileSync(join(dir, 'light-response.html'), html.replace('<!--trace-->', () => JSON.stringify(data).replaceAll('<', '\\u003c')));

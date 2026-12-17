@@ -17,6 +17,7 @@
 
 import { DEFAULT_SCREEN_SPACE_GI_SETTINGS } from '@pmndrs/gi-core/platform/contract/compute';
 import type { HashGridCacheSize, SecondBounceSource } from './world-cache/capacity.ts';
+import type { SphereLightingOptions } from './sphere-light.ts';
 import type { SharcSettings } from './world-cache/sharc/sharc-settings.ts';
 
 /**
@@ -84,6 +85,8 @@ export interface RadianceCacheSettings {
     directionalMotion?: boolean;
     /** Allocate a share of guided probe rays to moving emitter directions. Requires directionalMotion. */
     motionGuiding?: boolean;
+    /** Experimental single-source direct lighting, fixed at prepare time. Requires SHaRC. */
+    sphereLighting?: SphereLightingOptions;
     /** Opt-in GI-1 sustained change response, from zero (off) to one. Requires a supporting denoiser. */
     adaptiveHistory?: number;
     /** Diagnostic only. Output GI-1 sample count in filtered irradiance alpha. */

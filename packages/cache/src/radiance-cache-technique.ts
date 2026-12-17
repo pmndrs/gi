@@ -62,6 +62,7 @@ import type { SurfaceLightLookup } from '@pmndrs/gi-core/platform/contract/surfa
 import type { GITechnique, TechniqueContext, TechniqueFrame, TechniqueRequirements, TechniqueScreenFrame } from '@pmndrs/gi-core/platform/contract/technique';
 import type { ComputeKernel, WgslModule } from '@pmndrs/gi-core/platform/contract/wgsl';
 import { cameraRelativeInverseViewProjection, cameraRelativeViewProjection } from './camera.ts';
+import { SphereLighting } from './sphere-light.ts';
 import { RadianceCacheDenoiser } from './gi-denoiser.ts';
 import { ScreenIrradiance, screenProbeCellSize } from './screen-irradiance.ts';
 import { armedAtChangeEdge, historyChangesFromEvents, historyChangesWords, ScreenProbeHistory, type HistoryChanges, type HistoryResources } from './screen-probe-history.ts';
@@ -349,6 +350,12 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     /** The SCREEN_HISTORY_SETTINGS values the history was made under (null before the first frame). */
     private historyRules: string | null = null;
     private disposed = false;
+    private sphere: SphereLighting | null = null;
+
+    /** Totals with the explicit term and its isolated diagnostic output. */
+    get sphereOutputs() {
+        return this.sphere?.outputs ?? null;
+    }
 
     constructor(settings: Partial<RadianceCacheSettings> = {}) {
         // The SHaRC overrides are copied too, so changing them never touches the frozen defaults.
@@ -380,6 +387,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const device = context.device;
 
         // The world cache first: a device that can't hold it gets GILimitError before anything else is made.
+        const sphere = this.settings.sphereLighting;
+        if (sphere && this.wantedWorldCache(context) !== 'sharc') throw new Error('Sphere lighting requires SHaRC');
         const cache = await this.prepareWorldCache(context);
 
         // gi/direct first: the populate kernel includes its side of the ray scratch (the probe
@@ -397,7 +406,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             kernel('CompactScreenProbes', COMPACT_WGSL, ENTRY_POINT.compact, COMPACT_GROUP, [context.compute.indirectModule]),
             kernel('SampleScreenProbes', SAMPLE_WGSL, ENTRY_POINT.sample, SAMPLE_GROUP),
             // Hit shading brings the scene copy and the rays in as its dependencies.
-            kernel(`PopulateScreenProbes (${workList})`, populateWgsl(context.shade.direct.traceWgsl('rcRayScratch', workList)), ENTRY_POINT.populate, POPULATE_GROUP, [context.shade.module]),
+            kernel(`PopulateScreenProbes (${workList})`, populateWgsl(context.shade.direct.traceWgsl('rcRayScratch', workList), !!sphere), ENTRY_POINT.populate, sphere ? { entries: [...POPULATE_GROUP.entries, { binding: 6, visibility: 4, buffer: { type: 'uniform' } }] } : POPULATE_GROUP, [context.shade.module]),
             kernel('BlendScreenProbes', BLEND_WGSL, ENTRY_POINT.blend, BLEND_GROUP),
             kernel('debug-view', DEBUG_WGSL, DEBUG_ENTRY_POINT, DEBUG_GROUP),
         ]);
@@ -429,8 +438,10 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         });
         const history = await ScreenProbeHistory.create(context, counters);
 
+        const direct = sphere ? await SphereLighting.create(context, sphere) : null;
         this.releaseScreen();
         this.releasePrepared();
+        this.sphere = direct;
         this.irradiance = irradiance;
         this.denoiser = new RadianceCacheDenoiser(device);
         this.cutDetection = cutDetection;
@@ -515,6 +526,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const frame = this.encodeMotion(encoder, hostFrame);
         const screen = frame.screen;
         this.writeFrameUniforms(context.device, prepared, layout, frame);
+        this.sphere?.update(this.settings.useDirectLighting);
         // D46 and the world cache's per-frame view (P6.1: the SHaRC cache lets go of its history
         // there): the events armed this frame. E8 and E9 read every event with its epoch.
         const armedEvents = this.changeEvents.armedEvents(frame.frame);
@@ -597,6 +609,10 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             ? { everything: false, boxes: [...armed.boxes, ...this.movingReceivers].slice(0, this.settings.compactDenoiserResets ? undefined : MAX_HISTORY_CHANGE_BOXES) }
             : armed;
         this.encodeDenoiser(encoder, frame, prepared, resources, denoiserChanges);
+        if (this.sphere && this.irradiance?.irradiance) {
+            const raw = this.irradiance.irradiance;
+            this.sphere.encode(encoder, prepared.frameUniforms, screenTextureView(screen.depth), screenTextureView(screen.normal), raw, (this.settings.denoiser && this.denoiser?.output) || raw);
+        }
         const camera = frame.camera;
         this.litImage = wroteLitImage
             ? { width: layout.width, height: layout.height, camera: { position: [camera.position[0], camera.position[1], camera.position[2]], view: Array.from(camera.view), projection: Array.from(camera.projection), jitter: camera.jitter ? [camera.jitter[0], camera.jitter[1]] : undefined } }
@@ -734,7 +750,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const placeholders = irradiance.placeholders;
         return {
             // The denoised irradiance when the denoiser runs (Capsaicin's ResolveGI1 reads g_IrradianceBuffer).
-            irradiance: (this.settings.denoiser ? this.denoiser?.output : null) ?? irradiance.irradiance ?? placeholders.irradiance,
+            irradiance: this.sphereOutputs?.filtered ?? (this.settings.denoiser ? this.denoiser?.output : null) ?? irradiance.irradiance ?? placeholders.irradiance,
             probeAtlas: this.screenResources?.probeAtlas ?? placeholders.probeAtlas,
             probeMask: this.screenResources?.probeMask ?? placeholders.probeMask,
             probeSH: irradiance.probeSH ?? placeholders.probeSH,
@@ -921,7 +937,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         if (!prepared) return 0;
         const screenProbes = prepared.bytes + prepared.compaction.memoryBytes + prepared.compactArgs.memoryBytes + prepared.history.memoryBytes + (this.screenResources?.bytes ?? 0);
         const screenIrradiance = (this.irradiance?.memoryBytes ?? 0) + (this.denoiser?.memoryBytes ?? 0);
-        return screenProbes + screenIrradiance + (this.cache?.memoryBytes ?? 0) + (this.tail?.memoryBytes ?? 0);
+        return screenProbes + screenIrradiance + (this.sphere?.bytes ?? 0) + (this.cache?.memoryBytes ?? 0) + (this.tail?.memoryBytes ?? 0);
     }
 
     /**
@@ -940,6 +956,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      */
     resetScreenHistory(): void {
         this.prepared?.history.reset();
+        this.sphere?.reset();
         this.denoiser?.reset();
         this.screenSpaceGI?.reset();
         // Frames after a reset are not compared with the ones before it, and their motion starts at zero.
@@ -1187,6 +1204,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
                 { buffer: prepared.probeSpawn },
                 { buffer: resources.probeRays },
                 { buffer: resources.rayScratch.buffer },
+                ...(this.sphere ? [{ buffer: this.sphere.uniform }] : []),
             ]),
             // The history words (register D6) at 9; 10, 12, 14, 18, 20 and 21 are gone with them.
             blend: sparseGroup('BlendScreenProbes', kernels.blend, [
@@ -1276,6 +1294,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         prepared.compaction.dispose();
         prepared.compactArgs.dispose();
         prepared.history.dispose();
+        this.sphere?.dispose();
+        this.sphere = null;
         this.irradiance?.dispose();
         this.irradiance = null;
         this.denoiser?.dispose();

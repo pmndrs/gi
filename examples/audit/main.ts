@@ -78,6 +78,7 @@ function ball(x: number, y: number, z: number, r: number, color: number, power: 
     scene.add(mesh);
     return mesh;
 }
+let stationary: ReturnType<typeof ball> | null = null;
 const balls: ReturnType<typeof ball>[] = [];
 function launch(aim?: T.Vector3) {
     if (balls.length >= 30) return;
@@ -99,6 +100,13 @@ const lamp = id === 'room'
 let changes: object = {};
 class LabCache extends RadianceCacheTechnique {
     override encode(encoder: GPUCommandEncoder, frame: Parameters<RadianceCacheTechnique['encode']>[1]) {
+        // The dark control normally has no emitter flag. During the fixed
+        // throw the seventh sphere is the only moving object. Keep its motion
+        // regions identical to the lit case without changing its radiance.
+        if (params.has('matchMotion') && event === 'dark' && balls.length === 7) {
+            const regions = frame.changes.regions.map(r => r.reason === 'geometry' ? { ...r, emits: true as const } : r);
+            frame = { ...frame, changes: { ...frame.changes, regions } };
+        }
         const { regions, global } = frame.changes;
         changes = { regions, global };
         if (!params.has('isolate')) return super.encode(encoder, frame);
@@ -172,6 +180,35 @@ if (method !== 'direct') {
         if (params.has('raw')) settings.denoiser = false;
         if (params.has('adaptive')) settings.adaptiveHistory = Number(params.get('adaptive') || 1);
         if (params.has('diagnostics') && event) settings.historyInAlpha = true;
+        if (params.has('sphere')) {
+            let version = -1;
+            let slot: number | undefined;
+            let tracked: ReturnType<typeof ball> | undefined;
+            settings.sphereLighting = {
+                pitch: Number(params.get('sphere') || 6),
+                diagnostics: !!event,
+                ...(params.has('visibility') ? { visibilityHistory: Number(params.get('visibility')) } : {}),
+                source() {
+                    // Keep the other sources on hit paths for both sides of the A/B.
+                    const mesh = lamp ?? stationary ?? balls[Number(params.get('source') ?? 6)];
+                    if (!adapter || !gi || !mesh || !mesh.visible) return null;
+                    if (version !== adapter.sync.instanceVersion || tracked !== mesh) {
+                        version = adapter.sync.instanceVersion;
+                        tracked = mesh;
+                        slot = undefined;
+                        for (const [object, instances] of adapter.sync.mirroredInstances()) {
+                            if (object === mesh && instances.length) {
+                                slot = gi.scene.instanceIndex(instances[0]);
+                                break;
+                            }
+                        }
+                    }
+                    if (slot === undefined) return null;
+                    const e = mesh.material.emissive.clone().multiplyScalar(mesh.material.emissiveIntensity);
+                    return { instance: slot, center: mesh.position.toArray(), radius: mesh.scale.x, radiance: [e.r, e.g, e.b] };
+                },
+            };
+        }
         if (params.has('guide')) settings.motionGuiding = true;
         if (params.has('directional')) settings.directionalMotion = true;
         if (params.has('compact')) settings.compactDenoiserResets = true;
@@ -251,9 +288,23 @@ if (batch) {
         throw new Error('Choose lit, none, switch or, for Sponza only, dark');
     }
     if (event) controls.enabled = false;
-    const stationary = id === 'sponza' && event === 'switch' ? ball(-2, 2, -1.3, 0.48, 0xff5022, 0) : null;
-    const texture = () => split?.irradiance ?? cache?.probes?.denoisedIrradiance ?? cache?.probes?.irradiance;
-    const result = await measure({ gi, device, renderer, render, move, power, texture, params, start, id });
+    stationary = id === 'sponza' && event === 'switch' ? ball(-2, 2, -1.3, 0.48, 0xff5022, 0) : null;
+    const texture = () => split?.irradiance ?? cache?.sphereOutputs?.filtered ?? cache?.probes?.denoisedIrradiance ?? cache?.probes?.irradiance;
+    // Time the seventh throw without any diagnostic readbacks. Reproduce
+    // the physics pre-roll before measure() starts its renderer warmup.
+    const profileThrow = params.has('profileThrow');
+    if (profileThrow) {
+        if (event || id !== 'sponza' || params.has('static') || params.has('rail') || !params.has('profile')) {
+            throw new Error('profileThrow needs profiled, fixed-view Sponza without a capture');
+        }
+        for (let frame = 0; frame < 360; frame++) move(frame, 1 / 60);
+        if (world.balls.some(body => !body.asleep)) throw new Error('Starter balls must settle before timing the throw');
+    }
+    const advance = profileThrow ? (frame: number, delta: number) => {
+        if (frame === 0) launch();
+        move(frame, delta);
+    } : move;
+    const result = await measure({ gi, device, renderer, render, move: advance, power, texture, params, start, id });
     if (event) {
         if (world.balls.some((ball) => !ball.asleep)) throw new Error('Starter balls are still moving. Increase frames to 360.');
         const canvas = renderer.domElement;
@@ -265,6 +316,11 @@ if (batch) {
             : params.has('diagnostics')
               ? [...curtains, { name: 'Ball path', x: 0.34, y: 0.56, w: 0.12, h: 0.19 }]
               : curtains;
+        // Match every reference pixel on both curtains, including partial occlusion.
+        const points = id === 'sponza' && width === 1920 && params.has('points')
+            ? (await import('../../tools/audit/throw-bounces.json')).default.patches.slice(0, 2)
+                .flatMap(p => p.points.map(({ x, y }) => [x, y] as const))
+            : undefined;
         const { frames, shots, preview } = await capture({
             canvas,
             device,
@@ -273,7 +329,13 @@ if (batch) {
             record: params.has('crops') ? patches.slice(0, 2).map((patch) => patch.name) : [],
             before: 60,
             after: 120,
-            stages: () => ({ 'Raw GI': cache?.probes?.irradiance, 'Filtered GI': cache?.probes?.denoisedIrradiance, 'Split GI': split?.irradiance }),
+            points,
+            stages: () => ({
+                'Raw GI': cache?.sphereOutputs?.raw ?? cache?.probes?.irradiance,
+                'Filtered GI': cache?.sphereOutputs?.filtered ?? cache?.probes?.denoisedIrradiance,
+                'Sphere direct': cache?.sphereOutputs?.direct,
+                'Split GI': split?.irradiance,
+            }),
             draw(frame) {
                 if (subject) {
                     if (frame === 0 && event === 'switch') power(10);

@@ -6,6 +6,7 @@ const root = process.argv[2] ?? 'bench/results/incoming/audit';
 const rows = [];
 for (const file of (await readdir(root)).filter((name) => name.endsWith('.json')).sort()) {
     const run = JSON.parse(await readFile(join(root, file), 'utf8'));
+    if (file === 'sphere-score.json') continue;
     if (!run.summary && Array.isArray(run.regions) && Array.isArray(run.swings)) continue;
     const p = new URLSearchParams(run.query);
     // Exclude startup smoke checks and the Shadow Tree development-server
@@ -19,7 +20,7 @@ for (const file of (await readdir(root)).filter((name) => name.endsWith('.json')
     rows.push({
         scene,
         method,
-        shot: run.mode ?? (p.has('rail') ? 'rail' : p.has('swing') ? 'swing' : scene === 'room' ? 'step' : 'fixed'),
+        shot: run.mode ?? (p.has('profileThrow') ? 'throw' : p.has('rail') ? 'rail' : p.has('swing') ? 'swing' : scene === 'room' ? 'step' : 'fixed'),
         renderWidth: run.width,
         renderHeight: run.height,
         displayHeight: run.output?.[1],
@@ -35,6 +36,8 @@ for (const file of (await readdir(root)).filter((name) => name.endsWith('.json')
         sharcBounce1Ms: run.perPass?.['radiance-cache/SharcBounce1'],
         sharcBounce2Ms: run.perPass?.['radiance-cache/SharcBounce2'],
         sharcLightMs: run.perPass?.['radiance-cache/SharcLight'],
+        sphereTraceMs: run.perPass?.['radiance-cache/TraceSphere'],
+        sphereResolveMs: run.perPass?.['radiance-cache/ResolveSphere'],
         gi1ReprojectMs: run.perPass?.['radiance-cache/gi1 reproject'],
         interpolateMs: run.perPass?.['radiance-cache/InterpolateScreenProbes'],
         gi1IncludedMs: filters.length ? filters.reduce((s, [, v]) => s + v, 0) : undefined,

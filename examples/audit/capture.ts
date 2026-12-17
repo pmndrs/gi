@@ -27,6 +27,8 @@ interface Capture {
     canvas: HTMLCanvasElement;
     patches: typeof curtains;
     record?: string[];
+    /** Exact screen pixels, in texels from the top left, independent of the patch sample stride. */
+    points?: readonly (readonly [number, number])[];
     diagnostics?: ReceiverInputs;
     stages: () => Record<string, GPUTexture | null | undefined>;
     draw: (frame: number) => object;
@@ -35,7 +37,7 @@ interface Capture {
 }
 
 // Diagnostic readback only. All stages come from the same render, with a fixed simulation step.
-export async function capture({ device, canvas, patches, record = [], diagnostics, stages, draw, before, after }: Capture) {
+export async function capture({ device, canvas, patches, record = [], points, diagnostics, stages, draw, before, after }: Capture) {
     const { width, height } = canvas;
     const copy = document.createElement('canvas');
     copy.width = width;
@@ -57,6 +59,24 @@ export async function capture({ device, canvas, patches, record = [], diagnostic
         bytes += bytesPerRow * size[1];
         return { name, origin: [Math.round(x * width), Math.round(y * height)], size, bytesPerRow, offset };
     });
+    // Reuse any patch that already contains a point. Pixels outside the patches
+    // need one additional texel in the same staging buffer and command encoder.
+    const copies = [...areas];
+    const pointOffsets = new Map<string, number>();
+    for (const [x, y] of points ?? []) {
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= width || y < 0 || y >= height)
+            throw new RangeError(`Capture point (${x}, ${y}) outside ${width} × ${height}`);
+        const name = `${x},${y}`;
+        if (pointOffsets.has(name)) continue;
+        const area = areas.find(({ origin: [ox, oy], size: [w, h] }) => x >= ox && x < ox + w && y >= oy && y < oy + h);
+        if (area) {
+            pointOffsets.set(name, area.offset + (y - area.origin[1]) * area.bytesPerRow + (x - area.origin[0]) * 8);
+        } else {
+            pointOffsets.set(name, bytes);
+            copies.push({ name, origin: [x, y], size: [1, 1], offset: bytes, bytesPerRow: 256 });
+            bytes += 256;
+        }
+    }
     const textures = () => Object.entries(stages()).filter((v): v is [string, GPUTexture] => !!v[1]);
     const count = textures().length;
     const read = count ? device.createBuffer({ size: bytes * count, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) : null;
@@ -75,7 +95,7 @@ export async function capture({ device, canvas, patches, record = [], diagnostic
                 const enc = device.createCommandEncoder();
                 sources.forEach(([, texture], layer) => {
                     if (texture.width !== width || texture.height !== height || texture.format !== 'rgba16float') throw new Error('Expected full-size RGBA16F');
-                    for (const { origin, offset, bytesPerRow, size } of areas)
+                    for (const { origin, offset, bytesPerRow, size } of copies)
                         enc.copyTextureToBuffer({ texture, origin }, { buffer: read, bytesPerRow, offset: offset + layer * bytes }, size);
                 });
                 device.queue.submit([enc.finish()]);
@@ -91,6 +111,21 @@ export async function capture({ device, canvas, patches, record = [], diagnostic
             const layers: Record<string, Record<string, ReturnType<TemporalProbe['push']>>> = {};
             const images: Record<string, string> = {};
             const half = DataUtils.fromHalfFloat;
+            const samplesByPoint: Record<string, { raw?: number; filtered?: number; direct?: number }> = {};
+            if (raw && points) {
+                for (const [name, offset] of pointOffsets) {
+                    const value: (typeof samplesByPoint)[string] = {};
+                    samplesByPoint[name] = value;
+                    for (const [layer, [stage]] of sources.entries()) {
+                        const field = stage === 'Raw GI' ? 'raw' : stage === 'Filtered GI' ? 'filtered' : stage === 'Sphere direct' ? 'direct' : undefined;
+                        if (!field) continue;
+                        const at = (layer * bytes + offset) / 2;
+                        const luma = 0.2126 * half(raw[at]) + 0.7152 * half(raw[at + 1]) + 0.0722 * half(raw[at + 2]);
+                        if (!Number.isFinite(luma)) throw new Error(`Non-finite ${stage} at ${name}`);
+                        value[field] = luma;
+                    }
+                }
+            }
             for (const {
                 name,
                 size: [w, h],
@@ -175,7 +210,7 @@ export async function capture({ device, canvas, patches, record = [], diagnostic
                 }
             }
             read?.unmap();
-            frames.push({ frame, ...info, stages: layers, images, diagnostics: diagnostics ? diagnosticAreas : undefined });
+            frames.push({ frame, ...info, stages: layers, images, diagnostics: diagnostics ? diagnosticAreas : undefined, ...(points ? { points: samplesByPoint } : {}) });
             if (frame % 5 === 0)
                 notifyLab({
                     type: 'labProgress',

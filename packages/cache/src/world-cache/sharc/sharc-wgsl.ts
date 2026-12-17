@@ -760,7 +760,7 @@ ${perItemEntry(SHARC_ENTRY_POINT.begin)}
         return;
     }
     let surface = sharcProbeSurface(probeRay);
-    if (g_Sharc.useDirectLighting != 0u && surface.frontFace && dot(surface.emission, surface.emission) > 0.0) {
+    if (g_Sharc.useDirectLighting != 0u && (probeRay.flags & WORLD_CACHE_SEPARATE_EMISSION) == 0u && surface.frontFace && dot(surface.emission, surface.emission) > 0.0) {
         sharcAddToProbeRay(did, surface.emission);
     }
     // Until SharcCombine says otherwise (an updating ray shorter than its cell reads its own estimate),

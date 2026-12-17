@@ -35,6 +35,8 @@ export const WORLD_CACHE_PROBE_RAYS_HEADER_BYTES = 16;
 export const WORLD_CACHE_PROBE_RAY_BYTES = 48;
 /** `WorldCacheProbeRay.flags` bit: the ray is lit already (Capsaicin's bypass, gi1.comp:2533-2561); the world cache adds nothing to it. */
 export const WORLD_CACHE_PROBE_RAY_BYPASS = 1;
+/** The selected emitter's first segment is integrated separately. Keep its reflected light. */
+export const WORLD_CACHE_SEPARATE_EMISSION = 2;
 /** Bytes of one radiance slot: four halves. */
 export const WORLD_CACHE_RADIANCE_SLOT_BYTES = 8;
 
@@ -71,6 +73,8 @@ export const WORLD_CACHE_RADIANCE_SLOT_BYTES = 8;
 export const WORLD_CACHE_PROBE_RAYS_WGSL = /* wgsl */ `
 // WorldCacheProbeRay.flags: already lit (Capsaicin's bypass flag); the world cache leaves it alone.
 const WORLD_CACHE_PROBE_RAY_BYPASS: u32 = ${WORLD_CACHE_PROBE_RAY_BYPASS}u;
+
+const WORLD_CACHE_SEPARATE_EMISSION: u32 = ${WORLD_CACHE_SEPARATE_EMISSION}u;
 
 struct WorldCacheProbeRay {
     origin: vec3f,

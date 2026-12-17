@@ -38,6 +38,7 @@
  * `PopulateScreenProbes` and `BlendScreenProbes`.
  */
 
+import { WORLD_CACHE_SEPARATE_EMISSION } from '../world-cache/world-cache.ts';
 import { CAPSAICIN_WGSL } from './capsaicin.ts';
 
 /** `GPUShaderStage.COMPUTE`, as a number: the unit tests import this file in Node, which has no `GPUShaderStage`. */
@@ -1307,7 +1308,7 @@ export const POPULATE_GROUP: GPUBindGroupLayoutDescriptor = {
 };
 
 /** `PopulateScreenProbesMain`, around the platform's side of the ray scratch (`HitShading.direct.traceWgsl('rcRayScratch', ...)`). */
-export function populateWgsl(directScratchWgsl: string): string {
+export function populateWgsl(directScratchWgsl: string, sphere = false): string {
     return /* wgsl */ `
 ${CAPSAICIN_WGSL}
 ${FRAME_WGSL}
@@ -1324,26 +1325,9 @@ ${WORKGROUP_INDEX_WGSL}
 @group(1) @binding(5) var<storage, read_write> rcRayScratch: GiRayScratch;
 
 ${directScratchWgsl}
+${sphere ? '@group(1) @binding(6) var<uniform> rcEmitter: vec4u;' : ''}
 
-// The pixel's position on the screen's depth, pushed off the surface for a ray's origin.
-// Capsaicin starts its rays at the visibility buffer's exact point on the triangle,
-// moved off it by offsetPosition (gi1.comp:1135-1150, geometry.hlsl:35-47). The host's
-// depth only gives the point to the depth's precision, so the push also covers what four
-// steps of the stored depth move the point (register D17): one step for the depth's own
-// rounding, and margin for the reconstruction's float error and the depth's interpolation
-// across the triangle, which can each be about a step (chosen, not measured).
-const RC_DEPTH_STEP: f32 = 1.0 / 16777216.0;  // 2^-24: one step of a 24-bit depth, and of a 32-bit float just below 1
-
-fn rcRayOrigin(seed: vec2u, normal: vec3f) -> vec3f {
-    let uv = (vec2f(seed) + 0.5) / vec2f(rcFrame.bufferDimensions);
-    let depth = rcLoadDepth(seed);
-    let world = rcTransformPointProjection(uv, depth);
-    // Stepped towards the near plane, which is always in front of the camera.
-    let towardsNear = select(-1.0, 1.0, rcFrame.reversedDepth != 0u);
-    let depthError = distance(world, rcTransformPointProjection(uv, depth + towardsNear * 4.0 * RC_DEPTH_STEP));
-    return giShadeOffsetRayOrigin(world, normal) + normal * depthError;
-}
-
+${RAY_ORIGIN_WGSL}
 // PopulateScreenProbesMain (gi1.comp:1159-1164) running PopulateScreenProbes
 // (gi1.comp:1107-1157): one closest-hit ray per probe cell.
 //
@@ -1380,7 +1364,7 @@ fn ${ENTRY_POINT.populate}(
             rcProbeRays.rays[did].hitBarycentrics = hit.barycentrics;
             // No ray is lit here, so none carries the bypass flag: the world cache takes every
             // hit (and leaves the misses alone).
-            rcProbeRays.rays[did].flags = 0u;
+            rcProbeRays.rays[did].flags = ${sphere ? `select(0u, ${WORLD_CACHE_SEPARATE_EMISSION}u, rcEmitter.x != 0u && hit.instance == rcEmitter.x - 1u && hit.t >= 0.0)` : '0u'};
 
             var radiance = vec3f(0.0);
             var hitDistance = RC_LARGEST_HALF;
@@ -1637,5 +1621,26 @@ fn ${ENTRY_POINT.blend}(
     }
     textureStore(rcProbeBuffer, pos, rcNearestHalf4(vec4f(radiance.xyz, min(radiance.w, RC_LARGEST_HALF))));
     rcHistoryWords[rcCellCountWord(atlasIndex)] = count;
+}
+`;
+
+export const RAY_ORIGIN_WGSL = /* wgsl */ `
+// The pixel's position on the screen's depth, pushed off the surface for a ray's origin.
+// Capsaicin starts its rays at the visibility buffer's exact point on the triangle,
+// moved off it by offsetPosition (gi1.comp:1135-1150, geometry.hlsl:35-47). The host's
+// depth only gives the point to the depth's precision, so the push also covers what four
+// steps of the stored depth move the point (register D17): one step for the depth's own
+// rounding, and margin for the reconstruction's float error and the depth's interpolation
+// across the triangle, which can each be about a step (chosen, not measured).
+const RC_DEPTH_STEP: f32 = 1.0 / 16777216.0;  // 2^-24: one step of a 24-bit depth, and of a 32-bit float just below 1
+
+fn rcRayOrigin(seed: vec2u, normal: vec3f) -> vec3f {
+    let uv = (vec2f(seed) + 0.5) / vec2f(rcFrame.bufferDimensions);
+    let depth = rcLoadDepth(seed);
+    let world = rcTransformPointProjection(uv, depth);
+    // Stepped towards the near plane, which is always in front of the camera.
+    let towardsNear = select(-1.0, 1.0, rcFrame.reversedDepth != 0u);
+    let depthError = distance(world, rcTransformPointProjection(uv, depth + towardsNear * 4.0 * RC_DEPTH_STEP));
+    return giShadeOffsetRayOrigin(world, normal) + normal * depthError;
 }
 `;
