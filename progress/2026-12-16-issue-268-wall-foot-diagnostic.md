@@ -4,3 +4,5 @@ Did: `tools/gpu/pages/radiance-cache-cell-shading/main.ts`: `VITE_RC_CELL_SHADIN
 Verified: `pnpm typecheck`, `pnpm lint` clean; `tools/gpu/pages.test.ts` passes. Nothing run on a GPU (the GPU was held for timing runs).
 Not verified: the page itself; it has never run.
 Next: run it on the RTX at 640x360 (and at 1280x720 for the control), read `data.wallFoot`, and decide #268 from it.
+
+Run on the Mac afterwards (main session, 2026-12-17, Apple M5 Pro, metal-3, headless Chrome 159, bench lock): both commands below, without `--gpu nvidia`. Both PASS. **It does not happen on Apple.** In all six variants at both screen sizes, no floor cell at the wall's foot read low at any checkpoint (`lowCellsSeen` 0), there were no no-light samples and no dark bypass reads, and per-hit converged at frame 1 at 640 × 360 (the RTX: frames 60-70). Lit plane mean over expected 0.9996 at both sizes. So the cause is specific to the RTX 3060 / D3D12 (or its driver), not cell size or the zero-sample rule as such. Next: the same two runs on the RTX with `--gpu nvidia`, whose per-cell report should show which kind of sample goes wrong there.
