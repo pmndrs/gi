@@ -676,18 +676,20 @@ describe("Split RC bounce source: its own hit grid ('hit-grid')", () => {
  * this test fails and prints the new fingerprint: check that the change is the one meant, then put
  * the printed value in `FINGERPRINTS`, in the same commit.
  *
- * Last moved 2026-12-17 for plain reads of the probe storage (pmndrs/gi#263): the shading, merge and
+ * Updated 2026-12-17 for the shared motionKeptRays frame word in padding and the motion
+ * branches in history aging and projection. The buffers are unchanged.
+ * Previously moved 2026-12-17 for plain reads of the probe storage (pmndrs/gi#263): the shading, merge and
  * ray passes, which only read it, now take `SplitRcProbes.readingShaderHead` (the storage as plain
  * `u32`, without the functions that write). Every other module's text is unchanged; what a thread
  * reads is the same. Moved before on 2026-12-14 for `bounceFromScreenProbes` (pmndrs/gi#157).
  */
 const FINGERPRINTS: Record<string, string> = {
-    'second bounce off': 'eecf496df7a919c0ef54a23cf87a40288886d97ca05aa9fe563a2ba99bb45888',
-    'cascades, fused': 'cd82770263031d8b7ee348d39f0bb67acb8f729cc2c2c696cd49680e790d0a60',
-    'cascades, separate passes': '2d64e36e7f4dd1edcbd31d4e2754a7e7f65268fe2c0fa832d31bc9744b34777b',
-    'world cache': 'db47db796668c95a813c8eceafbca99b316258807eb77b718630ac452ff8f62f',
-    network: '21263b8378682abcf1ea8ac6ddc89db0e331246428984b53ae0dc9cc2f29f0b9',
-    'network with 4,096 training rays': 'cae009121355727e4f383cd9130c2b487c61f4662a37efd7cbbd1372c24d81c7',
+    'second bounce off': '3c908ff10b83c5a644ca7543cc103c7bd1325ea1e1406c2e22bc90e90d19c022',
+    'cascades, fused': '574a708d91d87ed2bc9499a2c0761009a56fc30fe9b394ba5cd55cc90ce020c2',
+    'cascades, separate passes': '6daa2a6b739fdfb010f0a43968ba36e62a9579ee0d11d6c1c93a562053f3f6da',
+    'world cache': 'a4cb490ee347d9d2f88b08e84efcae858601a85f60ef4eb0522acf663aecbc2f',
+    network: '68ae61821ae6f3159101038f007ba5aa9f6e7edf25dfb2eef5c91beae42864e5',
+    'network with 4,096 training rays': '8334e962a61b054ceaea3964923f374c96c5e20f571c7e8e8b3d34ad2c2e37cc',
 };
 
 /**
@@ -704,9 +706,10 @@ const FINGERPRINTS: Record<string, string> = {
  * bias (`adaptiveLevels`, 2026-12-11): the shared head gained the bias's word, constant and function, and
  * the probe storage one word; the value before was ef832bbe…. And once more, with `FINGERPRINTS`, for
  * `bounceFromScreenProbes` (pmndrs/gi#157, 2026-12-14): the shared head gained the setting's constant; the
- * value before was 45606eea….
+ * value before was 45606eea…. On 2026-12-17 the shared frame struct gained motionKeptRays
+ * in its padding. The grid itself is unchanged from 2f4e0039….
  */
-const HIT_GRID_WITHOUT_RESPONSE_FINGERPRINT = '2f4e003928d7fdf20a94df1013ad3d7b9041a8a1118c21168906784bc11e229c';
+const HIT_GRID_WITHOUT_RESPONSE_FINGERPRINT = 'c060c4185ff42c97547ba5dc027dcda2c9ec03b2a69ec8b8bb598990e37cc4e6';
 
 describe("Split RC's hit grid without the response to changes: as before the response existed", () => {
     it('compiles and makes what the grid compiled and made before the response', async () => {

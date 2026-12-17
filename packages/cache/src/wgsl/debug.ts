@@ -105,13 +105,15 @@ fn ${DEBUG_ENTRY_POINT}(@builtin(global_invocation_id) id: vec3u) {
     if (any(id.xy >= rcDebug.size)) {
         return;
     }
-    let tile = id.xy / RC_PROBE_SIZE;
+    let pitch = rcDebugPitch(rcDebug.size, textureDimensions(rcProbeMask, 0));
+    let atlasPixel = id.xy * RC_PROBE_SIZE / pitch;
+    let tile = id.xy / pitch;
     // The tile's own probe (atlas, mask), or for the SH view the nearest one.
     var packedSeed = textureLoad(rcProbeMask, tile, 0).x;
     let stored = textureLoad(rcNormal, id.xy, 0).xyz;
     let decoded = select(stored, 2.0 * stored - 1.0, rcDebug.normalUnorm != 0u);
     if (rcDebug.view == RC_DEBUG_SH) {
-        packedSeed = rcDebugFindClosestProbe(id.xy, rcProbeMask);
+        packedSeed = rcDebugFindClosestProbe(atlasPixel, rcProbeMask);
         // A pixel with no surface (the screen's normal is zero there) gets the checkerboard.
         if (dot(decoded, decoded) == 0.0) {
             packedSeed = RC_INVALID_ID;
@@ -122,9 +124,9 @@ fn ${DEBUG_ENTRY_POINT}(@builtin(global_invocation_id) id: vec3u) {
         // No probe: a dark checkerboard by tile.
         colour = select(vec3f(0.02), vec3f(0.06), ((tile.x + tile.y) & 1u) == 0u);
     } else if (rcDebug.view == RC_DEBUG_PROBE_ATLAS) {
-        colour = rcDebugDisplay(textureLoad(rcProbeBuffer, id.xy, 0).rgb);
+        colour = rcDebugDisplay(textureLoad(rcProbeBuffer, atlasPixel, 0).rgb);
     } else if (rcDebug.view == RC_DEBUG_SH) {
-        let probe = rcUnpackSeed(packedSeed) / RC_PROBE_SIZE;
+        let probe = rcUnpackSeed(packedSeed) / pitch;
         colour = rcDebugDisplay(rcDebugSHIrradiance(normalize(decoded), 1.0, probe, rcProbeSH) * RC_DEBUG_INV_PI);
     } else {
         colour = select(rcDebugSeedColour(packedSeed), vec3f(1.0), all(rcUnpackSeed(packedSeed) == id.xy));

@@ -43,6 +43,7 @@ export interface SplitRcRayOptions {
      * quarter as many.
      */
     rayStride?: number;
+    maxRayLanes?: number;
     /**
      * Where each lane's ray is kept (`transport.ts`): 'own-buffer', the
      * default, for a transport; 'in-lanes' for the fused kernel.
@@ -101,6 +102,7 @@ export class SplitRcRays {
         private readonly probes: SplitRcProbes,
         /** Pixels along each side of the block that traces one ray a frame. */
         readonly rayStride: number,
+        readonly maxRayLanes: number,
         /** Where each lane's ray is kept: its own buffer, or the lane's record. */
         readonly placement: SplitRcRayPlacement,
         /** The training rays from hits a frame, in the tail behind the screen's lanes (0 for none). */
@@ -121,7 +123,7 @@ export class SplitRcRays {
         const placement = options.placement ?? 'own-buffer';
         const hitSamples = options.hitSamples ?? 0;
         // Checks the stride and the training rays before anything is created.
-        rayGrid(1, 1, rayStride);
+        rayGrid(1, 1, rayStride, options.maxRayLanes);
         checkHitSamples(hitSamples);
         if (hitSamples > 0 && placement !== 'own-buffer') throw new Error('Split RC: the training rays from hits run on the separate passes only, where the rays are a buffer of their own');
 
@@ -173,7 +175,7 @@ export class SplitRcRays {
             pipeline('generateRays'),
             hitSamples > 0 ? hitSampleRays() : null,
         ]);
-        return new SplitRcRays(device, probes, rayStride, placement, hitSamples, gridConstants, probeRays, runCursor, groupLayout, {
+        return new SplitRcRays(device, probes, rayStride, options.maxRayLanes ?? 0, placement, hitSamples, gridConstants, probeRays, runCursor, groupLayout, {
             clearProbeRays,
             countRays,
             sumRaysIntoParents,
@@ -303,7 +305,7 @@ export class SplitRcRays {
     /** The lanes and buffers for a screen size, made again only when the size changes. */
     private sizeFor(width: number, height: number): SizedForScreen {
         if (this.sized && this.sized.width === width && this.sized.height === height) return this.sized;
-        const grid = rayGrid(width, height, this.rayStride);
+        const grid = rayGrid(width, height, this.rayStride, this.maxRayLanes, this.sized?.grid.stride);
         const { limits } = this.device;
         // The training rays' tail is behind the screen's lanes in both buffers.
         const tracedLanes = grid.lanes + this.hitSamples;

@@ -197,8 +197,8 @@ struct RcFrame {
     eye: vec3f,                      // g_Eye
     frameIndex: u32,                 // g_FrameIndex
     bufferDimensions: vec2u,         // g_BufferDimensions: the screen in pixels
-    probeCount: vec2u,               // probe tiles (8 x 8 pixels) across and down
-    maxProbeSpawnCount: u32,         // spawn tiles (16 x 16 pixels)
+    probeCount: vec2u,               // probe tiles across and down
+    maxProbeSpawnCount: u32,         // spawn tiles (2 x 2 probes)
     normalUnorm: u32,                // 1: normals are 0..1 encoded (decoded as 2n - 1), 0: signed floats
     reversedDepth: u32,              // 1: depth 1 is near, so the sky is at 0
     useDirectLighting: u32,          // g_UseDirectLighting (gi1_use_direct_lighting)
@@ -226,6 +226,7 @@ struct RcFrame {
     // 1: where the change reset fires, a cell no ray reached becomes a fill rather than keeping its
     // old light, and ForgetCachedProbes drops the cached tiles' cells across the change (P6.5b).
     probeChangeResetAll: u32,
+    probePitch: u32, // screen pixels per 8x8 directional probe
 }
 @group(1) @binding(0) var<uniform> rcFrame: RcFrame;
 `;
@@ -265,6 +266,7 @@ export const FRAME_UNIFORM_OFFSETS = {
     historyProbeSpawnProbes: 304,
     historyEvictedRadiance: 308,
     probeChangeResetAll: 312,
+    probePitch: 316,
 } as const;
 
 /** The host's depth (`FrameScreen.depth`) and the reads Capsaicin makes of its own depth buffer. */
@@ -577,21 +579,20 @@ ${screenNormalWgsl(2)}
 // g_ScreenProbes_ProbeSpawnScanBuffer: 1 for a tile that spawns a probe (the compaction's flags).
 @group(1) @binding(4) var<storage, read_write> rcProbeSpawnScan: array<u32>;
 
-// SpawnScreenProbes (gi1.comp:555-579): one candidate probe per 16 x 16 tile, at this
+// SpawnScreenProbes (gi1.comp:555-579): one candidate per 2 x 2 probes, at this
 // frame's Halton jitter; a tile whose pixel is sky spawns none.
 @compute @workgroup_size(64)
 fn ${ENTRY_POINT.spawn}(@builtin(global_invocation_id) id: vec3u) {
     let did = id.x;
-    let maxProbeSpawnWidth = (rcFrame.bufferDimensions.x + RC_PROBE_SPAWN_TILE_SIZE - 1u) / RC_PROBE_SPAWN_TILE_SIZE;
-    let maxProbeSpawnHeight = (rcFrame.bufferDimensions.y + RC_PROBE_SPAWN_TILE_SIZE - 1u) / RC_PROBE_SPAWN_TILE_SIZE;
-    if (did >= maxProbeSpawnWidth * maxProbeSpawnHeight) {
+    let maxProbeSpawnWidth = (rcFrame.probeCount.x + 1u) / 2u;
+    if (did >= rcFrame.maxProbeSpawnCount) {
         return; // out of bounds
     }
 
     let probe = vec2u(did % maxProbeSpawnWidth, did / maxProbeSpawnWidth);
-    let tileSize = f32(RC_PROBE_SPAWN_TILE_SIZE);
+    let tileSize = f32(2u * rcFrame.probePitch);
     let jitter = vec2u(min(rcCalculateHaltonSequence(rcFrame.frameIndex) * tileSize, vec2f(tileSize - 1.0)));
-    let seed = min(probe * RC_PROBE_SPAWN_TILE_SIZE + jitter, rcFrame.bufferDimensions - 1u);
+    let seed = min(probe * (2u * rcFrame.probePitch) + jitter, rcFrame.bufferDimensions - 1u);
 
     let isSkyPixel = rcIsSkyPixel(seed);
     if (!isSkyPixel) {
@@ -613,6 +614,7 @@ export const COMPACT_GROUP: GPUBindGroupLayoutDescriptor = {
         maskTexture(4),
         storage(5, 'storage'),
         storage(6, 'storage'),
+        { ...UNIFORM_ENTRY, binding: 7 },
     ],
 };
 
@@ -672,6 +674,7 @@ struct RcProbeRays {
 /** Built with the platform's `compute.indirectModule` (`GiIndirectArgs`, `giIndirectItemIndex`). */
 export const COMPACT_WGSL = /* wgsl */ `
 ${CAPSAICIN_WGSL}
+${FRAME_WGSL.replace('@binding(0)', '@binding(7)')}
 ${PROBE_SPAWN_STRUCT_WGSL}
 // The compaction's dispatch arguments, holding the kept count.
 @group(1) @binding(0) var<storage, read> rcCompactArgs: GiIndirectArgs;
@@ -703,7 +706,7 @@ fn ${ENTRY_POINT.compact}(
     }
     let did = rcKeptSpawnTiles[probeIndex];
     let probeSeed = rcPreviousProbeSpawn[did];
-    let probeMask = textureLoad(rcProbeMask, rcUnpackSeed(probeSeed) / RC_PROBE_SIZE, 0).x;
+    let probeMask = textureLoad(rcProbeMask, rcUnpackSeed(probeSeed) / rcFrame.probePitch, 0).x;
 
     // If we're not filling a hole from the reprojection, we can append this tile to the
     // list of "overridable tile"; that is, this is a valid candidate to be un-spawned in
@@ -992,7 +995,7 @@ fn ${ENTRY_POINT.sample}(
         normal = rcLoadNormal(seed);
         worldPosition = rcProbePosition(seed);
     }
-    let probe = seed / RC_PROBE_SIZE;
+    let probe = seed / rcFrame.probePitch;
     let pos = probe * RC_PROBE_SIZE + cell;
     let cellSize = distance(rcFrame.eye, worldPosition) * rcFrame.cellSize;
     let probeRes = vec2i(rcFrame.probeCount);
@@ -1026,7 +1029,7 @@ fn ${ENTRY_POINT.sample}(
                     continue; // prevent leaks from faraway probes
                 }
                 let probeNormal = rcLoadNormal(probeSeed);
-                let probeCell = (probeSeed / RC_PROBE_SIZE) * RC_PROBE_SIZE + cell;
+                let probeCell = (probeSeed / rcFrame.probePitch) * RC_PROBE_SIZE + cell;
                 let probeRadiance = textureLoad(rcProbeBuffer, probeCell, 0);
                 if (rcReuseCell(probeRadiance, probePosition, probeNormal, cell, worldPosition, normal, false, rcHistoryWords[rcCellCountWord(rcAtlasIndex(probeCell))]) && isCentre) {
                     atomicAdd(&rcRadianceReuseSampleCount, 1u);
@@ -1323,7 +1326,8 @@ export function historyChangesWgsl(binding: number): string {
 struct RcHistoryChanges {
     boxCount: u32,
     everything: u32,          // 1: a change with no bounds, every cell forgets its count
-    reserved: vec2u,
+    rejectReceivers: u32,
+    totalBoxCount: u32, // hard changes followed by moving emitter neighborhoods
     boxes: array<vec4f, ${2 * MAX_HISTORY_CHANGE_BOXES}>, // min then max of each box (xyz)
 }
 @group(1) @binding(${binding}) var<uniform> rcChanges: RcHistoryChanges;
@@ -1429,7 +1433,7 @@ fn ${ENTRY_POINT.blend}(
     if (isProbe) {
         seed = rcUnpackSeed(rcProbeSpawn.seeds[probeIndex]);
     }
-    let probe = seed / RC_PROBE_SIZE;
+    let probe = seed / rcFrame.probePitch;
     let pos = probe * RC_PROBE_SIZE + cell;
 
     // Initialize our LDS... (gi1.comp:1183-1191)
@@ -1475,7 +1479,16 @@ fn ${ENTRY_POINT.blend}(
 
     var radiance: vec4f;
     var count = 0u;
-    let historySampleCap = max(rcFrame.historySampleCap, 1u);
+    var historySampleCap = max(rcFrame.historySampleCap, 1u);
+    if (rcChanges.totalBoxCount > rcChanges.boxCount && rcFrame.probeChangeReset != 0u) {
+        let p = rcTransformPointProjection((vec2f(seed) + 0.5) / vec2f(rcFrame.bufferDimensions), rcLoadDepth(seed));
+        for (var i = rcChanges.boxCount; i < rcChanges.totalBoxCount; i++) {
+            if (all(p >= rcChanges.boxes[2u*i].xyz) && all(p <= rcChanges.boxes[2u*i+1u].xyz)) {
+                historySampleCap = min(historySampleCap, 2u);
+                break;
+            }
+        }
+    }
     if (sampleCount > 0u) {
         let frameMean = rcRecoverRadianceSum(localId) / f32(sampleCount);
         count = min(historyCount + sampleCount, historySampleCap);

@@ -36,7 +36,7 @@ export const COMPARE_GROUP_LABELS: Readonly<Record<CompareGroup, string>> = {
 };
 
 /** Settings whose values are booleans, strings of a few choices, or numbers: the kinds a toggle can show. */
-type KeysOfType<S, T> = { [K in keyof S]: S[K] extends T ? K : never }[keyof S];
+type KeysOfType<S, T> = { [K in keyof S]-?: S[K] extends T ? K : never }[keyof S];
 /** A SHaRC setting, inside `RadianceCacheSettings.sharc` (P6.1), named `sharc.<key>`. */
 type SharcSetting<T> = `sharc.${KeysOfType<SharcSettings, T> & string}`;
 /**

@@ -91,6 +91,8 @@ export interface SplitRcOptions extends Partial<SplitRcSettings>, Partial<SplitR
      * frame. 1, the default, is the paper's one ray a pixel.
      */
     rayStride?: number;
+    /** Limit primary screen lanes. A cascade bounce can trace this many again. */
+    maxRayLanes?: number;
     /**
      * Whether light that has bounced more than once is added (section 6,
      * "Multibounce"). Off by default: the paper presents it as an extension,
@@ -371,6 +373,7 @@ export class SplitRadianceCascades {
     static async create(device: GPUDevice, options: SplitRcOptions = {}): Promise<SplitRadianceCascades> {
         const {
             rayStride,
+            maxRayLanes,
             decay,
             heldRays,
             changeKeptRays,
@@ -405,7 +408,7 @@ export class SplitRadianceCascades {
             const probes = keep(await SplitRcProbes.create(device, definedOnly(settings), { skipRepeatedRequests, surfaceLightCounts: countsSurfaceLight(bounceSource) }));
             // The training rays only with the sources that learn from them: no other reads them.
             const hitSamples = bounceSource !== null && HIT_SAMPLE_SOURCES.includes(bounceSource) ? requestedHitSamples : 0;
-            const rays = keep(await SplitRcRays.create(device, probes, { rayStride, placement: fusedTrace ? 'in-lanes' : 'own-buffer', hitSamples }));
+            const rays = keep(await SplitRcRays.create(device, probes, { rayStride, maxRayLanes, placement: fusedTrace ? 'in-lanes' : 'own-buffer', hitSamples }));
             const deposits = keep(await SplitRcDeposits.create(device, probes, rays, definedOnly({ decay, heldRays, changeKeptRays }), { fusedTrace }));
             const merge = keep(await SplitRcMerge.create(device, probes, deposits, { lightStorage }));
             const shading = keep(await SplitRcShading.create(device, probes, merge));

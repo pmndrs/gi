@@ -235,7 +235,7 @@ export class ScreenProbeHistory {
     /** The resources for `layout`, made (empty, no history) when the size changes. */
     resourcesFor(layout: ScreenProbeLayout): HistoryResources {
         const current = this.sized;
-        if (current && current.layout.width === layout.width && current.layout.height === layout.height) return current;
+        if (current && current.layout.width === layout.width && current.layout.height === layout.height && current.layout.probePitch === layout.probePitch) return current;
         this.releaseSized();
         const device = this.context.device;
         const probeTileCount = layout.probeCount[0] * layout.probeCount[1];
@@ -585,13 +585,16 @@ export function historyChangesFromEvents(armed: readonly Pick<ChangeEvent, 'box'
 }
 
 /** `RcHistoryChanges` (wgsl/screen-probes.ts) for `changes`. */
-export function historyChangesWords(changes: HistoryChanges): ArrayBuffer {
+export function historyChangesWords(changes: HistoryChanges, rejectReceivers = false, moving: readonly Aabb[] = []): ArrayBuffer {
     const words = new ArrayBuffer(HISTORY_CHANGES_BYTES);
     const uints = new Uint32Array(words);
     const floats = new Float32Array(words);
     uints[0] = changes.everything ? 0 : changes.boxes.length;
     uints[1] = changes.everything ? 1 : 0;
-    changes.boxes.forEach((box, index) => {
+    uints[2] = rejectReceivers ? 1 : 0;
+    const boxes = [...changes.boxes, ...moving].slice(0, MAX_HISTORY_CHANGE_BOXES);
+    uints[3] = boxes.length;
+    boxes.forEach((box, index) => {
         floats.set([box.min[0], box.min[1], box.min[2], 0], 4 + index * 8);
         floats.set([box.max[0], box.max[1], box.max[2], 0], 8 + index * 8);
     });

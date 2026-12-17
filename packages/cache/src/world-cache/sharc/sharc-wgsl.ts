@@ -389,7 +389,7 @@ fn sharcRead(position: vec3f, normal: vec3f, maxCellSize: f32) -> SharcCellRead 
             continue;
         }
         let value = g_SharcResolved[u32(slot)];
-        if (value.w >= g_Sharc.minSamples) {
+        if (value.w > 0.0 && value.w >= g_Sharc.minSamples) {
             return SharcCellRead(value.xyz, value.w, j);
         }
         if (value.w > best.weight) {
@@ -622,9 +622,21 @@ fn sharcBounce(path: u32, start: GiSurface, hitWord: u32, asVertex: bool, vertex
         g_SharcRayWords[g_Sharc.bounceListBase + entry] = path;
         return;
     }
-    if (g_Sharc.cacheTail != 0u) {
+    // Resolve happens after tracing. A tail inside a hard-reset region would
+    // reinsert last frame's light into the freshly cleared world cache.
+    var useTail = g_Sharc.cacheTail != 0u;
+    if (g_Sharc.changeReset != 0u && g_Sharc.changeKeepSamples == 0.0) {
+        useTail = useTail && g_Sharc.changeEverything == 0u;
+        for (var i = 0u; i < g_Sharc.changeBoxCount; i++) {
+            if (g_Sharc.changeBoxes[2u*i].w == 0.0 && all(next.position >= g_Sharc.changeBoxes[2u*i].xyz) && all(next.position <= g_Sharc.changeBoxes[2u*i+1u].xyz)) {
+                useTail = false;
+                break;
+            }
+        }
+    }
+    if (useTail) {
         let read = sharcRead(next.position, next.normal, hit.t);
-        if (read.weight >= g_Sharc.minSamples) {
+        if (read.weight > 0.0 && read.weight >= g_Sharc.minSamples) {
             sharcSetPathVec3(path, SHARC_PATH_TAIL, emission + read.radiance);
             sharcCount(${SHARC_COUNTER.tailFromCache}u, 1u);
             return;
@@ -917,12 +929,12 @@ ${ACCUM_WGSL}
 
 // Whether this frame's changes touch the cell in slot words 'word' (its integer cell and level, kept
 // at its claim): everything, or a changed box overlapping the cell's box.
-fn sharcSlotChanged(word: u32) -> bool {
+fn sharcHistoryLimit(word: u32, count: u32) -> f32 {
     if (g_Sharc.changeEverything != 0u) {
-        return true;
+        return g_Sharc.changeKeepSamples;
     }
     if (g_Sharc.changeBoxCount == 0u) {
-        return false;
+        return 1e30;
     }
     let cell = bitcast<vec3i>(vec3u(atomicLoad(&g_SharcAccum[word + 5u]), atomicLoad(&g_SharcAccum[word + 6u]), atomicLoad(&g_SharcAccum[word + 7u])));
     let size = sharcCellSize(atomicLoad(&g_SharcAccum[word + 8u]));
@@ -935,10 +947,15 @@ fn sharcSlotChanged(word: u32) -> bool {
         let boxLow = g_Sharc.changeBoxes[2u * box].xyz;
         let boxHigh = g_Sharc.changeBoxes[2u * box + 1u].xyz;
         if (all(low <= boxHigh) && all(high >= boxLow)) {
-            return true;
+            // Hard resets precede moving regions (min.w=1). On motion give
+            // new estimates at least 1/4 weight. Preserve unvisited cells.
+            if (g_Sharc.changeBoxes[2u * box].w != 0.0) {
+                return select(1e30, 3.0 * f32(count), count > 0u);
+            }
+            return g_Sharc.changeKeepSamples;
         }
     }
-    return false;
+    return 1e30;
 }
 
 // The slots of this workgroup still holding a cell after the resolve (EX.2).
@@ -952,9 +969,12 @@ fn sharcResolveSlot(slot: u32) -> bool {
     // sky) keeps at most changeKeepSamples of history, so this frame's samples, taken in the changed
     // scene, outweigh what it learned before (the cache's version of D46's reset; register E7a).
     var previous = g_SharcResolved[slot];
-    if (g_Sharc.changeReset != 0u && previous.w > g_Sharc.changeKeepSamples && sharcSlotChanged(word)) {
-        previous.w = g_Sharc.changeKeepSamples;
-        g_SharcResolved[slot] = previous;
+    if (g_Sharc.changeReset != 0u && previous.w > 0.0) {
+        let limit = sharcHistoryLimit(word, count);
+        if (previous.w > limit) {
+            previous.w = limit;
+            g_SharcResolved[slot] = previous;
+        }
     }
     if (count > 0u) {
         let sum = vec3f(f32(atomicLoad(&g_SharcAccum[word + 0u])), f32(atomicLoad(&g_SharcAccum[word + 1u])), f32(atomicLoad(&g_SharcAccum[word + 2u]))) / SHARC_SCALE;

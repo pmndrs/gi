@@ -561,6 +561,7 @@ function initialContents(layout: SplitRcLayout, storage: SplitRcProbeStorageLayo
 function writeFrameChanges(frameConstants: ArrayBuffer, changes: SplitRcChanges): void {
     const boxes = fitChangeBoxes(changes.boxes, SPLIT_RC_MAX_CHANGE_BOXES);
     new Uint32Array(frameConstants, FRAME_OFFSET.changeCount, 1)[0] = boxes.length;
+    new Float32Array(frameConstants, FRAME_OFFSET.motionKeptRays, 1)[0] = changes.motionKeptRays ?? -1;
     new Uint32Array(frameConstants, FRAME_OFFSET.changeEverywhere, 1)[0] = changes.everywhere ? 1 : 0;
     boxes.forEach((box, index) => {
         const boxStart = FRAME_OFFSET.changeBoxes + index * CHANGE_BOX_BYTES;

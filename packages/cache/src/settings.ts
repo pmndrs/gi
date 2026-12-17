@@ -51,7 +51,7 @@ export function resolveWorldCache(setting: WorldCacheSetting, worldSpaceFallback
 }
 import type { NeuralCacheMode, NeuralTailSettings } from './neural-cache/neural-tail-settings.ts';
 
-/** One probe is `PROBE_SIZE` × `PROBE_SIZE` cells and covers a tile of that many pixels (`probe_size_`, gi1.h:191). */
+/** One probe is `PROBE_SIZE` × `PROBE_SIZE` cells and by default covers a tile of that many pixels (`probe_size_`, gi1.h:191). */
 export const PROBE_SIZE = 8;
 
 /** Rays per probe: one per cell. */
@@ -70,6 +70,12 @@ export const PROBE_SPAWN_TILE_SIZE = PROBE_SIZE << 1;
 
 /** GI-1's options, as Capsaicin names them without the `gi1_` prefix. */
 export interface RadianceCacheSettings {
+    /** Maximum initial rays per frame, in whole 64-ray probes. Zero preserves QuarterSpp. Excludes secondary and shadow rays. */
+    maxProbeRays?: number;
+    /** Integrate the linear cosine with the first SH band on aligned surfaces. */
+    hemisphereCosine?: boolean;
+    /** Expand changed material and emitter bounds by this many world units to include nearby receivers. */
+    receiverRadius?: number;
     /**
      * `gi1_use_direct_lighting` (gi1.h:53, default true). Probe rays that miss
      * read the sky, and rays that hit an emissive front face take its emission
@@ -513,29 +519,55 @@ export const DEFAULT_RADIANCE_CACHE_SETTINGS: Readonly<RadianceCacheSettings> = 
     neural: Object.freeze({}),
 });
 
+/** Live diffuse GI for meter-scale scenes. A separate world-space
+ * fallback is unnecessary. Keep the two update bounces and denoiser. */
+export const RADIANCE_CACHE_REALTIME = Object.freeze({
+    worldCache: 'sharc',
+    maxProbeRays: 131072,
+    receiverRadius: 5,
+    hemisphereCosine: true,
+    rayGuidingUniformShare: 0.5,
+    sharc: Object.freeze({ cellPixels: 32, changeKeepSamples: 0 }),
+} as const satisfies Partial<RadianceCacheSettings>);
+
 /** The sizes Capsaicin derives from the render size (`GI1::ScreenProbes::ensureMemoryIsAllocated`, gi1.cpp:113-129). */
 export interface ScreenProbeLayout {
     readonly width: number;
     readonly height: number;
-    /** Probe tiles (8 × 8 pixels) across and down: the probe mask's size (`probe_count`, gi1.cpp:117-118). */
+    /** Probe tiles across and down: the probe mask's size (`probe_count`, gi1.cpp:117-118). */
     readonly probeCount: readonly [number, number];
     /** The probe atlas: `probeCount` × 8 texels each way (`probe_buffer_width/height`, gi1.cpp:120-121). */
     readonly atlasSize: readonly [number, number];
     /** Levels of the probe mask's mip chain (`probe_mask_mip_count`, gi1.cpp:123; filled by RC2.2's `FilterProbeMask`). */
     readonly probeMaskMipCount: number;
-    /** Spawn tiles (16 × 16 pixels): the most probes a frame can spawn (`max_probe_spawn_count`, gi1.cpp:126-127). */
+    /** Screen pixels along one edge of a probe. Each probe still has 64 directions. */
+    readonly probePitch: number;
+    /** At most one new probe per two by two block of tiles. */
     readonly maxProbeSpawnCount: number;
     /** One ray per cell of every spawn tile (`max_ray_count`, gi1.cpp:129). */
     readonly maxRayCount: number;
 }
 
 /** The layout for a `width` × `height` screen. */
-export function screenProbeLayout(width: number, height: number): ScreenProbeLayout {
+export function screenProbeLayout(width: number, height: number, maxProbeRays = 0): ScreenProbeLayout {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
         throw new RangeError(`@pmndrs/gi: the radiance cache needs a screen of at least 1 × 1 whole pixels, got ${width} × ${height}`);
     }
-    const probeCount: [number, number] = [Math.ceil(width / PROBE_SIZE), Math.ceil(height / PROBE_SIZE)];
-    const maxProbeSpawnCount = Math.ceil(width / PROBE_SPAWN_TILE_SIZE) * Math.ceil(height / PROBE_SPAWN_TILE_SIZE);
+    if (maxProbeRays !== 0 && (!Number.isSafeInteger(maxProbeRays) || maxProbeRays < PROBE_CELLS))
+        throw new RangeError('@pmndrs/gi: maxProbeRays must be zero or an integer of at least 64');
+    // Grow spatial pitch, never reduce angular resolution or the per-pixel final gather.
+    // Binary search handles partial tiles and extreme aspect ratios exactly.
+    let probePitch = PROBE_SIZE;
+    if (maxProbeRays) {
+        let high = Math.max(width, height, PROBE_SIZE);
+        while (probePitch < high) {
+            const mid = Math.floor((probePitch + high) / 2);
+            if (Math.ceil(width / (2 * mid)) * Math.ceil(height / (2 * mid)) * PROBE_CELLS <= maxProbeRays) high = mid;
+            else probePitch = mid + 1;
+        }
+    }
+    const probeCount: [number, number] = [Math.ceil(width / probePitch), Math.ceil(height / probePitch)];
+    const maxProbeSpawnCount = Math.ceil(probeCount[0] / 2) * Math.ceil(probeCount[1] / 2);
     return {
         width,
         height,
@@ -543,6 +575,7 @@ export function screenProbeLayout(width: number, height: number): ScreenProbeLay
         atlasSize: [probeCount[0] * PROBE_SIZE, probeCount[1] * PROBE_SIZE],
         // gfxCalculateMipCount: down to 1 × 1 along the longer side.
         probeMaskMipCount: Math.floor(Math.log2(Math.max(probeCount[0], probeCount[1]))) + 1,
+        probePitch,
         maxProbeSpawnCount,
         maxRayCount: maxProbeSpawnCount * PROBE_CELLS,
     };

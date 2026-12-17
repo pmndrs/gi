@@ -11,6 +11,7 @@
  * defaults themselves are unchanged by a preset (DECISIONS 2026-12-09).
  */
 
+import type { SplitRcProbeStats } from './probes.ts';
 import type { SplitRcTechniqueSettings } from './technique.ts';
 
 /** The settings the low-memory preset sets. */
@@ -65,3 +66,30 @@ export const SPLIT_RC_LOW_MEMORY: SplitRcLowMemoryPreset = Object.freeze({
     lightStorage: 'float16',
     rayStride: 4,
 });
+
+/** Budgeted two-bounce settings. The GPU adjusts the level bias as the pool fills. */
+export const SPLIT_RC_REALTIME = Object.freeze({
+    spacing: 0.125,
+    maxProbes: 16384,
+    adaptiveLevels: true,
+    lightStorage: 'float16',
+    maxRayLanes: 140000,
+    changeKeptRays: 0.25,
+    motionKeptRays: 4,
+} as const satisfies SplitRcTechniqueSettings);
+
+/** Plan the next allocation from a representative camera path before prepare().
+ * Preserve capacity when the GPU already had to coarsen its sampling. */
+export function splitRcProbeBudget(samples: readonly SplitRcProbeStats[], ceiling = 32768) {
+    if (!Number.isInteger(ceiling) || ceiling < 64 || ceiling > 2 ** 22) throw new RangeError('Invalid Split RC probe ceiling');
+    if (!samples.length) return Math.min(ceiling, SPLIT_RC_REALTIME.maxProbes);
+    let demand = 64;
+    for (const { cascades, levelBias } of samples) {
+        if (levelBias > 0) demand = Math.max(demand, cascades[0].capacity);
+        cascades.forEach(({ probes, unassigned, refusedRequests }, i) => {
+            const need = (probes + unassigned + refusedRequests) * 1.25;
+            if (need > 64) demand = Math.max(demand, i === 0 ? need : (need * 3 ** i) / 1.25);
+        });
+    }
+    return Math.min(ceiling, 2 ** Math.ceil(Math.log2(demand)));
+}

@@ -86,6 +86,7 @@ export interface ScreenIrradianceInputs {
 /** Switches read every frame. */
 export interface ScreenIrradianceOptions {
     /** Capsaicin's jittered lookup position (`RadianceCacheSettings.interpolationJitter`). */
+    readonly hemisphereCosine?: boolean;
     readonly interpolationJitter: boolean;
     /** Run `FilterScreenProbes` (`RadianceCacheSettings.probeFilter`). */
     readonly probeFilter: boolean;
@@ -239,7 +240,7 @@ export class ScreenIrradiance {
         const sized = this.sizedFor(layout);
         const groups = this.groupsFor(sized, inputs);
         const writeCombined = inputs.lighting !== null && inputs.albedo !== null;
-        this.writeConstants(layout, camera, options.interpolationJitter, inputs.occlusion !== null, writeCombined);
+        this.writeConstants(layout, camera, options.interpolationJitter, inputs.occlusion !== null, writeCombined, !!options.hemisphereCosine);
         if (options.probeFilter) {
             // Every texel of the atlas into the scratch, so the second pass reads the probes the
             // first doesn't write (reprojected ones not in this frame's list) as they are (gi1.cpp:2540-2541).
@@ -290,23 +291,24 @@ export class ScreenIrradiance {
      * `RcScreenProbesConstants`: the camera's forward axis (linear depth),
      * Capsaicin's `cell_size` (gi1.cpp:1839-1843) and the mask's mip count.
      */
-    private writeConstants(layout: ScreenProbeLayout, camera: FrameCamera, interpolationJitter: boolean, hasOcclusion: boolean, writeCombined: boolean): void {
+    private writeConstants(layout: ScreenProbeLayout, camera: FrameCamera, interpolationJitter: boolean, hasOcclusion: boolean, writeCombined: boolean, hemisphereCosine: boolean): void {
         const words = this.constantWords;
         const floats = new Float32Array(words);
         const uints = new Uint32Array(words);
         const offsets = SCREEN_PROBES_CONSTANTS_OFFSETS;
         floats.set(viewForward(camera), offsets.viewForward / WORD_BYTES);
-        floats[offsets.cellSize / WORD_BYTES] = screenProbeCellSize(camera, layout.width, layout.height);
+        floats[offsets.cellSize / WORD_BYTES] = screenProbeCellSize(camera, layout.width, layout.height) * (layout.probePitch / PROBE_SIZE);
         uints[offsets.probeMaskMipCount / WORD_BYTES] = layout.probeMaskMipCount;
         uints[offsets.interpolationJitter / WORD_BYTES] = interpolationJitter ? 1 : 0;
         uints[offsets.hasOcclusion / WORD_BYTES] = hasOcclusion ? 1 : 0;
+        uints[offsets.hemisphereCosine / WORD_BYTES] = hemisphereCosine ? 1 : 0;
         uints[offsets.writeCombined / WORD_BYTES] = writeCombined ? 1 : 0;
         this.context.device.queue.writeBuffer(this.constants, 0, words);
     }
 
     private sizedFor(layout: ScreenProbeLayout): SizedResources {
         const current = this.sized;
-        if (current && current.layout.width === layout.width && current.layout.height === layout.height) return current;
+        if (current && current.layout.width === layout.width && current.layout.height === layout.height && current.layout.probePitch === layout.probePitch) return current;
         this.releaseSized();
         const device = this.context.device;
         const shSize: [number, number] = [layout.probeCount[0] * SH_BLOCK_SIZE, layout.probeCount[1] * SH_BLOCK_SIZE];

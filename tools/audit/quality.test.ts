@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { response, stability } from '../../examples/audit/quality.ts';
+import { localChanges, response, stability, tracking } from '../../examples/audit/quality.ts';
 
 describe('GI lab', () => {
     it('counts the first frame of a sustained crossing and rejects spikes', () => {
@@ -14,4 +14,20 @@ describe('GI lab', () => {
         expect(stability([a, a]).relativeRms).toBe(0);
         expect(() => stability([new Float32Array([0])])).toThrow();
     });
+});
+
+it('distinguishes an isolated flash from monotone motion in the last partial tile', () => {
+    const a = new Float32Array(81).fill(1);
+    const b = a.slice();
+    b[80] = 3;
+    const c = b.slice();
+    c[80] = 5;
+    expect(localChanges([a, b, c], 9).peakReversal).toBe(0);
+    expect(localChanges([a, b, a], 9).peakReversal).toBeGreaterThan(1.9);
+});
+
+it('finds the delay and amplitude of a periodic receiver signal', () => {
+    const values = Array.from({ length: 160 }, (_, i) => 4 + 2 * Math.cos((2 * Math.PI * (i - 9)) / 80));
+    expect(tracking(values, 80).delayFrames).toBeCloseTo(9);
+    expect(tracking(values, 80).amplitude).toBeCloseTo(2);
 });

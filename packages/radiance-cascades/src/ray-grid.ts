@@ -22,9 +22,20 @@ export interface RayGrid {
     lanes: number;
 }
 
-export function rayGrid(width: number, height: number, stride: number): RayGrid {
+export function rayGrid(width: number, height: number, stride: number, maxRayLanes = 0, previousStride?: number): RayGrid {
     for (const [name, value] of Object.entries({ width, height, stride })) {
         if (!Number.isInteger(value) || value < 1) throw new RangeError(`Split RC ray grid ${name} must be a positive integer`);
+    }
+    if (!Number.isSafeInteger(maxRayLanes) || maxRayLanes < 0) throw new RangeError('Split RC maxRayLanes must be a nonnegative integer');
+    if (maxRayLanes) {
+        const lanes = (s: number) => Math.ceil(width / s) * Math.ceil(height / s);
+        stride = Math.max(stride, Math.ceil(Math.sqrt((width * height) / maxRayLanes)));
+        // A very wide or tall screen may have a single row or column.
+        stride = Math.max(stride, Math.ceil(Math.max(width, height) / maxRayLanes));
+        while (lanes(stride) > maxRayLanes) stride++;
+        // Coarsen immediately. Only undo one step when there is headroom
+        // to avoid oscillation during small dynamic resolution changes.
+        if (previousStride === stride + 1 && lanes(stride) > 0.95 * maxRayLanes) stride++;
     }
     const columns = Math.ceil(width / stride);
     const rows = Math.ceil(height / stride);

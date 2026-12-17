@@ -219,6 +219,16 @@ fn projectIrradiance(@builtin(global_invocation_id) id: vec3u, @builtin(num_work
             sum += vec4f(light.rgb, 1.0) * irradianceWeight(weights, bin);
         }
     }
+    // Each invocation owns one texel. A surviving world-space probe keeps
+    // the same slot, so its previous projection is available in place.
+    // Never mix in a recycled slot, a lighting switch or missing coverage.
+    if (splitRcFrame.motionKeptRays >= 0.0 && splitRcProbeBorn(splitRcProbeIndex(0u, slot)) != splitRcFrame.frame && sum.w > 0.0) {
+        let previous = ${loadIrradianceTexelWgsl(lightStorage, 'slot * IRRADIANCE_TEXELS + texel')};
+        if (previous.w > 0.0) {
+            // Average normalized irradiance without changing the coverage weight.
+            sum = vec4f(mix(previous.rgb * (sum.w / previous.w), sum.rgb, 0.25), sum.w);
+        }
+    }
     ${storeIrradianceTexelWgsl(lightStorage, 'slot * IRRADIANCE_TEXELS + texel', 'sum')};
 }
 

@@ -219,7 +219,29 @@ The costs below were measured on an RTX 3060 laptop at 1280 × 720. The runs wer
 | `probeChangeResetAll` | `true` | With `probeChangeReset`: on the frame a change starts or stops, the reset also reaches cells no ray hit that frame and the off-screen probes' history, so a light switched off doesn't linger for hundreds of frames. A change that goes on (a turning sun) keeps the basic reset. |
 | `probeHistory` | `true` | `false` drops the probes' history before every frame. Use it for comparisons, not in a product. |
 
-The screen probes' size, rays and spawn rate are fixed: `PROBE_SIZE` (8 × 8 cells), `PROBE_CELLS` (64 rays), `PROBE_SPAWN_TILE_SIZE` (one probe per 16 × 16 pixels a frame) and `SAMPLING_MODE` (`'QuarterSpp'`, a quarter of a ray per pixel). `screenProbeLayout(width, height)` gives the counts for a screen.
+Each probe has 64 angular cells. The default sampling mode spawns one probe per 16 × 16 screen pixels. A ray budget increases the spatial distance between probes. The world-space update budget does not limit this work.
+
+### Real-time preset
+
+```ts
+import { createGI } from '@pmndrs/gi/core';
+import { RADIANCE_CACHE_REALTIME, RadianceCacheTechnique, screenProbeLayout } from '@pmndrs/gi/radiance-cache';
+
+const gi = createGI(device);
+const cache = gi.addTechnique(new RadianceCacheTechnique(RADIANCE_CACHE_REALTIME));
+gi.setOutput(cache);
+const layout = screenProbeLayout(1920, 1080, cache.settings.maxProbeRays);
+```
+
+The experimental preset uses SHaRC with two bounce rays, 32-pixel world cells, a 50% uniform sampling share and no retained world-cell weight on a hard reset. It requires no fallback volume. Keep the depth, normals, velocity and lighting output at full resolution. For fixed architecture set `mesh.userData.giStatic = true` before the first update and enable `mergeStaticInstances` at platform creation. Leave dynamic emitters out of that group. Report changes to both their material and position through the host adapter.
+
+| Setting | Default | Real-time preset | Effect |
+| --- | --- | --- | --- |
+| `maxProbeRays` | Uncapped | 131,072 | Upper bound on primary probe rays per frame. Use zero or an integer ≥64. A change to the resolved pitch rebuilds screen buffers. Bounce and shadow rays are additional. |
+| `receiverRadius` | 0 | 5 | SHaRC receiver margin in world units for material or emitter changes. Moving emitters use up to three times their largest bounding-box extent, capped by this setting. Adjust for the scene scale. |
+| `hemisphereCosine` | Off | On | Use the first spherical harmonic band on aligned surfaces. Fade back to the full clamped lobe as normals diverge. SSGI keeps its cone. |
+
+At 1920 × 1080 the preset places an 8 × 8 directional probe in each 16 × 16 pixel tile and spawns up to 2,040 probes per frame. This saves tracing work and can soften fine indirect shadows. A changed light can illuminate receivers beyond the chosen margin, particularly after several bounces. Those cells retain their normal history. See [Split RC and regression commands](../../tools/audit/README.md) for the companion preset and tests.
 
 ### World cache (GI-1.2's hash grid)
 
@@ -344,11 +366,12 @@ Every name `@pmndrs/gi/radiance-cache` exports. A unit test (`tools/docs/docs-co
 | --- | --- |
 | `RadianceCacheSettings` | Every setting ("Settings" above). |
 | `DEFAULT_RADIANCE_CACHE_SETTINGS` | Their defaults, frozen. |
+| `RADIANCE_CACHE_REALTIME` | Experimental budgeted SHaRC settings for dynamic scenes. |
 | `WorldCacheKind` | `'gi1-hash-grid' \| 'sharc'`. |
 | `WorldCacheSetting` | `WorldCacheKind \| 'auto'`: what `worldCache` takes. `resolveWorldCache(setting, stacked)` gives the backend a setting means. |
 | `SCREEN_HISTORY_SETTINGS` | The settings whose change starts the probes' history over: `probeBlend`, `emptyCellFill`, `backupFillsAsHistory`. |
-| `PROBE_SIZE`, `PROBE_CELLS`, `PROBE_SPAWN_TILE_SIZE`, `SAMPLING_MODE` | The screen probes' fixed sizes: 8 × 8 cells, 64 rays, one probe per 16 × 16 pixels a frame, `'QuarterSpp'`. |
-| `screenProbeLayout(width, height)`, `ScreenProbeLayout` | The probe counts, atlas size and most rays for a screen. |
+| `PROBE_SIZE`, `PROBE_CELLS`, `PROBE_SPAWN_TILE_SIZE`, `SAMPLING_MODE` | The screen probes' default sizes: 8 × 8 cells, 64 rays, one probe per 16 × 16 pixels a frame, `'QuarterSpp'`. |
+| `screenProbeLayout(width, height, maxProbeRays?)`, `ScreenProbeLayout` | The probe counts, atlas size and most rays for a screen. |
 
 ### Compare toggles
 

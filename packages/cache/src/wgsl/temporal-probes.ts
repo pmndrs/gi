@@ -207,7 +207,7 @@ fn rcPreviousProbeMaskAt(pixel: vec2u) -> u32 {
     if (any(previousPos < vec2i(0)) || any(previousPos >= vec2i(rcFrame.bufferDimensions))) {
         return RC_INVALID_ID;
     }
-    return textureLoad(rcPreviousProbeMask, vec2u(previousPos) / RC_PROBE_SIZE, 0).x;
+    return textureLoad(rcPreviousProbeMask, vec2u(previousPos) / rcFrame.probePitch, 0).x;
 }
 
 // A probe of last frame: its position from last frame's depth and camera, and its normal.
@@ -224,7 +224,9 @@ fn ${TEMPORAL_ENTRY_POINT.reproject}(
     @builtin(local_invocation_id) localId: vec3u,
     @builtin(local_invocation_index) localIndex: u32,
 ) {
-    let did = globalId.xy;
+    // Reprojection still has one lane per direction. Spread its depth candidates
+    // over the whole footprint, then recover the winning physical pixel below.
+    let did = groupId.xy * rcFrame.probePitch + localId.xy * rcFrame.probePitch / RC_PROBE_SIZE;
     // A pixel past the screen's edge (the last tiles are cut) reads as sky, as Capsaicin's
     // out-of-bounds normal load of 0 does (gi1.comp:296-297).
     let isSkyPixel = !rcIsSurfacePixel(did);
@@ -253,7 +255,10 @@ fn ${TEMPORAL_ENTRY_POINT.reproject}(
             let probeSeed = rcUnpackSeed(probeMask);
             let probePos = rcPreviousProbePosition(probeSeed);
             let probeNormal = rcLoadPreviousNormal(probeSeed);
-            if (abs(dot(probePos - worldPos, normal)) < cellSize && dot(normal, probeNormal) > 0.95) {
+            // Reject stale SH as well as its sample count at a lighting transition.
+            // An empty tile is eligible for immediate replacement by PatchScreenProbes.
+            let stale = rcChanges.rejectReceivers != 0u && rcCellLightingChanged(worldPos, vec3f(1.0), 0.0);
+            if (!stale && abs(dot(probePos - worldPos, normal)) < cellSize && dot(normal, probeNormal) > 0.95) {
                 let probeScore = (rcF32ToF16Bits(distance(probePos, worldPos) / cellSize) << 16u) | localIndex;
                 atomicMin(&rcReprojection, probeScore);
             }
@@ -265,7 +270,7 @@ fn ${TEMPORAL_ENTRY_POINT.reproject}(
     // (gi1.comp:355-404).
     let localLane = atomicLoad(&rcReprojection) & 0xffffu;
     let found = localLane != 0xffffu;
-    let seed = (groupId.xy << vec2u(3u)) + vec2u(localLane & 7u, localLane >> 3u);
+    let seed = groupId.xy * rcFrame.probePitch + vec2u(localLane & 7u, localLane >> 3u) * rcFrame.probePitch / RC_PROBE_SIZE;
     var seedNormal = vec3f(0.0, 0.0, 1.0);
     var previousProbeMask = RC_INVALID_ID;
     if (found) {
@@ -276,7 +281,7 @@ fn ${TEMPORAL_ENTRY_POINT.reproject}(
         let probeSeed = rcUnpackSeed(previousProbeMask);
         let probePos = rcPreviousProbePosition(probeSeed);
         let probeNormal = rcLoadPreviousNormal(probeSeed);
-        let probeCell = (probeSeed / RC_PROBE_SIZE) * RC_PROBE_SIZE + cell;
+        let probeCell = (probeSeed / rcFrame.probePitch) * RC_PROBE_SIZE + cell;
         let probeRadiance = textureLoad(rcPreviousProbeBuffer, probeCell, 0);
         let probeDirection = rcFromProbeFrame(rcMapToHemiOctahedron((vec2f(cell) + 0.5) / f32(RC_PROBE_SIZE)), probeNormal);
 
@@ -306,17 +311,18 @@ fn ${TEMPORAL_ENTRY_POINT.reproject}(
     // Calculate the radiance backup value to be used for unvisited cells (gi1.comp:407-429; D41).
     rcComputeRadianceBackup(localIndex);
 
-    let probe = did / RC_PROBE_SIZE;
+    let probe = groupId.xy;
 
     // No probe found, this is a disocclusion (gi1.comp:431-461).
     if (!found) {
         if (cellIndex == 0u) {
             if (!isSkyPixel) {
-                let jitter = vec2u(min(rcCalculateHaltonSequence(rcFrame.frameIndex) * f32(RC_PROBE_SPAWN_TILE_SIZE), vec2f(f32(RC_PROBE_SPAWN_TILE_SIZE) - 1.0)));
+                let jitter = vec2u(min(rcCalculateHaltonSequence(rcFrame.frameIndex) * f32(2u * rcFrame.probePitch), vec2f(f32(2u * rcFrame.probePitch) - 1.0)));
                 // Check whether this disoccluded tile won't be filled during the probe spawning pass.
                 // If it won't be spawned, we append it to the list of "empty tiles" so the ray
                 // distribution can get re-balanced to achieve adaptive sampling.
-                if (any((jitter / RC_PROBE_SIZE) != (probe % (RC_PROBE_SPAWN_TILE_SIZE / RC_PROBE_SIZE)))) {
+                let candidate = min((probe / 2u) * (2u * rcFrame.probePitch) + jitter, rcFrame.bufferDimensions - 1u);
+                if (any(candidate / rcFrame.probePitch != probe)) {
                     let emptyTileIndex = atomicAdd(&rcCounters[RC_COUNTER_EMPTY_TILES], 1u);
                     rcEmptyTiles[emptyTileIndex] = probe.x + probe.y * rcFrame.probeCount.x;
                 }
@@ -328,7 +334,7 @@ fn ${TEMPORAL_ENTRY_POINT.reproject}(
 
     // Reproject the spherical harmonics (gi1.comp:463-479).
     if (cellIndex < ${SH_COEFFICIENTS}u) {
-        let previousProbe = rcUnpackSeed(previousProbeMask) / RC_PROBE_SIZE;
+        let previousProbe = rcUnpackSeed(previousProbeMask) / rcFrame.probePitch;
         if (cellIndex == 0u) {
             textureStore(rcProbeMaskBuffer, probe, vec4u(rcPackSeed(seed), 0u, 0u, 0u));
         }
@@ -346,8 +352,8 @@ fn ${TEMPORAL_ENTRY_POINT.reproject}(
     } else {
         radiance = rcRadianceBackup[0]; // a fill (D47)
     }
-    textureStore(rcProbeBuffer, did, rcNearestHalf4(vec4f(radiance.xyz, min(radiance.w, RC_LARGEST_HALF))));
-    rcHistoryWords[rcCellCountWord(rcAtlasIndex(did))] = count;
+    textureStore(rcProbeBuffer, globalId.xy, rcNearestHalf4(vec4f(radiance.xyz, min(radiance.w, RC_LARGEST_HALF))));
+    rcHistoryWords[rcCellCountWord(rcAtlasIndex(globalId.xy))] = count;
 }
 `;
 
@@ -467,8 +473,8 @@ fn ${TEMPORAL_ENTRY_POINT.patch}(@builtin(workgroup_id) workgroup: vec3u, @built
 
     let probeIndex = rcEmptyTiles[did];
     let probe = vec2u(probeIndex % rcFrame.probeCount.x, probeIndex / rcFrame.probeCount.x);
-    let jitter = vec2u(min(rcCalculateHaltonSequence(rcFrame.frameIndex) * f32(RC_PROBE_SIZE), vec2f(f32(RC_PROBE_SIZE) - 1.0)));
-    let seed = min(probe * RC_PROBE_SIZE + jitter, rcFrame.bufferDimensions - 1u);
+    let jitter = vec2u(min(rcCalculateHaltonSequence(rcFrame.frameIndex) * f32(rcFrame.probePitch), vec2f(f32(rcFrame.probePitch) - 1.0)));
+    let seed = min(probe * rcFrame.probePitch + jitter, rcFrame.bufferDimensions - 1u);
     if (rcIsSkyPixel(seed)) {
         return; // sky pixel
     }

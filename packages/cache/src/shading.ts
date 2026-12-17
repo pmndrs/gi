@@ -98,11 +98,13 @@ fn rcShadingSeedColour(packedSeed: u32) -> vec3f {
 fn ${ENTRIES.debugColor}(position: vec3f, normal: vec3f, view: u32, screenUV: vec2f, ${RESOURCE_PARAMETERS}) -> vec3f {
     let pixel = rcShadingPixel(screenUV, textureDimensions(${NAMES.irradiance}));
     let maskSize = textureDimensions(${NAMES.probeMask}, 0);
-    let tile = min(pixel / RC_PROBE_SIZE, maskSize - 1u);
+    let pitch = rcDebugPitch(textureDimensions(${NAMES.irradiance}), maskSize);
+    let atlasPixel = pixel * RC_PROBE_SIZE / pitch;
+    let tile = min(pixel / pitch, maskSize - 1u);
     // The tile's own probe (atlas, mask), or for the SH view the nearest one.
     var packedSeed = textureLoad(${NAMES.probeMask}, tile, 0).x;
     if (view == RC_DEBUG_VIEW_SH) {
-        packedSeed = rcShadingFindClosestProbe(pixel, ${NAMES.probeMask});
+        packedSeed = rcShadingFindClosestProbe(atlasPixel, ${NAMES.probeMask});
     }
     if (packedSeed == RC_INVALID_ID) {
         // No probe: a dark checkerboard by tile.
@@ -110,10 +112,10 @@ fn ${ENTRIES.debugColor}(position: vec3f, normal: vec3f, view: u32, screenUV: ve
     }
     if (view == RC_DEBUG_VIEW_PROBE_ATLAS) {
         // The atlas is the screen in whole probe tiles: each pixel shows the cell at its place.
-        return textureLoad(${NAMES.probeAtlas}, pixel, 0).rgb;
+        return textureLoad(${NAMES.probeAtlas}, atlasPixel, 0).rgb;
     }
     if (view == RC_DEBUG_VIEW_SH) {
-        let probe = rcUnpackSeed(packedSeed) / RC_PROBE_SIZE;
+        let probe = rcUnpackSeed(packedSeed) / pitch;
         return rcShadingSHIrradiance(normalize(normal), 1.0, probe, ${NAMES.probeSH}) * RC_SHADING_INV_PI;
     }
     // The probe mask: the tile's colour, its seed pixel white.

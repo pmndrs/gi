@@ -9,7 +9,7 @@
 import { createInventoryGpu } from '@pmndrs/gi-core/platform/testing/storage-inventory';
 import { describe, expect, it } from 'vitest';
 import { SPLIT_RC_LOW_MEMORY as FROM_INDEX } from './index.ts';
-import { SPLIT_RC_LOW_MEMORY } from './presets.ts';
+import { splitRcProbeBudget, SPLIT_RC_LOW_MEMORY } from './presets.ts';
 import { rayGrid } from './ray-grid.ts';
 import { DEFAULT_SPLIT_RC_SETTINGS } from './settings.ts';
 import { SplitRadianceCascades, splitRcLargestBufferBytes, splitRcSettingsOf, type SplitRcOptions } from './solver.ts';
@@ -55,7 +55,7 @@ async function memoryAtScreen(options: SplitRcOptions): Promise<{ total: number;
 }
 
 describe('SPLIT_RC_LOW_MEMORY', () => {
-    it('is #148\'s measured candidate: 12.5 cm, 8,192 probes, 16-bit light, one ray per 4 × 4 pixels', () => {
+    it("is #148's measured candidate: 12.5 cm, 8,192 probes, 16-bit light, one ray per 4 × 4 pixels", () => {
         expect(SPLIT_RC_LOW_MEMORY).toEqual({ spacing: 0.125, maxProbes: 8192, lightStorage: 'float16', rayStride: 4 });
         expect(Object.isFrozen(SPLIT_RC_LOW_MEMORY)).toBe(true);
         // Exported through the package's entry, which `@pmndrs/gi/radiance-cascades` re-exports whole.
@@ -85,7 +85,7 @@ describe('SPLIT_RC_LOW_MEMORY', () => {
         }
     });
 
-    it('is under a quarter of the defaults at the viewer\'s stride, and its rays would be most of it at the technique\'s default stride', async () => {
+    it("is under a quarter of the defaults at the viewer's stride, and its rays would be most of it at the technique's default stride", async () => {
         const preset = await memoryAtScreen({ ...SPLIT_RC_LOW_MEMORY, secondBounce: true, fusedTrace: true });
         // The defaults as #148 measured them beside it: the viewer's stride of 4, 228 MiB.
         const defaults = await memoryAtScreen({ rayStride: SPLIT_RC_LOW_MEMORY.rayStride, secondBounce: true, fusedTrace: true });
@@ -100,4 +100,42 @@ describe('SPLIT_RC_LOW_MEMORY', () => {
     it('needs no buffer over 64 MiB: every one fits a single binding on a device with default limits', () => {
         expect(splitRcLargestBufferBytes({ ...SPLIT_RC_LOW_MEMORY }) / MIB).toBeLessThan(64);
     });
+});
+
+describe('screen lane limit', () => {
+    it('honors the stride floor and a hard lane ceiling at odd sizes', () => {
+        expect(rayGrid(1280, 720, 1, 140000).stride).toBe(3);
+        expect(rayGrid(1920, 1080, 1, 140000).stride).toBe(4);
+        expect(rayGrid(1920, 1080, 6, 140000).stride).toBe(6);
+        for (const [w, h] of [
+            [1921, 1081],
+            [1, 8192],
+            [4, 3],
+        ]) {
+            for (const limit of [1, 63, 1019, 140000]) {
+                const { stride, lanes } = rayGrid(w, h, 1, limit);
+                expect(lanes).toBeLessThanOrEqual(limit);
+                if (stride > 1) expect(rayGrid(w, h, stride - 1).lanes).toBeGreaterThan(limit);
+            }
+        }
+        expect(() => rayGrid(100, 100, 1, -1)).toThrow();
+        expect(() => rayGrid(100, 100, 1, 12.5)).toThrow();
+    });
+    it('coarsens immediately but waits for headroom before reversing a small resize', () => {
+        expect(rayGrid(101, 100, 1, 10000, 1).stride).toBe(2);
+        expect(rayGrid(100, 100, 1, 10000, 2).stride).toBe(2);
+        expect(rayGrid(95, 100, 1, 10000, 2).stride).toBe(1);
+    });
+});
+
+it('uses the busiest sampled view, limits allocations and keeps room for missing cells', () => {
+    const sample = (probes: number, unassigned = 0) => ({
+        frame: 1,
+        levelBias: 0,
+        surfaceLight: null,
+        cascades: [{ probes, unassigned, capacity: 8192, refusedRequests: 0, born: 0 }],
+    });
+    expect(splitRcProbeBudget([sample(3000), sample(6000, 1000)])).toBe(16384);
+    expect(splitRcProbeBudget([sample(8192, 12000)], 16384)).toBe(16384);
+    expect(splitRcProbeBudget([{ ...sample(256), levelBias: 1 }])).toBe(8192);
 });

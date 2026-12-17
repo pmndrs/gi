@@ -529,8 +529,9 @@ fn ageHistory(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups)
         var keptShare = 1.0;
         if (reacts) {
             let agedRays = rays * ageFactor;
-            if (agedRays > SPLIT_RC_CHANGE_KEPT_RAYS && splitRcCrossesChange(changes, splitRcBinDirection(bin, splitRcPolarResolution(cascade)))) {
-                keptShare = SPLIT_RC_CHANGE_KEPT_RAYS / agedRays;
+            let kept = select(SPLIT_RC_CHANGE_KEPT_RAYS, splitRcFrame.motionKeptRays, splitRcFrame.motionKeptRays >= 0.0);
+            if (agedRays > kept && splitRcCrossesChange(changes, splitRcBinDirection(bin, splitRcPolarResolution(cascade)))) {
+                keptShare = kept / agedRays;
             }
         }
         if (!isNew && !shrinks && keptShare == 1.0) {

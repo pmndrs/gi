@@ -4,6 +4,7 @@ export interface QualityRun {
     device: GPUDevice;
     renderer: WebGPURenderer;
     render(): void;
+    move(frame: number, delta: number): void;
     power(value: number): void;
     texture(): GPUTexture | null | undefined;
     id: string;
@@ -40,9 +41,10 @@ export function stability(frames: Float32Array[]) {
 }
 
 /** Run only after timing. In the box the center patch is entirely back wall, away from the lamp. */
-export async function sampleQuality({ id, texture, device, renderer, power, render }: QualityRun, settle = false) {
+export async function sampleQuality({ id, texture, device, renderer, power, render, move }: QualityRun, settle = false, movingFrom?: number) {
     const source = texture()!;
     const step = id === 'room';
+    const swing = step && movingFrom !== undefined;
     const w = step ? Math.round(source.width / 10) : source.width;
     const h = step ? Math.round(source.height / 6) : source.height;
     const x = Math.floor((source.width - w) / 2),
@@ -67,8 +69,9 @@ export async function sampleQuality({ id, texture, device, renderer, power, rend
                 }
                 busy = true;
                 const index = series.length;
+                if (movingFrom !== undefined) move(movingFrom + index, 1 / 60);
                 if (step && index === 0) power(10);
-                if (step && index === 120) power(0);
+                if (step && !swing && index === 120) power(0);
                 render();
                 const target = texture()!;
                 if (target.format !== 'rgba16float') throw new Error(target.format);
@@ -106,14 +109,69 @@ export async function sampleQuality({ id, texture, device, renderer, power, rend
     const high = step ? average(series.slice(90, 120)) : 0;
     const summary = {
         ...stability(frames),
-        ...(step
-            ? {
-                  plateau: high,
-                  rise90: response(series.slice(0, 120), 0.9 * high, true),
-                  fall10: response(series.slice(120), 0.1 * high, false),
-                  tail30: series[149] / high,
-              }
-            : {}),
+        ...localChanges(frames, Math.ceil(w / stride)),
+        ...(swing
+            ? tracking(series.slice(80), 80)
+            : step
+              ? {
+                    plateau: high,
+                    rise90: response(series.slice(0, 120), 0.9 * high, true),
+                    fall10: response(series.slice(120), 0.1 * high, false),
+                    tail30: series[149] / high,
+                }
+              : {}),
     };
     return { summary, series };
+}
+
+/** Look for isolated flashes hidden by the whole-frame mean. A reversal
+ * counts the smaller of two opposite changes in the same sample. Motion
+ * can cause reversals too. Use matched trajectories when comparing runs. */
+export function localChanges(frames: Float32Array[], columns: number) {
+    const block = 8;
+    const across = Math.ceil(columns / block);
+    const rows = Math.ceil(frames[0].length / columns);
+    const tiles = new Float64Array(across * Math.ceil(rows / block));
+    const counts = new Uint32Array(tiles.length);
+    const changes: number[] = [];
+    const reversals: number[] = [];
+    let total = 0;
+    for (let f = 1; f < frames.length - 1; f++) {
+        const prev = frames[f - 1],
+            cur = frames[f],
+            next = frames[f + 1];
+        tiles.fill(0);
+        let diff = 0;
+        for (let i = 0; i < cur.length; i++) {
+            const a = cur[i] - prev[i],
+                b = next[i] - cur[i];
+            const tile = Math.floor(i / (columns * block)) * across + Math.floor((i % columns) / block);
+            if (f === 1) counts[tile]++;
+            total += cur[i];
+            diff += Math.abs(a);
+            if (a * b < 0) tiles[tile] += Math.min(Math.abs(a), Math.abs(b));
+        }
+        changes.push(diff / cur.length);
+        for (let t = 0; t < tiles.length; t++) reversals.push(tiles[t] / counts[t]);
+    }
+    const mean = total / ((frames.length - 2) * frames[0].length);
+    reversals.sort((a, b) => a - b);
+    return {
+        peakDelta: Math.max(...changes) / mean,
+        p99Reversal: reversals[Math.ceil(reversals.length * 0.99) - 1] / mean,
+        peakReversal: reversals[reversals.length - 1] / mean,
+    };
+}
+
+/** Delay of the first harmonic. A symmetric trajectory places the
+ * closest approach (brightest point) at phase zero. Skip the first cycle. */
+export function tracking(series: number[], period: number) {
+    let re = 0,
+        im = 0;
+    series.forEach((value, i) => {
+        const angle = (2 * Math.PI * i) / period;
+        re += value * Math.cos(angle);
+        im += value * Math.sin(angle);
+    });
+    return { delayFrames: (Math.atan2(im, re) * period) / (2 * Math.PI), amplitude: (2 * Math.hypot(re, im)) / series.length };
 }

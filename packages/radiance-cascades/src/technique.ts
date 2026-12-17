@@ -95,7 +95,7 @@ import { SplitRcPlatformFusedTrace } from './platform-fused-trace.ts';
 import { SplitRcPlatformSurfaceLight } from './platform-surface-light.ts';
 import { SplitRcPlatformTransport } from './platform-transport.ts';
 import { SplitRcPositions } from './positions.ts';
-import type { SplitRcProbeStats } from './probes.ts';
+import { fitChangeBoxes, type SplitRcProbeStats } from './probes.ts';
 import {
     isSeparatePassBounceSource,
     SplitRadianceCascades,
@@ -141,6 +141,8 @@ export interface SplitRcTechniqueSettings extends SplitRcOptions {
      * as the radiance cache's tail's default box is.
      */
     networkBounds?: Aabb | null;
+    /** Use a rolling local response for moving emitters. A switch still uses changeKeptRays. */
+    motionKeptRays?: number;
 }
 
 export type { SplitRcBounceSource };
@@ -238,6 +240,8 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
      * tracker merges the two whose union grows least.
      */
     private readonly changeEvents = new ChangeEventTracker({ maxEvents: SPLIT_RC_MAX_CHANGE_BOXES });
+    private movingBoxes: Aabb[] = [];
+    private motionKeptRays?: number;
     /** The last lookup a rebuild of the surface light pass was started for between frames (`surfaceLightFor`). */
     private rebuiltFor: SurfaceLightLookup | null = null;
     /** The warnings given, each said once by this technique whatever the host's `warn` does with repeats. */
@@ -302,9 +306,14 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         // for the bounce"); the pass that adds the source's light binds 3 of Split RC's and the lookup's.
         // The network's inference is a pass of the engine's own, reading the rays' buffers; the hit
         // grid's look-up is a pass of the solver's, binding 4.
-        const fusedTrace = isSeparatePassBounceSource(bounceSource) ? false : (this.settings.fusedTrace ?? SplitRcPlatformFusedTrace.fits(context, secondBounce, historyCutBin));
+        const fusedTrace = isSeparatePassBounceSource(bounceSource)
+            ? false
+            : (this.settings.fusedTrace ?? SplitRcPlatformFusedTrace.fits(context, secondBounce, historyCutBin));
         // `networkBounds` is the technique's alone: the solver doesn't see it.
-        const { networkBounds: _networkBounds, ...solverSettings } = this.settings;
+        const { networkBounds: _networkBounds, motionKeptRays, ...solverSettings } = this.settings;
+        if (motionKeptRays !== undefined && (!Number.isFinite(motionKeptRays) || motionKeptRays < 0))
+            throw new RangeError('Split RC motionKeptRays must be finite and nonnegative');
+        this.motionKeptRays = motionKeptRays;
         let solver: SplitRadianceCascades;
         try {
             solver = await SplitRadianceCascades.create(device, { ...solverSettings, bounceSource, fusedTrace });
@@ -337,6 +346,7 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
             // and the changes heard so far concern a history that is gone.
             this.treesPending = true;
             this.changeEvents.clear();
+            this.movingBoxes = [];
         } catch (error) {
             fused?.dispose();
             solver.dispose();
@@ -480,7 +490,23 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
      */
     encode(encoder: GPUCommandEncoder, frame: TechniqueFrame): number {
         void encoder;
-        if (this.reactsToChanges) this.changeEvents.update(frame.frame, frame.changes);
+        if (this.reactsToChanges) {
+            const changes = frame.changes;
+            this.movingBoxes = [];
+            if (this.motionKeptRays === undefined) this.changeEvents.update(frame.frame, changes);
+            else {
+                // A long swept box includes every surface the light passed.
+                // The current pair of bounds already covers its old and new positions.
+                const regions = changes.regions.filter((region) => {
+                    if (!region.emits || region.moved === undefined) return true;
+                    this.movingBoxes.push(region.bounds);
+                    // Keep the greedy pair search bounded on particle-heavy scenes.
+                    if (this.movingBoxes.length === 2 * SPLIT_RC_MAX_CHANGE_BOXES) this.movingBoxes = fitChangeBoxes(this.movingBoxes, SPLIT_RC_MAX_CHANGE_BOXES);
+                    return false;
+                });
+                this.changeEvents.update(frame.frame, { global: changes.global, regions });
+            }
+        }
         return 0;
     }
 
@@ -513,6 +539,7 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
             if (context.queries.rays.building) return;
             this.treesPending = false;
             this.changeEvents.clear();
+            this.movingBoxes = [];
         }
         const worldPosition = prepared.positions.encode(encoder, {
             depth: screen.depth,
@@ -554,7 +581,8 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
     private armedChanges(frame: number): SplitRcChanges {
         const armed = this.changeEvents.armedEvents(frame);
         const boxes = armed.map((event) => event.box).filter((box): box is Aabb => box !== null);
-        return { boxes, everywhere: boxes.length < armed.length };
+        if (!armed.length && this.movingBoxes.length) return { boxes: this.movingBoxes, everywhere: false, motionKeptRays: this.motionKeptRays };
+        return { boxes: boxes.concat(this.movingBoxes), everywhere: boxes.length < armed.length };
     }
 
     /**
@@ -646,6 +674,8 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
             // One lane a pixel block; with the cascades' own bounce, as many lanes again from last frame's
             // hits. The bounce from another technique traces none of its own; the training rays from hits
             // of the network and the hit grid (`hitSamples`) are traced with the screen's.
+            counters['ray stride'] = grid.stride;
+            counters['screen ray lanes'] = grid.lanes;
             counters['rays a frame at most'] = grid.lanes * (solver.bounce ? 2 : 1) + solver.rays.hitSamples;
         }
         const network = this.prepared?.network;
@@ -692,6 +722,7 @@ export class SplitRcTechnique implements GITechnique<SplitRcTechniqueSettings> {
         this.prepared?.solver.reset();
         this.prepared?.network?.reset();
         this.changeEvents.clear();
+        this.movingBoxes = [];
     }
 
     dispose(): void {

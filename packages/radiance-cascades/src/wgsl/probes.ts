@@ -54,7 +54,7 @@ export const CHANGE_BOX_OFFSET = { min: 0, max: 16 } as const;
  * padding. `changeEverywhere` starts the next 16 bytes, and the boxes, an
  * array of 16-byte-aligned structs, start at the 16 after it.
  */
-export const FRAME_OFFSET = { camera: 0, frame: 12, jitter: 16, normalEncoding: 24, changeCount: 28, changeEverywhere: 32, changeBoxes: 48 } as const;
+export const FRAME_OFFSET = { camera: 0, frame: 12, jitter: 16, normalEncoding: 24, changeCount: 28, changeEverywhere: 32, motionKeptRays: 36, changeBoxes: 48 } as const;
 
 /**
  * Bytes of the frame constants (`SplitRcFrame`): 304. The buffer's size and
@@ -96,6 +96,7 @@ struct SplitRcFrame {
     // response off.
     changeCount: u32,
     changeEverywhere: u32,
+    motionKeptRays: f32, // negative for ordinary change events
     changeBoxes: array<SplitRcChangeBox, SPLIT_RC_MAX_CHANGE_BOXES>,
 }
 

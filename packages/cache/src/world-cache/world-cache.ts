@@ -155,6 +155,7 @@ export interface WorldCacheFrame {
 
 /** The scene's changes for a world cache: the change events, and those armed this frame as boxes (the radiance cache's `HistoryChanges`). */
 export interface WorldCacheChanges {
+    readonly movingReceivers?: readonly Aabb[];
     readonly events: readonly Pick<ChangeEvent, 'box' | 'epoch'>[];
     readonly everything: boolean;
     readonly boxes: readonly Aabb[];

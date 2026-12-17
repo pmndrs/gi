@@ -82,7 +82,7 @@ export const SCREEN_IRRADIANCE_WORKGROUP = {
 } as const;
 
 /** Bytes of `RcScreenProbesConstants`. */
-export const SCREEN_PROBES_CONSTANTS_BYTES = 32;
+export const SCREEN_PROBES_CONSTANTS_BYTES = 48;
 
 /**
  * Byte offsets of `RcScreenProbesConstants`' fields by WGSL's layout rules
@@ -95,6 +95,7 @@ export const SCREEN_PROBES_CONSTANTS_OFFSETS = {
     interpolationJitter: 20,
     hasOcclusion: 24,
     writeCombined: 28,
+    hemisphereCosine: 32,
 } as const;
 
 /**
@@ -114,7 +115,8 @@ struct RcScreenProbesConstants {
     probeMaskMipCount: u32,     // probe_mask_mip_count (gi1.cpp:1846)
     interpolationJitter: u32,   // 1: the lookup position is jittered (Capsaicin's); 0: not (RadianceCacheSettings.interpolationJitter)
     hasOcclusion: u32,          // 1: SSGI's occlusion, bent normal and near-field light are bound (Capsaicin's HAS_OCCLUSION)
-    writeCombined: u32,         // 1: write this frame's lit image (lighting + albedo E / pi) for next frame's SSGI
+    writeCombined: u32,         // 1: write this frame's lit image for next frame's SSGI
+    hemisphereCosine: u32,      // 1: use the linear cosine on aligned probes
 }
 @group(1) @binding(1) var<uniform> rcScreenProbes: RcScreenProbesConstants;
 `;
@@ -289,7 +291,7 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.project}(
     if (probeIndex < probeCount) {
         seed = rcUnpackSeed(rcProbeSpawn.seeds[probeIndex]);
     }
-    let probe = seed / RC_PROBE_SIZE;
+    let probe = seed / rcFrame.probePitch;
     let probePos = probe * RC_PROBE_SIZE + cell;
 
     // Compute our SH probe (gi1.comp:1462-1481): the cell's radiance times the cell's SH basis,
@@ -342,14 +344,14 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.project}(
 const PROBE_LOOKUP_WGSL = /* wgsl */ `
 // The probe tiles across and down: the probe mask's level 0.
 fn rcProbeMaskDimensions() -> vec2u {
-    return (rcFrame.bufferDimensions + RC_PROBE_SIZE - 1u) / RC_PROBE_SIZE;
+    return rcFrame.probeCount;
 }
 
 // ScreenProbes_FindClosestProbe(pos) (screen_probes.hlsl:110-131): the probe of pos's tile,
 // else the first probe found going up the mask's mips.
 fn rcFindClosestProbe(position: vec2u) -> u32 {
     var dims = rcProbeMaskDimensions();
-    var pos = min(position / RC_PROBE_SIZE, dims - 1u);
+    var pos = min(position / rcFrame.probePitch, dims - 1u);
 
     for (var i = 0u; i < rcScreenProbes.probeMaskMipCount; i++) {
         let probe = textureLoad(rcProbeMask, pos, i32(i)).x;
@@ -370,7 +372,7 @@ fn rcFindClosestProbe(position: vec2u) -> u32 {
 // offset applied at every level, to find the neighbour probe in a given direction.
 fn rcFindClosestProbeWithOffset(position: vec2u, offset: vec2i) -> u32 {
     var dims = rcProbeMaskDimensions();
-    var pos = min(position / RC_PROBE_SIZE, dims - 1u);
+    var pos = min(position / rcFrame.probePitch, dims - 1u);
 
     for (var i = 0u; i < rcScreenProbes.probeMaskMipCount; i++) {
         let loc = vec2i(pos) + offset;
@@ -493,7 +495,7 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.interpolate}(@builtin(global_invocation_id) i
     // g_FrameIndex, 1), gi1.comp:1540-1543); ours from the PCG (register D27).
     var random = rcMakeRandom(did.x + did.y * rcFrame.bufferDimensions.x, rcFrame.frameIndex);
     let s = rcRand2(&random);
-    let jitter = vec2i((2.0 * s - 1.0) * f32(RC_PROBE_SPAWN_TILE_SIZE)) * i32(rcScreenProbes.interpolationJitter);
+    let jitter = vec2i((2.0 * s - 1.0) * f32(2u * rcFrame.probePitch)) * i32(rcScreenProbes.interpolationJitter);
     let newPos = vec2u(clamp(vec2i(did) + jitter, vec2i(0), vec2i(rcFrame.bufferDimensions) - 1));
     let newWorldPos = rcWorldPositionAt(newPos);
 
@@ -527,6 +529,7 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.interpolate}(@builtin(global_invocation_id) i
         probes.w = RC_INVALID_ID;
     }
 
+    var aligned = vec4f(0.0);
     var w = vec4f(0.0); // calculate per-probe blending weights
     let linearDepth = rcLinearDepth(worldPos);
 
@@ -539,7 +542,8 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.interpolate}(@builtin(global_invocation_id) i
                 w[i] = 0.0; // prevent probes ahead of pixel plane to leak radiance into occluded background
             } else {
                 w[i] = saturate(1.0 - abs(rcLinearDepth(probePos) - linearDepth) / linearDepth);
-                w[i] *= max(dot(normal, rcLoadNormal(probeSeed)), 0.0);
+                aligned[i] = max(dot(normal, rcLoadNormal(probeSeed)), 0.0);
+                w[i] *= aligned[i];
                 w[i] = pow(w[i], 8.0); // make it steep
             }
         }
@@ -576,9 +580,27 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.interpolate}(@builtin(global_invocation_id) i
         // A missing neighbour has weight 0; its 'probe' is a tile past the screen, so it is
         // skipped rather than read (Capsaicin reads it and multiplies by 0).
         if (w[j] > 0.0) {
-            let probe = rcUnpackSeed(probes[j]) / RC_PROBE_SIZE;
+            let probe = rcUnpackSeed(probes[j]) / rcFrame.probePitch;
 
-            irradiance += w[j] * rcCalculateSHIrradianceBentCone(normal, ao, probe, rcProbeSHBuffer);
+            // The probe has radiance only on its upper hemisphere. When the
+            // receiver faces the same way, dot(n, wi) is already nonnegative.
+            // Its SH expansion needs only band 1, with factor 4pi/3 instead
+            // of the clamped cosine's 2pi/3. Fade to the clamped lobe at bends.
+            var linear = 0.0;
+            if (rcScreenProbes.hemisphereCosine != 0u && rcScreenProbes.hasOcclusion == 0u) {
+                linear = smoothstep(0.98, 0.999, aligned[j]);
+            }
+            if (linear > 0.0) {
+                let weights = vec3f(-normal.y, normal.z, -normal.x) * 2.046653415892978;
+                var value = vec3f(0.0);
+                for (var k = 1u; k <= 3u; k++) {
+                    value += weights[k - 1u] * rcUnpackSHColor(textureLoad(rcProbeSHBuffer, rcProbeSHTexel(probe, k), 0).xy).xyz;
+                }
+                irradiance += w[j] * linear * max(value, vec3f(0.0));
+            }
+            if (linear < 1.0) {
+                irradiance += w[j] * (1.0 - linear) * rcCalculateSHIrradianceBentCone(normal, ao, probe, rcProbeSHBuffer);
+            }
         }
     }
 
@@ -674,7 +696,7 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.filter}(
 
     let cell = vec2u(cellIndex % RC_PROBE_SIZE, cellIndex / RC_PROBE_SIZE);
     let seed = rcUnpackSeed(rcProbeSpawn.seeds[probeIndex]);
-    let probe = seed / RC_PROBE_SIZE;
+    let probe = seed / rcFrame.probePitch;
     let pos = probe * RC_PROBE_SIZE + cell;
 
     let normal = rcLoadNormal(seed);
@@ -710,7 +732,7 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.filter}(
 
         // The neighbour's cell for this direction, kept in the probe (D45).
         let probeCell = min(vec2u(rcMapToHemiOctahedronInverse(rcToProbeFrame(direction, probeNormal)) * f32(RC_PROBE_SIZE)), vec2u(RC_PROBE_SIZE - 1u));
-        let probePos = (probeSeed / RC_PROBE_SIZE) * RC_PROBE_SIZE + probeCell;
+        let probePos = (probeSeed / rcFrame.probePitch) * RC_PROBE_SIZE + probeCell;
         let probeRadiance = textureLoad(rcPreviousProbeBuffer, probePos, 0);
 
         // A neighbour's backup fill is no measurement: skipped, as the reprojection and the taps skip it (D47, register D50).

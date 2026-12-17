@@ -2,8 +2,8 @@ import * as T from 'three/webgpu';
 import { mrt, normalView, output, packNormalToRGB, pass } from 'three/tsl';
 import { createGI, type GIPlatform } from '@pmndrs/gi/core';
 import { DDGITechnique } from '@pmndrs/gi/ddgi';
-import { RadianceCacheTechnique, applyCompareValues, DEFAULT_RADIANCE_CACHE_SETTINGS, variantPreset } from '@pmndrs/gi/radiance-cache';
-import { SplitRcTechnique, SPLIT_RC_LOW_MEMORY } from '@pmndrs/gi/radiance-cascades';
+import { RADIANCE_CACHE_REALTIME, RadianceCacheTechnique, applyCompareValues, DEFAULT_RADIANCE_CACHE_SETTINGS, variantPreset } from '@pmndrs/gi/radiance-cache';
+import { splitRcProbeBudget, SplitRcTechnique, SPLIT_RC_REALTIME, SPLIT_RC_LOW_MEMORY } from '@pmndrs/gi/radiance-cascades';
 import { ThreeGI, ddgi, screenInputs, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT, giAlbedo } from '@pmndrs/gi/three';
 import { createRendererAndDevice } from '../shared/renderer.ts';
 import { SphereWorld } from '../together/x3-courtyard-balls/physics.ts';
@@ -76,21 +76,13 @@ const balls: ReturnType<typeof ball>[] = [];
 function launch(aim?: T.Vector3) {
     if (balls.length >= 30) return;
     const i = balls.length;
-    const mesh = ball(
-        -2 + (i % 3) * 2.2,
-        2 + (i % 3) * 0.63,
-        i % 2 ? 1.3 : -1.3,
-        0.48,
-        [0xff5022, 0x1ddcff, 0xffb222, 0xe039ff, 0x42ff95, 0xff326c][i % 6],
-        2,
-    );
+    const mesh = ball(-2 + (i % 3) * 2.2, 2 + (i % 3) * 0.63, i % 2 ? 1.3 : -1.3, 0.48, [0xff5022, 0x1ddcff, 0xffb222, 0xe039ff, 0x42ff95, 0xff326c][i % 6], 2);
     const velocity = aim ? aim.sub(mesh.position).add(new T.Vector3(0, 4.905, 0)) : new T.Vector3(1.2 + (i % 3), 0.75, i % 2 ? -1 : 1);
     world.add(mesh.position, velocity, 0.48);
     balls.push(mesh);
 }
 if (id === 'sponza' && !params.has('static')) for (let i = 0; i < 6; i++) launch();
-const lamp =
-    id === 'room' ? ball(1.15, 1.5, 1, 0.36, 0xffffff, 0) : id === 'classroom' && !params.has('static') ? ball(1.65, 1.45, 0.6, 0.22, 0xff8c33, 10) : null;
+const lamp = id === 'room' ? ball(1.15, 1.5, 1, 0.36, 0xffffff, 0) : id === 'classroom' && !params.has('static') ? ball(1.65, 1.45, 0.6, 0.22, 0xff8c33, 10) : null;
 
 let gi: GIPlatform | undefined;
 let adapter: ThreeGI | undefined;
@@ -101,15 +93,18 @@ if (method !== 'direct') {
     const options = { gpuTiming: batch, sunShadowMap };
     gi = createGI(device, { ...options, mergeStaticInstances: merged });
     let under: DDGITechnique | undefined;
-    if (['split', 'stride', 'low', 'motion'].includes(method)) {
+    if (['split', 'stride', 'low', 'motion', 'cascades'].includes(method)) {
         split = gi.addTechnique(
             new SplitRcTechnique({
+                ...(method === 'cascades' ? SPLIT_RC_REALTIME : {}),
+                ...(params.has('lanes') ? { maxRayLanes: Number(params.get('lanes')) } : {}),
                 ...(method === 'low' ? SPLIT_RC_LOW_MEMORY : method === 'stride' ? { rayStride: 4 } : {}),
                 // Preserve the low preset's coarse spacing, but leave space for new
                 // cells as the camera moves. Give each direction more samples at 720p.
                 ...(method === 'motion' ? { ...SPLIT_RC_LOW_MEMORY, maxProbes: 16384, rayStride: height <= 720 ? 3 : 4, changeKeptRays: 0.25 } : {}),
                 ...(params.has('stride') ? { rayStride: Number(params.get('stride')) } : {}),
                 ...(params.has('decay') ? { decay: Number(params.get('decay')) } : {}),
+                ...(params.has('motionKeep') ? { motionKeptRays: Number(params.get('motionKeep')) } : {}),
                 ...(params.has('keep') ? { changeKeptRays: Number(params.get('keep')) } : {}),
             }),
         );
@@ -121,13 +116,23 @@ if (method !== 'direct') {
         const settings = { ...DEFAULT_RADIANCE_CACHE_SETTINGS };
         const preset = variantPreset(method === 'grid' ? 'gi12-ddgi' : method);
         if (preset) applyCompareValues(settings, preset.values);
+        else if (method === 'realtime') Object.assign(settings, RADIANCE_CACHE_REALTIME);
         else if (method === 'responsive') {
             settings.sharc = { historyFrames: 6 };
             settings.historySampleCap = 3;
             settings.denoiserHistoryClip = 1;
         } else if (method !== 'cache') throw new Error('Unknown method ' + method);
-        if (params.has('fraction'))
-            settings.sharc = { ...settings.sharc, updateFraction: Number(params.get('fraction')), bounceRays: Number(params.get('bounce') ?? 2) };
+        if (params.has('radius')) {
+            settings.receiverRadius = Number(params.get('radius'));
+            settings.sharc = { ...settings.sharc, changeKeepSamples: Number(params.get('retain') ?? 0) };
+        }
+        if (params.has('cosine')) settings.hemisphereCosine = true;
+        if (params.has('unfiltered')) settings.probeFilter = false;
+        if (params.has('share')) settings.rayGuidingUniformShare = Number(params.get('share'));
+        if (params.has('samples')) settings.sharc = { ...settings.sharc, minSamples: Number(params.get('samples')) };
+        if (params.has('cells')) settings.sharc = { ...settings.sharc, cellPixels: Number(params.get('cells')) };
+        if (params.has('rays')) settings.maxProbeRays = Number(params.get('rays'));
+        if (params.has('fraction')) settings.sharc = { ...settings.sharc, updateFraction: Number(params.get('fraction')), bounceRays: Number(params.get('bounce') ?? 2) };
         if (params.has('history')) settings.sharc = { ...settings.sharc, historyFrames: Number(params.get('history')) };
         if (params.has('cap')) settings.historySampleCap = Number(params.get('cap'));
         if (params.has('clip')) settings.denoiserHistoryClip = Number(params.get('clip'));
@@ -181,6 +186,10 @@ function move(frame: number, delta: number) {
         mesh.quaternion.copy(body.quaternion);
         adapter?.markChanged(mesh);
     });
+    if (lamp && id === 'room' && params.has('swing')) {
+        lamp.position.x = 1.25 - 0.55 * Math.cos((frame * 2 * Math.PI) / 80);
+        adapter?.markChanged(lamp);
+    }
     if (lamp && id === 'classroom') {
         lamp.position.x = 1.65 + Math.sin(frame / 35) * 1.2;
         adapter?.markChanged(lamp);
@@ -193,7 +202,10 @@ function move(frame: number, delta: number) {
 if (batch) {
     const texture = () => split?.irradiance ?? cache?.probes?.denoisedIrradiance ?? cache?.probes?.irradiance;
     const result = await measure({ gi, device, renderer, render, move, power, texture, params, start, id });
-    Object.assign(window, { auditResult: { ...result, sunShadowMapInUse: adapter?.sunShadowMapInUse, probes: await split?.readStats() } });
+    const probes = await split?.readStats();
+    Object.assign(window, {
+        auditResult: { ...result, sunShadowMapInUse: adapter?.sunShadowMapInUse, probes, suggestedProbes: probes ? splitRcProbeBudget([probes]) : undefined },
+    });
 } else {
     const action = document.querySelector<HTMLButtonElement>('button#action')!;
     if (id === 'classroom' && !lamp) action.hidden = true;
@@ -204,10 +216,7 @@ if (batch) {
             event.preventDefault();
             const rect = renderer.domElement.getBoundingClientRect();
             const ray = new T.Raycaster();
-            ray.setFromCamera(
-                new T.Vector2((2 * (event.clientX - rect.left)) / rect.width - 1, 1 - (2 * (event.clientY - rect.top)) / rect.height),
-                camera,
-            );
+            ray.setFromCamera(new T.Vector2((2 * (event.clientX - rect.left)) / rect.width - 1, 1 - (2 * (event.clientY - rect.top)) / rect.height), camera);
             const hit = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), -0.48), new T.Vector3());
             if (hit) launch(hit);
         };

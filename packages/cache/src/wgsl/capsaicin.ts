@@ -95,6 +95,13 @@ fn rcUnpackSeed(packedSeed: u32) -> vec2u {
     return vec2u(packedSeed >> 16u, packedSeed & 0xffffu);
 }
 
+// Debug views have only textures. The smallest pitch giving this mask
+// is the one chosen by screenProbeLayout, including partially covered edges.
+fn rcDebugPitch(size: vec2u, mask: vec2u) -> u32 {
+    let pitch = (size + mask - 1u) / mask;
+    return max(RC_PROBE_SIZE, max(pitch.x, pitch.y));
+}
+
 // ScreenProbes_GetCellAndProbeIndex (screen_probes.hlsl:262-266): ray 'query' is cell x of probe y.
 fn rcGetCellAndProbeIndex(query: u32) -> vec2u {
     return vec2u(query % RC_PROBE_CELLS, query / RC_PROBE_CELLS);

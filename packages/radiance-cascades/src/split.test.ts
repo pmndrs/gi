@@ -574,7 +574,7 @@ describe('Split RC shader text', () => {
         expect(PROBE_BYTES).toBe(32);
         // SplitRcFrame: a vec3f, a word in its padding, a vec2f and two words; then the change flag,
         // and the change boxes from the next 16 bytes, each two vec3f aligned to 16.
-        expect(FRAME_OFFSET).toEqual({ camera: 0, frame: 12, jitter: 16, normalEncoding: 24, changeCount: 28, changeEverywhere: 32, changeBoxes: 48 });
+        expect(FRAME_OFFSET).toEqual({ camera: 0, frame: 12, jitter: 16, normalEncoding: 24, changeCount: 28, changeEverywhere: 32, motionKeptRays: 36, changeBoxes: 48 });
         expect(CHANGE_BOX_OFFSET).toEqual({ min: 0, max: 16 });
         expect(CHANGE_BOX_BYTES).toBe(32);
         expect(SPLIT_RC_MAX_CHANGE_BOXES).toBe(8);

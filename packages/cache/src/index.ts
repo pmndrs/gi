@@ -5,6 +5,7 @@
 export { RadianceCacheTechnique, type RadianceCacheProbes } from './radiance-cache-technique.ts';
 export {
     DEFAULT_RADIANCE_CACHE_SETTINGS,
+    RADIANCE_CACHE_REALTIME,
     PROBE_CELLS,
     PROBE_SIZE,
     PROBE_SPAWN_TILE_SIZE,

@@ -112,6 +112,7 @@ export function ageRaysSeen(previous: number | null, history: SplitRcHistorySett
 
 /** A frame's scene changes as the history reads them. */
 export interface SplitRcChanges {
+    readonly motionKeptRays?: number;
     /** Boxes where the scene changed this frame. */
     readonly boxes: readonly Aabb[];
     /** A change with no bounds this frame (the sun, the sky): every direction counts as crossing it. */

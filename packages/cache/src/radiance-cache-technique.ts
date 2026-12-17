@@ -67,7 +67,7 @@ import { ScreenIrradiance, screenProbeCellSize } from './screen-irradiance.ts';
 import { armedAtChangeEdge, historyChangesFromEvents, historyChangesWords, ScreenProbeHistory, type HistoryChanges, type HistoryResources } from './screen-probe-history.ts';
 import { ScreenCutDetection } from './cut-detection.ts';
 import { depthMotionWanted, screenMotionSource, ScreenDepthMotion } from './depth-motion.ts';
-import { DEFAULT_RADIANCE_CACHE_SETTINGS, PROBE_SPAWN_TILE_SIZE, SCREEN_HISTORY_SETTINGS, resolveWorldCache, screenProbeLayout, type RadianceCacheSettings, type ScreenProbeLayout, type WorldCacheKind } from './settings.ts';
+import { DEFAULT_RADIANCE_CACHE_SETTINGS, PROBE_SIZE, PROBE_SPAWN_TILE_SIZE, SCREEN_HISTORY_SETTINGS, resolveWorldCache, screenProbeLayout, type RadianceCacheSettings, type ScreenProbeLayout, type WorldCacheKind } from './settings.ts';
 import { RadianceCacheShadingModule } from './shading.ts';
 import { HashGridCache } from './world-cache/hash-grid-cache.ts';
 import { SharcCache } from './world-cache/sharc/sharc-cache.ts';
@@ -90,6 +90,7 @@ import {
     FRAME_UNIFORM_BYTES,
     FRAME_UNIFORM_OFFSETS,
     HISTORY_CHANGES_BYTES,
+    MAX_HISTORY_CHANGE_BOXES,
     historyWordsLayout,
     POPULATE_GROUP,
     populateWgsl,
@@ -326,6 +327,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      * at most, plus one with none: the world cache's uniform holds 16.
      */
     private readonly changeEvents = new ChangeEventTracker({ maxEvents: 15 });
+    private movingReceivers: HistoryChanges['boxes'] = [];
     /** Camera-cut detection (cut-detection.ts), made in `prepare` when `settings.cutDetection` is on. */
     private cutDetection: ScreenCutDetection | null = null;
     /**
@@ -466,7 +468,9 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      */
     encode(encoder: GPUCommandEncoder, frame: TechniqueFrame): number {
         void encoder;
-        this.changeEvents.update(frame.frame, frame.changes);
+        const { stationary, moving } = receiverChanges(frame.changes, this.worldCacheInUse === 'sharc' ? this.settings.receiverRadius : 0);
+        this.movingReceivers = moving;
+        this.changeEvents.update(frame.frame, stationary);
         return 0;
     }
 
@@ -487,6 +491,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             if (context.queries.rays.building) return;
             this.treesPending = false;
             this.changeEvents.clear();
+            this.movingReceivers = [];
         }
         // Sized by the host's depth and normals (neither reads velocity).
         const resources = this.resourcesFor(context, prepared, hostFrame.screen);
@@ -506,8 +511,9 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         // there): the events armed this frame. E8 and E9 read every event with its epoch.
         const armedEvents = this.changeEvents.armedEvents(frame.frame);
         const armed = historyChangesFromEvents(armedEvents);
-        context.device.queue.writeBuffer(prepared.historyChanges, 0, historyChangesWords(armed));
-        const changes: WorldCacheChanges = { events: this.changeEvents.events(frame.frame), everything: armed.everything, boxes: armed.boxes };
+        const reject = this.worldCacheInUse === 'sharc' && !!this.settings.receiverRadius && this.settings.probeChangeReset && armedAtChangeEdge(armedEvents);
+        context.device.queue.writeBuffer(prepared.historyChanges, 0, historyChangesWords(armed, reject, this.movingReceivers));
+        const changes: WorldCacheChanges = { events: this.changeEvents.events(frame.frame), everything: armed.everything, boxes: armed.boxes, movingReceivers: this.movingReceivers };
         const { kernels, history } = prepared;
         const timer = context.timer;
         const maxPerDimension = context.device.limits.maxComputeWorkgroupsPerDimension;
@@ -577,7 +583,12 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         // 7: the mask's mips, the SH and the irradiance per pixel (RC2.2), then the GI denoiser (RC4.3),
         // before step 8 copies this frame's depth and normals over the previous ones it reads.
         const wroteLitImage = this.encodeIrradiance(encoder, frame, prepared, resources);
-        this.encodeDenoiser(encoder, frame, prepared, resources, armed);
+        // The GI-1 reset is a short blend. Restrict it to the same local
+        // moving receivers as the probes, without overflowing to a global reset.
+        const denoiserChanges = !armed.everything && this.movingReceivers.length
+            ? { everything: false, boxes: [...armed.boxes, ...this.movingReceivers].slice(0, MAX_HISTORY_CHANGE_BOXES) }
+            : armed;
+        this.encodeDenoiser(encoder, frame, prepared, resources, denoiserChanges);
         const camera = frame.camera;
         this.litImage = wroteLitImage
             ? { width: layout.width, height: layout.height, camera: { position: [camera.position[0], camera.position[1], camera.position[2]], view: Array.from(camera.view), projection: Array.from(camera.projection), jitter: camera.jitter ? [camera.jitter[0], camera.jitter[1]] : undefined } }
@@ -680,7 +691,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
                 albedo: writeLitImage ? (screen.albedo ?? null) : null,
             },
             frame.camera,
-            { interpolationJitter: settings.interpolationJitter, probeFilter: settings.probeFilter, probeFilterHistory: settings.probeFilterHistory },
+            { hemisphereCosine: settings.hemisphereCosine, interpolationJitter: settings.interpolationJitter, probeFilter: settings.probeFilter, probeFilterHistory: settings.probeFilterHistory },
         );
         return writeLitImage;
     }
@@ -862,7 +873,17 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         // cache adds its capacity and memory, and with `countCellsInUse` its cells in use read
         // back a few frames late (EX.2: 'world cache cells in use', absent until the first count
         // lands).
-        const screen: Record<string, number> = layout ? { 'spawn tiles': layout.maxProbeSpawnCount, 'probe rays at most': layout.maxRayCount } : {};
+        const screen: Record<string, number> = layout
+            ? {
+                  'SHaRC backend': Number(this.worldCacheInUse === 'sharc'),
+                  'screen width': layout.width,
+                  'screen height': layout.height,
+                  'probe pitch': layout.probePitch,
+                  'moving receiver regions': this.movingReceivers.length,
+                  'spawn tiles': layout.maxProbeSpawnCount,
+                  'probe rays at most': layout.maxRayCount,
+              }
+            : {};
         const tail: Record<string, number> = {};
         for (const [name, value] of Object.entries(this.tail?.stats ?? {})) tail[`neural tail ${name}`] = value;
         // Only with a depth-motion setting on, so the default counters are as they were.
@@ -1035,9 +1056,9 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
 
     private resourcesFor(context: TechniqueContext, prepared: Prepared, screen: FrameScreen): ScreenResources {
         const current = this.screenResources;
-        if (current && current.layout.width === screen.width && current.layout.height === screen.height) return current;
+        const layout = screenProbeLayout(screen.width, screen.height, this.settings.maxProbeRays);
+        if (current && current.layout.width === screen.width && current.layout.height === screen.height && current.layout.probePitch === layout.probePitch) return current;
         const device = context.device;
-        const layout = screenProbeLayout(screen.width, screen.height);
         // The world cache's per-ray data first: a device that can't hold it throws here, before
         // anything for the new size is made (P6.1).
         this.cache?.prepareScreen?.(layout.maxRayCount);
@@ -1093,6 +1114,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
                     { binding: 4, resource: probeMaskLevel0 },
                     { binding: 5, resource: { buffer: prepared.counters } },
                     { binding: 6, resource: { buffer: history.overrideTiles } },
+                    { binding: 7, resource: { buffer: prepared.frameUniforms } },
                 ],
             }),
             bytes: layout.atlasSize[0] * layout.atlasSize[1] * 8 + maskBytes + probeRays.size + rayScratch.bytes,
@@ -1187,6 +1209,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         uints[word('frameIndex')] = this.latestFrameIndex;
         uints.set([layout.width, layout.height], word('bufferDimensions'));
         uints.set([layout.probeCount[0], layout.probeCount[1]], word('probeCount'));
+        uints[word('probePitch')] = layout.probePitch;
         uints[word('maxProbeSpawnCount')] = layout.maxProbeSpawnCount;
         uints[word('normalUnorm')] = frame.screen.normalEncoding === 'unorm' ? 1 : 0;
         uints[word('reversedDepth')] = frame.screen.reversedDepth === true ? 1 : 0;
@@ -1196,7 +1219,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         floats.set(previous?.inverseViewProjection ?? cameraRelativeInverseViewProjection(frame.camera), word('previousInverseViewProjection'));
         floats.set(cameraRelativeViewProjection(frame.camera), word('viewProjection'));
         floats.set(previous?.eye ?? frame.camera.position, word('previousEye'));
-        floats[word('cellSize')] = screenProbeCellSize(frame.camera, layout.width, layout.height);
+        floats[word('cellSize')] = screenProbeCellSize(frame.camera, layout.width, layout.height) * (layout.probePitch / PROBE_SIZE);
         // The temporal rules, each with Capsaicin's way as a value (settings.ts, RC4.5).
         const rules = temporalRuleUniforms(this.settings);
         uints[word('historySampleCap')] = rules.historySampleCap;
@@ -1309,4 +1332,36 @@ function worldCacheCounters(cache: WorldCache | null): Record<string, number> {
     if (!cache) return counters;
     for (const [name, value] of Object.entries(cache.stats)) counters[`world cache ${name}`] = value;
     return counters;
+}
+
+/** Use the local movement bounds for continuous motion. Accumulating the
+ * whole trajectory into a hard reset every eight frames causes pulsing.
+ * Material edits include switching off an emitter, when emits is false. */
+export function receiverChanges(changes: TechniqueFrame['changes'], radius = 0) {
+    if (!Number.isFinite(radius) || radius < 0) throw new RangeError('@pmndrs/gi: receiverRadius must be finite and nonnegative');
+    const moving: HistoryChanges['boxes'][number][] = [];
+    if (!radius || !changes.regions.length) return { stationary: changes, moving };
+    const regions: TechniqueFrame['changes']['regions'][number][] = [];
+    for (const region of changes.regions) {
+        if (!region.emits && region.reason !== 'material') {
+            regions.push(region);
+            continue;
+        }
+        const { min, max } = region.bounds;
+        const animated = region.reason === 'geometry' && region.moved !== undefined;
+        const r = animated ? Math.min(radius, Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * 3) : radius;
+        const bounds = { min: [min[0] - r, min[1] - r, min[2] - r], max: [max[0] + r, max[1] + r, max[2] + r] } as const;
+        if (animated) {
+            // Bound the work even at the lab's 30-ball limit. Overflow
+            // only broadens a soft update, never a hard history reset.
+            if (moving.length < MAX_HISTORY_CHANGE_BOXES) moving.push(bounds);
+            else {
+                const old = moving[MAX_HISTORY_CHANGE_BOXES - 1];
+                const lo = (i: number) => Math.min(old.min[i], bounds.min[i]);
+                const hi = (i: number) => Math.max(old.max[i], bounds.max[i]);
+                moving[MAX_HISTORY_CHANGE_BOXES - 1] = { min: [lo(0), lo(1), lo(2)], max: [hi(0), hi(1), hi(2)] };
+            }
+        } else regions.push({ ...region, bounds });
+    }
+    return { stationary: { ...changes, regions }, moving };
 }
