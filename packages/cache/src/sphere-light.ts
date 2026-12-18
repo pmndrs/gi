@@ -124,9 +124,9 @@ fn rcTraceSphere(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-function resolve(diagnostics: boolean, many: boolean, listBinding: number) {
+function resolve(diagnostics: boolean, many: boolean, listBinding: number, depthTiles = false) {
     return /* wgsl */ `
-${many ? emitterResolve(listBinding) : '@group(1) @binding(4) var visibility: texture_2d<f32>;'}
+${many ? emitterResolve(listBinding, depthTiles) : '@group(1) @binding(4) var visibility: texture_2d<f32>;'}
 @group(1) @binding(5) var base: texture_2d<f32>;
 @group(1) @binding(6) var result: texture_storage_2d<rgba16float, write>;
 ${diagnostics ? `
@@ -162,9 +162,10 @@ ${many ? '' : `fn rcDirectSphere(pixel: vec2u) -> vec3f {
 }`}
 
 @compute @workgroup_size(8, 8)
-fn rcResolveSphere(@builtin(global_invocation_id) id: vec3u) {
+fn rcResolveSphere(@builtin(global_invocation_id) id: vec3u${depthTiles ? ', @builtin(local_invocation_index) lane: u32' : ''}) {
+    ${depthTiles ? 'let mask = rcDepthMask(id.xy, lane);' : ''}
     if (any(id.xy >= rcFrame.bufferDimensions)) { return; }
-    let add = vec4f(${many ? 'rcDirectEmitters' : 'rcDirectSphere'}(id.xy), 0);
+    let add = vec4f(${many ? 'rcDirectEmitters' : 'rcDirectSphere'}(id.xy${depthTiles ? ', mask' : ''}), 0);
     textureStore(result, id.xy, textureLoad(base, id.xy, 0) + add);
     ${diagnostics ? `textureStore(total, id.xy, textureLoad(raw, id.xy, 0) + add);
     textureStore(isolated, id.xy, add);` : ''}
@@ -174,7 +175,7 @@ fn rcResolveSphere(@builtin(global_invocation_id) id: vec3u) {
 
 export class SphereLighting {
     readonly uniform: GPUBuffer;
-    outputs: { filtered: GPUTexture; raw?: GPUTexture; direct?: GPUTexture } | null = null;
+    outputs: { filtered: GPUTexture; raw?: GPUTexture; direct?: GPUTexture; comparison?: GPUTexture } | null = null;
     private visibility?: GPUTexture;
     private history?: GPUBuffer;
     private lists?: GPUTexture;
@@ -182,6 +183,7 @@ export class SphereLighting {
     private reuse?: EmitterReuse;
     private activePairs = 0;
     private previousCount = 0;
+    private depthFirst = false;
     private pendingReset = false;
     private triangles?: GPUBuffer;
     private table?: EmitterTable;
@@ -205,7 +207,7 @@ export class SphereLighting {
         const period = many ? options.visibilityPeriod ?? 0 : 0;
         if (!Number.isInteger(period) || period < 0 || period > 4) throw new RangeError('Expected visibility period from 0 to 4');
         if (period && many && options.adaptiveVisibility) throw new Error('Choose either adaptive visibility or visibility reuse');
-        if (many && options.cornerWeights && !options.surfaceWeights) throw new Error('Corner weights require surface weights');
+        if (many && (options.cornerWeights || options.edgeWeights) && !options.surfaceWeights) throw new Error('Corner weights require surface weights');
         if (many && options.stableVisibility && !period) throw new Error('Stable visibility requires visibilityPeriod >= 1');
         const pitch = many ? 6 : options.pitch ?? 6;
         if (many) lightGrid(1, 1, options.capacity ?? 8, options.maxShadowRays ?? 96000, !!options.adaptiveVisibility);
@@ -221,17 +223,22 @@ export class SphereLighting {
             modules: entryPoint.startsWith('rcTrace') ? [context.shade.module] : [],
             ownGroups: [{ entries: [UNIFORM_ENTRY, read(1), read(2), { binding: 3, visibility: 4, buffer: { type: 'uniform' } }, ...entries] }],
         });
-        const listBinding = many && options.tileLists ? (diagnostics ? 10 : 7) : 0;
-        const [a, b, lists] = await Promise.all([
-            compile(many ? 'rcTraceEmitters' : 'rcTraceSphere', `const RETAIN: f32 = ${retain}f;\nconst ADAPTIVE = ${many && !!options.adaptiveVisibility};\n` + (many ? emitterTrace(period, !!context.queries.rays.capabilities.stochasticAlphaFeedback, options.cornerWeights) : trace), [
+        const paired = many && !!options.compareResolve;
+        if (paired && diagnostics) throw new Error('Compare filtered emitter outputs without isolated diagnostics');
+        const depthTiles = many && !!options.depthTiles;
+        const listBinding = many && (!depthTiles || paired) && options.tileLists ? (diagnostics ? 10 : 7) : 0;
+        const compileResolve = (binding: number, depth: boolean) => compile('rcResolveSphere', resolve(diagnostics, many, binding, depth), [
+            read(4), read(5), write(6), ...(diagnostics ? [read(7), write(8), write(9)] : []),
+            ...(binding ? [{ binding, visibility: 4, texture: { sampleType: 'uint' as const } }] : []),
+        ]);
+        const [a, b, comparison, lists] = await Promise.all([
+            compile(many ? 'rcTraceEmitters' : 'rcTraceSphere', `const RETAIN: f32 = ${retain}f;\nconst ADAPTIVE = ${many && !!options.adaptiveVisibility};\n` + (many ? emitterTrace(period, !!context.queries.rays.capabilities.stochasticAlphaFeedback, options.cornerWeights || options.edgeWeights, options.edgeWeights) : trace), [
                 write(4), { binding: 5, visibility: 4, buffer: { type: 'storage' } },
                 ...(many ? [{ binding: 6, visibility: 4, buffer: { type: 'read-only-storage' as const } }] : []),
                 ...(period ? [{ binding: 7, visibility: 4, buffer: { type: 'uniform' as const } }] : []),
             ]),
-            compile('rcResolveSphere', resolve(diagnostics, many, listBinding), [
-                read(4), read(5), write(6), ...(diagnostics ? [read(7), write(8), write(9)] : []),
-                ...(listBinding ? [{ binding: listBinding, visibility: 4, texture: { sampleType: 'uint' as const } }] : []),
-            ]),
+            compileResolve(listBinding, depthTiles && !paired),
+            paired && depthTiles ? compileResolve(0, true) : undefined,
             listBinding ? context.kernels.computeKernel({
                 label: 'radiance-cache/rcBuildLightLists', code: emitterLists(many && !!options.surfaceWeights), entryPoint: 'rcBuildLightLists', modules: [],
                 ownGroups: [{ entries: [
@@ -241,10 +248,10 @@ export class SphereLighting {
                 ] }],
             }) : undefined,
         ]);
-        return new SphereLighting(context, { ...options }, pitch, diagnostics, a, b, lists);
+        return new SphereLighting(context, { ...options }, pitch, diagnostics, a, b, lists, paired ? comparison ?? b : undefined);
     }
 
-    private constructor(private context: TechniqueContext, private options: SphereLightingOptions | EmitterLightingOptions, private pitch: number, private diagnostics: boolean, private traceKernel: ComputeKernel, private resolveKernel: ComputeKernel, private listKernel?: ComputeKernel) {
+    private constructor(private context: TechniqueContext, private options: SphereLightingOptions | EmitterLightingOptions, private pitch: number, private diagnostics: boolean, private traceKernel: ComputeKernel, private resolveKernel: ComputeKernel, private listKernel?: ComputeKernel, private comparisonKernel?: ComputeKernel) {
         if ('sources' in options) {
             this.table = new EmitterTable();
             this.bytes = TABLE_BYTES;
@@ -318,13 +325,17 @@ export class SphereLighting {
             }
             this.bytes += this.history.size;
             this.visibility = texture('visibility', w, h, layers);
-            this.outputs = { filtered: texture('filtered'), ...(this.diagnostics ? { raw: texture('raw'), direct: texture('direct') } : {}) };
+            this.outputs = {
+                filtered: texture('filtered'),
+                ...(this.comparisonKernel ? { comparison: texture('comparison') } : {}),
+                ...(this.diagnostics ? { raw: texture('raw'), direct: texture('direct') } : {}),
+            };
         }
         const run = (name: string, kernel: ComputeKernel, x: number, y: number, textures: GPUTexture[], history?: GPUBuffer) => {
             const resources = [{ buffer: frame }, depth, normal, { buffer: this.uniform }, ...textures.map(t => t.createView(many && t === this.visibility ? { dimension: '2d-array' } : {})),
                 ...(history ? [{ buffer: history }] : []), ...(history && this.triangles ? [{ buffer: this.triangles }] : []),
                 ...(history && this.invalidation ? [{ buffer: this.invalidation }] : []),
-                ...(!history && this.lists ? [this.lists.createView()] : [])];
+                ...(!history && this.lists && kernel === this.resolveKernel ? [this.lists.createView()] : [])];
             const group = device.createBindGroup({ layout: kernel.ownLayouts[0], entries: resources.map((resource, binding) => ({ resource, binding })) });
             const pass = beginTimedPass(encoder, timer, name);
             kernel.bind(pass);
@@ -355,7 +366,17 @@ export class SphereLighting {
             pass.end();
         }
         const out = this.outputs;
-        run(many ? 'ResolveEmitters' : 'ResolveSphere', this.resolveKernel, width, height, [this.visibility, filtered, out.filtered, ...(out.raw && out.direct ? [raw, out.raw, out.direct] : [])]);
+        const visibility = this.visibility;
+        const dispatch = (name: string, kernel: ComputeKernel, target: GPUTexture) =>
+            run(name, kernel, width, height, [visibility, filtered, target, ...(out.raw && out.direct ? [raw, out.raw, out.direct] : [])]);
+        // Same visibility, camera, geometry and indirect input. Flip order
+        // each frame to expose cache and scheduling effects in the timings.
+        if (this.comparisonKernel && out.comparison && this.depthFirst)
+            dispatch('ResolveDepthFirst', this.comparisonKernel, out.comparison);
+        dispatch(many ? 'ResolveEmitters' : 'ResolveSphere', this.resolveKernel, out.filtered);
+        if (this.comparisonKernel && out.comparison && !this.depthFirst)
+            dispatch('ResolveDepthLast', this.comparisonKernel, out.comparison);
+        if (this.comparisonKernel) this.depthFirst = !this.depthFirst;
     }
 
     /** Optional single-frame audit. Never map history during a timed run. */
@@ -414,6 +435,7 @@ export class SphereLighting {
         this.history?.destroy();
         this.history = undefined;
         this.visibility?.destroy();
+        this.outputs?.comparison?.destroy();
         this.outputs?.filtered.destroy();
         this.outputs?.raw?.destroy();
         this.outputs?.direct?.destroy();

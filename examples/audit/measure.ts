@@ -15,6 +15,7 @@ interface Run {
     params: URLSearchParams;
     id: string;
     occluders?: QualityRun['occluders'];
+    comparison?: QualityRun['comparison'];
 }
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 function percentile(xs: number[], p: number) {

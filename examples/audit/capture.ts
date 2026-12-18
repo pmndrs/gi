@@ -85,6 +85,7 @@ export async function capture({ device, canvas, patches, record = [], materialGr
     const read = count ? device.createBuffer({ size: bytes * count, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) : null;
     const stride = 3;
     const grid: Record<string, Record<string, number[]>> = {};
+    const rawGrid: typeof grid = {};
     const windows = new Map<string, ReceiverWindow>();
     const maps = new Map<string, CanvasRenderingContext2D>();
     try {
@@ -141,10 +142,11 @@ export async function capture({ device, canvas, patches, record = [], materialGr
                 // rendered frame offsets for the decimated part of the hold.
                 if (raw && materialGrid) {
                     const end = [0, 120, 160, 200, 240].find(end => frame >= end - 20 && frame < end);
-                    if (end !== undefined) {
-                        const layer = sources.findIndex(([stage]) => stage === 'Filtered indirect');
-                        if (layer < 0) throw new Error('Missing indirect output');
-                        const patch = grid[name] ??= {};
+                    if (end !== undefined) for (const stage of ['Raw indirect', 'Filtered indirect']) {
+                        const layer = sources.findIndex(([key]) => key === stage);
+                        if (layer < 0) throw new Error('Missing ' + stage);
+                        const destination = stage === 'Raw indirect' ? rawGrid : grid;
+                        const patch = destination[name] ??= {};
                         const means = patch[end] ??= new Array<number>(48 * 32).fill(0);
                         for (let j = 0; j < 32; j++) for (let i = 0; i < 48; i++) {
                             const row = Math.floor((j + 0.5) * h / 32);
@@ -244,5 +246,5 @@ export async function capture({ device, canvas, patches, record = [], materialGr
         read?.destroy();
         lookup?.dispose();
     }
-    return { frames, shots, grid: materialGrid ? grid : undefined, preview: copy.toDataURL('image/jpeg', 0.86) };
+    return { frames, shots, grid: materialGrid ? grid : undefined, rawGrid: materialGrid ? rawGrid : undefined, preview: copy.toDataURL('image/jpeg', 0.86) };
 }

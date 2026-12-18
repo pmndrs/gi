@@ -10,6 +10,7 @@ export interface QualityRun {
     move(frame: number, delta: number): void;
     power(value: number): void;
     texture(): GPUTexture | null | undefined;
+    comparison?: () => GPUTexture | undefined;
     id: string;
 }
 
@@ -52,7 +53,7 @@ export function measurementWindow(mode: 'step' | 'swing' | 'scene') {
 }
 
 /** Run only after timing. In the box the center patch is entirely back wall, away from the lamp. */
-export async function sampleQuality({ occluders, id, texture, device, renderer, power, render, move }: QualityRun, settle = false, movingFrom?: number, spikes = false, digest = false) {
+export async function sampleQuality({ occluders, id, texture, comparison, device, renderer, power, render, move }: QualityRun, settle = false, movingFrom?: number, spikes = false, digest = false) {
     const source = texture()!;
     const step = id === 'room';
     const swing = step && movingFrom !== undefined;
@@ -81,7 +82,9 @@ export async function sampleQuality({ occluders, id, texture, device, renderer, 
     const display: Float32Array[] = [];
     const hashes: string[] = [];
     const masks: Uint8Array[] = [];
-    const read = device.createBuffer({ size: bytesPerRow * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const check = comparison ? { pixels: 0, different: 0, first: null as null | { frame: number; x: number; y: number } } : undefined;
+    const bytes = bytesPerRow * h;
+    const read = device.createBuffer({ size: comparison ? 2 * bytes : bytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
     const stride = step ? 2 : 8;
     // A single union for the entire window keeps the same tile population
     // across frames, including when a light moves over a previously dark tile.
@@ -113,11 +116,30 @@ export async function sampleQuality({ occluders, id, texture, device, renderer, 
                 if (target.format !== 'rgba16float') throw new Error(target.format);
                 const enc = device.createCommandEncoder();
                 enc.copyTextureToBuffer({ texture: target, origin: [x, y] }, { buffer: read, bytesPerRow }, [w, h]);
+                if (comparison) {
+                    const other = comparison();
+                    if (!other || other.format !== target.format || other.width !== target.width || other.height !== target.height)
+                        throw new Error('Expected paired emitter outputs with the same format and dimensions');
+                    enc.copyTextureToBuffer({ texture: other, origin: [x, y] }, { buffer: read, offset: bytes, bytesPerRow }, [w, h]);
+                }
                 device.queue.submit([enc.finish()]);
                 context?.drawImage(renderer.domElement, 0, 0);
                 const rgb = context?.getImageData(0, 0, w, h).data;
                 await read.mapAsync(GPUMapMode.READ);
-                const data = new Uint16Array(read.getMappedRange());
+                const mapped = read.getMappedRange();
+                const data = new Uint16Array(mapped, 0, bytes / 2);
+                if (check) {
+                    const words = new Uint32Array(mapped);
+                    const offset = bytes / 4;
+                    for (let row = 0; row < h; row++) for (let col = 0; col < w; col++) {
+                        const i = row * bytesPerRow / 4 + col * 2;
+                        if (words[i] !== words[i + offset] || words[i + 1] !== words[i + 1 + offset]) {
+                            check.first ??= { frame: (movingFrom ?? 0) + index, x: x + col, y: y + row };
+                            check.different++;
+                        }
+                    }
+                    check.pixels += w * h;
+                }
                 const luma = new Float32Array(Math.ceil(w / stride) * Math.ceil(h / stride));
                 let k = 0,
                     sum = 0;
@@ -191,7 +213,7 @@ export async function sampleQuality({ occluders, id, texture, device, renderer, 
               : {}),
     };
     return {
-        summary, series,
+        summary, series, check,
         ...(digest ? { hashes } : {}),
         ...(spikes ? { traces, spikes: spikeReport(frames, display, columns, stride, movingFrom!, masks.length ? masks : undefined) } : {}),
     };

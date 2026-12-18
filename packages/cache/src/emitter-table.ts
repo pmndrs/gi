@@ -32,8 +32,14 @@ export interface EmitterLightingOptions {
     stableVisibility?: boolean;
     /** Downweight taps with a nearer neighbor on both axes. Experimental, requires surfaceWeights. */
     cornerWeights?: boolean;
+    /** Also limit taps next to a single foreground edge. */
+    edgeWeights?: boolean;
     /** Build conservative per-tile lists by testing visibility support. */
     tileLists?: boolean;
+    /** Replace tile lists with conservative 8x8 receiver-depth masks during resolve. */
+    depthTiles?: boolean;
+    /** Audit only. Resolve a second time into comparison, leaving filtered on the original path. */
+    compareResolve?: boolean;
     /** 0 disables reuse, 1 reuses unchanged visibility. Values 2–4 also stagger distant moving spheres (approximate). */
     visibilityPeriod?: number;
     visibilityHistory?: number;

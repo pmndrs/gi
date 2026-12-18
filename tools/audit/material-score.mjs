@@ -22,6 +22,7 @@ for (const patch of cpu.patches) {
     const box = lab.patches.find(q => q.name === patch.name);
     assert.deepEqual(box, fixture.patches.find(q => q.name === patch.name));
     const grid = lab.grid[patch.name];
+    const raw = lab.rawGrid?.[patch.name];
     const samples = new Map();
     for (let j = 0; j < 32; j++) for (let i = 0; i < 48; i++) {
         const x = Math.round(box.x * width) + Math.floor((i + 0.5) * Math.round(box.w * width) / 48);
@@ -35,18 +36,24 @@ for (const patch of cpu.patches) {
         samples.delete(point.x + ',' + point.y);
         const name = patch.surfaces.find(s => s.id === point.id).material;
         const material = name.startsWith('curtain_') ? 'fabric' : name;
-        const row = groups.get(material) ?? { receiver: patch.name, material, count: 0, cpu: 0, gpu: ends.map(() => 0) };
+        const row = groups.get(material) ?? { receiver: patch.name, material, count: 0, cpu: 0, gpu: ends.map(() => 0), raw: raw ? ends.map(() => 0) : undefined };
         row.count++;
         row.cpu += point.indirect;
         ends.forEach((end, n) => {
             const value = grid[end][index] - grid[0][index];
             assert.ok(Number.isFinite(value));
             row.gpu[n] += value;
+            if (raw) {
+                const beforeDenoising = raw[end][index] - raw[0][index];
+                assert.ok(Number.isFinite(beforeDenoising));
+                row.raw[n] += beforeDenoising;
+            }
         });
         groups.set(material, row);
     }
     for (const row of groups.values()) {
-        result.push({ ...row, fractionCPU: row.gpu.map(v => row.cpu > 0 ? v / row.cpu : null),
+        result.push({ ...row, rawFractionCPU: row.raw?.map(v => row.cpu > 0 ? v / row.cpu : null),
+            fractionCPU: row.gpu.map(v => row.cpu > 0 ? v / row.cpu : null),
             share: row.cpu / patch.points.reduce((a, b) => a + b.indirect, 0) });
     }
 }

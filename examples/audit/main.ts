@@ -26,11 +26,12 @@ const batch = params.has('batch');
 const event = params.get('lab');
 const classroomLab = batch && !!event && id === 'classroom';
 if (event && !params.has('frames')) params.set('frames', '360');
+const pairedResolve = batch && ['control', 'compare'].includes(params.get('depthTiles') ?? '');
 const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['drawLast', 'denseSun', 'corners', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
+for (const key of ['depthTiles', 'drawLast', 'denseSun', 'corners', 'edges', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -328,10 +329,13 @@ if (method !== 'direct') {
                 maxShadowRays: Number(params.get('shadows') ?? 96000),
                 geometricNormals: !params.has('shadingNormals'),
                 tileLists: params.has('lists'),
+                depthTiles: params.has('depthTiles') && params.get('depthTiles') !== 'control',
+                compareResolve: pairedResolve,
                 visibilityPeriod: Number(params.get('period') ?? 0),
                 surfaceWeights: params.has('surface'),
                 stableVisibility: params.has('stable'),
-                cornerWeights: params.has('corners'),
+                cornerWeights: params.has('corners') || params.has('edges'),
+                edgeWeights: params.has('edges'),
                 adaptiveVisibility: params.has('refine'),
                 diagnostics: stepLab || !!event || params.has('directSeries'),
                 ...(params.has('visibility') ? { visibilityHistory: Number(params.get('visibility')) } : {}),
@@ -501,7 +505,10 @@ if (batch) {
             return geometry.boundingSphere!.radius * mesh.scale.x;
         },
     } : undefined;
-    const result = await measure({ occluders, gi, device, renderer, render, move: advance, power, texture, params, start, id });
+    if (pairedResolve && (params.has('directSeries') || stepLab || !cache || !params.has('multi')))
+        throw new Error('Compare requires multi-emitter filtered output');
+    const comparison = pairedResolve ? () => cache?.emitterOutputs?.comparison : undefined;
+    const result = await measure({ comparison, occluders, gi, device, renderer, render, move: advance, power, texture, params, start, id });
     if (stepLab) {
         if (!cache || !lamp || event || width !== 1920 || height !== 1080 || !cache.emitterOutputs?.direct) throw new Error('stepLab requires 1080p room with explicit lighting');
         const { stepResponse } = await import('./step.ts');
@@ -532,7 +539,7 @@ if (batch) {
                 .flatMap(p => p.points.map(({ x, y }) => [x, y] as const))
             : undefined;
         const ages = park && params.has('lookupAges') ? await (await import('./lookup-ages.ts')).lookupAges(device, cache!, patches) : undefined;
-        const { frames, shots, preview, grid } = await capture({
+        const { frames, shots, preview, grid, rawGrid } = await capture({
             materialGrid: params.has('soak'),
             lookup: ages,
             canvas,
@@ -609,6 +616,7 @@ if (batch) {
             projection: camera.projectionMatrix.toArray(),
             preview,
             grid,
+            rawGrid,
             shots,
         };
         Object.assign(result, { lab: report });

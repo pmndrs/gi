@@ -49,7 +49,7 @@ fn rcLightPoint(pixel: vec2u) -> vec3f {
 `;
 }
 
-export function emitterTrace(period: number, feedback: boolean, corners = false) {
+export function emitterTrace(period: number, feedback: boolean, corners = false, edges = false) {
     return /* wgsl */ `
 ${period ? REUSE_WGSL : ''}
 const PERIOD = ${period}u;
@@ -247,7 +247,7 @@ fn rcSampleLight(tile: vec2u, lane: u32, index: u32) -> vec4f {
     // frame. A backend without feedback must conservatively refresh it.
     ${period ? `let stochastic = ${feedback ? 'u32(giTraceUsedStochasticAlpha())' : '1u'};` : ''}
     ${corners ? `
-    // At a foreground corner both derivatives can flip at once. Limit
+    // At a foreground edge one or both derivatives can flip. Limit
     // the weight of the resulting tap before normalizing the four taps.
     let hi = rcFrame.bufferDimensions - 1u;
     let lo = max(pixel, vec2u(1)) - 1u;
@@ -256,7 +256,7 @@ fn rcSampleLight(tile: vec2u, lane: u32, index: u32) -> vec4f {
                  distance(rcLightPoint(vec2u(near.x, pixel.y)), rcFrame.eye));
     let dy = min(distance(rcLightPoint(vec2u(pixel.x, lo.y)), rcFrame.eye),
                  distance(rcLightPoint(vec2u(pixel.x, near.y)), rcFrame.eye));
-    let confidence = mix(1.0 / 64.0, 1.0, smoothstep(0.90, 0.98, max(dx, dy) / max(eye, 1e-6)));` : ''}
+    let confidence = mix(1.0 / 64.0, 1.0, smoothstep(0.90, 0.98, ${edges ? 'min' : 'max'}(dx, dy) / max(eye, 1e-6)));` : ''}
     history[index] = RcLightHistory(p, pack2x16float(vec2f(first, value)),
         ${period ? 'sampledTarget, light.info.x, n, status, rawSample, age, stochastic' : 'light.center, light.info.x'});
     return vec4f(value * unoccluded, select(0.0, rcPackTapNormal(n), SURFACE_WEIGHTS), eye, support${corners ? ' * confidence' : ''});
@@ -307,11 +307,54 @@ fn rcBuildLightLists(@builtin(global_invocation_id) id: vec3u) {
 `;
 }
 
-export function emitterResolve(binding: number) {
+const DEPTH_MASK = /* wgsl */ `
+// One 8x8 workgroup cooperates on a conservative light mask. Depth
+// and visibility are read from the same textures as the final resolve.
+// Positive finite distances sort like unsigned bits. Invert for min so
+// both extrema can use zero-initialized workgroup storage.
+var<workgroup> rcNearest: atomic<u32>;
+var<workgroup> rcFarthest: atomic<u32>;
+var<workgroup> rcLights: atomic<u32>;
+fn rcDepthMask(pixel: vec2u, lane: u32) -> u32 {
+    let last = rcFrame.bufferDimensions - 1u;
+    let valid = min(pixel, last);
+    if (!rcIsSkyPixel(valid)) {
+        let eye = bitcast<u32>(distance(rcLightPoint(valid), rcFrame.eye));
+        atomicMax(&rcNearest, ~eye);
+        atomicMax(&rcFarthest, eye);
+    }
+    workgroupBarrier();
+    let pitch = emitters.grid.y;
+    let far = bitcast<f32>(atomicLoad(&rcFarthest));
+    if (lane < emitters.grid.x && far > 0.0) {
+        let near = bitcast<f32>(~atomicLoad(&rcNearest));
+        // Pad beyond the resolve's 3.5% falloff, including at the near plane.
+        let margin = max(0.011, far * 0.036);
+        let origin = pixel & vec2u(0xfffffff8u);
+        let offset = vec2f(rcTapOffset(lane, pitch));
+        let hi = vec2i(emitters.grid.zw) - 1;
+        let a = clamp(vec2i(floor((vec2f(origin) - offset) / f32(pitch))), vec2i(0), hi);
+        let b = clamp(vec2i(floor((vec2f(min(origin + 7u, last)) - offset) / f32(pitch))) + 1, vec2i(0), hi);
+        var keep = false;
+        for (var y = a.y; y <= b.y; y++) {
+            for (var x = a.x; x <= b.x; x++) {
+                let s = textureLoad(visibility, vec2i(x,y), i32(lane), 0);
+                keep = keep || (s.x > 0.0 && s.z >= near - margin && s.z <= far + margin);
+            }
+        }
+        if (keep) { atomicOr(&rcLights, 1u << lane); }
+    }
+    workgroupBarrier();
+    return atomicLoad(&rcLights);
+}
+`;
+
+export function emitterResolve(binding: number, depthTiles = false) {
     return /* wgsl */ `
 ${binding ? `@group(1) @binding(${binding}) var lists: texture_2d<u32>;` : ''}
 @group(1) @binding(4) var visibility: texture_2d_array<f32>;
-fn rcDirectEmitters(pixel: vec2u) -> vec3f {
+${depthTiles ? DEPTH_MASK : ''}
+fn rcDirectEmitters(pixel: vec2u${depthTiles ? ', depthMask: u32' : ''}) -> vec3f {
     if (emitters.grid.x == 0u || rcIsSkyPixel(pixel)) { return vec3f(0); }
     let p = rcLightPoint(pixel);
     let n = rcLitNormal(pixel, p, STABLE_VISIBILITY);
@@ -320,7 +363,7 @@ fn rcDirectEmitters(pixel: vec2u) -> vec3f {
     let pitch = emitters.grid.y;
     let cell = select(vec2i(floor((vec2f(pixel) - f32(pitch / 2u)) / f32(pitch))) + 1, vec2i(pixel / pitch), SURFACE_WEIGHTS);
     var result = vec3f(0);
-    ${binding ? `var mask = textureLoad(lists, cell, 0).x;
+    ${binding || depthTiles ? `var mask = ${depthTiles ? 'depthMask' : 'textureLoad(lists, cell, 0).x'};
     while (mask != 0u) {
         let lane = firstTrailingBit(mask);
         mask &= mask - 1u;` : 'for (var lane = 0u; lane < emitters.grid.x; lane++) {'}
