@@ -124,9 +124,9 @@ fn rcTraceSphere(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-function resolve(diagnostics: boolean, many: boolean, listBinding: number, depthTiles = false) {
+function resolve(diagnostics: boolean, many: boolean, listBinding: number, depthTiles = false, parallel = false) {
     return /* wgsl */ `
-${many ? emitterResolve(listBinding, depthTiles) : '@group(1) @binding(4) var visibility: texture_2d<f32>;'}
+${many ? emitterResolve(listBinding, depthTiles, parallel) : '@group(1) @binding(4) var visibility: texture_2d<f32>;'}
 @group(1) @binding(5) var base: texture_2d<f32>;
 @group(1) @binding(6) var result: texture_storage_2d<rgba16float, write>;
 ${diagnostics ? `
@@ -230,8 +230,9 @@ export class SphereLighting {
         const paired = many && !!options.compareResolve;
         if (paired && diagnostics) throw new Error('Compare filtered emitter outputs without isolated diagnostics');
         const depthTiles = many && !!options.depthTiles;
-        const listBinding = many && (!depthTiles || paired) && options.tileLists ? (diagnostics ? 10 : 7) : 0;
-        const compileResolve = (binding: number, depth: boolean) => compile('rcResolveSphere', resolve(diagnostics, many, binding, depth), [
+        const parallel = depthTiles && !!options.parallelTaps;
+        const listBinding = many && (!depthTiles || (paired && !parallel)) && options.tileLists ? (diagnostics ? 10 : 7) : 0;
+        const compileResolve = (binding: number, depth: boolean, unroll = false) => compile('rcResolveSphere', resolve(diagnostics, many, binding, depth, unroll), [
             read(4), read(5), write(6), ...(diagnostics ? [read(7), write(8), write(9)] : []),
             ...(binding ? [{ binding, visibility: 4, texture: { sampleType: 'uint' as const } }] : []),
         ]);
@@ -241,8 +242,8 @@ export class SphereLighting {
                 ...(many ? [{ binding: 6, visibility: 4, buffer: { type: 'read-only-storage' as const } }] : []),
                 ...(period ? [{ binding: 7, visibility: 4, buffer: { type: 'uniform' as const } }] : []),
             ]),
-            compileResolve(listBinding, depthTiles && !paired),
-            paired && depthTiles ? compileResolve(0, true) : undefined,
+            compileResolve(listBinding, depthTiles && (!paired || parallel), parallel && !paired),
+            paired && depthTiles ? compileResolve(0, true, parallel) : undefined,
             listBinding ? context.kernels.computeKernel({
                 label: 'radiance-cache/rcBuildLightLists', code: emitterLists(many && !!options.surfaceWeights), entryPoint: 'rcBuildLightLists', modules: [],
                 ownGroups: [{ entries: [

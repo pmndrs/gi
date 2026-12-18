@@ -42,6 +42,8 @@ export interface EmitterLightingOptions {
     tileLists?: boolean;
     /** Replace tile lists with conservative 8x8 receiver-depth masks during resolve. */
     depthTiles?: boolean;
+    /** Experimental. Issue the four visibility reads together on the depth-tiled path. */
+    parallelTaps?: boolean;
     /** Audit only. Resolve a second time into comparison, leaving filtered on the original path. */
     compareResolve?: boolean;
     /** 0 disables reuse, 1 reuses unchanged visibility. Values 2–4 also stagger distant moving spheres (approximate). */

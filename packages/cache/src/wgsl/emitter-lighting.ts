@@ -385,7 +385,14 @@ fn rcDepthMask(pixel: vec2u, lane: u32) -> u32 {
 }
 `;
 
-export function emitterResolve(binding: number, depthTiles = false) {
+export function emitterResolve(binding: number, depthTiles = false, parallel = false) {
+    const weightedTap = /* wgsl */ `let depth = saturate(1.0 - abs(eye - s.z) / max(0.01, eye * 0.035));
+            var weight = w.x * w.y * depth * s.w;
+            if (SURFACE_WEIGHTS && mesh) {
+                weight *= smoothstep(0.1, 0.95, dot(n, rcUnpackTapNormal(s.y)));
+            }
+            sum += weight * vec2f(s.x, 1);`;
+    const corners = ['00', '10', '01', '11'];
     return /* wgsl */ `
 ${binding ? `@group(1) @binding(${binding}) var lists: texture_2d<u32>;` : ''}
 @group(1) @binding(4) var visibility: texture_2d_array<f32>;
@@ -417,18 +424,22 @@ fn rcDirectEmitters(pixel: vec2u${depthTiles ? ', depthMask: u32' : ''}) -> vec3
         let grid = (vec2f(pixel) - vec2f(rcTapOffset(lane, pitch))) / f32(pitch);
         let f = fract(grid);
         var sum = vec2f(0);
-        for (var i = 0u; i < 4u; i++) {
+        ${parallel ? `// Independent reads allow the texture unit to work ahead of the normal weights.
+        let end = vec2i(emitters.grid.zw) - 1;
+        let lo = clamp(vec2i(floor(grid)), vec2i(0), end);
+        let hi = clamp(vec2i(floor(grid)) + 1, vec2i(0), end);
+        ${corners.map(c => `let tap${c} = textureLoad(visibility, vec2i(${c[0] === '0' ? 'lo' : 'hi'}.x, ${c[1] === '0' ? 'lo' : 'hi'}.y), i32(lane), 0);`).join('\n        ')}
+        ${corners.map(c => `{
+            let s = tap${c};
+            let w = vec2f(${c[0] === '0' ? '1.0 - ' : ''}f.x, ${c[1] === '0' ? '1.0 - ' : ''}f.y);
+            ${weightedTap}
+        }`).join('\n        ')}` : `for (var i = 0u; i < 4u; i++) {
             let corner = vec2u(i & 1u, i >> 1u);
             let tile = clamp(vec2i(floor(grid)) + vec2i(corner), vec2i(0), vec2i(emitters.grid.zw) - 1);
             let s = textureLoad(visibility, tile, i32(lane), 0);
             let w = select(1.0 - f, f, corner == vec2u(1));
-            let depth = saturate(1.0 - abs(eye - s.z) / max(0.01, eye * 0.035));
-            var weight = w.x * w.y * depth * s.w;
-            if (SURFACE_WEIGHTS && mesh) {
-                weight *= smoothstep(0.1, 0.95, dot(n, rcUnpackTapNormal(s.y)));
-            }
-            sum += weight * vec2f(s.x, 1);
-        }
+            ${weightedTap}
+        }`}
         // At a thin silhouette a single distant tap can have arbitrarily
         // small support. Avoid amplifying it into a full shadow or highlight.
         let value = sum.x / max(sum.y, select(1e-5, 0.12, SURFACE_WEIGHTS));
