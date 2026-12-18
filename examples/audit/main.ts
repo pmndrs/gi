@@ -30,7 +30,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'shadingNormals', 'visibility']) {
+for (const key of ['sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -44,6 +44,8 @@ const workload = form.querySelector<HTMLSelectElement>('[name=lights]')!;
 const syncControls = () => {
     const sponza = form.querySelector<HTMLSelectElement>('[name=scene]')!.value === 'sponza';
     workload.disabled = !sponza;
+    const stable = form.querySelector<HTMLInputElement>('[name=stable]')!;
+    stable.disabled = form.querySelector<HTMLSelectElement>('[name=period]')!.value === '0';
     for (const field of form.querySelectorAll<HTMLInputElement>('[name=shapes], [name=orbitLights]')) {
         field.disabled = !sponza || !!workload.value;
     }
@@ -52,8 +54,13 @@ form.onchange = syncControls;
 syncControls();
 form.addEventListener('formdata', event => {
     const data = event.formData;
-    if (!data.get('lights')) data.delete('lights');
-    else data.delete('capacity');
+    if (!data.get('lights')) {
+        data.delete('lights');
+        data.delete('movers');
+    } else {
+        data.delete('capacity');
+        if (Number(data.get('movers')) > Number(data.get('lights'))) data.delete('movers');
+    }
     if (data.get('period') !== '0') data.delete('refine');
     if (data.get('scene') !== 'sponza') data.delete('textured');
 });
@@ -83,6 +90,13 @@ if (params.has('film') && id === 'sponza') {
 }
 const merged = params.has('merged');
 const sunShadowMap = params.has('map');
+if (id === 'sponza' && params.has('sunFilter')) {
+    const radius = Number(params.get('sunFilter'));
+    if (!(radius > 0 && radius <= 8)) throw new Error('Choose a sun filter radius above 0 and at most 8 texels');
+    scene.traverse(object => {
+        if (object instanceof T.DirectionalLight) object.shadow.radius = radius;
+    });
+}
 if (merged)
     scene.traverse((o) => {
         if (o instanceof T.Mesh) o.userData.giStatic = true;
@@ -120,8 +134,12 @@ function areaSource(geometry: T.BufferGeometry, color: number, intensity: number
     scene.add(mesh);
     return mesh;
 }
-if (stress) extras.push(...stress.meshes);
-else if (fixture) {
+if (stress) {
+    extras.push(...stress.meshes);
+    // Diagnostic only. Keep the emitters in the BVH and in the direct
+    // light table, but remove them from the rasterized sun shadow map.
+    if (batch && params.has('noCaster')) for (const mesh of stress.meshes) mesh.castShadow = false;
+} else if (fixture) {
     for (const item of fixtureAt(0)) {
         if (item.radius) extras.push(ball(...item.position, item.radius, 0xffffff, item.radiance));
         else {
@@ -246,6 +264,7 @@ if (method !== 'direct') {
                 tileLists: params.has('lists'),
                 visibilityPeriod: Number(params.get('period') ?? 0),
                 surfaceWeights: params.has('surface'),
+                stableVisibility: params.has('stable'),
                 adaptiveVisibility: params.has('refine'),
                 diagnostics: !!event || params.has('directSeries'),
                 ...(params.has('visibility') ? { visibilityHistory: Number(params.get('visibility')) } : {}),

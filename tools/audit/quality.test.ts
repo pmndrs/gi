@@ -96,6 +96,15 @@ describe('moving spike report', () => {
         expect(irradiance.all?.p99Reversal).toBeCloseTo(localChanges(frames, 9).p99Reversal);
     });
 
+    it('keeps a receiver beside a moving emitter unless the pixel is covered in the three-frame window', () => {
+        const base = Float32Array.of(1, 1, 1, 1);
+        const flash = Float32Array.of(10, 8, 7, 3);
+        const masks = [Uint8Array.of(1, 0, 0, 0), Uint8Array.of(0, 1, 0, 0), Uint8Array.of(0, 0, 1, 0)];
+        const { display } = spikeReport([base, flash, base], [base, flash, base], 4, 8, 300, masks);
+        expect(display.receiver).toBeNull();
+        expect(display.clear).toMatchObject({ count: 1, peak: 2, worstPixel: { x: 24, y: 0, frame: 301 } });
+    });
+
     it('rejects grid mismatches and avoids inventing untracked emitter regions', () => {
         const frames = [1, 2, 3].map(v => Float32Array.of(v));
         expect(() => spikeReport(frames, frames.slice(1), 1, 8, 0)).toThrow();

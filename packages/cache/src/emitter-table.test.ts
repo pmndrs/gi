@@ -51,10 +51,19 @@ describe('shared emitter budget', () => {
         t.pack([large, { ...mesh, instance: 3 }], 2, 1000);
         expect(t.triangleCount).toBe(202);
         expect(t.candidateCount).toBe(130);
-        expect([...t.words.slice(16, 20)]).toEqual([4, 128, 2, 2]);
+        expect([...t.words.slice(16, 19)]).toEqual([4, 128, 2]);
+        expect(t.values[19]).toBeCloseTo(Math.hypot(2 / 3, 3 - 5 / 6), 4);
         let total = 0;
         for (let i = 0; i < 128; i++) total += t.triangles[12 * i + 7] * t.triangles[12 * i + 11];
         expect(total).toBeCloseTo(400);
+    });
+
+    it('bounds the entire shadow sampling geometry, even for a long skinny lamp', () => {
+        const t = new EmitterTable();
+        t.pack([{ ...mesh, indices: undefined, positions: [-12, 0, 0, 12, 0, 0, 0, 0.01, 0] }], 1, 1);
+        const extent = t.values[7];
+        expect(extent).toBeGreaterThan(12);
+        expect(t.values[11]).toBeLessThan(1);
     });
 
     it('rejects duplicate identities, malformed indices and invalid uploads', () => {

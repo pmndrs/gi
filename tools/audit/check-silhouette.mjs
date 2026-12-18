@@ -84,6 +84,16 @@ function inspect({ x, y, frame }, { meshes, move } = { meshes: lights, move: pos
         meshes.forEach(mesh => mesh.updateMatrixWorld());
         const light = ray(x, y).intersectObjects(meshes, false)[0];
         const hit = behind && (!light || behind.distance < light.distance) ? behind : light;
+        // The depth-derived normal reads these four neighbors even when
+        // the pixel center still sees the same triangle.
+        const neighbors = {};
+        for (const [side, dx, dy] of [['left', -1, 0], ['right', 1, 0], ['up', 0, -1], ['down', 0, 1]]) {
+            const adjacent = ray(x + dx, y + dy);
+            const front = adjacent.intersectObjects(meshes, false)[0];
+            if (front && (!background.length || front.distance < (adjacent.intersectObjects(background, false)[0]?.distance ?? Infinity))) {
+                neighbors[side] = front.object.name;
+            }
+        }
         const coverage = {};
         // This measures geometric emitter coverage only, with no static depth
         // or antialiasing. The center hit above can include actual static depth.
@@ -98,7 +108,7 @@ function inspect({ x, y, frame }, { meshes, move } = { meshes: lights, move: pos
             frame: f, center: hit?.object.name || hit?.object.material.name || 'gap',
             material: hit === behind ? hit?.object.material.name : undefined,
             face: hit?.faceIndex, distance: hit?.distance,
-            worldPosition: hit?.point.toArray(), coverage,
+            worldPosition: hit?.point.toArray(), coverage, neighbors,
         });
     }
     return { x, y, frame, samples };
@@ -119,15 +129,20 @@ for (const file of files) {
     const prefix = fixture ? fixture.meshes.length + '/' + fixture.movers + '/' : '';
     const records = {};
     for (const signal of ['display', 'irradiance']) {
-        for (const group of ['all', 'receiver']) {
+        for (const group of ['all', 'receiver', 'clear']) {
             const scores = run.moving.spikes[signal][group];
             if (!scores) continue;
-            for (const [kind, pixel] of [['tile', scores.worstTile.pixel], ['single', scores.worstPixel]]) {
+            for (const [kind, pixel] of [['tile', scores.worstTile?.pixel], ['single', scores.worstPixel]]) {
+                if (!pixel) continue;
                 const id = prefix + [pixel.x, pixel.y, pixel.frame].join(',');
                 if (!points.has(id)) points.set(id, inspect(pixel, fixture ?? undefined));
                 records[[signal, group, kind].join('.')] = { id, display: pixel.display, irradiance: pixel.irradiance };
             }
         }
+    }
+    for (const pixel of run.moving.spikes.sentinels ?? []) {
+        const id = prefix + [pixel.x, pixel.y, pixel.frame].join(',');
+        if (!points.has(id)) points.set(id, inspect(pixel, fixture ?? undefined));
     }
     cases.push({ query: run.query, records });
 }

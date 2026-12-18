@@ -289,6 +289,8 @@ export function spikeReport(
     }
     function analyze(signal: Float32Array[]) {
         const scores: { tile: number; f: number; mean: number; max: number; pixel: number }[] = [];
+        const exposed: number[] = [];
+        let worst = { peak: -1, f: 0, i: 0 };
         let sum = 0;
         for (let f = 1; f < signal.length - 1; f++) {
             const prev = signal[f - 1], cur = signal[f], next = signal[f + 1];
@@ -300,6 +302,13 @@ export function spikeReport(
                     const a = cur[i] - prev[i], b = next[i] - cur[i];
                     const reversal = a * b < 0 ? Math.min(Math.abs(a), Math.abs(b)) : 0;
                     total += reversal;
+                    // A neighboring silhouette need not invalidate the whole tile.
+                    // Require this pixel to be outside all projected bounds on
+                    // each of the three frames that enter the reversal.
+                    if (masks && !masks[f - 1][i] && !masks[f][i] && !masks[f + 1][i]) {
+                        exposed.push(reversal);
+                        if (reversal > worst.peak) worst = { peak: reversal, f, i };
+                    }
                     if (reversal > max) {
                         max = reversal;
                         pixel = i;
@@ -340,6 +349,12 @@ export function spikeReport(
         }
         return {
             mean, all: group(scores),
+            ...(exposed.length && masks ? { clear: {
+                count: exposed.length, peak: worst.peak, worstPixel: inspect(worst.f, worst.i),
+                p999: exposed.sort((a, b) => a - b)[Math.ceil(0.999 * exposed.length) - 1],
+                above5: exposed.filter(value => value > 5).length,
+                above005: exposed.filter(value => value > 0.05).length,
+            } } : {}),
             ...(masks && {
                 emitter: group(scores.filter(row => touched[row.tile])),
                 receiver: group(scores.filter(row => !touched[row.tile])),
@@ -353,7 +368,7 @@ export function spikeReport(
         irradiance: analyze(frames), display: analyze(display),
         // Freeze regression points even when a different tile becomes the worst.
         ...(firstFrame === 300 && stride === 8 && columns === 240 && frames.length === 60 && size === 240 * 135 ? {
-            sentinels: [[704,608,308],[696,640,308],[824,624,326],[496,488,357],[536,608,358]]
+            sentinels: [[704,608,308],[696,640,308],[824,624,326],[496,488,357],[536,608,358],[424,464,350],[544,616,358],[504,536,356],[968,744,323],[352,400,351],[1272,840,335],[1048,560,346],[1072,688,330]]
                 .map(([x, y, frame]) => inspect(frame - firstFrame, y / stride * columns + x / stride)),
         } : {}),
     };

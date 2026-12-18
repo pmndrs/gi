@@ -29,6 +29,20 @@ describe('emitter visibility reuse', () => {
         expect(r.pack(t, clean, 4)[2]).toBe(0);
     });
 
+    it('keeps per-lane centers for filtering even on a forced visibility refresh', () => {
+        const { t, r } = setup();
+        const second = { ...light, instance: 1, center: [2, 3, 4] } as const;
+        t.pack([light, second], 32, 64);
+        r.pack(t, clean, 1);
+        r.reset();
+        t.pack([second, light], 32, 64);
+        const words = r.pack(t, clean, 2);
+        const centers = new Float32Array(words.buffer, REUSE_BYTES - 32 * 16);
+        expect(words[0]).toBe(0);
+        expect([...centers.slice(0, 3)]).toEqual(light.center);
+        expect([...centers.slice(4, 7)]).toEqual(second.center);
+    });
+
     it('detects mesh edits in place at equal area and centroid', () => {
         const { t, r } = setup();
         const positions = [-3, 0, 0, 3, 0, 0, 0, 3, 0];

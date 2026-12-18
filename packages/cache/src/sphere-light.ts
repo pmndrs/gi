@@ -205,6 +205,7 @@ export class SphereLighting {
         const period = many ? options.visibilityPeriod ?? 0 : 0;
         if (!Number.isInteger(period) || period < 0 || period > 4) throw new RangeError('Expected visibility period from 0 to 4');
         if (period && many && options.adaptiveVisibility) throw new Error('Choose either adaptive visibility or visibility reuse');
+        if (many && options.stableVisibility && !period) throw new Error('Stable visibility requires visibilityPeriod >= 1');
         const pitch = many ? 6 : options.pitch ?? 6;
         if (many) lightGrid(1, 1, options.capacity ?? 8, options.maxShadowRays ?? 96000, !!options.adaptiveVisibility);
         if (!Number.isInteger(pitch) || pitch < 1 || pitch > 64) throw new RangeError('Sphere pitch must be an integer between 1 and 64');
@@ -215,7 +216,7 @@ export class SphereLighting {
         const read = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: 4, texture: { sampleType: 'unfilterable-float', viewDimension: binding === 4 ? viewDimension : '2d' } });
         const write = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: 4, storageTexture: { format: 'rgba16float', viewDimension: binding === 4 ? viewDimension : '2d' } });
         const compile = (entryPoint: string, body: string, entries: GPUBindGroupLayoutEntry[]) => context.kernels.computeKernel({
-            label: 'radiance-cache/' + entryPoint, code: common + (many ? emitterCommon(options.geometricNormals !== false, !!options.surfaceWeights) : sphereUniform) + `\nconst PITCH = ${pitch}u;\n` + body, entryPoint,
+            label: 'radiance-cache/' + entryPoint, code: common + (many ? `const STABLE_VISIBILITY = ${!!options.stableVisibility};\n` + emitterCommon(options.geometricNormals !== false, !!options.surfaceWeights) : sphereUniform) + `\nconst PITCH = ${pitch}u;\n` + body, entryPoint,
             modules: entryPoint.startsWith('rcTrace') ? [context.shade.module] : [],
             ownGroups: [{ entries: [UNIFORM_ENTRY, read(1), read(2), { binding: 3, visibility: 4, buffer: { type: 'uniform' } }, ...entries] }],
         });

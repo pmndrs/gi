@@ -3,7 +3,8 @@ import { MAX_LIGHTS, TABLE_BYTES, type EmitterTable } from './emitter-table.ts';
 
 const MAX_BOXES = 64;
 const BOX_BASE = 4 + 4 * MAX_LIGHTS;
-export const REUSE_BYTES = (BOX_BASE + 8 * MAX_BOXES) * 4;
+const CENTER_BASE = BOX_BASE + 8 * MAX_BOXES;
+export const REUSE_BYTES = (CENTER_BASE + 4 * MAX_LIGHTS) * 4;
 
 export const REUSE_WGSL = /* wgsl */ `
 struct RcBlockerChange {
@@ -17,16 +18,16 @@ struct RcReuse {
     flags: vec4u,
     halfSize: array<vec4f, ${MAX_LIGHTS}>,
     boxes: array<RcBlockerChange, ${MAX_BOXES}>,
+    previousCenter: array<vec4f, ${MAX_LIGHTS}>,
 }
 @group(1) @binding(7) var<uniform> rcReuse: RcReuse;
 
 // The caller must also validate receiver, normal and sample identity.
 // For moving spheres this tests the current path only. Temporal decimation
 // remains approximate even if no other object moved across this path.
-fn rcEmitterPathClear(lane: u32, p: vec3f, center: vec3f) -> bool {
+fn rcEmitterPathClear(lane: u32, p: vec3f, center: vec3f, halfSize: vec3f) -> bool {
     if ((rcReuse.flags.z & (1u << lane)) == 0u) { return false; }
     if (rcReuse.flags.y == 0u) { return true; }
-    let halfSize = rcReuse.halfSize[lane].xyz;
     let low = min(p, center - halfSize);
     let high = max(p, center + halfSize);
     let ray = center - p;
@@ -35,7 +36,7 @@ fn rcEmitterPathClear(lane: u32, p: vec3f, center: vec3f) -> bool {
         let box = rcReuse.boxes[i];
         if (box.mover == emitters.lights[lane].info.x) { continue; }
         if (any(low > box.hi) || any(high < box.lo)) { continue; }
-        // Segment vs box expanded by the whole sampled source. Test the
+        // Segment vs padded box. Test the
         // three separating axes perpendicular to the ray without division.
         let offset = (p - box.lo) + (center - box.hi);
         let extent = (box.hi - box.lo) + 2.0 * halfSize;
@@ -44,8 +45,12 @@ fn rcEmitterPathClear(lane: u32, p: vec3f, center: vec3f) -> bool {
     return true;
 }
 
-fn rcCanReuseEmitter(lane: u32, p: vec3f, center: vec3f) -> bool {
-    return (rcReuse.flags.x & (1u << lane)) != 0u && rcEmitterPathClear(lane, p, center);
+fn rcCanReuseEmitter(lane: u32, p: vec3f, endpoint: vec3f, exactRay: bool) -> bool {
+    if ((rcReuse.flags.x & (1u << lane)) == 0u) { return false; }
+    // For a deterministic sample the cached endpoint is enough. Cover
+    // rounding of the ray construction as well as the CPU box padding.
+    let pad = 1e-5 * max(vec3f(1), max(abs(p), abs(endpoint)));
+    return rcEmitterPathClear(lane, p, endpoint, select(rcReuse.halfSize[lane].xyz, pad, exactRay));
 }
 `;
 
@@ -120,6 +125,12 @@ export class EmitterReuse {
             const stationary = [4, 5, 6].every(k => words[base + k] === this.previous[base + k]);
             if (stationary) this.data[0] |= 1 << lane;
             if (stationary || !faces) this.data[2] |= 1 << lane;
+        }
+        // Even when the host forces a retrace, keep the temporal filter's
+        // center history. This replaces a duplicate vec3 per shadow sample.
+        for (let lane = 0; lane < words[0]; lane++) {
+            const start = 8 + 12 * lane;
+            this.data.set(this.previous.subarray(start, start + 3), CENTER_BASE + 4 * lane);
         }
         this.last = frame;
         this.previous.set(words);

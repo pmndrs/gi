@@ -28,6 +28,8 @@ export interface EmitterLightingOptions {
     adaptiveVisibility?: boolean;
     /** Reject poorly supported visibility extrapolation across surface folds. */
     surfaceWeights?: boolean;
+    /** Fade grazing mesh taps and prefilter uncertain shadow samples. Requires visibility history. */
+    stableVisibility?: boolean;
     /** Build conservative per-tile lists by testing visibility support. */
     tileLists?: boolean;
     /** 0 disables reuse, 1 reuses unchanged visibility. Values 2–4 also stagger distant moving spheres (approximate). */
@@ -44,7 +46,7 @@ export const TRIANGLE_BYTES = 48;
 // the light sample can never refer to different sources.
 export const EMITTER_WGSL = /* wgsl */ `
 struct RcEmitter {
-    // instance slot + 1, first triangle, sampled faces, original face count
+    // instance slot + 1, first triangle, sampled faces, bitcast conservative radius
     info: vec4u,
     center: vec3f,
     radius: f32,
@@ -118,7 +120,6 @@ export class EmitterTable {
         this.words[base + 1] = start;
         const faces = this.candidateCount - start;
         this.triangleCount += faces;
-        this.words[base + 3] = faces;
         // All receivers use the same stratification, so do this once on the
         // CPU. A large mesh costs at most 128 face tests per receiver. Each
         // representative has the area of its stratum, even if chosen twice.
@@ -138,6 +139,16 @@ export class EmitterTable {
         }
         this.words[base + 2] = this.candidateCount - start;
         this.values.set([x / area, y / area, z / area, Math.sqrt(area / Math.PI)], base + 4);
+        // Unlike the equal-area radius, this encloses the actual candidate
+        // geometry, including long thin lights. Bound from the packed center.
+        let extent2 = 0;
+        for (let at = 12 * start; at < 12 * this.candidateCount; at += 4) {
+            const dx = data[at] - this.values[base + 4];
+            const dy = data[at + 1] - this.values[base + 5];
+            const dz = data[at + 2] - this.values[base + 6];
+            extent2 = Math.max(extent2, dx * dx + dy * dy + dz * dz);
+        }
+        this.values[base + 3] = Math.sqrt(extent2) * 1.00001 + 1e-6;
         this.values[base + 11] = area;
         return true;
     }
