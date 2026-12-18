@@ -160,6 +160,9 @@ export interface WorldCacheFrame {
 /** The scene's changes for a world cache: the change events, and those armed this frame as boxes (the radiance cache's `HistoryChanges`). */
 export interface WorldCacheChanges {
     readonly movingReceivers?: readonly Aabb[];
+    /** First reflected-light box in movingReceivers. Ordinary motion retains its own weight. */
+    readonly indirectStart?: number;
+    readonly indirectMinWeight?: number;
     readonly events: readonly Pick<ChangeEvent, 'box' | 'epoch'>[];
     readonly everything: boolean;
     readonly boxes: readonly Aabb[];

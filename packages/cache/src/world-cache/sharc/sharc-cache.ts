@@ -550,7 +550,7 @@ function sameRays(a: WorldCacheProbeRays, b: WorldCacheProbeRays): boolean {
 }
 
 /** The change words of `SharcParams` (register E7a): more boxes than it holds count as everything. */
-function writeChanges(floats: Float32Array, words: Uint32Array, changes: WorldCacheChanges | undefined, reset: boolean, keepSamples: number): void {
+export function writeChanges(floats: Float32Array, words: Uint32Array, changes: WorldCacheChanges | undefined, reset: boolean, keepSamples: number): void {
     const word = SHARC_PARAMS_WORD;
     const armed = changes?.boxes ?? [];
     const everything = (changes?.everything ?? false) || armed.length > SHARC_MAX_CHANGE_BOXES;
@@ -563,6 +563,9 @@ function writeChanges(floats: Float32Array, words: Uint32Array, changes: WorldCa
     if (everything) return;
     boxes.forEach((box, index) => {
         floats.set([box.min[0], box.min[1], box.min[2], Number(index >= armed.length)], word.changeBoxes + index * 8);
-        floats.set([box.max[0], box.max[1], box.max[2], 0], word.changeBoxes + index * 8 + 4);
+        const indirect = index - armed.length >= (changes?.indirectStart ?? Infinity);
+        const weight = indirect ? changes?.indirectMinWeight ?? 0.25 : 0.25;
+        const historyRatio = index < armed.length ? 0 : 1 / weight - 1;
+        floats.set([box.max[0], box.max[1], box.max[2], historyRatio], word.changeBoxes + index * 8 + 4);
     });
 }

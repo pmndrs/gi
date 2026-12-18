@@ -3,7 +3,7 @@ import { LIGHT_GROUP_COUNT } from '@pmndrs/gi-core/platform/contract/scene';
 import { DIRECT_SKY_LIGHT_BIT } from '@pmndrs/gi-core/platform/contract/shade';
 import { RadianceCacheTechnique } from '../../radiance-cache-technique.ts';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS } from '../../settings.ts';
-import { SharcCache, sharcLightMask, sharcPathCapacity, sharcRayWordsBytes } from './sharc-cache.ts';
+import { SharcCache, writeChanges, sharcLightMask, sharcPathCapacity, sharcRayWordsBytes } from './sharc-cache.ts';
 import {
     sharcCellSize,
     sharcCellSizePerMetre,
@@ -19,6 +19,7 @@ import {
 } from './sharc-cpu.ts';
 import { DEFAULT_SHARC_SETTINGS, resolveSharcSettings } from './sharc-settings.ts';
 import {
+    SHARC_PARAMS_WORD,
     SHARC_BUCKET,
     SHARC_COUNTER,
     SHARC_COUNTER_WORDS,
@@ -244,4 +245,18 @@ describe('SHaRC hash cache: per-ray memory', () => {
         expect(fourK / (3840 * 2160)).toBeGreaterThan(29);
         expect(fourK / (3840 * 2160)).toBeLessThan(32);
     });
+});
+
+it('packs the optional response weight only on indirect motion, preserving hard and ordinary regions', () => {
+    const f = new Float32Array(256);
+    const u = new Uint32Array(f.buffer);
+    const box = { min: [1, 2, 3], max: [4, 5, 6] } as const;
+    const changes = { boxes: [box], everything: false, events: [], movingReceivers: [box, box], indirectStart: 1 };
+    const w = SHARC_PARAMS_WORD.changeBoxes;
+    writeChanges(f, u, { ...changes, indirectMinWeight: 0.5 }, true, 0);
+    expect([f[w + 3], f[w + 7]]).toEqual([0, 0]);
+    expect([f[w + 11], f[w + 15]]).toEqual([1, 3]);
+    expect([f[w + 19], f[w + 23]]).toEqual([1, 1]);
+    writeChanges(f, u, changes, true, 0);
+    expect(f[w + 23]).toBe(3);
 });

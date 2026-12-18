@@ -30,7 +30,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'shadingNormals', 'visibility']) {
+for (const key of ['sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -88,6 +88,24 @@ if (params.has('film') && id === 'sponza') {
     renderer.toneMapping = T.AgXToneMapping;
     renderer.toneMappingExposure = 10;
 }
+const stepLab = batch && id === 'room' && params.has('stepLab');
+if (stepLab) {
+    const divider = new T.Mesh(new T.BoxGeometry(0.06, 3, 1.95), new T.MeshStandardMaterial({ color: 0xbcbcbc }));
+    divider.position.set(0, 1.5, 0.975);
+    scene.add(divider);
+}
+// Keep the same throw and occluders. Suppress other light so the reflected signal
+// can be measured without subtracting two noisy daylight estimates.
+const solo = batch && id === 'sponza' && params.has('solo');
+if (solo) {
+    scene.background = new T.Color(0);
+    scene.environment = null;
+    const remove: T.Object3D[] = [];
+    scene.traverse(object => {
+        if ('isSkyMesh' in object || object instanceof T.Light) remove.push(object);
+    });
+    for (const object of remove) object.removeFromParent();
+}
 const merged = params.has('merged');
 const sunShadowMap = params.has('map');
 if (id === 'sponza' && params.has('sunFilter')) {
@@ -119,7 +137,7 @@ const scripted = !stress && id === 'sponza' && params.has('orbitLights') && !par
 function launch(aim?: T.Vector3) {
     if (balls.length >= 30) return;
     const i = balls.length;
-    const mesh = ball(-2 + (i % 3) * 2.2, 2 + (i % 3) * 0.63, i % 2 ? 1.3 : -1.3, 0.48, [0xff5022, 0x1ddcff, 0xffb222, 0xe039ff, 0x42ff95, 0xff326c][i % 6], 2);
+    const mesh = ball(-2 + (i % 3) * 2.2, 2 + (i % 3) * 0.63, i % 2 ? 1.3 : -1.3, 0.48, [0xff5022, 0x1ddcff, 0xffb222, 0xe039ff, 0x42ff95, 0xff326c][i % 6], solo && i !== 6 ? 0 : 2);
     const velocity = aim ? aim.sub(mesh.position).add(new T.Vector3(0, 4.905, 0)) : new T.Vector3(1.2 + (i % 3), 0.75, i % 2 ? -1 : 1);
     if (i >= scripted) world.add(mesh.position, velocity, 0.48);
     balls.push(mesh);
@@ -168,6 +186,11 @@ const lamp = id === 'room' && !fixture
     : id === 'classroom' && !params.has('static')
       ? ball(1.65, 1.45, 0.6, 0.22, 0xff8c33, classroomLab && event === 'switch' ? 0 : 10)
       : null;
+
+if (stepLab && lamp) {
+    lamp.position.z = -1;
+    lamp.material.emissiveIntensity = 12;
+}
 
 // Inspect the signals actually received by the cache. Ablations affect its history
 // only. Geometry, emission and ray intersections still update on every render.
@@ -255,6 +278,14 @@ if (method !== 'direct') {
         if (params.has('adaptive')) settings.adaptiveHistory = Number(params.get('adaptive') || 1);
         if (params.has('diagnostics') && event) settings.historyInAlpha = true;
         if (params.has('indirectMotion')) settings.separateEmitterMotion = true;
+        if (params.has('reach')) {
+            if (!settings.separateEmitterMotion) throw new Error('Use indirectMotion with reach');
+            settings.emitterMotionWindow = {
+                reach: Number(params.get('reach')),
+                frames: Number(params.get('duration') ?? 32),
+                minNewWeight: Number(params.get('weight') ?? 0.25),
+            };
+        }
         if (params.has('multi')) {
             const read = emitterReader();
             settings.emitterLighting = {
@@ -266,7 +297,7 @@ if (method !== 'direct') {
                 surfaceWeights: params.has('surface'),
                 stableVisibility: params.has('stable'),
                 adaptiveVisibility: params.has('refine'),
-                diagnostics: !!event || params.has('directSeries'),
+                diagnostics: stepLab || !!event || params.has('directSeries'),
                 ...(params.has('visibility') ? { visibilityHistory: Number(params.get('visibility')) } : {}),
                 sources() {
                     if (!adapter || !gi) return [];
@@ -354,7 +385,8 @@ if (method !== 'direct') {
 }
 function power(value: number) {
     if (!lamp) return;
-    lamp.material.emissiveIntensity = value;
+    if (stepLab) lamp.position.z = value > 0 ? 1 : -1;
+    else lamp.material.emissiveIntensity = value;
     adapter?.markChanged(lamp);
 }
 function swingLamp(frame: number) {
@@ -407,7 +439,7 @@ if (batch) {
     }
     if (event) controls.enabled = false;
     stationary = id === 'sponza' && event === 'switch' ? ball(-2, 2, -1.3, 0.48, 0xff5022, 0) : null;
-    const texture = () => params.has('directSeries') ? cache?.emitterOutputs?.direct : split?.irradiance ?? cache?.sphereOutputs?.filtered ?? cache?.probes?.denoisedIrradiance ?? cache?.probes?.irradiance;
+    const texture = () => stepLab ? undefined : params.has('directSeries') ? cache?.emitterOutputs?.direct : split?.irradiance ?? cache?.sphereOutputs?.filtered ?? cache?.probes?.denoisedIrradiance ?? cache?.probes?.irradiance;
     // Time the seventh throw without any diagnostic readbacks. Reproduce
     // the physics pre-roll before measure() starts its renderer warmup.
     const profileThrow = params.has('profileThrow');
@@ -433,8 +465,20 @@ if (batch) {
         },
     } : undefined;
     const result = await measure({ occluders, gi, device, renderer, render, move: advance, power, texture, params, start, id });
+    if (stepLab) {
+        if (!cache || !lamp || event || width !== 1920 || height !== 1080 || !cache.emitterOutputs?.direct) throw new Error('stepLab requires 1080p room with explicit lighting');
+        const { stepResponse } = await import('./step.ts');
+        Object.assign(result, { bounce: await stepResponse(device, cache, render, power) });
+    }
     if (event) {
         if (world.balls.some((ball) => !ball.asleep)) throw new Error('Starter balls are still moving. Increase frames to 360.');
+        const park = params.has('park');
+        if (park && (!solo || !cache || event !== 'lit' || balls.length !== 6 || !params.has('secondary'))) {
+            throw new Error('park requires the isolated Sponza throw with secondary capture');
+        }
+        // Hold the first reference pose for two seconds, then move the still-lit
+        // source below the floor. Both steps change geometry only.
+        const parkedPose = park ? (await import('../../tools/audit/throw-fixture.json')).default.frames.find(f => f.frame === 0)!.transforms[6] : null;
         const canvas = renderer.domElement;
         const subject = classroomLab ? lamp : null;
         const tracked = subject ? [subject] : balls;
@@ -456,16 +500,25 @@ if (batch) {
             diagnostics: params.has('diagnostics') ? { camera, spheres: () => [...tracked, ...(stationary ? [stationary] : [])] } : undefined,
             record: params.has('crops') ? patches.slice(0, 2).map((patch) => patch.name) : [],
             before: 60,
-            after: 120,
+            after: park ? 240 : 120,
             points,
             stages: () => ({
+                'Raw indirect': params.has('secondary') ? cache?.probes?.irradiance : undefined,
+                'Filtered indirect': params.has('secondary') ? cache?.probes?.denoisedIrradiance : undefined,
                 'Raw GI': cache?.sphereOutputs?.raw ?? cache?.probes?.irradiance,
                 'Filtered GI': cache?.sphereOutputs?.filtered ?? cache?.probes?.denoisedIrradiance,
                 [params.has('multi') && !params.has('seventh') ? 'Emitter direct' : 'Sphere direct']: cache?.emitterOutputs?.direct,
                 'Split GI': split?.irradiance,
             }),
             draw(frame) {
-                if (subject) {
+                if (parkedPose) {
+                    if (frame === -60) launch();
+                    if (frame === -60 || frame === 0 || frame === 120) {
+                        const mesh = balls[6];
+                        mesh.position.set(parkedPose[0], frame === 0 ? parkedPose[1] : -30, parkedPose[2]);
+                        adapter?.markChanged(mesh);
+                    }
+                } else if (subject) {
                     if (frame === 0 && event === 'switch') power(10);
                     if (frame >= 0 && event === 'lit') swingLamp(frame + 1);
                 } else if (frame === 0) {
@@ -477,10 +530,11 @@ if (batch) {
                         if (event === 'dark') balls[6].material.emissiveIntensity = 0;
                     }
                 }
-                if (!subject && frame >= 0) move(frame, 1 / 60);
+                if (!park && !subject && frame >= 0) move(frame, 1 / 60);
                 render();
                 const counters = gi?.stats.counters['radiance-cache'];
                 return {
+                    ...(park ? { encoded: cache!.probes!.frameIndex, indirect: cache!.counters['indirect receiver regions'] ?? 0 } : {}),
                     moving: counters?.['moving receiver regions'] ?? 0,
                     recent: counters?.['GI1 recent regions'],
                     reset: counters ? (counters['GI1 global reset'] ? 'global' : counters['GI1 recent regions'] ? 'local' : 'none') : undefined,

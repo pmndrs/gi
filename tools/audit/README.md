@@ -2,6 +2,8 @@
 
 [Open the rendering lab](http://127.0.0.1:5196/audit/lab.html) · [Sponza investigation and recording guide](CURTAINS.md) · [Directional motion](RECEIVERS.md) · [Phases and parallel tasks](PHASES.md)
 
+The [persistent world-cache study](BOUNCE.md) measures reflected light on Sponza’s curtains after a ball stops or leaves, including controls for reach, duration, update share and flicker.
+
 The [visibility stability study](VISIBILITY.md) tests the curtain fixes against a forced retrace, a moving camera and a reduced indirect budget. The report includes full-resolution frame pacing and paired three-frame samples.
 
 The [selective visibility benchmark](SELECTIVE.md) compares full and selective tracing, attributes brightness spikes to geometry and tests 8, 16 and 32 moving lights.

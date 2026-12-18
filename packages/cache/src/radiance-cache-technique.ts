@@ -64,7 +64,7 @@ import type { ComputeKernel, WgslModule } from '@pmndrs/gi-core/platform/contrac
 import { cameraRelativeInverseViewProjection, cameraRelativeViewProjection } from './camera.ts';
 import { compactReceivers } from './compact-receivers.ts';
 import { SHARC_MAX_CHANGE_BOXES } from './world-cache/sharc/sharc-wgsl.ts';
-import { splitEmitterMotion } from './emitter-motion.ts';
+import { EmitterMotionWindow, splitEmitterMotion } from './emitter-motion.ts';
 import { SphereLighting } from './sphere-light.ts';
 import { RadianceCacheDenoiser } from './gi-denoiser.ts';
 import { ScreenIrradiance, screenProbeCellSize } from './screen-irradiance.ts';
@@ -332,6 +332,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      */
     private readonly changeEvents = new ChangeEventTracker({ maxEvents: 15 });
     private emitterBounds: HistoryChanges['boxes'] = [];
+    private readonly emitterWindow = new EmitterMotionWindow();
     private indirectReceivers: HistoryChanges['boxes'] = [];
     private movingReceivers: HistoryChanges['boxes'] = [];
     /** Camera-cut detection (cut-detection.ts), made in `prepare` when `settings.cutDetection` is on. */
@@ -504,8 +505,10 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const sampled = this.settings.separateEmitterMotion || this.sphere?.needsSceneChanges
             ? this.sphere?.update(this.settings.useDirectLighting, frame) : undefined;
         const slots = this.settings.separateEmitterMotion ? sampled : undefined;
-        const split = splitEmitterMotion(frame.changes, radius > 0 ? slots : undefined, Math.min(radius, this.settings.geometryReceiverRadius ?? radius));
-        this.indirectReceivers = split.world;
+        const window = radius > 0 && this.settings.separateEmitterMotion ? this.settings.emitterMotionWindow : undefined;
+        if (frame.changes.global.length) this.emitterWindow.clear();
+        const split = splitEmitterMotion(frame.changes, radius > 0 ? slots : undefined, Math.min(radius, this.settings.geometryReceiverRadius ?? radius), window?.reach);
+        this.indirectReceivers = this.emitterWindow.update(split.world, frame.frame, window, SHARC_MAX_CHANGE_BOXES);
         const { stationary, moving, emitters } = receiverChanges(
             split.changes,
             this.worldCacheInUse === 'sharc' ? this.settings.receiverRadius : 0,
@@ -535,6 +538,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             if (context.queries.rays.building) return;
             this.treesPending = false;
             this.changeEvents.clear();
+            this.emitterWindow.clear();
             this.indirectReceivers = [];
             this.movingReceivers = [];
             this.emitterBounds = [];
@@ -560,7 +564,14 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const armed = historyChangesFromEvents(armedEvents);
         const reject = this.worldCacheInUse === 'sharc' && !!this.settings.receiverRadius && this.settings.probeChangeReset && armedAtChangeEdge(armedEvents);
         context.device.queue.writeBuffer(prepared.historyChanges, 0, historyChangesWords(armed, reject, this.movingReceivers, this.emitterBounds, !!this.settings.motionGuiding && !!this.settings.directionalMotion));
-        const changes: WorldCacheChanges = { events: this.changeEvents.events(frame.frame), everything: armed.everything, boxes: armed.boxes, movingReceivers: compactReceivers(this.movingReceivers, this.indirectReceivers, SHARC_MAX_CHANGE_BOXES - armed.boxes.length) };
+        const changes: WorldCacheChanges = {
+            events: this.changeEvents.events(frame.frame),
+            everything: armed.everything,
+            boxes: armed.boxes,
+            movingReceivers: compactReceivers(this.movingReceivers, this.indirectReceivers, SHARC_MAX_CHANGE_BOXES - armed.boxes.length),
+            indirectStart: this.movingReceivers.length,
+            indirectMinWeight: this.settings.emitterMotionWindow?.minNewWeight,
+        };
         const { kernels, history } = prepared;
         const timer = context.timer;
         const maxPerDimension = context.device.limits.maxComputeWorkgroupsPerDimension;
@@ -974,6 +985,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      * world cache's cells and the screen probes' history.
      */
     resetHistory(): void {
+        this.emitterWindow.clear();
+        this.indirectReceivers = [];
         this.worldCacheResetPending = true;
         this.resetScreenHistory();
     }
@@ -1317,6 +1330,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     }
 
     private releasePrepared(): void {
+        this.emitterWindow.clear();
+        this.indirectReceivers = [];
         const prepared = this.prepared;
         if (!prepared) return;
         for (const buffer of [prepared.frameUniforms, prepared.counters, prepared.spawnFlags, prepared.spawnSeeds, prepared.probeSpawn, prepared.debugUniforms, prepared.historyChanges]) buffer.destroy();

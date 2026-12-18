@@ -947,10 +947,10 @@ fn sharcHistoryLimit(word: u32, count: u32) -> f32 {
         let boxLow = g_Sharc.changeBoxes[2u * box].xyz;
         let boxHigh = g_Sharc.changeBoxes[2u * box + 1u].xyz;
         if (all(low <= boxHigh) && all(high >= boxLow)) {
-            // Hard resets precede moving regions (min.w=1). On motion give
-            // new estimates at least 1/4 weight. Preserve unvisited cells.
+            // Hard resets precede motion (min.w=1). max.w bounds the ratio
+            // of old to new samples (normally 3:1). Preserve unvisited cells.
             if (g_Sharc.changeBoxes[2u * box].w != 0.0) {
-                return select(1e30, 3.0 * f32(count), count > 0u);
+                return select(1e30, g_Sharc.changeBoxes[2u * box + 1u].w * f32(count), count > 0u);
             }
             return g_Sharc.changeKeepSamples;
         }

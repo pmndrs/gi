@@ -92,6 +92,14 @@ export interface RadianceCacheSettings {
     emitterLighting?: EmitterLightingOptions;
     /** Keep explicit emitters' motion in the world cache only. */
     separateEmitterMotion?: boolean;
+    /**
+     * Experimental SHaRC response to explicit emitter motion. Requires separateEmitterMotion
+     * and a positive receiverRadius. Expand both endpoints by reach (world units) and
+     * soften visited cells for frames including the move. The minimum new estimate
+     * weight defaults to 0.25 (range 0.25 to 1). Older footprints are best effort
+     * under region pressure. Omit for the original one-frame geometry margin.
+     */
+    emitterMotionWindow?: { reach: number; frames: number; minNewWeight?: number };
     /** Opt-in GI-1 sustained change response, from zero (off) to one. Requires a supporting denoiser. */
     adaptiveHistory?: number;
     /** Diagnostic only. Output GI-1 sample count in filtered irradiance alpha. */
