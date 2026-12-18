@@ -1417,8 +1417,11 @@ export const BLEND_GROUP: GPUBindGroupLayoutDescriptor = {
     ],
 };
 
-export function blendWgsl(gate?: { ratio?: number; minVotes?: number; selective?: boolean }): string {
-    const { ratio = 4, minVotes = 8, selective = false } = gate ?? {};
+export function blendWgsl(gate?: { ratio?: number; minVotes?: number; selective?: boolean; voteRatio?: number }): string {
+    const { ratio = 4, minVotes = 8, selective = false, voteRatio = 3 } = gate ?? {};
+    if (!Number.isFinite(voteRatio) || voteRatio <= 1 || voteRatio > 1e6)
+        throw new RangeError('@pmndrs/gi: emitterDirectionGate.voteRatio must be in (1, 1e6]');
+    const vote = voteRatio === 3 ? '3.0' : voteRatio.toExponential();
     if (!Number.isFinite(ratio) || ratio <= 1 || ratio > 1e6 || !Number.isInteger(minVotes) || minVotes < 1 || minVotes > 64) {
         throw new RangeError('@pmndrs/gi: emitterDirectionGate needs ratio in (1, 1e6] and integer minVotes in [1, 64]');
     }
@@ -1554,8 +1557,8 @@ fn ${ENTRY_POINT.blend}(
                 atomicAdd(&rcTotalOld, u32(round(1e6 * a)));
                 atomicAdd(&rcTotalNew, u32(round(1e6 * b)));`}
                 if (max(a, b) > 0.000025) { atomicAdd(&rcActive, 1u); }
-                if (a > 3.0 * b + 0.000025) { atomicAdd(&rcFall, 1u); }
-                if (b > 3.0 * a + 0.000025) { atomicAdd(&rcRise, 1u); }
+                if (a > ${vote} * b + 0.000025) { atomicAdd(&rcFall, 1u); }
+                if (b > ${vote} * a + 0.000025) { atomicAdd(&rcRise, 1u); }
             }
         }
     }

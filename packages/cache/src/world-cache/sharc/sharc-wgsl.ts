@@ -216,6 +216,8 @@ export interface SharcCompileOptions {
     readonly pyramid: boolean;
     readonly freshLookup?: boolean;
     readonly motionRetraceStride?: number;
+    readonly shortLevels?: number;
+    readonly lookupGuard?: 'bin' | 'expiry';
 }
 
 /** `SharcParams`, word by word (64 bytes). */
@@ -333,6 +335,20 @@ fn sharcCellSize(level: u32) -> f32 {
     return g_Sharc.minCell * exp2(f32(level));
 }
 
+${options.shortLevels ? `
+// Probe hits only. Quantize the requested segment downwards, never
+// increasing the allowed width. If no permitted cell fits, retain the bypass.
+fn sharcProbeLevel(position: vec3f, segment: f32) -> u32 {
+    let base = sharcLevel(position);
+    if (segment >= sharcCellSize(base) || segment < g_Sharc.minCell) { return base; }
+    let fine = min(base, u32(max(0.0, floor(log2(segment / g_Sharc.minCell)))));
+    return select(base, fine, base - fine <= ${options.shortLevels}u);
+}
+` : `
+fn sharcProbeLevel(position: vec3f, segment: f32) -> u32 {
+    return sharcLevel(position);
+}
+`}
 // 1-6: the normal's dominant axis and its sign; 0 with one bin for all normals.
 fn sharcNormalBin(normal: vec3f) -> u32 {
     if (g_Sharc.normalBins == 0u) {
@@ -381,8 +397,16 @@ struct SharcCellRead {
 // cell is larger than 'maxCellSize' are skipped: a ray read from a cell wider than its segment
 // would take light from beyond what it can see (SHaRC's segment rule, applied at every level).
 fn sharcRead(position: vec3f, normal: vec3f, maxCellSize: f32) -> SharcCellRead {
-    let level = sharcLevel(position);
-    let bin = sharcNormalBin(normal);
+    return sharcReadAt(position, sharcNormalBin(normal), maxCellSize, sharcLevel(position), false);
+}
+
+// The low three bytes keep the normal for diagnostics. A rounded
+// normal can cross a dominant-axis tie. Use the original bin when supplied.
+fn sharcSavedBin(packedNormal: u32) -> u32 {
+    return ${options.lookupGuard ? 'packedNormal >> 24u' : 'sharcNormalBin(unpack4x8snorm(packedNormal).xyz)'};
+}
+
+fn sharcReadAt(position: vec3f, bin: u32, maxCellSize: f32, level: u32, planning: bool) -> SharcCellRead {
     var best = SharcCellRead(vec3f(0.0), 0.0, 0u);
     for (var j = 0u; j <= SHARC_FALLBACK_LEVELS; j++) {
         if (sharcCellSize(min(level + j, 31u)) > maxCellSize) {
@@ -392,6 +416,13 @@ fn sharcRead(position: vec3f, normal: vec3f, maxCellSize: f32) -> SharcCellRead 
         if (slot < 0) {
             continue;
         }
+        ${options.lookupGuard === 'expiry' && own ? `
+        // Begin precedes Resolve. The last estimate becomes unavailable
+        // before Lookup unless someone updates this cell in the current frame.
+        if (planning) {
+            let stamp = atomicLoad(&g_SharcAccum[SHARC_COUNTER_WORDS + u32(slot) * SHARC_SLOT_WORDS + 4u]);
+            if (g_Sharc.frame - stamp > g_Sharc.staleFrames) { continue; }
+        }` : ''}
         let value = g_SharcResolved[u32(slot)];
         if (value.w > 0.0 && value.w >= g_Sharc.minSamples) {
             return SharcCellRead(value.xyz, value.w, j);
@@ -432,13 +463,13 @@ fn sharcRaySample(ray: u32) -> vec4f {
     return bitcast<vec4f>(vec4u(g_SharcRayWords[base], g_SharcRayWords[base + 1u], g_SharcRayWords[base + 2u], g_SharcRayWords[base + 3u]));
 }
 
-fn sharcSetRayWhere(ray: u32, position: vec3f, normal: vec3f) {
+fn sharcSetRayWhere(ray: u32, position: vec3f, normal: vec3f, bin: u32) {
     let base = ray * ${SHARC_RAY_SAMPLE_WORDS}u + 4u;
     let bits = bitcast<vec3u>(position);
     g_SharcRayWords[base + 0u] = bits.x;
     g_SharcRayWords[base + 1u] = bits.y;
     g_SharcRayWords[base + 2u] = bits.z;
-    g_SharcRayWords[base + 3u] = pack4x8snorm(vec4f(normal, 0.0));
+    g_SharcRayWords[base + 3u] = pack4x8snorm(vec4f(normal, 0.0)) | (bin << 24u);
 }
 
 const SHARC_RAY_NONE: f32 = ${SHARC_RAY.none}.0;
@@ -660,13 +691,12 @@ fn sharcBounce(path: u32, start: GiSurface, hitWord: u32, asVertex: bool, vertex
 
 // Adds one sample of radiance into the cell at 'position' (and, with the pyramid, its coarser cells):
 // fixed point with stochastic rounding, so the sum stays unbiased.
-fn sharcInsertSample(position: vec3f, normal: vec3f, radiance: vec3f, random: ptr<function, RcRandom>) {
+fn sharcInsertSample(position: vec3f, normal: vec3f, radiance: vec3f, random: ptr<function, RcRandom>, level: u32) {
     let u = vec3f(rcRand(random), rcRand(random), rcRand(random));
     if (!sharcFinite(radiance)) {
         return;
     }
     let quantised = vec3u(floor(clamp(radiance, vec3f(0.0), vec3f(SHARC_CLAMP)) * SHARC_SCALE + u));
-    let level = sharcLevel(position);
     let bin = sharcNormalBin(normal);
     for (var j = 0u; j <= SHARC_PYRAMID_LEVELS; j++) {
         let cellLevel = min(level + j, 31u);
@@ -771,7 +801,7 @@ export function sharcBeginWgsl(options: SharcCompileOptions): string {
                         continue;
                     }
                     // Age the actual level chosen by sharcRead, including coarse fallbacks.
-                    let level = min(sharcLevel(surface.position) + cached.levelOffset, 31u);
+                    let level = min(probeLevel + cached.levelOffset, 31u);
                     let slot = sharcFind(sharcKey(surface.position, sharcNormalBin(surface.normal), level));
                     if (slot >= 0 && g_Sharc.frame - atomicLoad(&g_SharcAccum[sharcSlotWord(u32(slot)) + 4u]) >= 2u) {
                         updates = true;
@@ -799,18 +829,19 @@ ${perItemEntry(SHARC_ENTRY_POINT.begin)}
     // Until SharcCombine says otherwise (an updating ray shorter than its cell reads its own estimate),
     // the ray reads its cell; a cell with no samples yet reads black.
     sharcSetRaySample(did, vec3f(0.0), SHARC_RAY_LOOKUP);
-    sharcSetRayWhere(did, surface.position, surface.normal);
+    sharcSetRayWhere(did, surface.position, surface.normal, ${options.lookupGuard ? 'sharcNormalBin(surface.normal)' : '0u'});
     let probe = did / ${SHARC_WORKGROUP_SIZE}u;
     let selected = f32(rcPcgHash(probe ^ rcPcgHash(g_Sharc.frame ^ SHARC_SEED_SALT)) >> 8u) * (1.0 / 16777216.0) < g_Sharc.updateFraction;
     // A ray in a probe not updating this frame still needs its own estimate when it is shorter than
     // its cell (the bypass), or when no cell it may read has samples (it would read black).
     var updates = selected;
     if (!selected) {
-        if (probeRay.hitT < sharcCellSize(sharcLevel(surface.position))) {
+        let probeLevel = sharcProbeLevel(surface.position, probeRay.hitT);
+        if (probeRay.hitT < sharcCellSize(probeLevel)) {
             updates = true;
             sharcCount(${SHARC_COUNTER.shortRayPaths}u, 1u);
         } else {
-            let cached = sharcRead(surface.position, surface.normal, probeRay.hitT);
+            let cached = sharcReadAt(surface.position, sharcNormalBin(surface.normal), probeRay.hitT, probeLevel, true);
             if (cached.weight <= 0.0) {
                 updates = true;
                 sharcCount(${SHARC_COUNTER.uncachedPaths}u, 1u);
@@ -939,13 +970,14 @@ ${perItemEntry(SHARC_ENTRY_POINT.combine)}
         let second = sharcStoredSurface(did, SHARC_PATH_HIT1);
         let estimate = sharcPathVec3(did, SHARC_PATH_DIRECT1) + second.albedo * arriving;
         if (g_Sharc.cacheTail != 0u) {
-            sharcInsertSample(second.position, second.normal, estimate, &random);
+            sharcInsertSample(second.position, second.normal, estimate, &random, sharcLevel(second.position));
         }
         arriving = sharcPathVec3(did, SHARC_PATH_EMISSION1) + estimate;
     }
     let estimate = sharcPathVec3(did, SHARC_PATH_DIRECT0) + first.albedo * arriving;
-    sharcInsertSample(first.position, first.normal, estimate, &random);
-    let own = ${options.freshLookup ? 'true' : 'probeRay.hitT < sharcCellSize(sharcLevel(first.position))'};
+    let level = sharcProbeLevel(first.position, probeRay.hitT);
+    sharcInsertSample(first.position, first.normal, estimate, &random, level);
+    let own = ${options.freshLookup ? 'true' : 'probeRay.hitT < sharcCellSize(level)'};
     sharcSetRaySample(ray, select(vec3f(0.0), estimate, sharcFinite(estimate)), select(SHARC_RAY_LOOKUP_WITH_ESTIMATE, SHARC_RAY_OWN, own));
 }
 `;
@@ -1098,8 +1130,10 @@ fn ${SHARC_ENTRY_POINT.lookup}(
         } else if (kept.w == SHARC_RAY_LOOKUP || kept.w == SHARC_RAY_LOOKUP_WITH_ESTIMATE) {
             let base = did * ${SHARC_RAY_SAMPLE_WORDS}u + 4u;
             let position = bitcast<vec3f>(vec3u(g_SharcRayWords[base], g_SharcRayWords[base + 1u], g_SharcRayWords[base + 2u]));
-            let normal = unpack4x8snorm(g_SharcRayWords[base + 3u]).xyz;
-            let read = sharcRead(position, normal, g_SharcProbeRays.rays[did].hitT);
+            let bin = sharcSavedBin(g_SharcRayWords[base + 3u]);
+            let segment = g_SharcProbeRays.rays[did].hitT;
+            let level = sharcProbeLevel(position, segment);
+            let read = sharcReadAt(position, bin, segment, level, false);
             // A ray with its own estimate put it into its cell this frame, so a cell is there unless its
             // bucket was full; then it reads its own estimate. A ray without one (its path was refused)
             // and no cell reads nothing, counted.

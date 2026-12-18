@@ -31,7 +31,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['motionScale', 'fine', 'depthTiles', 'drawLast', 'denseSun', 'corners', 'edges', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
+for (const key of ['motionScale', 'fine', 'depthTiles', 'drawLast', 'denseSun', 'corners', 'edges', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'voteRatio', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -304,6 +304,9 @@ if (method !== 'direct') {
         if (params.has('share')) settings.rayGuidingUniformShare = Number(params.get('share'));
         if (params.has('priority')) settings.sharc = { ...settings.sharc, motionRetraceStride: Number(params.get('priority') || 8) };
         if (params.has('samples')) settings.sharc = { ...settings.sharc, minSamples: Number(params.get('samples')) };
+        const lookupGuard = params.get('lookupGuard');
+        if (lookupGuard === 'bin' || lookupGuard === 'expiry') settings.sharc = { ...settings.sharc, lookupGuard };
+        if (params.has('shortLevels')) settings.sharc = { ...settings.sharc, shortLevels: Number(params.get('shortLevels')) };
         if (params.has('cells')) settings.sharc = { ...settings.sharc, cellPixels: Number(params.get('cells')) };
         if (params.has('rays')) settings.maxProbeRays = Number(params.get('rays'));
         if (params.has('fraction'))
@@ -330,7 +333,7 @@ if (method !== 'direct') {
         if (params.has('indirectMotion')) settings.separateEmitterMotion = true;
         if (params.has('fast')) {
             if (!params.has('reach')) throw new Error('Use reach with fast');
-            settings.emitterDirectionGate = { ratio: Number(params.get('fast') || 4), minVotes: Number(params.get('votes') || 8), selective: params.has('selective') };
+            settings.emitterDirectionGate = { ratio: Number(params.get('fast') || 4), minVotes: Number(params.get('votes') || 8), voteRatio: Number(params.get('voteRatio') ?? 3), selective: params.has('selective') };
         }
         if (params.has('reach')) {
             if (!settings.separateEmitterMotion) throw new Error('Use indirectMotion with reach');
@@ -539,8 +542,11 @@ if (batch) {
         if (park && (!solo || !cache || event !== 'lit' || balls.length !== 6 || !params.has('secondary'))) {
             throw new Error('park requires the isolated Sponza throw with secondary capture');
         }
-        // Hold the first reference pose for two seconds, then move the still-lit
+        // Hold the first reference pose for the requested interval, then move the still-lit
         // source below the floor. Both steps change geometry only.
+        const hold = Number(params.get('hold') ?? 120);
+        if (params.has('hold') && (!park || params.has('soak') || !Number.isInteger(hold) || hold < 120 || hold > 720))
+            throw Error('Use hold=120..720 with a parked removal test');
         const parkedPose = park ? (await import('../../tools/audit/throw-fixture.json')).default.frames.find(f => f.frame === 0)!.transforms[6] : null;
         const canvas = renderer.domElement;
         const subject = classroomLab ? lamp : null;
@@ -564,6 +570,8 @@ if (batch) {
                 throw new Error('Use transport on an isolated 1080p filtered soak with fraction=1&share=1&tails=all');
             transport = await (await import('./transport.ts')).traceTransport(device, cache!, patches);
         }
+        if (params.has('traceHistory') && !cache?.denoiserShortHistory)
+            throw Error('traceHistory needs a running GI-1 denoiser with short history readback');
         const { frames, shots, preview, grid, rawGrid } = await capture({
             materialGrid: params.has('soak'),
             lookup: transport ?? ages,
@@ -573,9 +581,10 @@ if (batch) {
             diagnostics: params.has('diagnostics') ? { camera, spheres: () => [...tracked, ...(stationary ? [stationary] : [])] } : undefined,
             record: params.has('crops') ? patches.slice(0, 2).map((patch) => patch.name) : [],
             before: 60,
-            after: park ? 240 : 120,
+            after: park ? hold + 120 : 120,
             points,
             stages: () => ({
+                'Short indirect': params.has('traceHistory') ? cache?.denoiserShortHistory : undefined,
                 'Raw indirect': params.has('secondary') ? cache?.probes?.irradiance : undefined,
                 'Filtered indirect': params.has('secondary') ? cache?.probes?.denoisedIrradiance : undefined,
                 'Raw GI': cache?.sphereOutputs?.raw ?? cache?.probes?.irradiance,
@@ -591,7 +600,7 @@ if (batch) {
                     if (frame >= 120 && params.has('soak')) {
                         for (let sample = 0; sample < 4; sample++) render();
                     }
-                    if (frame === -60 || frame === 0 || (frame === 120 && !params.has('soak'))) {
+                    if (frame === -60 || frame === 0 || (frame === hold && !params.has('soak'))) {
                         const mesh = balls[6];
                         mesh.position.set(parkedPose[0], frame === 0 ? parkedPose[1] : -30, parkedPose[2]);
                         adapter?.markChanged(mesh);

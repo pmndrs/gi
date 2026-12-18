@@ -106,12 +106,14 @@ export interface RadianceCacheSettings {
      * agreeing directions when sampled luminance changes by more than ratio
      * (default 4) and at least minVotes angular bins agree (default 8).
      * Require two thirds of lit bins to agree by a factor of
-     * three, with at most one quarter as many opposing votes. Unreached
+     * three by default, with at most one quarter as many opposing votes. Unreached
      * directions retain history. Omit to leave screen history independent of this window.
      */
     emitterDirectionGate?: {
         ratio?: number;
         minVotes?: number;
+        /** Minimum per-bin ratio, separate from the whole-probe ratio. Defaults to three. */
+        voteRatio?: number;
         /** Discount 80% of the shared signal and require half the lit bins to agree
          * instead of two thirds. Ease in faster updates only for large angular changes. */
         selective?: boolean;

@@ -201,6 +201,42 @@ describe('SHaRC hash cache: WGSL', () => {
         expect(Math.max(...Object.values(SHARC_COUNTER))).toBeLessThan(SHARC_COUNTER_WORDS);
     });
 
+    it('keeps a short segment within its permitted levels through selection, insertion and retrieval', () => {
+        const base = { pyramid: true, fallbackLevels: 3 };
+        expect(sharcBeginWgsl(base)).not.toContain('base - fine');
+        expect(sharcBeginWgsl({ ...base, shortLevels: 0 })).toEqual(sharcBeginWgsl(base));
+        for (const shortLevels of [-1, 1.5, 4]) expect(() => resolveSharcSettings({ shortLevels })).toThrow(/shortLevels/);
+        for (const shortLevels of [1, 2, 3]) {
+            const options = { ...base, shortLevels };
+            const begin = sharcBeginWgsl(options);
+            expect(begin).toContain('base - fine <= ' + shortLevels + 'u');
+            expect(begin).toContain('segment < g_Sharc.minCell');
+            expect(begin).toContain('if (probeRay.hitT < sharcCellSize(probeLevel))');
+            expect(begin).toContain('sharcReadAt(surface.position, sharcNormalBin(surface.normal), probeRay.hitT, probeLevel, true)');
+            const combine = sharcCombineWgsl(options);
+            expect(combine).toContain('sharcProbeLevel(first.position, probeRay.hitT)');
+            expect(combine).toContain('sharcLevel(second.position)');
+            const lookup = sharcLookupWgsl(options);
+            expect(lookup).toContain('sharcProbeLevel(position, segment)');
+            expect(lookup).toContain('sharcCellSize(min(level + j, 31u)) > maxCellSize');
+        }
+    });
+
+    it('retains the original normal bin and accounts for expiry only when planning an update', () => {
+        const base = { pyramid: true, fallbackLevels: 3, shortLevels: 3 };
+        const guard = { ...base, lookupGuard: 'expiry' as const };
+        expect(sharcLookupWgsl(base)).toContain('sharcNormalBin(unpack4x8snorm(packedNormal).xyz)');
+        expect(sharcBeginWgsl(guard)).toContain('sharcSetRayWhere(did, surface.position, surface.normal, sharcNormalBin(surface.normal))');
+        expect(sharcLookupWgsl(guard)).toContain('return packedNormal >> 24u');
+        expect(sharcLookupWgsl(guard)).toContain('sharcReadAt(position, bin, segment, level, false)');
+        expect(sharcBeginWgsl({ ...base, lookupGuard: 'bin' })).not.toContain('if (planning)');
+        expect(sharcBeginWgsl(guard)).toContain('g_Sharc.frame - stamp > g_Sharc.staleFrames');
+        expect(sharcLookupFunctionWgsl(0, guard)).not.toMatch(/atomic<|atomicLoad/);
+        expect(sharcBeginWgsl({ ...guard, motionRetraceStride: 8 })).toContain('min(probeLevel + cached.levelOffset, 31u)');
+        expect(sharcCombineWgsl({ ...guard, freshLookup: true })).toContain('let own = true;');
+        expect(() => resolveSharcSettings({ lookupGuard: 'other' as 'bin' })).toThrow(/lookupGuard/);
+    });
+
     it('reserves a bounded number of additional paths only for the compiled retrace mode', () => {
         const rayCapacity = 49728;
         const ordinary = sharcPathCapacity(rayCapacity, 1 / 16);

@@ -35,6 +35,10 @@ describe('emitter direction confidence', () => {
 
     it('only enables the blend test when requested and validates shader constants', () => {
         expect(BLEND_WGSL).not.toContain('rcInBounceWindow');
+        expect(blendWgsl({ voteRatio: 3 })).toEqual(blendWgsl({}));
+        expect(blendWgsl({ voteRatio: 1.5 })).toContain('a > 1.5e+0 * b');
+        expect(blendWgsl({ voteRatio: 1.5 })).toContain('b > 1.5e+0 * a');
+        for (const voteRatio of [1, Infinity, NaN]) expect(() => blendWgsl({ voteRatio })).toThrow(RangeError);
         const shader = blendWgsl({});
         expect(shader).toContain('newEnergy > 4e+0 * oldEnergy && rising >= 8u');
         expect(shader).toContain('falling >= 4u * rising && 3u * falling >= 2u * litBins');

@@ -33,14 +33,15 @@ fn inspect(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let p = bitcast<vec3f>(vec3u(words[k+4u],words[k+5u],words[k+6u]));
-    let n = unpack4x8snorm(words[k+7u]).xyz;
-    let cell = sharcRead(p, n, rays.rays[i].hitT);
+    let bin = sharcSavedBin(words[k+7u]);
+    let level = sharcProbeLevel(p, rays.rays[i].hitT);
+    let cell = sharcReadAt(p, bin, rays.rays[i].hitT, level, false);
     if (cell.weight <= 0.0) {
         if (fresh >= 0.0) { results[i] = vec4f(-1.0, -1.0, fresh, fresh); }
         return;
     }
-    let lod = min(sharcLevel(p) + cell.levelOffset, 31u);
-    let slot = sharcFind(sharcKey(p, sharcNormalBin(n), lod));
+    let lod = min(level + cell.levelOffset, 31u);
+    let slot = sharcFind(sharcKey(p, bin, lod));
     if (slot < 0) { results[i].x = -3.0; return; }
     let stamp = g_SharcAccum[SHARC_COUNTER_WORDS + u32(slot) * SHARC_SLOT_WORDS + 4u];
     results[i] = vec4f(f32(g_Sharc.frame - stamp), f32(cell.levelOffset), dot(cell.radiance,luma), fresh);

@@ -68,6 +68,12 @@ export interface SharcSettings {
      * with no samples yet reads black (register E7).
      */
     updateFraction: number;
+    /** Experimental, fixed at prepare. Allow up to three finer first-hit levels.
+     * Keep the segment-length and minCell constraints on every lookup. */
+    shortLevels?: number;
+    /** Experimental. Match the exact normal bin at lookup. 'expiry' also skips
+     * cells that will be evicted before a skipped ray can read them. */
+    lookupGuard?: 'bin' | 'expiry';
     /**
      * Where the scene changed (the technique's changed boxes, or everything
      * for the sun or the sky), a cell keeps at most `changeKeepSamples` of
@@ -118,6 +124,8 @@ export function resolveSharcSettings(settings: Partial<SharcSettings> = {}): Sha
     check('log2Entries', Number.isInteger(resolved.log2Entries) && resolved.log2Entries >= 10 && resolved.log2Entries <= 24, 'a whole number from 10 to 24');
     check('minCell', resolved.minCell > 0, 'above 0');
     check('cellPixels', resolved.cellPixels > 0, 'above 0');
+    check('lookupGuard', resolved.lookupGuard === undefined || resolved.lookupGuard === 'bin' || resolved.lookupGuard === 'expiry', 'bin or expiry');
+    check('shortLevels', [0, 1, 2, 3].includes(resolved.shortLevels ?? 0), 'a whole number from 0 to 3');
     check('historyFrames', resolved.historyFrames >= 1, 'at least 1');
     check('staleFrames', Number.isInteger(resolved.staleFrames) && resolved.staleFrames >= 1, 'a whole number of at least 1');
     check('fallbackLevels', Number.isInteger(resolved.fallbackLevels) && resolved.fallbackLevels >= 0 && resolved.fallbackLevels <= 8, 'a whole number from 0 to 8');

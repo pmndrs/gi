@@ -30,6 +30,10 @@ describe('emitter visibility reuse', () => {
             expect(broad).toContain('let distanceToEdge = min(dx, dy);');
             expect(grazing).toContain('dot(n, rcLoadNormal(pixel))');
             expect(grazing).toContain('mix(min(dx, dy), corner, trusted)');
+            const retained = 'max(edgeWeight, 0.375), light.info.z == 0u && reuse';
+            expect(grazing).toContain(retained);
+            expect(variant).not.toContain(retained);
+            expect(broad).not.toContain(retained);
             expect(grazing.match(/rc(?:Sphere|Mesh)Sample\(/g)).toEqual(baseline.match(/rc(?:Sphere|Mesh)Sample\(/g));
             expect(variant.match(/rc(?:Sphere|Mesh)Sample\(/g)).toEqual(baseline.match(/rc(?:Sphere|Mesh)Sample\(/g));
         }

@@ -312,7 +312,14 @@ export class SharcCache implements WorldCache {
         const largest = Math.max(bytes.accum, bytes.resolved);
         if (largest > device.limits.maxStorageBufferBindingSize) throw new GILimitError('maxStorageBufferBindingSize', largest, device.limits.maxStorageBufferBindingSize);
         if (largest > device.limits.maxBufferSize) throw new GILimitError('maxBufferSize', largest, device.limits.maxBufferSize);
-        const compile: SharcCompileOptions = { fallbackLevels: settings.fallbackLevels, pyramid: settings.pyramid, freshLookup: settings.freshLookup, motionRetraceStride: settings.motionRetraceStride };
+        const compile: SharcCompileOptions = {
+            fallbackLevels: settings.fallbackLevels,
+            pyramid: settings.pyramid,
+            motionRetraceStride: settings.motionRetraceStride,
+            freshLookup: settings.freshLookup,
+            shortLevels: settings.shortLevels,
+            lookupGuard: settings.lookupGuard,
+        };
         this.dispose();
 
         const storageUsage = BUFFER_USAGE.storage | BUFFER_USAGE.copySrc | BUFFER_USAGE.copyDst;

@@ -47,6 +47,10 @@ export class RadianceCacheDenoiser {
         return this.latestOutput;
     }
 
+    get shortHistory(): GPUTexture | undefined {
+        return (this.denoiser as Gi1Denoiser & { debugShortHistory?: GPUTexture }).debugShortHistory;
+    }
+
     /** 48 bytes a pixel: the platform's screen history stands in for the denoiser's own previous depth and normals. */
     get memoryBytes(): number {
         return this.denoiser.memoryBytes;

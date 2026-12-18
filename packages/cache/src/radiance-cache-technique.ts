@@ -361,6 +361,11 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     private disposed = false;
     private sphere: SphereLighting | null = null;
 
+    /** The GI-1 short mean and variance for post-frame diagnostics. */
+    get denoiserShortHistory() {
+        return this.denoiser?.shortHistory;
+    }
+
     /** Read-only, current-frame bindings for replaying screen probe interpolation in diagnostics. */
     get interpolationInputs() {
         return this.irradiance?.replayInputs;

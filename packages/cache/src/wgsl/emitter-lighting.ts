@@ -264,7 +264,11 @@ fn rcSampleLight(tile: vec2u, lane: u32, index: u32) -> vec4f {
     let agreement = dot(n, rcLoadNormal(pixel));
     let trusted = max(smoothstep(0.5, 0.8, cosine), smoothstep(0.90, 0.98, agreement));
     let distanceToEdge = mix(min(dx, dy), corner, trusted);` : edges ? 'let distanceToEdge = min(dx, dy);' : 'let distanceToEdge = corner;'}
-    let confidence = mix(1.0 / 64.0, 1.0, smoothstep(0.90, 0.98, distanceToEdge / max(eye, 1e-6)));` : ''}
+    let edgeWeight = mix(1.0 / 64.0, 1.0, smoothstep(0.90, 0.98, distanceToEdge / max(eye, 1e-6)));
+    ${edges === 'grazing' ? `// A foreground neighbor can appear while the actual receiver and
+    // shadow ray remain stable. Sphere taps carry visibility alone, so a
+    // change in the reconstructed normal need not erase their support.
+    let confidence = select(edgeWeight, max(edgeWeight, 0.375), light.info.z == 0u && reuse);` : 'let confidence = edgeWeight;'}` : ''}
     history[index] = RcLightHistory(p, pack2x16float(vec2f(first, value)),
         ${period ? 'sampledTarget, light.info.x, n, status, rawSample, age, stochastic' : 'light.center, light.info.x'});
     return vec4f(value * unoccluded, select(0.0, rcPackTapNormal(n), SURFACE_WEIGHTS), eye, support${corners ? ' * confidence' : ''});
