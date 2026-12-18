@@ -14,6 +14,12 @@ const runs = {
     rail: 'profile&method=realtime&merged&map&h=1080&frames=900&local=1&directional&film&adaptive&guide&rays=52000&multi&indirectMotion&lights=32&shadows=115200&fraction=0.0625&surface&lists&work&period=1&rail&stable&sunFilter=3',
     spikes: 'profile&method=realtime&merged&map&h=1080&frames=300&local=1&directional&film&adaptive&guide&rays=52000&multi&indirectMotion&lights=32&shadows=115200&fraction=0.0625&surface&lists&work&period=1&stable&sunFilter=3&spikes',
 };
+runs.mixed = runs.park + '&background=.02';
+const gate = process.env.AUDIT_GATE ?? 'standard';
+if (!['standard', 'lower', 'both'].includes(gate)) throw new Error('Expected AUDIT_GATE=standard, lower or both');
+const variants = [''];
+if (gate !== 'lower') variants.push('&fast');
+if (gate !== 'standard') variants.push('&fast=3&votes=6');
 const suite = process.argv.slice(2);
 if (!suite.length) suite.push('park', 'throw', 'timed', 'rail', 'spikes');
 const queries = [];
@@ -24,7 +30,7 @@ for (let pass = 0; pass < passes; pass++) {
                 queries.push(runs.park + '&reach=5&lookupAges' + variant);
         } else {
             if (!Object.hasOwn(runs, key)) throw new Error('Unknown case ' + key);
-            for (const variant of pass % 2 ? ['&fast', ''] : ['', '&fast']) {
+            for (const variant of pass % 2 ? variants.toReversed() : variants) {
                 queries.push(runs[key] + '&reach=5' + variant);
             }
         }

@@ -63,7 +63,8 @@ function sponza(lab, solo) {
             const get = (f, stage) => f.stages[stage][name];
             if (!solo) {
                 const values = frames.map((f) => get(f, 'Display').reversal);
-                return [name, { reversal: mean(values), peak: Math.max(...values), peakFrame: values.indexOf(Math.max(...values)) }];
+                const worst10 = Math.max(...values.slice(9).map((_, i) => mean(values.slice(i, i + 10))));
+                return [name, { reversal: mean(values), worst10, peak: Math.max(...values), peakFrame: values.indexOf(Math.max(...values)) }];
             }
             const { total, direct: first } = bounce.find((p) => p.name === name);
             const stages = ['Raw indirect', 'Filtered indirect'];
