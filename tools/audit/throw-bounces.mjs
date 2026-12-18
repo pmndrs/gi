@@ -8,14 +8,20 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MeshBVH } from 'three-mesh-bvh';
+import { TemporalProbe } from '../../examples/audit/temporal.ts';
 
 // Audit the parked emitter against a denser 48 x 32 grid without
 // changing the checked-in full-throw benchmark or its receiver grid.
+// For daylight direct irradiance at frames -1 through 5, use
+// node tools/audit/throw-bounces.mjs seven-light-lit.json 64 --flash --decals
+// The positional count controls direct rays per emitter in this mode.
+const flash = process.argv.includes('--flash');
 const park = process.argv[4] === '--park';
 const withDecals = process.argv.includes('--decals');
 const background = process.argv.includes('--background');
 if (background && (!park || !withDecals)) throw Error('Use --park --decals --background for the six-light control');
-if (withDecals && !park) throw Error('Use --park --decals');
+if (flash && (park || !withDecals)) throw Error('Use --flash --decals with a daylight replay');
+if (withDecals && !park && !flash) throw Error('Use --park --decals');
 const columns = park ? 48 : 12;
 const rowsPerPatch = park ? 32 : 8;
 const earlyFrames = park ? 1 : 5;
@@ -76,8 +82,8 @@ for (const asset of ['ultra-light/sponza', 'curtains/curtains']) {
     }
     const materials = gltf.materials.map(({ name: material, pbrMetallicRoughness: pbr }) => ({
         material, factor: pbr.baseColorFactor ?? [1, 1, 1], metallic: pbr.metallicFactor ?? 1,
-        base: loadTexture(gltf, dirname(name), pbr.baseColorTexture),
-        metal: loadTexture(gltf, dirname(name), pbr.metallicRoughnessTexture),
+        base: flash ? null : loadTexture(gltf, dirname(name), pbr.baseColorTexture),
+        metal: flash ? null : loadTexture(gltf, dirname(name), pbr.metallicRoughnessTexture),
     }));
     gltf.materials = gltf.materials.map(({ alphaMode }, i) => ({ name: 'm' + i, alphaMode }));
     delete gltf.textures;
@@ -161,15 +167,15 @@ if (background) {
 }
 // A parked source occupies only the first pose. Keep the historical full
 // throw exclusion for ordinary measurements so the saved grid is stable.
-const visiblePoses = background ? poses.slice(0, 1) : poses;
+const visiblePoses = flash ? poses.slice(0, 6) : background ? poses.slice(0, 1) : poses;
 
 function receivers(patch) {
     const samples = [];
     const w = Math.round(patch.w * run.width), h = Math.round(patch.h * run.height);
-    for (let j = 0; j < rowsPerPatch; j++) {
-        for (let i = 0; i < columns; i++) {
-            const x = Math.round(run.width * patch.x) + Math.floor((i + 0.5) * w / columns) + 0.5;
-            const y = Math.round(run.height * patch.y) + Math.floor((j + 0.5) * h / rowsPerPatch) + 0.5;
+    for (let j = 0; j < (flash ? Math.ceil(h / 3) : rowsPerPatch); j++) {
+        for (let i = 0; i < (flash ? Math.ceil(w / 3) : columns); i++) {
+            const x = Math.round(run.width * patch.x) + (flash ? i * 3 : Math.floor((i + 0.5) * w / columns)) + 0.5;
+            const y = Math.round(run.height * patch.y) + (flash ? j * 3 : Math.floor((j + 0.5) * h / rowsPerPatch)) + 0.5;
             const dir = new T.Vector3(x * 2 / run.width - 1, 1 - y * 2 / run.height, 0.5)
                 .applyMatrix4(unproject).transformDirection(camera);
             const ray = new T.Ray(origin, dir);
@@ -241,7 +247,7 @@ function binnedCosine(n, d, cosine) {
     return cellCosines[index(u + v) + 8 * index(u - v)];
 }
 
-function connect(vertex, pose, samples, stats, random, binned) {
+function connect(vertex, pose, samples, stats, random, binned, blocked) {
     const { point, normal } = vertex;
     axis.subVectors(pose[6].center, point);
     const distance = axis.length();
@@ -265,6 +271,11 @@ function connect(vertex, pose, samples, stats, random, binned) {
         if (state === 'clear') {
             const pass = decalTransmission(ray, t);
             sum += cosine * pass;
+            if (blocked) {
+                for (let j = 1; j < blocked.length; j++) {
+                    if (intersects(poses[j - 1][6], t)) blocked[j] += cosine * pass * 2 * Math.PI * extent / samples;
+                }
+            }
             if (binned) binned.sum += binnedCosine(normal, dir, cosine) * pass * 2 * Math.PI * extent / samples;
         }
     }
@@ -367,9 +378,53 @@ function backgroundControl(patch) {
     return { name: patch.name, receivers: samples.length, hidden: hiddenState, parked: parkedState,
         relativeChange: parkedState.total / hiddenState.total - 1, indirectDeltaSE };
 }
+
+// Daylight arrival. Reuse the six stationary lights' connections at every
+// pose and only test them for additional occlusion by the thrown sphere.
+function flashControl(patch) {
+    const points = receivers(patch);
+    const width = Math.ceil(Math.round(patch.w * run.width) / 3);
+    assert.equal(points.length, width * Math.ceil(Math.round(patch.h * run.height) / 3));
+    const colors = [0xff5022, 0x1ddcff, 0xffb222, 0xe039ff, 0x42ff95, 0xff326c].map(c => new T.Color(c));
+    const total = Array.from({ length: 7 }, () => new Float64Array(points.length));
+    const pose = poses[0].slice();
+    pose[6] = new T.Sphere(new T.Vector3(0, -30, 0), radius);
+    for (const [k, color] of colors.entries()) {
+        const light = pose.slice();
+        [light[k], light[6]] = [light[6], light[k]];
+        for (const [i, p] of points.entries()) {
+            const blocked = new Float64Array(total.length);
+            const base = connect(p, light, count, null, null, null, blocked);
+            for (let j = 0; j < total.length; j++) total[j][i] += intensity(color) * (base - blocked[j]);
+        }
+    }
+    const probe = new TemporalProbe();
+    const records = total.map((values, j) => {
+        const frame = j - 1;
+        const gpu = run.frames.find(f => f.frame === frame).stages['Emitter direct'][patch.name];
+        const starters = mean(values);
+        if (j) {
+            for (const [i, p] of points.entries()) values[i] += intensity(rgb) * connect(p, poses[frame], count);
+        }
+        const cpu = probe.push(Float32Array.from(values));
+        return { frame, cpu: cpu.mean, seventh: mean(values) - starters, reversal: j < 2 ? null : cpu.reversal,
+            gpu: gpu.mean, gpuReversal: gpu.reversal };
+    });
+    return { name: patch.name, receivers: points.length, frames: records };
+}
+if (flash) {
+    const fixture = JSON.parse(readFileSync('tools/audit/throw-fixture.json', 'utf8'));
+    const params = new URLSearchParams(run.query);
+    assert.ok(params.has('multi') && !params.has('seventh') && !params.has('solo') && params.get('capacity') === '7');
+    assert.deepEqual([run.width, run.height], [1920, 1080]);
+    for (const key of ['camera', 'projection', 'patches']) assert.deepEqual(run[key], fixture[key]);
+    for (let j = 0; j < 6; j++) assert.deepEqual(frames[j].transforms.map(p => p.slice(0, 3)), fixture.frames[j].transforms);
+    assert.deepEqual(run.frames.find(f => f.frame === -1).transforms, frames[0].transforms.slice(0, 6));
+    console.log(JSON.stringify({ source: file, samples: count, patches: run.patches.slice(0, 2).map(flashControl) }, null, 2));
+}
 const windows = park ? [[0, 0]] : [[0, 4], [5, 10], [11, 20], [26, 54], [80, 89], [110, 119]];
 const patches = [];
-for (const patch of run.patches) {
+for (const patch of flash ? [] : run.patches) {
     if (background) {
         if (['Left curtain', 'Right curtain', 'Floor'].includes(patch.name)) patches.push(backgroundControl(patch));
         continue;
@@ -421,7 +476,7 @@ if (background) {
     assert.equal(patches.length, 3);
     console.log(JSON.stringify({ source: file, background: 0.1, decals: true, columns, rowsPerPatch,
         pathsPerPoint: count, directSamples, patches }, null, 2));
-} else {
+} else if (!flash) {
     console.log(JSON.stringify({ source: file, ...(withDecals ? { decals: true } : {}), ...(park ? { park: true } : {}), triangles: indices.length / 3, textureSize, pathsPerPoint: count, directSamples, patches },
         (k, v) => typeof v === 'number' ? +v.toFixed(8) : v));
 }

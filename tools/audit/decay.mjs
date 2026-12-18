@@ -54,17 +54,19 @@ options.persistence = ['&duration=32&probeFrames=18', '&duration=32&probeFrames=
 options.wide = ['&fine&probeFrames=18', '&fine=wide&probeFrames=18', '&fine=wide&probeFrames=24']
     .map(extra => '&motionScale=32&duration=32&uniformWeight=.5' + extra);
 options.wideMotion = options.wide;
-const matched = ['paired', 'lifetimes', 'seven', 'persistence', 'wide'].includes(gate);
-const movingSeven = gate === 'motion7' || gate === 'wideMotion';
+options.launch = ['', '&transmission', '&transmission&arrivalShadows'].map(extra => options.wide[1] + extra);
+options.launchResponse = [options.launch[0], options.launch[2]];
+const matched = ['paired', 'lifetimes', 'seven', 'persistence', 'wide', 'launchResponse'].includes(gate);
+const movingSeven = ['motion7', 'wideMotion', 'launch'].includes(gate);
 options.paired = [3, 2, 1.5].map(ratio => '&fast=' + ratio + '&votes=6&fine&motionScale=32');
-if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=seven, motion7, wide, wideMotion, persistence, lifetimes, paired, response, lookup, standard, lower, both, selective, order, stability, convergence, contact, motion, precision, transport or grazing');
+if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=launch, launchResponse, seven, motion7, wide, wideMotion, persistence, lifetimes, paired, response, lookup, standard, lower, both, selective, order, stability, convergence, contact, motion, precision, transport or grazing');
 const variants = options[gate];
 const suite = process.argv.slice(2);
 if (matched) {
     if (!suite.length) suite.push('mixed', 'medium', 'bright');
     if (suite.some(key => !['mixed', 'medium', 'bright', 'long'].includes(key))) throw Error('Use mixed, medium, bright or long for matched removal');
 }
-if (gate === 'seven' || gate === 'persistence' || gate === 'wide') {
+if (['seven', 'persistence', 'wide', 'launchResponse'].includes(gate)) {
     for (const key of ['mixed', 'medium', 'bright', 'long']) runs[key] = runs[key].replace('seventh&capacity=1', 'allSeven&capacity=7');
 }
 if (movingSeven) {
@@ -111,7 +113,11 @@ for (let pass = 0; pass < passes; pass++) {
         } else {
             if (!Object.hasOwn(runs, key)) throw new Error('Unknown case ' + key);
             for (const variant of pass % 2 ? variants.toReversed() : variants) {
-                const query = runs[key] + '&reach=5' + variant;
+                // All lights are present at startup on the rail and spike tests.
+                // Compare the sun filter in the third arm instead of new casters.
+                const policy = gate === 'launch' && ['rail', 'early', 'spikes'].includes(key)
+                    ? variant.replace('&arrivalShadows', '&softSun') : variant;
+                const query = runs[key] + '&reach=5' + policy;
                 queries.push(query);
                 if (matched) queries.push(query.replace('lab=lit', 'lab=dark&matchMotion'));
             }

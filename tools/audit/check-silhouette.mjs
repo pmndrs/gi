@@ -184,7 +184,44 @@ function sunProbe([x, y, frame], fixture, p) {
             if (clear(8 * u, 8 * v)) reference8 += 1 / 4096;
             if (clear(7 * u, 7 * v)) reference7 += 1 / 4096;
         }
-        samples.push({ frame: n, dense, reference8, box7, reference7 });
+        const exact = (grid) => {
+            const scale = grid / 4;
+            const axis = v => {
+                const p = (v + 0.5) * scale;
+                const f = p - Math.floor(p);
+                return Array.from({ length: 2 * grid + 1 }, (_, i) => ({
+                    offset: (i - grid + 0.5 - f) / scale,
+                    weight: (i === 0 ? 1 - f : i === 2 * grid ? f : 1) / (2 * grid),
+                }));
+            };
+            let sum = 0;
+            const xx = axis(uv.x), yy = axis(uv.y);
+            for (const u of xx) for (const v of yy) if (clear(u.offset, v.offset)) sum += u.weight * v.weight;
+            return sum;
+        };
+        const gaussian = (x, s) => Math.abs(x) >= 8 ? 0 : Math.exp(-0.5 * (x / s) ** 2);
+        // The 4k soft filter shifts the discrete Gaussian by interpolating
+        // the two neighboring kernels. The reference evaluates a continuous
+        // Gaussian on a denser grid covering the same support.
+        const sigma = 4 * Number(p.get('softSun') || 0.57735);
+        if (!(sigma >= 1.6 && sigma <= 4)) throw Error('Use softSun between 0.4 and 1');
+        const mask = Array.from({ length: 16 }, (_, i) => Array.from({ length: 16 }, (_, j) => clear(i - 7 - fx, j - 7 - fy)));
+        const ref = Array.from({ length: 96 }, (_, i) => Array.from({ length: 96 }, (_, j) => clear((i - 47.5) / 6, (j - 47.5) / 6)));
+        const measure = s => {
+            const tap = (x, f) => gaussian(x, s) * (1 - f) + gaussian(x - 1, s) * f;
+            const weighted = (cells, w) => {
+                let sum = 0, total = 0;
+                for (let i = 0; i < cells.length; ++i) for (let j = 0; j < cells.length; ++j) {
+                    const v = w(i, fx) * w(j, fy);
+                    if (cells[i][j]) sum += v;
+                    total += v;
+                }
+                return sum / total;
+            };
+            return { sigma: s, sampled: weighted(mask, (i, f) => tap(i - 7, f)),
+                reference: weighted(ref, i => gaussian((i - 47.5) / 6, s)) };
+        };
+        samples.push({ frame: n, dense, reference8, box7, reference7, box8: exact(4), box12: exact(6), box16: exact(8), soft: measure(sigma) });
     }
     return { x, y, frame, phase: [fx, fy], movingBlockersOnly: samples };
 }

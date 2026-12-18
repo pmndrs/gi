@@ -31,7 +31,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['motionScale', 'fine', 'depthTiles', 'drawLast', 'denseSun', 'corners', 'edges', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'probeFrames', 'uniformWeight', 'weight', 'fast', 'votes', 'voteRatio', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
+for (const key of ['transmission', 'arrivalShadows', 'motionScale', 'fine', 'depthTiles', 'drawLast', 'softSun', 'denseSun', 'corners', 'edges', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'probeFrames', 'uniformWeight', 'weight', 'fast', 'votes', 'voteRatio', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -130,6 +130,33 @@ if (id === 'sponza' && params.has('sunFilter')) {
                     const uv = shadowCoord.xy.add(vec2(x / shadow.mapSize.x, y / shadow.mapSize.y));
                     return texture(depthTexture, uv).compare(shadowCoord.z);
                 };
+                if (params.has('softSun')) {
+                    if (radius !== 3) throw Error('Use softSun with sunFilter=3');
+                    const size = vec2(shadow.mapSize.x, shadow.mapSize.y);
+                    const texel = shadowCoord.xy.mul(size).sub(0.5);
+                    const phase = texel.fract();
+                    const center = texel.floor().add(0.5);
+                    // Keep the sun's spread fixed in world units. A uniform 2*grid box
+                    // has standard deviation grid / sqrt(3) before truncation.
+                    const half = 2 * grid;
+                    const sigma = grid * Number(params.get('softSun') || 0.57735);
+                    if (!(sigma >= 0.4 * grid && sigma <= grid)) throw Error('Use softSun between 0.4 and 1');
+                    const gaussian = (x: number) => Math.abs(x) >= half ? 0 : Math.exp(-0.5 * (x / sigma) ** 2);
+                    // Interpolate the translated discrete kernel at the texel phase.
+                    // Pair adjacent weights into a single bilinear comparison. The
+                    // two translated sums match, so normalization is phase invariant.
+                    const weight = (x: number) => phase.mul(gaussian(x - 1) - gaussian(x)).add(gaussian(x));
+                    const coords = Array.from({ length: half }, (_, i) => {
+                        const offset = 2 * i - half + 1;
+                        const w = weight(offset + 1);
+                        const total = weight(offset).add(w);
+                        return { uv: center.add(offset).add(w.div(total)).div(size), total };
+                    });
+                    const sum = Array.from({ length: 2 * half }, (_, i) => gaussian(i - half)).reduce((a, b) => a + b);
+                    return coords.map(y => coords.map(x =>
+                        texture(depthTexture, vec2(x.uv.x, y.uv.y)).compare(shadowCoord.z).mul(x.total.x),
+                    ).reduce((a, b) => a.add(b)).mul(y.total.y)).reduce((a, b) => a.add(b)).mul(1 / (sum * sum));
+                }
                 const offsets = Array.from({ length: grid }, (_, i) => (2 * i + 1 - grid) * radius / 3);
                 const row = (y: number) => offsets.map(x => tap(x, y)).reduce((a, b) => a.add(b));
                 return offsets.map(row).reduce((a, b) => a.add(b)).mul(1 / (grid * grid));
@@ -364,6 +391,8 @@ if (method !== 'direct') {
                 visibilityPeriod: Number(params.get('period') ?? 0),
                 surfaceWeights: params.has('surface'),
                 stableVisibility: params.has('stable'),
+                shadowTransmission: params.has('transmission'),
+                arrivalShadows: params.has('arrivalShadows'),
                 cornerWeights: params.has('corners') || params.has('edges'),
                 edgeWeights: params.get('edges') === 'grazing' ? 'grazing' : params.has('edges'),
                 adaptiveVisibility: params.has('refine'),
