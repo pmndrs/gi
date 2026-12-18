@@ -31,7 +31,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['fine', 'depthTiles', 'drawLast', 'denseSun', 'corners', 'edges', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
+for (const key of ['motionScale', 'fine', 'depthTiles', 'drawLast', 'denseSun', 'corners', 'edges', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -315,6 +315,7 @@ if (method !== 'direct') {
             settings.sharc = { ...settings.sharc, tailBypass };
         }
         if (params.has('history')) settings.sharc = { ...settings.sharc, historyFrames: Number(params.get('history')) };
+        if (params.has('motionScale')) settings.denoiserMotionScale = Number(params.get('motionScale'));
         if (params.has('fine')) settings.fineProbeSums = true;
         if (params.has('cap')) settings.historySampleCap = Number(params.get('cap'));
         if (params.has('clip')) settings.denoiserHistoryClip = Number(params.get('clip'));

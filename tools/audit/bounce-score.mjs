@@ -99,6 +99,31 @@ function sponza(lab, solo) {
     );
 }
 
+function motion(lab) {
+    assert.deepEqual(pose(lab), pose(fixture));
+    assert.ok(['lit', 'dark'].includes(lab.event) && lab.frames.length === 180);
+    lab.frames.forEach((f, i) => assert.equal(f.frame, i - 60));
+    return Object.fromEntries(['Left curtain', 'Right curtain', 'Floor'].map(name => {
+        const stages = ['Raw indirect', 'Filtered indirect', 'Display'];
+        return [name, Object.fromEntries(stages.map(stage => {
+            const measure = frames => {
+                const stats = frames.map(f => f.stages[stage][name]);
+                // TemporalProbe normalizes by each frame's own mean. Undo that
+                // before averaging to avoid rewarding a brighter receiver.
+                return {
+                    mean: mean(stats.map(s => s.mean)),
+                    reversal: mean(stats.map(s => s.reversal)),
+                    absolute: mean(stats.map(s => s.reversal * Math.max(s.mean, 1e-8))),
+                };
+            };
+            const quiet = measure(lab.frames.slice(10, 60));
+            const active = measure(lab.frames.slice(60));
+            assert.ok(quiet.absolute > 0);
+            return [stage, { quiet, active, change: active.absolute / quiet.absolute - 1 }];
+        }))];
+    }));
+}
+
 function parked(lab, p) {
     const soak = p.has('soak');
     const on = fixture.frames.find((f) => f.frame === 0).transforms;
@@ -176,7 +201,10 @@ for (const dir of dirs) {
         const run = { batch: basename(dir), query: r.query, adapter: r.adapter, browser: r.browser };
         if (r.bounce) run.room = step(r.bounce, p);
         else if (p.has('park')) run[p.has('soak') ? 'soak' : 'park'] = parked(r.lab, p);
-        else if (r.lab) run[p.has('solo') ? 'solo' : 'day'] = sponza(r.lab, p.has('solo'));
+        else if (r.lab && p.has('matchMotion') && p.has('secondary') && !p.has('solo')) {
+            run.motion = motion(r.lab);
+            if (r.lab.event === 'lit') run.day = sponza(r.lab, false);
+        } else if (r.lab) run[p.has('solo') ? 'solo' : 'day'] = sponza(r.lab, p.has('solo'));
         else if (r.moving?.spikes) {
             const { display, irradiance } = r.moving.spikes;
             run.spikes = {

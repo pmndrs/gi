@@ -25,6 +25,8 @@ const options = {
     both: ['', '&fast', lower],
     selective: [lower, lower + '&selective'],
     stability: [lower + '&drawLast', lower + '&drawLast&denseSun&corners'],
+    contact: [lower, lower + '&fine', lower + '&fine&motionScale=32', lower + '&motionScale=32'],
+    motion: [lower + '&secondary&fine', lower + '&secondary&fine&motionScale=32'],
     precision: [lower, lower + '&fine'],
     transport: ['', '&fine', '&freshLookup', '&cap=1', '&matchDecals'].map(extra =>
         lower + '&tails=all&share=1&transport' + extra),
@@ -34,9 +36,18 @@ const options = {
     // Same ray budget in each arm. Vary the share, level selection and visit history independently.
     convergence: ['share=0.5', 'share=1', 'share=0.5&samples=4', 'share=0.5&history=8'].map(query => lower + '&' + query),
 };
-if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=standard, lower, both, selective, order, stability, convergence, precision, transport or grazing');
+if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=standard, lower, both, selective, order, stability, convergence, contact, motion, precision, transport or grazing');
 const variants = options[gate];
 const suite = process.argv.slice(2);
+if (gate === 'contact') {
+    if (!suite.length) suite.push('mixed');
+    if (suite.some(key => !['mixed', 'park'].includes(key))) throw Error('Use mixed or park for contact');
+}
+if (gate === 'motion') {
+    if (!suite.length) suite.push('dark', 'throw');
+    if (suite.some(key => !['dark', 'throw'].includes(key))) throw Error('Use dark or throw for motion');
+    runs.dark = runs.throw.replace('lab=lit', 'lab=dark');
+}
 if (gate === 'transport') {
     if (!suite.length) suite.push('soak');
     if (suite.some(key => key !== 'soak')) throw Error('Use soak for transport');
