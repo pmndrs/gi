@@ -13,6 +13,8 @@ import { MeshBVH } from 'three-mesh-bvh';
 // changing the checked-in full-throw benchmark or its receiver grid.
 const park = process.argv[4] === '--park';
 const withDecals = process.argv.includes('--decals');
+const background = process.argv.includes('--background');
+if (background && (!park || !withDecals)) throw Error('Use --park --decals --background for the six-light control');
 if (withDecals && !park) throw Error('Use --park --decals');
 const columns = park ? 48 : 12;
 const rowsPerPatch = park ? 32 : 8;
@@ -147,10 +149,19 @@ const camera = new T.Matrix4().fromArray(run.camera);
 const unproject = new T.Matrix4().fromArray(run.projection).invert();
 const origin = new T.Vector3().setFromMatrixPosition(camera);
 const radius = 0.48;
-const rgb = new T.Color(0xff5022);
-const intensity = (c) => 2 * (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b);
+const rgb = new T.Color(background ? 0xffffff : 0xff5022);
+const intensity = (c) => (background ? 0.1 : 2) * (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b);
 const poses = frames.map(({ transforms }) => transforms.map((p) => new T.Sphere(new T.Vector3().fromArray(p), radius)));
 const hit = new T.Vector3();
+if (background) {
+    assert.deepEqual([run.width, run.height], [1920, 1080]);
+    const fixture = JSON.parse(readFileSync('tools/audit/throw-fixture.json', 'utf8'));
+    for (const key of ['camera', 'projection', 'patches']) assert.deepEqual(run[key], fixture[key]);
+    assert.deepEqual(frames[0].transforms.map(p => p.slice(0, 3)), fixture.frames[0].transforms.map(p => p.slice(0, 3)));
+}
+// A parked source occupies only the first pose. Keep the historical full
+// throw exclusion for ordinary measurements so the saved grid is stable.
+const visiblePoses = background ? poses.slice(0, 1) : poses;
 
 function receivers(patch) {
     const samples = [];
@@ -165,7 +176,7 @@ function receivers(patch) {
             const wall = bvh.raycastFirst(ray, T.DoubleSide);
             if (!wall) continue;
             // Use only static surfaces that remain visible for the full throw.
-            if (poses.some((pose) => pose.some((s) => ray.intersectSphere(s, hit) && origin.distanceTo(hit) < wall.distance))) continue;
+            if (visiblePoses.some((pose) => pose.some((s) => ray.intersectSphere(s, hit) && origin.distanceTo(hit) < wall.distance))) continue;
             const n = wall.face.normal.clone();
             if (n.dot(dir) > 0) n.negate();
             samples.push({ x: x - 0.5, y: y - 0.5, id: surfaceIds[wall.face.a], point: wall.point.clone().addScaledVector(n, 0.0005), normal: n });
@@ -204,7 +215,33 @@ assert.equal(shadow(panel, [], 2), 'architecture');
 assert.equal(shadow(panel, [], 0.9), 'clear');
 assert.equal(shadow(panel, [new T.Sphere(new T.Vector3(0, 0, 0.5), 0.1), null], 0.9), 'sphere');
 
-function connect(vertex, pose, samples, stats, random) {
+// Reproduce the cell-mean cosine for the realtime aligned-probe case.
+// The equal-area square maps radius=max(abs(2u-1),abs(2v-1)) to z=1-radius².
+// The 4 x 4 quadrature matches rcProbeCellSH (screen-irradiance.ts).
+const cellCosines = Array.from({ length: 64 }, (_, k) => {
+    let sum = 0;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+        const u = ((k % 8) + (i + 0.5) / 4) / 8;
+        const v = ((k >> 3) + (j + 0.5) / 4) / 8;
+        sum += 1 - Math.max(Math.abs(2 * u - 1), Math.abs(2 * v - 1)) ** 2;
+    }
+    return sum / 16;
+});
+const b1 = new T.Vector3(), b2 = new T.Vector3();
+function binnedCosine(n, d, cosine) {
+    // rcGetOrthoVectors, rcToProbeFrame and rcMapToHemiOctahedronInverse.
+    if (n.z !== 0) b1.set(0, -n.z, n.y).normalize();
+    else b1.set(n.y, -n.x, 0).normalize();
+    b2.crossVectors(n, b1);
+    const x = d.dot(b1), y = d.dot(b2);
+    const r = Math.sqrt(Math.max(0, 1 - cosine));
+    const t = Math.atan2(Math.abs(y), Math.abs(x)) * 2 / Math.PI * r;
+    const u = (r - t) * Math.sign(x), v = t * Math.sign(y);
+    const index = a => Math.min(7, Math.max(0, Math.floor(4 * (1 + a))));
+    return cellCosines[index(u + v) + 8 * index(u - v)];
+}
+
+function connect(vertex, pose, samples, stats, random, binned) {
     const { point, normal } = vertex;
     axis.subVectors(pose[6].center, point);
     const distance = axis.length();
@@ -225,7 +262,11 @@ function connect(vertex, pose, samples, stats, random) {
             stats[state]++;
             stats.unoccluded += 2 * Math.PI * extent * cosine * intensity(rgb) / samples;
         }
-        if (state === 'clear') sum += cosine * decalTransmission(ray, t);
+        if (state === 'clear') {
+            const pass = decalTransmission(ray, t);
+            sum += cosine * pass;
+            if (binned) binned.sum += binnedCosine(normal, dir, cosine) * pass * 2 * Math.PI * extent / samples;
+        }
     }
     return 2 * Math.PI * extent * sum / samples;
 }
@@ -255,14 +296,14 @@ function staticPath(receiver) {
         if (normal.dot(ray.direction) > 0) normal.negate();
         vertex = {
             point: wall.point.clone().addScaledVector(normal, 0.0005), normal,
-            segment: ray.clone(), distance: wall.distance, weight: intensity(throughput),
+            segment: ray.clone(), distance: wall.distance, weight: background ? throughput.clone() : intensity(throughput),
             lightSeed: (Math.floor(random() * 4294967296) ^ 0x41ac3523) || 1,
         };
         out.push(vertex);
     }
     return out;
 }
-function reflected(path, pose, result) {
+function reflected(path, pose, result, color) {
     let transmission = 1;
     for (let depth = 0; depth < path.length; depth++) {
         const vertex = path[depth];
@@ -270,7 +311,7 @@ function reflected(path, pose, result) {
         if (pose.some((s) => intersects(s, vertex.distance))) return;
         transmission *= decalTransmission(vertex.segment, vertex.distance);
         seed = vertex.lightSeed;
-        result[depth] += transmission * vertex.weight * connect(vertex, pose, 1, null, random);
+        result[depth] += transmission * (color ? intensity(vertex.weight.clone().multiply(color)) : vertex.weight) * connect(vertex, pose, 1, null, random);
     }
 }
 const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
@@ -288,9 +329,51 @@ function summarize(framesInWindow, denominator) {
     };
 }
 
+// Keep all six starter lights at 0.1 intensity. Move a dark seventh
+// sphere between y=-30 and its parked position, keeping identical rays.
+// The seventh sphere blocks light. This reference omits its reflection.
+function backgroundControl(patch) {
+    const colors = [0xff5022, 0x1ddcff, 0xffb222, 0xe039ff, 0x42ff95, 0xff326c].map(c => new T.Color(c));
+    const parked = poses[0], hidden = parked.map(s => s.clone());
+    hidden[6].center.y = -30;
+    const samples = receivers(patch);
+    const paths = samples.map(point => Array.from({ length: count }, () => staticPath(point)));
+    const states = [hidden, parked].map(original => {
+        const groups = Array(8).fill(0);
+        let direct = 0, binnedDirect = 0, one = 0, two = 0;
+        for (const [k, color] of colors.entries()) {
+            const pose = original.slice();
+            // connect() expects the light in slot 6 and tests all other spheres.
+            [pose[k], pose[6]] = [pose[6], pose[k]];
+            for (const [i, point] of samples.entries()) {
+                const bins = { sum: 0 };
+                direct += intensity(color) * connect(point, pose, directSamples, null, null, bins) / samples.length;
+                binnedDirect += intensity(color) * bins.sum / samples.length;
+                for (const [j, path] of paths[i].entries()) {
+                    const terms = [0, 0];
+                    reflected(path, pose, terms, color);
+                    const weight = 1 / (count * samples.length);
+                    one += terms[0] * weight;
+                    two += terms[1] * weight;
+                    groups[j % 8] += (terms[0] + terms[1]) * 8 * weight;
+                }
+            }
+        }
+        return { direct, binnedDirect, one, two, total: direct + one + two, groups };
+    });
+    const [{ groups: a, ...hiddenState }, { groups: b, ...parkedState }] = states;
+    const delta = b.map((x, i) => x - a[i]);
+    const indirectDeltaSE = Math.sqrt(mean(delta.map(v => (v - mean(delta)) ** 2)) / 7);
+    return { name: patch.name, receivers: samples.length, hidden: hiddenState, parked: parkedState,
+        relativeChange: parkedState.total / hiddenState.total - 1, indirectDeltaSE };
+}
 const windows = park ? [[0, 0]] : [[0, 4], [5, 10], [11, 20], [26, 54], [80, 89], [110, 119]];
 const patches = [];
 for (const patch of run.patches) {
+    if (background) {
+        if (['Left curtain', 'Right curtain', 'Floor'].includes(patch.name)) patches.push(backgroundControl(patch));
+        continue;
+    }
     const samples = receivers(patch);
     const paths = samples.map((sample) => Array.from({ length: count }, () => staticPath(sample)));
     const nextSeed = seed;
@@ -334,5 +417,11 @@ for (const patch of run.patches) {
         direct: rows.map((r) => r.direct), total: rows.map((r) => r.direct + r.one + r.two) });
     console.error(patch.name, summary[0], ...(park ? [] : [summary[3]]));
 }
-console.log(JSON.stringify({ source: file, ...(withDecals ? { decals: true } : {}), ...(park ? { park: true } : {}), triangles: indices.length / 3, textureSize, pathsPerPoint: count, directSamples, patches },
-    (k, v) => typeof v === 'number' ? +v.toFixed(8) : v));
+if (background) {
+    assert.equal(patches.length, 3);
+    console.log(JSON.stringify({ source: file, background: 0.1, decals: true, columns, rowsPerPatch,
+        pathsPerPoint: count, directSamples, patches }, null, 2));
+} else {
+    console.log(JSON.stringify({ source: file, ...(withDecals ? { decals: true } : {}), ...(park ? { park: true } : {}), triangles: indices.length / 3, textureSize, pathsPerPoint: count, directSamples, patches },
+        (k, v) => typeof v === 'number' ? +v.toFixed(8) : v));
+}

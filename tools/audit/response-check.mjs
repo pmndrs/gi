@@ -40,6 +40,60 @@ test('paired captures reject different gate, pose, or reset history', async () =
     dark.lab.frames[0].indirect = 0;
     assert.throws(() => match(lit, dark));
     dark.lab.frames[0].indirect = 2;
+    dark.lab.frames[0].probeRegions = 1;
+    assert.throws(() => match(lit, dark));
+    delete dark.lab.frames[0].probeRegions;
     dark.lab.frames[0].transforms[0][1] = 2;
     assert.throws(() => match(lit, dark));
+});
+
+test('both moves must arm and expire the correct world and probe regions', async () => {
+    const { checkWindows } = await import('./paired-response.mjs');
+    const frames = Array.from({ length: 240 }, (_, frame) => ({
+        frame, indirect: Number(frame % 120 < 32), probeRegions: Number(frame % 120 < 12),
+    }));
+    const run = () => checkWindows(frames, 120, new URLSearchParams('probeFrames=12&duration=32'));
+    run();
+    frames[132].probeRegions = 1;
+    assert.throws(run, /Probe window at 132/);
+    frames[132].probeRegions = 0;
+    frames[31].indirect = 0;
+    assert.throws(run, /World window at 31/);
+});
+
+test('seven-light pairing isolates reflected response and reports background drift separately', async () => {
+    const { paired } = await import('./paired-response.mjs');
+    const { readFileSync } = await import('node:fs');
+    const { camera, projection, frames } = JSON.parse(readFileSync('tools/audit/throw-fixture.json', 'utf8'));
+    const pose = frames.find(f => f.frame === 0).transforms;
+    const patches = value => Object.fromEntries(['Left curtain', 'Right curtain', 'Floor'].map(name =>
+        [name, { mean: value, reversal: 0 }]));
+    const fixture = lit => ({
+        width: 1920, height: 1080,
+        query: 'park&multi&solo&allSeven&secondary&capacity=7&' + (lit ? 'lab=lit' : 'lab=dark&matchMotion'),
+        lab: { camera, projection, event: lit ? 'lit' : 'dark', frames: Array.from({ length: 300 }, (_, encoded) => {
+            const frame = encoded - 60;
+            const transforms = structuredClone(pose);
+            if (frame >= 120) transforms[6][1] = -30;
+            const direct = frame >= 0 && frame < 120 && lit ? 50 : 0;
+            const ambient = frame >= 120 ? 1 : 2;
+            const bounce = frame >= 5 && frame < 135 && lit ? 3 : 0;
+            return { frame, encoded, transforms, explicit: 7, overflow: 0, changes: { regions: [] }, stages: {
+                'Emitter direct': patches(8 + direct),
+                'Raw indirect': patches(ambient + bounce),
+                'Filtered indirect': patches(ambient + bounce),
+            } };
+        }) },
+    });
+    const lit = fixture(true), dark = fixture(false);
+    const result = paired(lit, dark).patches.Floor['Filtered indirect'];
+    assert.deepEqual(result.own, { rise: 5, decay: 15 });
+    assert.equal(result.high, 3);
+    assert.ok(Math.abs(result.darkDrift + 0.1) < 1e-6);
+    assert.equal(result.indirectDrift, -0.5);
+    dark.lab.frames[120].explicit = 6;
+    assert.throws(() => paired(lit, dark), /Mismatch/);
+    dark.lab.frames[120].explicit = 7;
+    lit.lab.frames[180].stages['Emitter direct'] = patches(58);
+    assert.throws(() => paired(lit, dark), /Removed direct/);
 });

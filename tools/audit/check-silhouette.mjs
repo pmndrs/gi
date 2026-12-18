@@ -75,7 +75,9 @@ const args = process.argv.slice(2);
 // Optional --tap=lane,x,y,frame. Inspect all four samples that feed a
 // single receiver, even when it never generates a qualifying reversal.
 const tap = args.find(arg => arg.startsWith('--tap='));
-const files = args.filter(arg => arg !== '--static' && arg !== tap);
+const sunArg = args.find(arg => arg.startsWith('--sun='));
+const files = args.filter(arg => arg !== sunArg && arg !== '--static' && arg !== tap);
+if (sunArg && (!files.length || !/^--sun=\d+,\d+,\d+$/.test(sunArg))) throw Error('Supply --sun=x,y,frame and a replay');
 const background = args.includes('--static') ? await architecture() : [];
 const staticHits = new Map();
 // Geometric attribution only. This ray does not model raster depth bias,
@@ -133,6 +135,60 @@ function inspect({ x, y, frame }, { meshes, move } = { meshes: lights, move: pos
     return { x, y, frame, samples };
 }
 
+// Sun-only diagnostic at a fixed static receiver. Approximate the directional
+// shadow camera and normal offset in lightToThree. Test moving blockers alone,
+// ignoring alpha, architecture along the secondary rays and raster edge rules.
+// Compare phase-dependent PCF against a densely sampled square of equal area.
+function sunProbe([x, y, frame], fixture, p) {
+    if (!fixture || !background.length || !p.has('denseSun') || Number(p.get('denseSun') || 4) !== 4 ||
+        Number(p.get('sunFilter')) !== 3 || p.has('noCaster') || p.has('noSun') ||
+        ![x, y, frame].every(v => Number.isInteger(v) && v >= 0) || frame < 1 || x >= width || y >= height)
+        throw Error('Use --static --sun=x,y,frame with lights, denseSun=4 and sunFilter=3');
+    const hit = ray(x, y).intersectObjects(background, false)[0];
+    if (!hit?.normal) throw Error('Missing static receiver');
+    const center = hit.point.clone().addScaledVector(hit.normal.clone().transformDirection(hit.object.matrixWorld), 0.03);
+    const light = new T.DirectionalLight();
+    light.target.position.set(1.88, 8.81, 2.48);
+    light.target.updateMatrixWorld();
+    light.position.copy(light.target.position).addScaledVector(toSun, 36);
+    light.updateMatrixWorld();
+    const cam = light.shadow.camera;
+    Object.assign(cam, { left: -24, right: 24, bottom: -24, top: 24, near: 2.4, far: 84, coordinateSystem: T.WebGPUCoordinateSystem });
+    cam.up.applyAxisAngle(toSun, T.MathUtils.degToRad(Number(p.get('sunRoll') || 0)));
+    cam.updateProjectionMatrix();
+    light.shadow.updateMatrices(light);
+    const right = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+    const up = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+    const uv = center.clone().applyMatrix4(light.shadow.matrix).multiplyScalar(4096).addScalar(-0.5);
+    const fx = uv.x - Math.floor(uv.x), fy = uv.y - Math.floor(uv.y);
+    const taps = (i, phase) => (i % 2 ? phase : 1 - phase) / 4;
+    const box = (i, phase) => (i === 0 ? 1 - phase : i === 7 ? phase : 1) / 7;
+    const samples = [];
+    for (let n = frame - 1; n <= frame + 1; n++) {
+        fixture.move(n);
+        fixture.meshes.forEach(m => m.updateMatrixWorld());
+        if (ray(x, y).intersectObjects(fixture.meshes, false)[0]?.distance < hit.distance)
+            throw Error('Moving geometry covers the receiver');
+        const clear = (u, v) => {
+            const origin = center.clone().addScaledVector(right, u * 48 / 4096).addScaledVector(up, v * 48 / 4096);
+            return new T.Raycaster(origin, toSun, 0.0408).intersectObjects(fixture.meshes, false).length === 0;
+        };
+        let dense = 0, box7 = 0, reference8 = 0, reference7 = 0;
+        for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+            if (!clear(i - 3 - fx, j - 3 - fy)) continue;
+            dense += taps(i, fx) * taps(j, fy);
+            box7 += box(i, fx) * box(j, fy);
+        }
+        for (let i = 0; i < 64; i++) for (let j = 0; j < 64; j++) {
+            const u = (i + 0.5) / 64 - 0.5, v = (j + 0.5) / 64 - 0.5;
+            if (clear(8 * u, 8 * v)) reference8 += 1 / 4096;
+            if (clear(7 * u, 7 * v)) reference7 += 1 / 4096;
+        }
+        samples.push({ frame: n, dense, reference8, box7, reference7 });
+    }
+    return { x, y, frame, phase: [fx, fy], movingBlockersOnly: samples };
+}
+
 const points = new Map();
 const cases = [];
 for (const file of files) {
@@ -147,6 +203,7 @@ for (const file of files) {
     if (fixture) for (const mesh of fixture.meshes) mesh.name += ' ' + mesh.geometry.type;
     const prefix = fixture ? fixture.meshes.length + '/' + fixture.movers + '/' : '';
     const records = {};
+    if (sunArg) records.sun = sunProbe(sunArg.slice(6).split(',').map(Number), fixture, p);
     if (tap) {
         const [lane, x, y, frame] = tap.slice(6).split(',').map(Number);
         const count = fixture?.meshes.length;

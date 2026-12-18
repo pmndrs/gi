@@ -43,15 +43,40 @@ const options = {
     // Same ray budget in each arm. Vary the share, level selection and visit history independently.
     convergence: ['share=0.5', 'share=1', 'share=0.5&samples=4', 'share=0.5&history=8'].map(query => lower + '&' + query),
 };
+options.lifetimes = [32, 12, 6].map(frames => '&fast=1.5&votes=6&fine&motionScale=32&duration=32&probeFrames=' + frames);
+// Keep the direct shadow budget fixed when moving the six background
+// emitters from the hit path to explicit sampling.
+options.seven = ['&fast=3&votes=6&probeFrames=32', '&uniformWeight=.5&probeFrames=18',
+    '&uniformWeight=.65&probeFrames=16&weight=.5'].map(extra => '&fine&motionScale=32&duration=32' + extra);
+options.motion7 = options.seven;
+options.persistence = ['&duration=32&probeFrames=18', '&duration=32&probeFrames=32', '&duration=48&probeFrames=32&weight=.5']
+    .map(extra => '&fine&motionScale=32&uniformWeight=.5' + extra);
+options.wide = ['&fine&probeFrames=18', '&fine=wide&probeFrames=18', '&fine=wide&probeFrames=24']
+    .map(extra => '&motionScale=32&duration=32&uniformWeight=.5' + extra);
+options.wideMotion = options.wide;
+const matched = ['paired', 'lifetimes', 'seven', 'persistence', 'wide'].includes(gate);
+const movingSeven = gate === 'motion7' || gate === 'wideMotion';
 options.paired = [3, 2, 1.5].map(ratio => '&fast=' + ratio + '&votes=6&fine&motionScale=32');
-if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=paired, response, lookup, standard, lower, both, selective, order, stability, convergence, contact, motion, precision, transport or grazing');
+if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=seven, motion7, wide, wideMotion, persistence, lifetimes, paired, response, lookup, standard, lower, both, selective, order, stability, convergence, contact, motion, precision, transport or grazing');
 const variants = options[gate];
 const suite = process.argv.slice(2);
-if (gate === 'paired') {
+if (matched) {
     if (!suite.length) suite.push('mixed', 'medium', 'bright');
     if (suite.some(key => !['mixed', 'medium', 'bright', 'long'].includes(key))) throw Error('Use mixed, medium, bright or long for matched removal');
 }
-if (gate === 'response' || gate === 'lookup' || gate === 'paired') {
+if (gate === 'seven' || gate === 'persistence' || gate === 'wide') {
+    for (const key of ['mixed', 'medium', 'bright', 'long']) runs[key] = runs[key].replace('seventh&capacity=1', 'allSeven&capacity=7');
+}
+if (movingSeven) {
+    if (!suite.length) suite.push('dark', 'throw', 'timed', 'early', 'spikes', 'rail');
+    if (suite.some(key => !['dark', 'throw', 'timed', 'early', 'spikes', 'rail', 'room'].includes(key))) throw Error('Use motion7 for moving lights or room');
+    const shadows = Number(process.env.AUDIT_THROW_SHADOWS ?? 57600);
+    if (!Number.isSafeInteger(shadows) || shadows <= 0) throw Error('Expected a positive shadow ray budget');
+    for (const key of ['dark', 'throw', 'timed'])
+        runs[key] = runs[key].replace('seventh&capacity=1', 'capacity=7').replace('shadows=57600', 'shadows=' + shadows);
+    runs.timed += '&pacing';
+}
+if (gate === 'response' || gate === 'lookup' || movingSeven || matched) {
     if (!suite.length) suite.push('mixed', 'long', 'park', 'room', 'dark', 'throw');
     for (const key of ['mixed', 'long', 'park', 'medium', 'bright']) runs[key] += '&traceHistory';
     for (const key of ['dark', 'throw']) runs[key] += '&secondary';
@@ -88,7 +113,7 @@ for (let pass = 0; pass < passes; pass++) {
             for (const variant of pass % 2 ? variants.toReversed() : variants) {
                 const query = runs[key] + '&reach=5' + variant;
                 queries.push(query);
-                if (gate === 'paired') queries.push(query.replace('lab=lit', 'lab=dark&matchMotion'));
+                if (matched) queries.push(query.replace('lab=lit', 'lab=dark&matchMotion'));
             }
         }
     }
@@ -99,7 +124,7 @@ mkdirSync(raw);
 execFileSync(process.execPath, ['tools/audit/run.mjs', ...queries], {
     stdio: 'inherit', env: { ...process.env, AUDIT_OUTPUT: raw, AUDIT_SHORT_NAMES: '1' },
 });
-if (gate === 'paired') {
+if (matched) {
     const read = i => JSON.parse(readFileSync(join(raw, String(i).padStart(3, '0') + '.json'), 'utf8'));
     const results = [];
     for (let i = 1; i <= queries.length; i += 2) results.push(paired(read(i), read(i + 1)));

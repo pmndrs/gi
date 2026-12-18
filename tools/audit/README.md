@@ -2,6 +2,8 @@
 
 [Open the rendering lab](http://127.0.0.1:5196/audit/lab.html) · [Sponza investigation and recording guide](CURTAINS.md) · [Directional motion](RECEIVERS.md) · [Phases and parallel tasks](PHASES.md)
 
+The [independent lifetimes experiment](LIFETIMES.md) measures seven explicit emitters, probe sampling, and shadow flashes. Its [CPU control](DARK-CONTROL.md) checks the brightness that should survive a throw.
+
 The [matched light study](RESPONSE.md) separates emitter decay from background drift. The [cooled runner](COOLED.md) checks early and late camera motion on the RTX.
 
 The [probe transport study](TRANSPORT.md) follows indirect light from SHaRC through interpolation, corrects the decal reference and checks moving-light flashes.

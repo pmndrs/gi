@@ -31,7 +31,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['motionScale', 'fine', 'depthTiles', 'drawLast', 'denseSun', 'corners', 'edges', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'voteRatio', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
+for (const key of ['motionScale', 'fine', 'depthTiles', 'drawLast', 'denseSun', 'corners', 'edges', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'probeFrames', 'uniformWeight', 'weight', 'fast', 'votes', 'voteRatio', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -319,7 +319,7 @@ if (method !== 'direct') {
         }
         if (params.has('history')) settings.sharc = { ...settings.sharc, historyFrames: Number(params.get('history')) };
         if (params.has('motionScale')) settings.denoiserMotionScale = Number(params.get('motionScale'));
-        if (params.has('fine')) settings.fineProbeSums = true;
+        if (params.has('fine')) settings.fineProbeSums = params.get('fine') === 'wide' ? 'wide' : true;
         if (params.has('cap')) settings.historySampleCap = Number(params.get('cap'));
         if (params.has('clip')) settings.denoiserHistoryClip = Number(params.get('clip'));
         if (params.has('noJitter')) settings.interpolationJitter = false;
@@ -331,9 +331,18 @@ if (method !== 'direct') {
         if (params.has('adaptive')) settings.adaptiveHistory = Number(params.get('adaptive') || 1);
         if (params.has('diagnostics') && event) settings.historyInAlpha = true;
         if (params.has('indirectMotion')) settings.separateEmitterMotion = true;
-        if (params.has('fast')) {
-            if (!params.has('reach')) throw new Error('Use reach with fast');
-            settings.emitterDirectionGate = { ratio: Number(params.get('fast') || 4), minVotes: Number(params.get('votes') || 8), voteRatio: Number(params.get('voteRatio') ?? 3), selective: params.has('selective') };
+        if (params.has('probeFrames') && !params.has('fast') && !params.has('uniformWeight'))
+            throw Error('Use fast or uniformWeight with probeFrames');
+        if (params.has('fast') || params.has('uniformWeight')) {
+            if (!params.has('reach')) throw new Error('Use reach with fast or uniformWeight');
+            settings.emitterDirectionGate = {
+                uniformWeight: Number(params.get('uniformWeight') ?? 0),
+                frames: params.has('probeFrames') ? Number(params.get('probeFrames')) : undefined,
+                ratio: Number(params.get('fast') || 4),
+                minVotes: Number(params.get('votes') || 8),
+                voteRatio: Number(params.get('voteRatio') ?? 3),
+                selective: params.has('selective'),
+            };
         }
         if (params.has('reach')) {
             if (!settings.separateEmitterMotion) throw new Error('Use indirectMotion with reach');
@@ -539,7 +548,10 @@ if (batch) {
         if (world.balls.some((ball) => !ball.asleep)) throw new Error('Starter balls are still moving. Increase frames to 360.');
         const park = params.has('park');
         if (params.has('soak') && (!park || params.has('lookupAges'))) throw new Error('Use soak with park and without lookupAges');
-        const darkPark = event === 'dark' && params.has('matchMotion') && params.has('seventh') && !params.has('soak');
+        const allSeven = params.has('allSeven');
+        if (allSeven && (!park || params.has('seventh') || !params.has('multi') || params.has('soak') || params.has('component') || Number(params.get('capacity')) !== 7))
+            throw Error('Use allSeven with multi, park and capacity=7 instead of seventh');
+        const darkPark = event === 'dark' && params.has('matchMotion') && (params.has('seventh') || allSeven) && !params.has('soak');
         if (park && (!solo || !cache || (event !== 'lit' && !darkPark) || balls.length !== 6 || !params.has('secondary'))) {
             throw new Error('park requires the isolated Sponza throw with secondary capture');
         }
@@ -625,7 +637,8 @@ if (batch) {
                 render();
                 const counters = gi?.stats.counters['radiance-cache'];
                 return {
-                    ...(park ? { encoded: cache!.probes!.frameIndex, indirect: cache!.counters['indirect receiver regions'] ?? 0 } : {}),
+                    ...(park ? { encoded: cache!.probes!.frameIndex, indirect: counters?.['indirect receiver regions'] ?? 0, probeRegions: counters?.['probe receiver regions'] ?? 0 } : {}),
+                    ...(allSeven ? { explicit: counters?.['explicit emitters'], overflow: counters?.['hit-only overflow'] } : {}),
                     moving: counters?.['moving receiver regions'] ?? 0,
                     recent: counters?.['GI1 recent regions'],
                     reset: counters ? (counters['GI1 global reset'] ? 'global' : counters['GI1 recent regions'] ? 'local' : 'none') : undefined,

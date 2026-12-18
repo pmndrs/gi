@@ -43,7 +43,8 @@ export function score(run) {
     const p = new URLSearchParams(query);
     const fixture = read('tools/audit/throw-fixture.json');
     assert.deepEqual([width, height, lab.camera, lab.projection], [1920, 1080, fixture.camera, fixture.projection]);
-    assert.ok(!p.has('soak') && !p.has('diagnostics') && p.has('secondary') && p.has('seventh'));
+    assert.ok(!p.has('soak') && !p.has('diagnostics') && p.has('secondary') && (p.has('seventh') !== p.has('allSeven')));
+    if (p.has('allSeven')) assert.ok(p.has('park') && p.has('multi') && p.get('capacity') === '7');
     const hold = p.has('park') ? Number(p.get('hold') ?? 120) : 0;
     assert.equal(p.has('park'), hold > 0);
     assert.ok(hold ? p.has('solo') && lab.event === 'lit' : p.has('matchMotion') && ['lit', 'dark'].includes(lab.event));
@@ -52,12 +53,13 @@ export function score(run) {
     for (const [i, f] of frames.entries()) {
         assert.equal(f.frame, i - 60);
         if (hold) assert.equal(f.encoded, frames[0].encoded + i);
+        if (p.has('allSeven')) assert.ok(f.explicit === 7 && f.overflow === 0, 'Unmatched explicit sources');
         if (i < 60) continue;
         const pose = fixture.frames.find(v => v.frame === (hold ? 0 : f.frame)).transforms.map(m => m.slice(0, 3));
         if (hold && f.frame >= hold) pose[6][1] = -30;
         assert.deepEqual(f.transforms.map(m => m.slice(0, 3)), pose);
     }
-    if (hold) {
+    if (hold && !p.has('allSeven')) {
         for (const name of ['Left curtain', 'Right curtain', 'Floor']) {
             assert.ok(frames[60].stages['Sphere direct'][name].mean > 0);
             assert.ok(frames[60 + hold].stages['Sphere direct'][name].mean < 0.00001);

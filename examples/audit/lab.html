@@ -675,7 +675,10 @@
             return [methods[r.method] || r.method, r.event, r.height + 'p',
                 settings.has('radius') && 'r' + settings.get('radius'),
                 settings.has('local') && 'local ' + (settings.get('local') || '1.5') + ' m',
-                settings.has('compact') && 'compact', settings.has('directional') && 'directional', settings.has('guide') && 'guided', settings.has('rays') && (Number(settings.get('rays')) / 1000 + 'k rays'), settings.has('adaptive') && 'adaptive', settings.has('multi') && 'all emitters', settings.has('indirectMotion') && 'split motion', settings.has('sphere') && ('sphere ' + (settings.get('sphere') || 6) + ' px'),
+                settings.has('compact') && 'compact', settings.has('directional') && 'directional', settings.has('guide') && 'guided', settings.has('rays') && (Number(settings.get('rays')) / 1000 + 'k rays'), settings.has('adaptive') && 'adaptive', settings.has('multi') && (settings.has('seventh') ? 'only ball 7 explicit' : settings.has('capacity') ? settings.get('capacity') + ' emitter slots' : 'multi-emitter'),
+                settings.get('fine') === 'wide' && '24-bit sums', settings.has('probeFrames') && (settings.get('probeFrames') + ' probe frames'),
+                settings.has('uniformWeight') && (100 * Number(settings.get('uniformWeight')) + '% fresh RGB'),
+                settings.has('indirectMotion') && 'split motion', settings.has('sphere') && ('sphere ' + (settings.get('sphere') || 6) + ' px'),
                 settings.has('isolate') && ('skip ' + (['spawn','all'].includes(settings.get('isolate')) ? settings.get('isolate') : 'motion')), settings.has('noDenoiserReset') && 'no resets', settings.has('noJitter') && 'no jitter'].filter(Boolean).join(' · ');
         }
         function refresh() {
