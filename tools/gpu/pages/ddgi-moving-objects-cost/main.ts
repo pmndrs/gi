@@ -38,8 +38,11 @@
  *    STILL_SETTLE_FRAMES frames for the last move's marks to run out: the
  *    same numbers, for comparison.
  *
- * Resting probes (issue #16, `probeResting`), a correctness comparison rather than a timing:
- * `VITE_MOVING_RESTING=1` turns resting on after `start`; `VITE_MOVING_STILL_SECONDS` makes the
+ * Resting probes (issue #16, `probeResting`): the page always sets the setting itself after `start`
+ * and reports the value the technique ended up with (`data.resting.on`), because the library's
+ * default changed (off until 2026-12-15, on since) and a run that left it alone said "off" while
+ * resting was on. `VITE_MOVING_RESTING=0` runs with resting off, `=1` (or unset, the shipped
+ * default) with it on. For the field-light comparison: `VITE_MOVING_STILL_SECONDS` makes the
  * still section that long (default STILL_FRAMES' 3 s; resting needs 20 s of stillness first);
  * `VITE_MOVING_SHIFT_FRAMES` runs that many still frames before the door starts (a second run
  * with other ray noise, for the noise between two runs). With any of them, `data.field_light`
@@ -83,11 +86,12 @@ const DOOR_CYCLE_SECONDS = 10;
 const MOVING_CYCLES = env.VITE_MOVING_CYCLES ? Number(env.VITE_MOVING_CYCLES) : 1;
 const MOVING_FRAMES = Math.round(MOVING_CYCLES * DOOR_CYCLE_SECONDS * FRAMES_PER_SECOND);
 const STILL_SETTLE_FRAMES = 60;
-/** The resting comparison (the file comment). */
-const RESTING_ON = env.VITE_MOVING_RESTING === '1';
+/** The resting setting the page asks for (the file comment): on unless `VITE_MOVING_RESTING=0`. */
+const RESTING_ASKED = env.VITE_MOVING_RESTING;
+const RESTING_ON = RESTING_ASKED !== '0';
 const STILL_SECONDS_ASKED = env.VITE_MOVING_STILL_SECONDS ? Number(env.VITE_MOVING_STILL_SECONDS) : null;
 const SHIFT_FRAMES = env.VITE_MOVING_SHIFT_FRAMES ? Number(env.VITE_MOVING_SHIFT_FRAMES) : 0;
-const RECORD_FIELD_LIGHT = RESTING_ON || STILL_SECONDS_ASKED !== null || SHIFT_FRAMES > 0;
+const RECORD_FIELD_LIGHT = RESTING_ASKED === '1' || STILL_SECONDS_ASKED !== null || SHIFT_FRAMES > 0;
 /** When the still section's field light is recorded: #212's 7.7 s and 33 s after the last move. */
 const FIELD_LIGHT_STILL_SECONDS = [7.7, 33] as const;
 const STILL_FRAMES = STILL_SECONDS_ASKED !== null ? Math.round(STILL_SECONDS_ASKED * 60) : 180;
@@ -203,10 +207,11 @@ await runThreePage(
         const platform = volume.platform;
         assert(platform, 'volume.start made no platform');
         const technique = platform.outputTechnique as DDGITechnique | undefined;
-        if (RESTING_ON) {
-            assert(technique?.settings, 'no DDGI technique to turn resting on');
-            technique.settings.probeResting = true;
-        }
+        // Set both ways, never left to the default, and read back what took effect.
+        assert(technique?.settings, 'no DDGI technique to set resting on');
+        technique.settings.probeResting = RESTING_ON;
+        const restingEffective = technique.settings.probeResting;
+        assert(restingEffective === RESTING_ON, `probeResting is ${restingEffective} after setting it to ${RESTING_ON}`);
         /** Every probe's stored light now (the mean of its mean's r, g and b), 5 digits. */
         const fieldLight = async (): Promise<number[]> => {
             const field = technique?.field;
@@ -215,7 +220,7 @@ await runThreePage(
             return history.map((record) => Number(((record.mean[0] + record.mean[1] + record.mean[2]) / 3).toPrecision(5)));
         };
         const fieldLightSamples: Record<string, number[]> = {};
-        data.resting = { on: RESTING_ON, shift_frames: SHIFT_FRAMES, still_frames: STILL_FRAMES };
+        data.resting = { on: restingEffective, asked: RESTING_ASKED ?? 'unset (on)', shift_frames: SHIFT_FRAMES, still_frames: STILL_FRAMES };
         const probeCount = (platform.outputTechnique as { field?: { grid: { probeCount: number } } } | undefined)?.field?.grid.probeCount ?? 0;
         data.start = { ms: round(startMs, 1), probes: probeCount };
         log(`started in ${round(startMs, 1)} ms (warm-up and calibration at ${BUDGET_MS} ms), ${probeCount} probes`);
@@ -316,6 +321,8 @@ await runThreePage(
         const movingSummary = summarize(moving);
         const movingWorst = worstFrames(moving);
         const firstFrames = moving.slice(0, 10).map((record) => (record.passes ? round(totalMs(record.passes)) : null));
+        const movingEndCounters = moving.at(-1)?.counters ?? {};
+        data.resting = { ...(data.resting as object), moving_end_listed: movingEndCounters['ddgi/probes listed'], moving_end_resting: movingEndCounters['ddgi/probes resting'] };
         data.moving = { cycles: MOVING_CYCLES, ...movingSummary, recompiles: movingRecompiles, first_frames_all_passes_ms: firstFrames, worst: movingWorst };
         log(
             `moving, ${moving.length} frames (${movingSummary.frames_timed} timed): every GI pass median ${movingSummary.all_passes_ms.median} ms, p95 ${movingSummary.all_passes_ms.p95}, largest ${movingSummary.all_passes_ms.max}; ` +
@@ -344,11 +351,13 @@ await runThreePage(
             fieldLightSamples[`still_${seconds}s`] = await fieldLight();
         }
         if (stillDone < STILL_FRAMES) still.push(...(await runFrames(STILL_FRAMES - stillDone, () => ({ seconds: lastSeconds, phase: 'still' }), false)));
-        if (RECORD_FIELD_LIGHT) {
-            data.field_light = fieldLightSamples;
-            const counters = still.at(-1)?.counters ?? {};
-            data.resting = { ...(data.resting as object), still_end_listed: counters['ddgi/probes listed'], still_end_resting: counters['ddgi/probes resting'] };
-        }
+        if (RECORD_FIELD_LIGHT) data.field_light = fieldLightSamples;
+        const stillEndCounters = still.at(-1)?.counters ?? {};
+        data.resting = { ...(data.resting as object), still_end_listed: stillEndCounters['ddgi/probes listed'], still_end_resting: stillEndCounters['ddgi/probes resting'] };
+        log(
+            `resting ${restingEffective ? 'on' : 'off'} (asked ${RESTING_ASKED ?? 'unset'}): probes resting at the end of moving ${movingEndCounters['ddgi/probes resting'] ?? 'n/a'}, ` +
+                `at the end of still ${stillEndCounters['ddgi/probes resting'] ?? 'n/a'}`,
+        );
         const stillSummary = summarize(still);
         data.still = stillSummary;
         log(
