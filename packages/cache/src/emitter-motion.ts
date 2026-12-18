@@ -53,6 +53,18 @@ export function splitEmitterMotion(
     return { changes: { ...changes, regions }, world };
 }
 
+/** Omitted duration keeps the shared lifetime. Overriding it only affects
+ * the separate, travel-limited screen-probe footprints. */
+export function probeMotionOptions(
+    world: { reach: number; frames: number } | undefined,
+    gate: { frames?: number } | undefined,
+) {
+    if (!gate || !world) return undefined;
+    if (gate.frames === undefined) return world;
+    if (!Number.isSafeInteger(gate.frames) || gate.frames < 1) throw new RangeError('@pmndrs/gi: emitterDirectionGate.frames must be a positive integer');
+    return { reach: world.reach, frames: gate.frames };
+}
+
 /** Keep a bounded set of recent world-space footprints, independent of camera cuts.
  * Compact each fresh set once. Never feed a union of old and new boxes back into
  * history, which would carry old locations along with a moving light indefinitely.

@@ -390,10 +390,19 @@ fn rcClearRadianceSums(localId: u32) {
 // One sample into a cell: InterlockedAdd of each quantised channel, plus the carry when the
 // low word wraps (the old value plus the addend is below the old value exactly then).
 // historyCount: the samples the contribution stands for (D46; 0 for this frame's rays).
-fn rcAccumulateRadiance(cellIndex: u32, quantized: vec4u, historyCount: u32) {
+fn rcAccumulateRadiance(cellIndex: u32, rounded: vec4f, historyCount: u32) {
+    var high = vec4f(0.0);
+    if (RC_FLOAT_QUANTIZE > 65536.0) {
+        high = floor(max(rounded, vec4f(0.0)) / 4294967296.0);
+    }
+    let quantized = vec4u(rounded - high * 4294967296.0);
     for (var channel = 0u; channel < 4u; channel++) {
         let word = (cellIndex << 3u) + (channel << 1u);
         let previous = atomicAdd(&rcRadianceValues[word], quantized[channel]);
+        // The high word of one sample and the low-word carry are independent.
+        if (high[channel] > 0.0) {
+            atomicAdd(&rcRadianceValues[word + 1u], u32(high[channel]));
+        }
         if (previous + quantized[channel] < previous) {
             atomicAdd(&rcRadianceValues[word + 1u], 1u);
         }
@@ -899,7 +908,19 @@ fn rcMotionCap(p: vec3f, normal: vec3f, dir: vec3f, hit: f32) -> u32 {
 
 export const HISTORY_CHANGES_WGSL = historyChangesWgsl(17);
 
-export const SAMPLE_WGSL = /* wgsl */ `
+const BOUNCE_WINDOW_WGSL = /* wgsl */ `
+fn rcInBounceWindow(point: vec3f) -> bool {
+    let end = u32(rcChanges.boxes[3].w);
+    for (var i = rcChanges.totalBoxCount; i < end; i++) {
+        if (all(point >= rcChanges.boxes[2u*i].xyz) && all(point <= rcChanges.boxes[2u*i+1u].xyz)) { return true; }
+    }
+    return false;
+}
+`;
+
+export function sampleWgsl(uniformWindow = false) {
+    return /* wgsl */ `
+${uniformWindow ? BOUNCE_WINDOW_WGSL : ''}
 ${CAPSAICIN_WGSL}
 ${FRAME_WGSL}
 ${screenNormalWgsl(1)}
@@ -1268,7 +1289,10 @@ fn ${ENTRY_POINT.sample}(
     _ = rcRand2(&random);
     let guide = rcRand(&random);
     var sampledCell = cell;
-    let uniformShare = min(rcFrame.rayGuidingUniformShare, 1.0);
+    ${uniformWindow ? `var uniformShare = min(rcFrame.rayGuidingUniformShare, 1.0);
+    if (rcFrame.probeChangeReset != 0u && rcChanges.boxes[3].w > 0.0 && rcInBounceWindow(worldPosition)) {
+        uniformShare = 1.0;
+    }` : 'let uniformShare = min(rcFrame.rayGuidingUniformShare, 1.0);'}
     if (uniformShare <= 0.0) {
         // Capsaicin's: every ray of a cell with history follows the CDF (gi1.comp:969-972).
         if (totalWeight > 0.0) {
@@ -1300,6 +1324,8 @@ fn ${ENTRY_POINT.sample}(
     rcProbeRays.rays[did].direction = rcPackSample(direction);
 }
 `;
+}
+export const SAMPLE_WGSL = sampleWgsl();
 
 // ---- PopulateScreenProbes -----------------------------------------------------------------------
 
@@ -1417,8 +1443,10 @@ export const BLEND_GROUP: GPUBindGroupLayoutDescriptor = {
     ],
 };
 
-export function blendWgsl(gate?: { ratio?: number; minVotes?: number; selective?: boolean; voteRatio?: number }): string {
-    const { ratio = 4, minVotes = 8, selective = false, voteRatio = 3 } = gate ?? {};
+export function blendWgsl(gate?: { ratio?: number; minVotes?: number; selective?: boolean; voteRatio?: number; uniformWeight?: number }): string {
+    const { ratio = 4, minVotes = 8, selective = false, voteRatio = 3, uniformWeight = 0 } = gate ?? {};
+    if (!Number.isFinite(uniformWeight) || uniformWeight < 0 || uniformWeight > 1)
+        throw new RangeError('@pmndrs/gi: emitterDirectionGate.uniformWeight must be in [0, 1]');
     if (!Number.isFinite(voteRatio) || voteRatio <= 1 || voteRatio > 1e6)
         throw new RangeError('@pmndrs/gi: emitterDirectionGate.voteRatio must be in (1, 1e6]');
     const vote = voteRatio === 3 ? '3.0' : voteRatio.toExponential();
@@ -1464,20 +1492,14 @@ ${historyWordsWgsl(9)}
 // The previous history sample counts (D46), from SampleScreenProbes.
 @group(1) @binding(19) var<storage, read> rcPreviousCellCounts: array<u32>;
 
-${gate ? `
+${uniformWeight ? BOUNCE_WINDOW_WGSL : gate ? `
 var<workgroup> rcActive: atomic<u32>;
 var<workgroup> rcTotalOld: atomic<u32>;
 var<workgroup> rcTotalNew: atomic<u32>;
 var<workgroup> rcRise: atomic<u32>;
 var<workgroup> rcFall: atomic<u32>;
 
-fn rcInBounceWindow(point: vec3f) -> bool {
-    let end = u32(rcChanges.boxes[3].w);
-    for (var i = rcChanges.totalBoxCount; i < end; i++) {
-        if (all(point >= rcChanges.boxes[2u*i].xyz) && all(point <= rcChanges.boxes[2u*i+1u].xyz)) { return true; }
-    }
-    return false;
-}
+${BOUNCE_WINDOW_WGSL}
 ` : ''}
 // BlendScreenProbes (gi1.comp:1166-1331), each cell a running mean (register D46).
 //
@@ -1533,7 +1555,12 @@ fn ${ENTRY_POINT.blend}(
     // The backup for cells with neither a sample nor history (gi1.comp:1212-1234; D41, D47).
     rcComputeRadianceBackup(localId);
 
-    ${gate ? `
+    ${uniformWeight ? `
+    var uniformUpdate = false;
+    if (isProbe && rcChanges.boxes[3].w > 0.0 && rcFrame.probeChangeReset != 0u) {
+        let origin = rcTransformPointProjection((vec2f(seed) + 0.5) / vec2f(rcFrame.bufferDimensions), rcLoadDepth(seed));
+        uniformUpdate = rcInBounceWindow(origin);
+    }` : gate ? `
     // Compare matched directions only. Each sampled angular bin has one
     // vote irrespective of importance sampling density. Saturating at 32
     // keeps 64 fixed-point contributions inside u32, even under HDR.
@@ -1620,7 +1647,11 @@ fn ${ENTRY_POINT.blend}(
             radiance = frameMean; // the hysteresis below (gi1.comp:1249-1254)
         } else {
             radiance = select(mix(previousRadiance, frameMean, weight), frameMean, historyCount == 0u);
-            ${gate ? `
+            ${uniformWeight ? `
+            // Same gain for every direction. Keep distance and history count.
+            if (uniformUpdate && historyCount > 0u && weight < ${uniformWeight.toExponential()}) {
+                radiance = vec4f(mix(previousRadiance.xyz, frameMean.xyz, ${uniformWeight.toExponential()}), radiance.w);
+            }` : gate ? `
             // Respond only in directions that agree with the probe. Preserve
             // sample count and hit distance for next-frame reprojection.
             if (fast && (rcLuminance(frameMean.xyz) > rcLuminance(previousRadiance.xyz)) == up) {

@@ -187,7 +187,7 @@ export class ScreenProbeHistory {
     ) {}
 
     /** Compiles the kernels and makes the scans, the indirect arguments and the screen history. */
-    static async create(context: TechniqueContext, counters: GPUBuffer, fineProbeSums = false): Promise<ScreenProbeHistory> {
+    static async create(context: TechniqueContext, counters: GPUBuffer, fineProbeSums: boolean | 'wide' = false): Promise<ScreenProbeHistory> {
         const kernel = (label: string, code: string, entryPoint: string, group: GPUBindGroupLayoutDescriptor, withIndirect = false) =>
             context.kernels.computeKernel({ label: `${TECHNIQUE_ID}/${label}`, modules: withIndirect ? [context.compute.indirectModule] : [], code, entryPoint, ownGroups: [group] });
         const entry = TEMPORAL_ENTRY_POINT;

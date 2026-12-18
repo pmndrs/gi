@@ -65,7 +65,7 @@ import type { ComputeKernel, WgslModule } from '@pmndrs/gi-core/platform/contrac
 import { cameraRelativeInverseViewProjection, cameraRelativeViewProjection } from './camera.ts';
 import { compactReceivers } from './compact-receivers.ts';
 import { SHARC_MAX_CHANGE_BOXES } from './world-cache/sharc/sharc-wgsl.ts';
-import { EmitterMotionWindow, splitEmitterMotion } from './emitter-motion.ts';
+import { EmitterMotionWindow, probeMotionOptions, splitEmitterMotion } from './emitter-motion.ts';
 import { SphereLighting } from './sphere-light.ts';
 import { RadianceCacheDenoiser } from './gi-denoiser.ts';
 import { ScreenIrradiance, screenProbeCellSize } from './screen-irradiance.ts';
@@ -103,7 +103,7 @@ import {
     PROBE_RAYS_HEADER_BYTES,
     PROBE_SPAWN_SEEDS_OFFSET,
     SAMPLE_GROUP,
-    SAMPLE_WGSL,
+    sampleWgsl,
     SPAWN_GROUP,
     SPAWN_WGSL,
     WORKGROUP_SIZE,
@@ -439,7 +439,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             kernel('SpawnScreenProbes', SPAWN_WGSL, ENTRY_POINT.spawn, SPAWN_GROUP),
             // The platform's GiIndirectArgs and giIndirectItemIndex (code only, nothing bound).
             kernel('CompactScreenProbes', COMPACT_WGSL, ENTRY_POINT.compact, COMPACT_GROUP, [context.compute.indirectModule]),
-            kernel('SampleScreenProbes', probeSums(SAMPLE_WGSL, this.settings.fineProbeSums), ENTRY_POINT.sample, SAMPLE_GROUP),
+            kernel('SampleScreenProbes', probeSums(sampleWgsl(!!this.settings.emitterDirectionGate?.uniformWeight), this.settings.fineProbeSums), ENTRY_POINT.sample, SAMPLE_GROUP),
             // Hit shading brings the scene copy and the rays in as its dependencies.
             kernel(`PopulateScreenProbes (${workList})`, populateWgsl(context.shade.direct.traceWgsl('rcRayScratch', workList), many ? 'many' : !!sphere), ENTRY_POINT.populate, sphere ? { entries: [...POPULATE_GROUP.entries, { binding: 6, visibility: 4, buffer: { type: 'uniform' } }] } : POPULATE_GROUP, [context.shade.module]),
             kernel('BlendScreenProbes', probeSums(blendWgsl(this.settings.emitterDirectionGate), this.settings.fineProbeSums), ENTRY_POINT.blend, BLEND_GROUP),
@@ -526,7 +526,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         }
         const split = splitEmitterMotion(frame.changes, radius > 0 ? slots : undefined, Math.min(radius, this.settings.geometryReceiverRadius ?? radius), window?.reach);
         this.indirectReceivers = this.emitterWindow.update(split.world, frame.frame, window, SHARC_MAX_CHANGE_BOXES);
-        const probeWindow = this.settings.emitterDirectionGate ? window : undefined;
+        const probeWindow = probeMotionOptions(window, this.settings.emitterDirectionGate);
         const local = probeWindow ? splitEmitterMotion(frame.changes, slots, 0, probeWindow.reach, 6).world : [];
         this.probeReceivers = this.probeWindow.update(local, frame.frame, probeWindow, MAX_HISTORY_CHANGE_BOXES);
         const { stationary, moving, emitters } = receiverChanges(
@@ -986,6 +986,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
                   'GI1 global reset': Number(this.denoiser?.resets.global ?? false),
                   'moving receiver regions': this.movingReceivers.length + this.indirectReceivers.length,
                   'indirect receiver regions': this.indirectReceivers.length,
+                  'probe receiver regions': this.probeReceivers.length,
                   ...this.sphere?.stats,
                   'spawn tiles': layout.maxProbeSpawnCount,
                   'probe rays at most': layout.maxRayCount,

@@ -110,10 +110,17 @@ export interface RadianceCacheSettings {
      * directions retain history. Omit to leave screen history independent of this window.
      */
     emitterDirectionGate?: {
+        /** Frames of probe eligibility including motion. Defaults to the SHaRC
+         * window duration. An explicit positive integer can be shorter or longer. */
+        frames?: number;
         ratio?: number;
         minVotes?: number;
         /** Minimum per-bin ratio, separate from the whole-probe ratio. Defaults to three. */
         voteRatio?: number;
+        /** Experimental. Within the window sample each direction once and
+         * use at least this fraction of fresh RGB for sampled cells. A positive
+         * value (up to 1) replaces the vote settings. Omit or use 0 for votes. */
+        uniformWeight?: number;
         /** Discount 80% of the shared signal and require half the lit bins to agree
          * instead of two thirds. Ease in faster updates only for large angular changes. */
         selective?: boolean;
@@ -419,8 +426,9 @@ export interface RadianceCacheSettings {
     probeBlend: 'running-mean' | 'capsaicin-hysteresis';
     /** The most samples a cell's running mean counts (D46; 8). 1 makes every cell a one-frame estimate. */
     historySampleCap: number;
-    /** Experimental. Keep dim indirect light through repeated fixed-point reprojection. Set before prepare. */
-    fineProbeSums?: boolean;
+    /** Experimental. Keep dim indirect light through repeated fixed-point reprojection. Set before prepare.
+     * true uses 16 fractional bits. 'wide' uses 24, preserving half subnormals. */
+    fineProbeSums?: boolean | 'wide';
     /**
      * A probe cell no ray reached this frame (register D41). `keep-previous` (ours): it
      * keeps its previous value; only a cell with no history takes the backup, the mean of

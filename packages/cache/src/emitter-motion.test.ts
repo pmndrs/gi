@@ -1,6 +1,6 @@
 import type { DirtyRegion, SceneChanges } from '@pmndrs/gi-core/platform/contract/scene-copy';
 import { describe, expect, it } from 'vitest';
-import { EmitterMotionWindow, splitEmitterMotion } from './emitter-motion.ts';
+import { EmitterMotionWindow, probeMotionOptions, splitEmitterMotion } from './emitter-motion.ts';
 
 const bounds = { min: [0, 0, 0], max: [1, 0.5, 0.5] } as const;
 const spawn: DirtyRegion = { reason: 'geometry', bounds, instance: 0, emits: true };
@@ -53,6 +53,23 @@ describe('splitEmitterMotion', () => {
 describe('EmitterMotionWindow', () => {
     const options = { reach: 5, frames: 3 };
     const far = { min: [30, 0, 0], max: [31, 1, 1] } as const;
+
+    it('expires the probe and world regions independently, including the motion frame', () => {
+        for (const frames of [1, 2, 3, 6]) {
+            const world = new EmitterMotionWindow();
+            const probes = new EmitterMotionWindow();
+            const probe = probeMotionOptions(options, { frames });
+            for (let i = 0; i < 7; i++) {
+                const boxes = i === 0 ? [bounds] : [];
+                expect(world.update(boxes, i, options, 2)).toHaveLength(Number(i < 3));
+                expect(probes.update(boxes, i, probe, 2)).toHaveLength(Number(i < frames));
+            }
+        }
+        expect(probeMotionOptions(options, {})).toBe(options);
+        expect(probeMotionOptions(undefined, { frames: 1 })).toBeUndefined();
+        expect(probeMotionOptions(options, undefined)).toBeUndefined();
+        for (const frames of [0, -1, 1.5, NaN, Infinity]) expect(() => probeMotionOptions(options, { frames })).toThrow(RangeError);
+    });
 
     it('widens only selected motion and preserves both ends of a teleport', () => {
         const input = { ...changes, regions: [move, { ...move, bounds: far }, { ...move, instance: 2 }] };

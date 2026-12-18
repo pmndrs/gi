@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { historyChangesWords } from './screen-probe-history.ts';
-import { BLEND_WGSL, blendWgsl } from './wgsl/screen-probes.ts';
+import { BLEND_WGSL, blendWgsl, sampleWgsl } from './wgsl/screen-probes.ts';
 
 describe('emitter direction confidence', () => {
     const box = { min: [0, 1, 2], max: [3, 4, 5] } as const;
@@ -31,6 +31,20 @@ describe('emitter direction confidence', () => {
         expect(shader).toContain('rising >= 6u && rising >= 4u * falling && 2u * rising >= litBins');
         expect(shader).toContain('falling >= 6u && falling >= 4u * rising && 2u * falling >= litBins');
         expect(shader).toContain('smoothstep(0.5, 0.9, contrast)');
+    });
+
+    it('changes the local ray distribution and blend together, keeping ordinary history elsewhere', () => {
+        const sample = sampleWgsl(true);
+        expect(sampleWgsl()).not.toContain('rcInBounceWindow');
+        expect(sample).toContain('rcInBounceWindow(worldPosition)');
+        expect(sample.indexOf('uniformShare = 1.0;')).toBeLessThan(sample.indexOf('if (uniformShare <= 0.0)'));
+        const shader = blendWgsl({ uniformWeight: 0.5 });
+        expect(shader).not.toContain('rcTotalOld');
+        expect(shader).toContain('uniformUpdate = rcInBounceWindow(origin)');
+        expect(shader).toContain('uniformUpdate && historyCount > 0u && weight < 5e-1');
+        expect(shader).toContain('mix(previousRadiance.xyz, frameMean.xyz, 5e-1), radiance.w');
+        expect(blendWgsl({ uniformWeight: 0 })).toEqual(blendWgsl({}));
+        for (const uniformWeight of [-1, 1.1, NaN]) expect(() => blendWgsl({ uniformWeight })).toThrow(RangeError);
     });
 
     it('only enables the blend test when requested and validates shader constants', () => {

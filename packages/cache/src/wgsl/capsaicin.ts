@@ -38,9 +38,12 @@ import { PROBE_CELLS, PROBE_SIZE, PROBE_SPAWN_TILE_SIZE } from '../settings.ts';
 const scale = 'const RC_FLOAT_QUANTIZE: f32 = 1e4;';
 
 /** 65504 * 65536 fits one u32. Each channel already adds with a separate carry word. */
-export function probeSums(code: string, fine = false): string {
+export function probeSums(code: string, fine: boolean | 'wide' = false): string {
     if (!fine) return code;
     if (!code.includes(scale)) throw new Error('Missing probe sum scale');
+    // The smallest half subnormal is 2^-24. Wide mode splits the rounded
+    // value into two words before converting it to u32.
+    if (fine === 'wide') return code.replace(scale, 'const RC_FLOAT_QUANTIZE: f32 = 16777216.0;');
     return code.replace(scale, 'const RC_FLOAT_QUANTIZE: f32 = 65536.0;');
 }
 
@@ -131,12 +134,12 @@ fn rcUnpackRadiance(packedRadiance: vec2u) -> vec4f {
 }
 
 // ScreenProbes_QuantizeRadiance (screen_probes.hlsl:231-234).
-fn rcQuantizeRadiance(radiance: vec4f) -> vec4u {
-    return vec4u(round(RC_FLOAT_QUANTIZE * radiance));
+fn rcQuantizeRadiance(radiance: vec4f) -> vec4f {
+    return round(RC_FLOAT_QUANTIZE * radiance);
 }
 
 // ScreenProbes_RecoverRadiance (screen_probes.hlsl:237-246).
-fn rcRecoverRadiance(quantized: vec4u) -> vec4f {
+fn rcRecoverRadiance(quantized: vec4f) -> vec4f {
     return vec4f(quantized) / RC_FLOAT_QUANTIZE;
 }
 

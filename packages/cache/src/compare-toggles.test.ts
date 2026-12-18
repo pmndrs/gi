@@ -240,6 +240,9 @@ it('keeps precision consistent through the three probe accumulation passes', () 
         const fine = probeSums(shader, true);
         expect(fine).toContain('RC_FLOAT_QUANTIZE: f32 = 65536.0;');
         expect(fine).toContain('atomicAdd(&rcRadianceValues[word + 1u], 1u)');
+        const wide = probeSums(shader, 'wide');
+        expect(wide).toContain('RC_FLOAT_QUANTIZE: f32 = 16777216.0;');
+        expect(wide).toContain('atomicAdd(&rcRadianceValues[word + 1u], u32(high[channel]))');
     }
     expect(65504 * 65536).toBeLessThan(2 ** 32);
     // A dim bin with full history receives one sample per visit. Rounding
@@ -247,4 +250,20 @@ it('keeps precision consistent through the three probe accumulation passes', () 
     const first = (scale: number) => Math.round((0.0003 / 8) * scale) / scale;
     expect(first(10000)).toBe(0);
     expect(first(65536)).toBeGreaterThan(0);
+});
+
+it('can sum a subnormal and bright HDR half samples without losing the high words', () => {
+    const unit = 2 ** 24;
+    const word = 2 ** 32;
+    const samples = [2 ** -24, 255.875, 255.875, 256, 65504, 65504];
+    let lo = 0, hi = 0;
+    for (const sample of samples) {
+        const rounded = Math.fround(sample * unit);
+        const high = Math.floor(rounded / word);
+        const low = Math.fround(rounded - high * word);
+        const previous = lo;
+        lo = (lo + low) >>> 0;
+        hi += high + Number(lo < previous);
+    }
+    expect(hi * word + lo).toBe(samples.reduce((total, x) => total + x * unit, 0));
 });
