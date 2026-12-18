@@ -71,6 +71,13 @@ export async function sampleQuality({ occluders, id, texture, device, renderer, 
     const context = screen?.getContext('2d', { willReadFrequently: true });
     if (spikes && (!context || step || movingFrom === undefined || renderer.domElement.width !== w || renderer.domElement.height !== h))
         throw new Error('Spike capture needs a moving full-size scene with a matching canvas');
+    // Keep color at known trouble spots. On colored cloth, luma alone
+    // can hide an abrupt change in one channel of incoming light.
+    const traces = spikes && w === 1920 && h === 1080
+        ? [[1128, 400], [784, 464], [784, 488], [1072, 688]].map(([x, y]) => ({
+            x, y, linear: [] as number[][], display: [] as number[][],
+        }))
+        : [];
     const display: Float32Array[] = [];
     const hashes: string[] = [];
     const masks: Uint8Array[] = [];
@@ -133,6 +140,12 @@ export async function sampleQuality({ occluders, id, texture, device, renderer, 
                         luma[k++] = v;
                         sum += v;
                     }
+                if (rgb) for (const trace of traces) {
+                    const texel = trace.y * bytesPerRow / 2 + trace.x * 4;
+                    const pixel = (trace.y * w + trace.x) * 4;
+                    trace.linear.push([half(data[texel]), half(data[texel + 1]), half(data[texel + 2])]);
+                    trace.display.push([rgb[pixel], rgb[pixel + 1], rgb[pixel + 2]]);
+                }
                 // Restrict the hash to valid texels, excluding any row padding.
                 if (digest) {
                     const packed = new Uint16Array(w * h * 4);
@@ -180,7 +193,7 @@ export async function sampleQuality({ occluders, id, texture, device, renderer, 
     return {
         summary, series,
         ...(digest ? { hashes } : {}),
-        ...(spikes ? { spikes: spikeReport(frames, display, columns, stride, movingFrom!, masks.length ? masks : undefined) } : {}),
+        ...(spikes ? { traces, spikes: spikeReport(frames, display, columns, stride, movingFrom!, masks.length ? masks : undefined) } : {}),
     };
 }
 
@@ -287,9 +300,10 @@ export function spikeReport(
         const triplet = (signal: Float32Array[] | Uint8Array[]) => [signal[f - 1][i], signal[f][i], signal[f + 1][i]];
         return { ...point(i), frame: firstFrame + f, irradiance: triplet(frames), display: triplet(display), projected: masks && triplet(masks) };
     }
-    function analyze(signal: Float32Array[]) {
+    function analyze(signal: Float32Array[], captureFlashes = false) {
         const scores: { tile: number; f: number; mean: number; max: number; pixel: number }[] = [];
         const exposed: number[] = [];
+        const flashes: ReturnType<typeof inspect>[] = [];
         let worst = { peak: -1, f: 0, i: 0 };
         let sum = 0;
         for (let f = 1; f < signal.length - 1; f++) {
@@ -307,6 +321,9 @@ export function spikeReport(
                     // each of the three frames that enter the reversal.
                     if (masks && !masks[f - 1][i] && !masks[f][i] && !masks[f + 1][i]) {
                         exposed.push(reversal);
+                        // Same-pixel evidence for large display changes. Preserve
+                        // both signals so a display flash can be compared to GI.
+                        if (captureFlashes && reversal > 5 && flashes.length < 128) flashes.push(inspect(f, i));
                         if (reversal > worst.peak) worst = { peak: reversal, f, i };
                     }
                     if (reversal > max) {
@@ -352,6 +369,7 @@ export function spikeReport(
             ...(exposed.length && masks ? { clear: {
                 count: exposed.length, peak: worst.peak, worstPixel: inspect(worst.f, worst.i),
                 p999: exposed.sort((a, b) => a - b)[Math.ceil(0.999 * exposed.length) - 1],
+                ...(captureFlashes ? { flashes } : {}),
                 above5: exposed.filter(value => value > 5).length,
                 above005: exposed.filter(value => value > 0.05).length,
             } } : {}),
@@ -365,10 +383,10 @@ export function spikeReport(
     }
     return {
         firstFrame, frames: frames.length, stride, tilePixels: block * stride,
-        irradiance: analyze(frames), display: analyze(display),
+        irradiance: analyze(frames), display: analyze(display, true),
         // Freeze regression points even when a different tile becomes the worst.
         ...(firstFrame === 300 && stride === 8 && columns === 240 && frames.length === 60 && size === 240 * 135 ? {
-            sentinels: [[704,608,308],[696,640,308],[824,624,326],[496,488,357],[536,608,358],[424,464,350],[544,616,358],[504,536,356],[968,744,323],[352,400,351],[1272,840,335],[1048,560,346],[1072,688,330]]
+            sentinels: [[1128,400,314],[784,464,329],[704,608,308],[696,640,308],[824,624,326],[496,488,357],[536,608,358],[424,464,350],[544,616,358],[504,536,356],[968,744,323],[352,400,351],[1272,840,335],[1048,560,346],[1072,688,330]]
                 .map(([x, y, frame]) => inspect(frame - firstFrame, y / stride * columns + x / stride)),
         } : {}),
     };

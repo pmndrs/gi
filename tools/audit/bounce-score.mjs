@@ -64,7 +64,14 @@ function sponza(lab, solo) {
             if (!solo) {
                 const values = frames.map((f) => get(f, 'Display').reversal);
                 const worst10 = Math.max(...values.slice(9).map((_, i) => mean(values.slice(i, i + 10))));
-                return [name, { reversal: mean(values), worst10, peak: Math.max(...values), peakFrame: values.indexOf(Math.max(...values)) }];
+                const peak = Math.max(...values);
+                const peakFrame = values.indexOf(peak);
+                // All stages use the same patch and frame. Coincidence can narrow down
+                // a flash but does not establish which pass caused it.
+                const atPeak = Object.fromEntries(Object.entries(frames[peakFrame].stages)
+                    .map(([stage, patches]) => [stage, patches[name].reversal]));
+                const reversal4 = mean(frames.map(f => get(f, 'Display').reversal4));
+                return [name, { reversal: mean(values), reversal4, worst10, peak, peakFrame, atPeak }];
             }
             const { total, direct: first } = bounce.find((p) => p.name === name);
             const stages = ['Raw indirect', 'Filtered indirect'];
@@ -93,6 +100,7 @@ function sponza(lab, solo) {
 }
 
 function parked(lab, p) {
+    const soak = p.has('soak');
     const on = fixture.frames.find((f) => f.frame === 0).transforms;
     assert.deepEqual(lab.camera, fixture.camera);
     assert.deepEqual(lab.projection, fixture.projection);
@@ -100,15 +108,15 @@ function parked(lab, p) {
     const duration = p.has('reach') ? Number(p.get('duration') ?? 32) : 1;
     for (const [i, f] of lab.frames.entries()) {
         assert.equal(f.frame, i - 60);
-        assert.equal(f.encoded, lab.frames[0].encoded + i);
+        assert.equal(f.encoded, lab.frames[0].encoded + i + (soak ? 4 * Math.max(0, i - 180) : 0));
         if (f.frame < 0) continue;
         const expected = on.map((a) => a.slice(0, 3));
-        if (f.frame >= 120) expected[6][1] = -30;
+        if (!soak && f.frame >= 120) expected[6][1] = -30;
         assert.deepEqual(
             f.transforms.map((a) => a.slice(0, 3)),
             expected,
         );
-        assert.equal(f.indirect > 0, f.frame % 120 < duration);
+        assert.equal(f.indirect > 0, (soak ? f.encoded - lab.frames[60].encoded : f.frame % 120) < duration);
     }
     return Object.fromEntries(
         ['Left curtain', 'Right curtain', 'Floor'].map((name) => {
@@ -116,10 +124,18 @@ function parked(lab, p) {
             const cpu = reference.total[0] - reference.direct[0];
             const signal = (f, stage) => f.stages[stage][name].mean;
             assert.ok(signal(lab.frames[60], 'Sphere direct') > 0);
-            assert.ok(signal(lab.frames[180], 'Sphere direct') < 0.00001);
+            if (soak) assert.ok(signal(lab.frames.at(-1), 'Sphere direct') > 0);
+            else assert.ok(signal(lab.frames[180], 'Sphere direct') < 0.00001);
             const stats = (stage) => {
                 const low = mean(lab.frames.slice(20, 60).map((f) => signal(f, stage)));
                 const values = lab.frames.slice(60).map((f) => (signal(f, stage) - low) / cpu);
+                if (soak) {
+                    // Last 20 observations ending at rendered frames 119, 315, 515 and 715.
+                    return { windows: [120, 160, 200, 240].map((end) => ({
+                        lastFrame: lab.frames[59 + end].encoded - lab.frames[60].encoded,
+                        fractionCPU: mean(values.slice(end - 20, end)),
+                    })) };
+                }
                 const up = values.slice(0, 120),
                     down = values.slice(120);
                 const late = mean(up.slice(-20));
@@ -151,7 +167,7 @@ for (const dir of dirs) {
         assert.equal(r.height, 1080);
         const run = { batch: basename(dir), query: r.query, adapter: r.adapter, browser: r.browser };
         if (r.bounce) run.room = step(r.bounce, p);
-        else if (p.has('park')) run.park = parked(r.lab, p);
+        else if (p.has('park')) run[p.has('soak') ? 'soak' : 'park'] = parked(r.lab, p);
         else if (r.lab) run[p.has('solo') ? 'solo' : 'day'] = sponza(r.lab, p.has('solo'));
         else if (r.moving?.spikes) {
             const { display, irradiance } = r.moving.spikes;
@@ -161,6 +177,9 @@ for (const dir of dirs) {
                 displayP99: display.receiver.p99Reversal,
                 pixelPeak: display.clear.peak,
                 above5: display.clear.above5,
+                flashes: display.clear.flashes,
+                irradianceMean: irradiance.mean,
+                displayMean: display.mean,
             };
         } else {
             assert.ok(p.has('rail') || p.has('profileThrow'));

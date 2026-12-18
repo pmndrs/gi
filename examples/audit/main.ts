@@ -30,7 +30,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'priority', 'tails', 'shadingNormals', 'visibility']) {
+for (const key of ['drawLast', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -106,6 +106,10 @@ if (solo) {
     });
     for (const object of remove) object.removeFromParent();
 }
+// Diagnostic controls for the rasterized scene and GI composite.
+if (batch && params.has('noSun')) scene.traverse(object => {
+    if (object instanceof T.DirectionalLight) object.intensity = 0;
+});
 const merged = params.has('merged');
 const sunShadowMap = params.has('map');
 if (id === 'sponza' && params.has('sunFilter')) {
@@ -120,6 +124,9 @@ if (merged)
         if (o instanceof T.Mesh) o.userData.giStatic = true;
     });
 
+// Keep moving opaque geometry after the architecture in the raster
+// pass. Depth testing and writing stay enabled. The ray scene is unchanged.
+const drawLast = id === 'sponza' && params.has('drawLast');
 const world = new SphereWorld(boxes);
 const sphere = new T.SphereGeometry(1, 32, 16);
 const stress = stressLights(params, scene, sphere);
@@ -128,6 +135,7 @@ function ball(x: number, y: number, z: number, r: number, color: number, power: 
     mesh.position.set(x, y, z);
     mesh.scale.setScalar(r);
     mesh.castShadow = mesh.receiveShadow = true;
+    if (drawLast) mesh.renderOrder = 10;
     scene.add(mesh);
     return mesh;
 }
@@ -149,11 +157,13 @@ const extras: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[] = [];
 function areaSource(geometry: T.BufferGeometry, color: number, intensity: number) {
     const mesh = new T.Mesh(geometry, new T.MeshStandardMaterial({ color: 0x111111, emissive: color, emissiveIntensity: intensity }));
     mesh.castShadow = mesh.receiveShadow = true;
+    if (drawLast) mesh.renderOrder = 10;
     scene.add(mesh);
     return mesh;
 }
 if (stress) {
     extras.push(...stress.meshes);
+    if (drawLast) for (const mesh of stress.meshes) mesh.renderOrder = 10;
     // Diagnostic only. Keep the emitters in the BVH and in the direct
     // light table, but remove them from the rasterized sun shadow map.
     if (batch && params.has('noCaster')) for (const mesh of stress.meshes) mesh.castShadow = false;
@@ -286,7 +296,7 @@ if (method !== 'direct') {
         if (params.has('indirectMotion')) settings.separateEmitterMotion = true;
         if (params.has('fast')) {
             if (!params.has('reach')) throw new Error('Use reach with fast');
-            settings.emitterDirectionGate = { ratio: Number(params.get('fast') || 4), minVotes: Number(params.get('votes') || 8) };
+            settings.emitterDirectionGate = { ratio: Number(params.get('fast') || 4), minVotes: Number(params.get('votes') || 8), selective: params.has('selective') };
         }
         if (params.has('reach')) {
             if (!settings.separateEmitterMotion) throw new Error('Use indirectMotion with reach');
@@ -389,6 +399,7 @@ if (method !== 'direct') {
         render = () => {
             if (params.has('retrace')) cache?.invalidateEmitterVisibility();
             threeGI.update(camera, 1 / 60);
+            if (batch && params.has('noComposite')) threeGI.light.intensity = 0;
             pipeline.render();
         };
     }
@@ -483,6 +494,7 @@ if (batch) {
     if (event) {
         if (world.balls.some((ball) => !ball.asleep)) throw new Error('Starter balls are still moving. Increase frames to 360.');
         const park = params.has('park');
+        if (params.has('soak') && (!park || params.has('lookupAges'))) throw new Error('Use soak with park and without lookupAges');
         if (park && (!solo || !cache || event !== 'lit' || balls.length !== 6 || !params.has('secondary'))) {
             throw new Error('park requires the isolated Sponza throw with secondary capture');
         }
@@ -525,7 +537,12 @@ if (batch) {
             draw(frame) {
                 if (parkedPose) {
                     if (frame === -60) launch();
-                    if (frame === -60 || frame === 0 || frame === 120) {
+                    // Hold the lamp for 720 GI frames, sampling every fifth frame
+                    // after the first 120. Use encoded, not capture index, as time.
+                    if (frame >= 120 && params.has('soak')) {
+                        for (let sample = 0; sample < 4; sample++) render();
+                    }
+                    if (frame === -60 || frame === 0 || (frame === 120 && !params.has('soak'))) {
                         const mesh = balls[6];
                         mesh.position.set(parkedPose[0], frame === 0 ? parkedPose[1] : -30, parkedPose[2]);
                         adapter?.markChanged(mesh);

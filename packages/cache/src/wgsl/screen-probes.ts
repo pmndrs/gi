@@ -1417,8 +1417,8 @@ export const BLEND_GROUP: GPUBindGroupLayoutDescriptor = {
     ],
 };
 
-export function blendWgsl(gate?: { ratio?: number; minVotes?: number }): string {
-    const { ratio = 4, minVotes = 8 } = gate ?? {};
+export function blendWgsl(gate?: { ratio?: number; minVotes?: number; selective?: boolean }): string {
+    const { ratio = 4, minVotes = 8, selective = false } = gate ?? {};
     if (!Number.isFinite(ratio) || ratio <= 1 || ratio > 1e6 || !Number.isInteger(minVotes) || minVotes < 1 || minVotes > 64) {
         throw new RangeError('@pmndrs/gi: emitterDirectionGate needs ratio in (1, 1e6] and integer minVotes in [1, 64]');
     }
@@ -1545,8 +1545,14 @@ fn ${ENTRY_POINT.blend}(
             if (old.w > 0.0 && fresh.w > 0.0) {
                 let a = clamp(rcLuminance(old.xyz), 0.0, 32.0);
                 let b = clamp(rcLuminance(fresh.xyz), 0.0, 32.0);
+                ${selective ? `
+                // Suppress the common signal without letting a few changing bins
+                // dominate a much brighter steady background.
+                let steadyEstimate = 0.8 * min(a, b);
+                atomicAdd(&rcTotalOld, u32(round(1e6 * (a - steadyEstimate))));
+                atomicAdd(&rcTotalNew, u32(round(1e6 * (b - steadyEstimate))));` : `
                 atomicAdd(&rcTotalOld, u32(round(1e6 * a)));
-                atomicAdd(&rcTotalNew, u32(round(1e6 * b)));
+                atomicAdd(&rcTotalNew, u32(round(1e6 * b)));`}
                 if (max(a, b) > 0.000025) { atomicAdd(&rcActive, 1u); }
                 if (a > 3.0 * b + 0.000025) { atomicAdd(&rcFall, 1u); }
                 if (b > 3.0 * a + 0.000025) { atomicAdd(&rcRise, 1u); }
@@ -1559,8 +1565,8 @@ fn ${ENTRY_POINT.blend}(
     let rising = atomicLoad(&rcRise);
     let falling = atomicLoad(&rcFall);
     let litBins = atomicLoad(&rcActive);
-    let up = newEnergy > ${ratio.toExponential()} * oldEnergy && rising >= ${minVotes}u && rising >= 4u * falling && 3u * rising >= 2u * litBins;
-    let down = oldEnergy > ${ratio.toExponential()} * newEnergy && falling >= ${minVotes}u && falling >= 4u * rising && 3u * falling >= 2u * litBins;
+    let up = newEnergy > ${ratio.toExponential()} * oldEnergy && rising >= ${minVotes}u && rising >= 4u * falling && ${selective ? '2u * rising >= litBins' : '3u * rising >= 2u * litBins'};
+    let down = oldEnergy > ${ratio.toExponential()} * newEnergy && falling >= ${minVotes}u && falling >= 4u * rising && ${selective ? '2u * falling >= litBins' : '3u * falling >= 2u * litBins'};
     let fast = eligible && (up || down);
     ` : ''}
     // We can now map back to our regular probe grid (gi1.comp:1236-1256).
@@ -1615,7 +1621,13 @@ fn ${ENTRY_POINT.blend}(
             // Respond only in directions that agree with the probe. Preserve
             // sample count and hit distance for next-frame reprojection.
             if (fast && (rcLuminance(frameMean.xyz) > rcLuminance(previousRadiance.xyz)) == up) {
-                radiance = vec4f(frameMean.xyz, radiance.w);
+                ${selective ? `
+                // Leave steady bins undisturbed and accelerate only large changes.
+                let a = rcLuminance(previousRadiance.xyz);
+                let b = rcLuminance(frameMean.xyz);
+                let contrast = abs(b - a) / max(0.000025, max(a, b));
+                radiance = vec4f(mix(radiance.xyz, frameMean.xyz, smoothstep(0.5, 0.9, contrast)), radiance.w);` : `
+                radiance = vec4f(frameMean.xyz, radiance.w);`}
             }` : ''}
         }
     } else if (keepsHistory && rcFrame.capsaicinEmptyCells == 0u) {

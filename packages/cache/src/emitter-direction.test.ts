@@ -20,6 +20,19 @@ describe('emitter direction confidence', () => {
         expect(historyChangesWords(hard, false, full, [], false, [box])).toEqual(historyChangesWords(hard, false, full));
     });
 
+    it('only discounts common energy for selective response, preserving the vote and disagreement floors', () => {
+        const gate = { ratio: 3, minVotes: 6 };
+        const shader = blendWgsl({ ...gate, selective: true });
+        expect(blendWgsl(gate)).toEqual(blendWgsl({ ...gate, selective: false }));
+        expect(blendWgsl(gate)).not.toContain('steadyEstimate');
+        expect(shader).toContain('steadyEstimate = 0.8 * min(a, b)');
+        expect(shader).toContain('a - steadyEstimate');
+        expect(shader).toContain('b - steadyEstimate');
+        expect(shader).toContain('rising >= 6u && rising >= 4u * falling && 2u * rising >= litBins');
+        expect(shader).toContain('falling >= 6u && falling >= 4u * rising && 2u * falling >= litBins');
+        expect(shader).toContain('smoothstep(0.5, 0.9, contrast)');
+    });
+
     it('only enables the blend test when requested and validates shader constants', () => {
         expect(BLEND_WGSL).not.toContain('rcInBounceWindow');
         const shader = blendWgsl({});

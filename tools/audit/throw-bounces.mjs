@@ -9,6 +9,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MeshBVH } from 'three-mesh-bvh';
 
+// Audit the parked emitter against a denser 48 x 32 grid without
+// changing the checked-in full-throw benchmark or its receiver grid.
+const park = process.argv[4] === '--park';
+const columns = park ? 48 : 12;
+const rowsPerPatch = park ? 32 : 8;
+const earlyFrames = park ? 1 : 5;
 const file = process.argv[2] ?? 'tools/audit/throw-fixture.json';
 if (!file) throw new Error('Pass a lit Sponza replay JSON path');
 const input = JSON.parse(readFileSync(file, 'utf8'));
@@ -97,10 +103,10 @@ const hit = new T.Vector3();
 function receivers(patch) {
     const samples = [];
     const w = Math.round(patch.w * run.width), h = Math.round(patch.h * run.height);
-    for (let j = 0; j < 8; j++) {
-        for (let i = 0; i < 12; i++) {
-            const x = Math.round(run.width * patch.x) + Math.floor((i + 0.5) * w / 12) + 0.5;
-            const y = Math.round(run.height * patch.y) + Math.floor((j + 0.5) * h / 8) + 0.5;
+    for (let j = 0; j < rowsPerPatch; j++) {
+        for (let i = 0; i < columns; i++) {
+            const x = Math.round(run.width * patch.x) + Math.floor((i + 0.5) * w / columns) + 0.5;
+            const y = Math.round(run.height * patch.y) + Math.floor((j + 0.5) * h / rowsPerPatch) + 0.5;
             const dir = new T.Vector3(x * 2 / run.width - 1, 1 - y * 2 / run.height, 0.5)
                 .applyMatrix4(unproject).transformDirection(camera);
             const ray = new T.Ray(origin, dir);
@@ -228,28 +234,28 @@ function summarize(framesInWindow, denominator) {
     };
 }
 
-const windows = [[0, 4], [5, 10], [11, 20], [26, 54], [80, 89], [110, 119]];
+const windows = park ? [[0, 0]] : [[0, 4], [5, 10], [11, 20], [26, 54], [80, 89], [110, 119]];
 const patches = [];
 for (const patch of run.patches) {
     const samples = receivers(patch);
     const paths = samples.map((sample) => Array.from({ length: count }, () => staticPath(sample)));
     const nextSeed = seed;
     const early = samples.map(() => ({ direct: 0, indirect: 0, unoccluded: 0 }));
-    const rows = poses.map((pose, frame) => {
+    const rows = (park ? poses.slice(0, 1) : poses).map((pose, frame) => {
         const row = { direct: 0, one: 0, two: 0, groups: Array(8).fill(0), unoccluded: 0, clear: 0, architecture: 0, sphere: 0 };
         for (let i = 0; i < samples.length; i++) {
             const prev = row.unoccluded;
             const contribution = intensity(rgb) * connect(samples[i], pose, directSamples, row);
             row.direct += contribution / samples.length;
-            if (frame < 5) {
-                early[i].direct += contribution / 5;
-                early[i].unoccluded += (row.unoccluded - prev) / 5;
+            if (frame < earlyFrames) {
+                early[i].direct += contribution / earlyFrames;
+                early[i].unoccluded += (row.unoccluded - prev) / earlyFrames;
             }
             for (let j = 0; j < count; j++) {
                 const terms = [0, 0];
                 reflected(paths[i][j], pose, terms);
                 const scale = 1 / (count * samples.length);
-                if (frame < 5) early[i].indirect += (terms[0] + terms[1]) / (5 * count);
+                if (frame < earlyFrames) early[i].indirect += (terms[0] + terms[1]) / (earlyFrames * count);
                 row.one += terms[0] * scale;
                 row.two += terms[1] * scale;
                 row.groups[j % 8] += 8 * (terms[0] + terms[1]) * scale;
@@ -272,7 +278,7 @@ for (const patch of run.patches) {
     }));
     patches.push({ name: patch.name, surfaces: surfacesHit, points, summary,
         direct: rows.map((r) => r.direct), total: rows.map((r) => r.direct + r.one + r.two) });
-    console.error(patch.name, summary[0], summary[3]);
+    console.error(patch.name, summary[0], ...(park ? [] : [summary[3]]));
 }
-console.log(JSON.stringify({ source: file, triangles: indices.length / 3, textureSize, pathsPerPoint: count, directSamples, patches },
+console.log(JSON.stringify({ source: file, ...(park ? { park: true } : {}), triangles: indices.length / 3, textureSize, pathsPerPoint: count, directSamples, patches },
     (k, v) => typeof v === 'number' ? +v.toFixed(8) : v));

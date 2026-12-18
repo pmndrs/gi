@@ -80,6 +80,10 @@ describe('moving spike report', () => {
         expect(irradiance.distant?.tiles).toBe(2);
         expect(irradiance.all?.worstTile).toMatchObject({ x: 192, y: 0, samples: 1, region: 'distant', frame: 301, irradiance: 8, display: 0 });
         expect(irradiance.all?.worstPixel).toMatchObject({ x: 16, y: 0, projected: [0, 1, 0], irradiance: [1, 30, 1], display: [80, 84, 80], reversal: 29 });
+        expect(display.clear?.flashes).toEqual([
+            { x: 80, y: 0, frame: 301, irradiance: [1, 5, 1], display: [80, 180, 80], projected: [0, 0, 0] },
+        ]);
+        expect(irradiance.clear).not.toHaveProperty('flashes');
         expect(display.all?.worstTile).toMatchObject({ x: 64, region: 'adjacent', display: 12.5, irradiance: 0.5, pixel: { x: 80 } });
     });
 

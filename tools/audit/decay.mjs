@@ -14,12 +14,20 @@ const runs = {
     rail: 'profile&method=realtime&merged&map&h=1080&frames=900&local=1&directional&film&adaptive&guide&rays=52000&multi&indirectMotion&lights=32&shadows=115200&fraction=0.0625&surface&lists&work&period=1&rail&stable&sunFilter=3',
     spikes: 'profile&method=realtime&merged&map&h=1080&frames=300&local=1&directional&film&adaptive&guide&rays=52000&multi&indirectMotion&lights=32&shadows=115200&fraction=0.0625&surface&lists&work&period=1&stable&sunFilter=3&spikes',
 };
+runs.early = runs.spikes.replace('frames=300', 'frames=120');
 runs.mixed = runs.park + '&background=.02';
+runs.soak = runs.park + '&soak';
 const gate = process.env.AUDIT_GATE ?? 'standard';
-if (!['standard', 'lower', 'both'].includes(gate)) throw new Error('Expected AUDIT_GATE=standard, lower or both');
-const variants = [''];
-if (gate !== 'lower') variants.push('&fast');
-if (gate !== 'standard') variants.push('&fast=3&votes=6');
+const lower = '&fast=3&votes=6';
+const options = {
+    standard: ['', '&fast'],
+    lower: ['', lower],
+    both: ['', '&fast', lower],
+    selective: [lower, lower + '&selective'],
+    order: [lower, lower + '&drawLast'],
+};
+if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=standard, lower, both, selective or order');
+const variants = options[gate];
 const suite = process.argv.slice(2);
 if (!suite.length) suite.push('park', 'throw', 'timed', 'rail', 'spikes');
 const queries = [];

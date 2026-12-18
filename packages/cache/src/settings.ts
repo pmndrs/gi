@@ -109,7 +109,13 @@ export interface RadianceCacheSettings {
      * three, with at most one quarter as many opposing votes. Unreached
      * directions retain history. Omit to leave screen history independent of this window.
      */
-    emitterDirectionGate?: { ratio?: number; minVotes?: number };
+    emitterDirectionGate?: {
+        ratio?: number;
+        minVotes?: number;
+        /** Discount 80% of the shared signal and require half the lit bins to agree
+         * instead of two thirds. Ease in faster updates only for large angular changes. */
+        selective?: boolean;
+    };
     /** Opt-in GI-1 sustained change response, from zero (off) to one. Requires a supporting denoiser. */
     adaptiveHistory?: number;
     /** Diagnostic only. Output GI-1 sample count in filtered irradiance alpha. */
