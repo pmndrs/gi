@@ -116,6 +116,9 @@ export interface RadianceCacheSettings {
     historyInAlpha?: boolean;
     /** Bound the GI-1 reset region count across its entire eight-frame history. */
     compactDenoiserResets?: boolean;
+    /** Experimental. Limit each moving emitter's GI-1 reset margin to this
+     * multiple of its displacement. Omit to use the full geometry radius. */
+    denoiserMotionScale?: number;
     /**
      * `gi1_use_direct_lighting` (gi1.h:53, default true). Probe rays that miss
      * read the sky, and rays that hit an emissive front face take its emission

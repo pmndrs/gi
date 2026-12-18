@@ -73,6 +73,15 @@ describe('receiver history', () => {
         expect(Array.from(new Float32Array(historyChangesWords(hard, false, moving), 48, 8))).toEqual([-1, -1, -1, 0, 2, 2, 2, 0]);
         expect(receiverChanges(changes, 0, 1, true).emitters).toHaveLength(0);
     });
+    it('limits only the moving emitter margin and preserves the motion endpoints and stationary material', () => {
+        const slow = receiverChanges(changes, 5, 1, true, 2);
+        expect(slow.moving).toEqual([{ min: [-0.2, -0.2, -0.2], max: [1.2, 1.2, 1.2] }]);
+        expect(slow.emitters).toEqual([bounds]);
+        expect(slow.stationary).toEqual(receiverChanges(changes, 5, 1).stationary);
+        expect(receiverChanges(changes, 5, 1, false, 0).moving).toEqual([bounds]);
+        expect(receiverChanges(changes, 5, 1, false, 100).moving).toEqual(receiverChanges(changes, 5, 1).moving);
+        for (const value of [-1, NaN, Infinity]) expect(() => receiverChanges(changes, 5, 1, false, value)).toThrow(/denoiserMotionScale/);
+    });
     it('keeps both poses, and handles overflow as a soft union without inventing a directional footprint', () => {
         const regions = Array.from({ length: 18 }, (_, i) => ({
             ...changes.regions[0],
