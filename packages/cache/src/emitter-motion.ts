@@ -13,6 +13,7 @@ export function splitEmitterMotion(
     slots?: ReadonlySet<number>,
     margin = 0,
     reach?: number,
+    travelLimit?: number,
 ): { changes: SceneChanges; world: readonly Aabb[] } {
     const world: Aabb[] = [];
     if (!slots?.size || !changes.regions.length) return { changes, world };
@@ -28,7 +29,10 @@ export function splitEmitterMotion(
         } else {
             // Match the soft SHaRC update footprint used by receiverChanges.
             const { min, max } = region.bounds;
-            const r = reach ?? Math.min(margin, 3 * Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]));
+            const expansion = reach ?? Math.min(margin, 3 * Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]));
+            // A small displacement rarely explains a large change far away.
+            // Limit only the probe response. SHaRC keeps the full reach.
+            const r = travelLimit === undefined ? expansion : Math.min(expansion, travelLimit * region.moved);
             const index = boundsBySlot.get(region.instance);
             const box: Aabb = { min: [min[0] - r, min[1] - r, min[2] - r], max: [max[0] + r, max[1] + r, max[2] + r] };
             if (index === undefined) {

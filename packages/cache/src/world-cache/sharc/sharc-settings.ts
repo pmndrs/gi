@@ -48,6 +48,12 @@ export interface SharcSettings {
      * Off: the path stops at the tail hit's direct light.
      */
     cacheTail: boolean;
+    /**
+     * Diagnostic only. Bypass cached tail reads, locally for emitter motion
+     * or everywhere. Keep second-vertex insertion to isolate tail reuse.
+     * Truncates longer light paths and may add direct shadow tests.
+     */
+    tailBypass?: 'local' | 'all';
     // No sky switch: a bounce ray that misses brings the sky's radiance exactly when the sky is not
     // one of the lights a hit draws from (the technique's `environmentLightEnable`, RC3.4's sky light),
     // so the sky is counted once either way (register E4; SharcCacheOptions).
@@ -70,6 +76,9 @@ export interface SharcSettings {
     changeReset: boolean;
     /** The sample weight a changed cell keeps (`changeReset`). */
     changeKeepSamples: number;
+    /** Experimental. Extra candidate every N probe rays for stale reads inside explicit
+     * emitter motion windows. 0 disables. Compiled and reserved at prepare time. */
+    motionRetraceStride?: number;
 }
 
 export const DEFAULT_SHARC_SETTINGS: Readonly<SharcSettings> = Object.freeze({
@@ -95,6 +104,7 @@ export const DEFAULT_SHARC_SETTINGS: Readonly<SharcSettings> = Object.freeze({
     updateFraction: 0.25,
     changeReset: true,
     changeKeepSamples: 4,
+    motionRetraceStride: 0,
 });
 
 /** `settings` over the defaults, with the ranges checked (a RangeError names the setting). */
@@ -112,6 +122,8 @@ export function resolveSharcSettings(settings: Partial<SharcSettings> = {}): Sha
     check('minSamples', resolved.minSamples >= 0, 'at least 0');
     check('changeKeepSamples', resolved.changeKeepSamples >= 0, 'at least 0');
     check('updateFraction', resolved.updateFraction > 0 && resolved.updateFraction <= 1, 'above 0 and at most 1');
+    check('motionRetraceStride', [0, 2, 4, 8, 16, 32, 64].includes(resolved.motionRetraceStride ?? 0), '0 or a power of two from 2 to 64');
     check('bounceRays', Number.isInteger(resolved.bounceRays) && resolved.bounceRays >= 0 && resolved.bounceRays <= 2, '0, 1 or 2');
+    check('tailBypass', resolved.tailBypass === undefined || resolved.tailBypass === 'local' || resolved.tailBypass === 'all', 'local or all');
     return resolved;
 }

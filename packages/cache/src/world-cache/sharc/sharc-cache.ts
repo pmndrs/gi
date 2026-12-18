@@ -99,9 +99,12 @@ export function sharcLightMask(options: Pick<SharcCacheOptions, 'environmentLigh
 export const SHARC_EXTRA_PATH_SHARE = 0.2;
 
 /** Path records the lists hold for `rayCapacity` probe rays at `updateFraction`: its share with a quarter's margin, plus the extra share. */
-export function sharcPathCapacity(rayCapacity: number, updateFraction: number): number {
+export function sharcPathCapacity(rayCapacity: number, updateFraction: number, motionRetraceStride = 0): number {
     const share = Math.min(1, updateFraction * 1.25 + SHARC_EXTRA_PATH_SHARE);
-    return Math.max(64, Math.ceil((rayCapacity * share) / 64) * 64);
+    // Reserve the entire extra quota in addition to the normal list, capped at one record per ray.
+    const ordinary = Math.ceil((rayCapacity * share) / 64);
+    const priority = motionRetraceStride ? Math.ceil(rayCapacity / (64 * motionRetraceStride)) : 0;
+    return Math.max(64, Math.min(Math.ceil(rayCapacity / 64), ordinary + priority) * 64);
 }
 
 /** Bytes of the per-ray buffer: each ray's sample, then the path records, the second-bounce list and the light list. */
@@ -309,7 +312,7 @@ export class SharcCache implements WorldCache {
         const largest = Math.max(bytes.accum, bytes.resolved);
         if (largest > device.limits.maxStorageBufferBindingSize) throw new GILimitError('maxStorageBufferBindingSize', largest, device.limits.maxStorageBufferBindingSize);
         if (largest > device.limits.maxBufferSize) throw new GILimitError('maxBufferSize', largest, device.limits.maxBufferSize);
-        const compile: SharcCompileOptions = { fallbackLevels: settings.fallbackLevels, pyramid: settings.pyramid };
+        const compile: SharcCompileOptions = { fallbackLevels: settings.fallbackLevels, pyramid: settings.pyramid, motionRetraceStride: settings.motionRetraceStride };
         this.dispose();
 
         const storageUsage = BUFFER_USAGE.storage | BUFFER_USAGE.copySrc | BUFFER_USAGE.copyDst;
@@ -378,7 +381,7 @@ export class SharcCache implements WorldCache {
      */
     prepareScreen(maxRayCount: number): void {
         const prepared = this.require();
-        const pathCapacity = sharcPathCapacity(maxRayCount, resolveSharcSettings(this.options.sharc).updateFraction);
+        const pathCapacity = sharcPathCapacity(maxRayCount, resolveSharcSettings(this.options.sharc).updateFraction, prepared.compile.motionRetraceStride);
         const current = this.rayStorage;
         if (current && current.rayCapacity === maxRayCount && current.pathCapacity === pathCapacity) return;
         const bytes = sharcRayWordsBytes(maxRayCount, pathCapacity);
@@ -467,7 +470,7 @@ export class SharcCache implements WorldCache {
     private rayDataFor(prepared: Prepared, rays: WorldCacheProbeRays): RayData {
         // A screen the technique didn't prepare (or a bigger updateFraction since): make the storage now.
         // The technique's prepareScreen makes it where it makes its screen resources instead.
-        const wantedPaths = sharcPathCapacity(rays.capacity, resolveSharcSettings(this.options.sharc).updateFraction);
+        const wantedPaths = sharcPathCapacity(rays.capacity, resolveSharcSettings(this.options.sharc).updateFraction, prepared.compile.motionRetraceStride);
         const storage = this.rayStorage;
         if (!storage || storage.rayCapacity !== rays.capacity) {
             this.prepareScreen(rays.capacity);
@@ -519,7 +522,7 @@ export class SharcCache implements WorldCache {
         words[word.staleFrames] = live.staleFrames;
         words[word.normalBins] = live.normalBins ? 1 : 0;
         words[word.bounceRays] = live.bounceRays;
-        words[word.cacheTail] = live.cacheTail ? 1 : 0;
+        words[word.cacheTail] = !live.cacheTail ? 0 : live.tailBypass === 'all' ? 3 : live.tailBypass === 'local' ? 2 : 1;
         words[word.useDirectLighting] = this.options.useDirectLighting ? 1 : 0;
         words[word.lightMask] = sharcLightMask(this.options);
         floats[word.updateFraction] = live.updateFraction;
@@ -562,8 +565,9 @@ export function writeChanges(floats: Float32Array, words: Uint32Array, changes: 
     floats.fill(0, word.changeBoxes, word.changeBoxes + 8 * SHARC_MAX_CHANGE_BOXES);
     if (everything) return;
     boxes.forEach((box, index) => {
-        floats.set([box.min[0], box.min[1], box.min[2], Number(index >= armed.length)], word.changeBoxes + index * 8);
         const indirect = index - armed.length >= (changes?.indirectStart ?? Infinity);
+        const kind = indirect ? 2 : Number(index >= armed.length);
+        floats.set([box.min[0], box.min[1], box.min[2], kind], word.changeBoxes + index * 8);
         const weight = indirect ? changes?.indirectMinWeight ?? 0.25 : 0.25;
         const historyRatio = index < armed.length ? 0 : 1 / weight - 1;
         floats.set([box.max[0], box.max[1], box.max[2], historyRatio], word.changeBoxes + index * 8 + 4);

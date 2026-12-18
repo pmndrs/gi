@@ -143,6 +143,8 @@ export const SHARC_COUNTER = {
      * after it only reads). Counted by the resolve, which visits every slot.
      */
     liveSlots: 16,
+    /** Extra motion-window path requests before any overflow. */
+    priorityPromoted: 17,
 } as const;
 
 /** `w` of a probe ray's kept sample (`SharcRaySample.sample`): what the lookup does with the ray. */
@@ -212,6 +214,7 @@ export interface SharcCompileOptions {
     readonly fallbackLevels: number;
     /** Each sample also adds into its `fallbackLevels` coarser cells. */
     readonly pyramid: boolean;
+    readonly motionRetraceStride?: number;
 }
 
 /** `SharcParams`, word by word (64 bytes). */
@@ -267,7 +270,7 @@ struct SharcParams {
     staleFrames: u32,         // a slot without samples for longer is evicted
     normalBins: u32,          // 1: 6 bins by the normal's dominant axis and sign; 0: one bin
     bounceRays: u32,          // bounce rays per update path (0-${SHARC_MAX_BOUNCE_RAYS})
-    cacheTail: u32,           // 1: the path ends in a cache lookup; 0: in the tail hit's own light sample
+    cacheTail: u32,           // 0: finite path, 1: normal reuse, 2/3: local/global read bypass with second-vertex insertion
     useDirectLighting: u32,   // RadianceCacheSettings.useDirectLighting: emissive hits add their emission
     lightMask: u32,           // the light groups a hit draws from, with the sky's bit when the sky is a light (then a miss brings nothing)
     updateFraction: f32,      // the share of probes (workgroups of 64 rays) that run the update path this frame
@@ -624,11 +627,17 @@ fn sharcBounce(path: u32, start: GiSurface, hitWord: u32, asVertex: bool, vertex
     }
     // Resolve happens after tracing. A tail inside a hard-reset region would
     // reinsert last frame's light into the freshly cleared world cache.
-    var useTail = g_Sharc.cacheTail != 0u;
-    if (g_Sharc.changeReset != 0u && g_Sharc.changeKeepSamples == 0.0) {
-        useTail = useTail && g_Sharc.changeEverything == 0u;
+    // Diagnostic bypass modes keep the second vertex in SharcCombine. Only
+    // the read at the final hit falls back to its direct light and emission.
+    var useTail = g_Sharc.cacheTail == 1u || g_Sharc.cacheTail == 2u;
+    let hardReset = g_Sharc.changeReset != 0u && g_Sharc.changeKeepSamples == 0.0;
+    let localBypass = g_Sharc.cacheTail == 2u;
+    if (useTail && (hardReset || localBypass)) {
+        useTail = !hardReset || g_Sharc.changeEverything == 0u;
         for (var i = 0u; i < g_Sharc.changeBoxCount; i++) {
-            if (g_Sharc.changeBoxes[2u*i].w == 0.0 && all(next.position >= g_Sharc.changeBoxes[2u*i].xyz) && all(next.position <= g_Sharc.changeBoxes[2u*i+1u].xyz)) {
+            let kind = g_Sharc.changeBoxes[2u*i].w;
+            let bypass = (hardReset && kind == 0.0) || (localBypass && kind == 2.0);
+            if (bypass && all(next.position >= g_Sharc.changeBoxes[2u*i].xyz) && all(next.position <= g_Sharc.changeBoxes[2u*i+1u].xyz)) {
                 useTail = false;
                 break;
             }
@@ -747,6 +756,29 @@ fn ${entryPoint}(
  * too (register E5).
  */
 export function sharcBeginWgsl(options: SharcCompileOptions): string {
+    const stride = options.motionRetraceStride ?? 0;
+    const prioritize = stride ? /* wgsl */ `
+            // At most one ray in each stride-sized block can request an extra path.
+            // The ordinary selection and mandatory bypasses have already run.
+            let motionStride = ${stride}u;
+            let lane = rcPcgHash((did / motionStride) ^ rcPcgHash(g_Sharc.frame ^ 0x6a09e667u)) & (motionStride - 1u);
+            if (g_Sharc.changeReset != 0u && g_Sharc.changeBoxCount > 0u && (did & (motionStride - 1u)) == lane) {
+                for (var i = 0u; i < g_Sharc.changeBoxCount; i++) {
+                    let lower = g_Sharc.changeBoxes[2u * i];
+                    let upper = g_Sharc.changeBoxes[2u * i + 1u];
+                    if (lower.w != 2.0 || !all(surface.position >= lower.xyz) || !all(surface.position <= upper.xyz)) {
+                        continue;
+                    }
+                    // Age the actual level chosen by sharcRead, including coarse fallbacks.
+                    let level = min(sharcLevel(surface.position) + cached.levelOffset, 31u);
+                    let slot = sharcFind(sharcKey(surface.position, sharcNormalBin(surface.normal), level));
+                    if (slot >= 0 && g_Sharc.frame - atomicLoad(&g_SharcAccum[sharcSlotWord(u32(slot)) + 4u]) >= 2u) {
+                        updates = true;
+                        sharcCount(${SHARC_COUNTER.priorityPromoted}u, 1u);
+                    }
+                    break;
+                }
+            }` : '';
     return /* wgsl */ `
 ${updateHeadWgsl(options)}
 ${perItemEntry(SHARC_ENTRY_POINT.begin)}
@@ -776,9 +808,13 @@ ${perItemEntry(SHARC_ENTRY_POINT.begin)}
         if (probeRay.hitT < sharcCellSize(sharcLevel(surface.position))) {
             updates = true;
             sharcCount(${SHARC_COUNTER.shortRayPaths}u, 1u);
-        } else if (sharcRead(surface.position, surface.normal, probeRay.hitT).weight <= 0.0) {
-            updates = true;
-            sharcCount(${SHARC_COUNTER.uncachedPaths}u, 1u);
+        } else {
+            let cached = sharcRead(surface.position, surface.normal, probeRay.hitT);
+            if (cached.weight <= 0.0) {
+                updates = true;
+                sharcCount(${SHARC_COUNTER.uncachedPaths}u, 1u);
+            }${stride ? ` else {${prioritize}
+            }` : ''}
         }
     }
     if (!updates) {
@@ -947,7 +983,7 @@ fn sharcHistoryLimit(word: u32, count: u32) -> f32 {
         let boxLow = g_Sharc.changeBoxes[2u * box].xyz;
         let boxHigh = g_Sharc.changeBoxes[2u * box + 1u].xyz;
         if (all(low <= boxHigh) && all(high >= boxLow)) {
-            // Hard resets precede motion (min.w=1). max.w bounds the ratio
+            // Hard resets precede motion (min.w=1 ordinary, 2 windowed). max.w bounds the ratio
             // of old to new samples (normally 3:1). Preserve unvisited cells.
             if (g_Sharc.changeBoxes[2u * box].w != 0.0) {
                 return select(1e30, g_Sharc.changeBoxes[2u * box + 1u].w * f32(count), count > 0u);

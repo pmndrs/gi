@@ -32,12 +32,13 @@ interface Capture {
     diagnostics?: ReceiverInputs;
     stages: () => Record<string, GPUTexture | null | undefined>;
     draw: (frame: number) => object;
+    lookup?: { sample(frame: number): Promise<void>; dispose(): void };
     before: number;
     after: number;
 }
 
 // Diagnostic readback only. All stages come from the same render, with a fixed simulation step.
-export async function capture({ device, canvas, patches, record = [], points, diagnostics, stages, draw, before, after }: Capture) {
+export async function capture({ device, canvas, patches, record = [], points, diagnostics, stages, draw, lookup, before, after }: Capture) {
     const { width, height } = canvas;
     const copy = document.createElement('canvas');
     copy.width = width;
@@ -210,6 +211,7 @@ export async function capture({ device, canvas, patches, record = [], points, di
                 }
             }
             read?.unmap();
+            await lookup?.sample(frame);
             frames.push({ frame, ...info, stages: layers, images, diagnostics: diagnostics ? diagnosticAreas : undefined, ...(points ? { points: samplesByPoint } : {}) });
             if (frame % 5 === 0)
                 notifyLab({
@@ -220,6 +222,7 @@ export async function capture({ device, canvas, patches, record = [], points, di
         }
     } finally {
         read?.destroy();
+        lookup?.dispose();
     }
     return { frames, shots, preview: copy.toDataURL('image/jpeg', 0.86) };
 }

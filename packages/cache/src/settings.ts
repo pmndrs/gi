@@ -100,6 +100,16 @@ export interface RadianceCacheSettings {
      * under region pressure. Omit for the original one-frame geometry margin.
      */
     emitterMotionWindow?: { reach: number; frames: number; minNewWeight?: number };
+    /**
+     * Experimental screen-probe response within emitterMotionWindow. Set before prepare.
+     * Within six times the displacement (bounded by reach), use the current RGB in
+     * agreeing directions when sampled luminance changes by more than ratio
+     * (default 4) and at least minVotes angular bins agree (default 8).
+     * Require two thirds of lit bins to agree by a factor of
+     * three, with at most one quarter as many opposing votes. Unreached
+     * directions retain history. Omit to leave screen history independent of this window.
+     */
+    emitterDirectionGate?: { ratio?: number; minVotes?: number };
     /** Opt-in GI-1 sustained change response, from zero (off) to one. Requires a supporting denoiser. */
     adaptiveHistory?: number;
     /** Diagnostic only. Output GI-1 sample count in filtered irradiance alpha. */

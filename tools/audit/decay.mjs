@@ -1,0 +1,40 @@
+// One command for both the local lab and the Windows handoff.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const dir = process.env.AUDIT_OUTPUT ?? join('bench/results/incoming', 'decay-' + Date.now());
+const passes = Number(process.env.AUDIT_REPEATS || '1');
+if (!Number.isSafeInteger(passes) || passes < 1) throw new Error('Expected a positive repeat count');
+const runs = {
+    park: 'method=realtime&merged&h=1080&local=1&directional&adaptive&rays=52000&fraction=0.0625&lab=lit&guide&multi&seventh&capacity=1&shadows=57600&indirectMotion&surface&lists&period=1&stable&secondary&solo&park',
+    room: 'method=realtime&merged&h=1080&local=1&directional&adaptive&guide&rays=52000&multi&capacity=1&shadows=57600&indirectMotion&scene=room&warm=60&frames=60&stepLab&fraction=0.0625',
+    throw: 'method=realtime&merged&map&h=1080&local=1&directional&adaptive&rays=52000&fraction=0.0625&lab=lit&guide&multi&seventh&capacity=1&shadows=57600&indirectMotion&surface&lists&period=1&matchMotion&stable',
+    timed: 'method=realtime&merged&map&h=1080&local=1&directional&adaptive&rays=52000&fraction=0.0625&profileThrow&frames=120&profile&guide&multi&seventh&capacity=1&shadows=57600&indirectMotion&surface&lists&period=1&stable',
+    rail: 'profile&method=realtime&merged&map&h=1080&frames=900&local=1&directional&film&adaptive&guide&rays=52000&multi&indirectMotion&lights=32&shadows=115200&fraction=0.0625&surface&lists&work&period=1&rail&stable&sunFilter=3',
+    spikes: 'profile&method=realtime&merged&map&h=1080&frames=300&local=1&directional&film&adaptive&guide&rays=52000&multi&indirectMotion&lights=32&shadows=115200&fraction=0.0625&surface&lists&work&period=1&stable&sunFilter=3&spikes',
+};
+const suite = process.argv.slice(2);
+if (!suite.length) suite.push('park', 'throw', 'timed', 'rail', 'spikes');
+const queries = [];
+for (let pass = 0; pass < passes; pass++) {
+    for (const key of suite) {
+        if (key === 'ages') {
+            for (const variant of ['', '&priority=4', '&tails=local', '&tails=all', '&priority=4&tails=local'])
+                queries.push(runs.park + '&reach=5&lookupAges' + variant);
+        } else {
+            if (!Object.hasOwn(runs, key)) throw new Error('Unknown case ' + key);
+            for (const variant of pass % 2 ? ['&fast', ''] : ['', '&fast']) {
+                queries.push(runs[key] + '&reach=5' + variant);
+            }
+        }
+    }
+}
+mkdirSync(dir, { recursive: true });
+const raw = join(dir, 'raw');
+mkdirSync(raw);
+execFileSync(process.execPath, ['tools/audit/run.mjs', ...queries], {
+    stdio: 'inherit', env: { ...process.env, AUDIT_OUTPUT: raw, AUDIT_SHORT_NAMES: '1' },
+});
+writeFileSync(join(dir, 'summary.json'), execFileSync(process.execPath, ['tools/audit/bounce-score.mjs', raw]));
+console.log('Results written to', dir);

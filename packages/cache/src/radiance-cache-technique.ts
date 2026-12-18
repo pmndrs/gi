@@ -84,7 +84,7 @@ import { WorldCacheCellsView } from './world-cache-cells-view.ts';
 import { DEBUG_ENTRY_POINT, DEBUG_GROUP, DEBUG_UNIFORM_BYTES, DEBUG_UNIFORM_OFFSETS, DEBUG_WGSL, RADIANCE_CACHE_DEBUG_VIEW, type RadianceCacheDebugViewId } from './wgsl/debug.ts';
 import {
     BLEND_GROUP,
-    BLEND_WGSL,
+    blendWgsl,
     CLEAR_COUNTERS_GROUP,
     CLEAR_COUNTERS_WGSL,
     COMPACT_GROUP,
@@ -332,6 +332,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      */
     private readonly changeEvents = new ChangeEventTracker({ maxEvents: 15 });
     private emitterBounds: HistoryChanges['boxes'] = [];
+    private readonly probeWindow = new EmitterMotionWindow();
+    private probeReceivers: HistoryChanges['boxes'] = [];
     private readonly emitterWindow = new EmitterMotionWindow();
     private indirectReceivers: HistoryChanges['boxes'] = [];
     private movingReceivers: HistoryChanges['boxes'] = [];
@@ -428,7 +430,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             kernel('SampleScreenProbes', SAMPLE_WGSL, ENTRY_POINT.sample, SAMPLE_GROUP),
             // Hit shading brings the scene copy and the rays in as its dependencies.
             kernel(`PopulateScreenProbes (${workList})`, populateWgsl(context.shade.direct.traceWgsl('rcRayScratch', workList), many ? 'many' : !!sphere), ENTRY_POINT.populate, sphere ? { entries: [...POPULATE_GROUP.entries, { binding: 6, visibility: 4, buffer: { type: 'uniform' } }] } : POPULATE_GROUP, [context.shade.module]),
-            kernel('BlendScreenProbes', BLEND_WGSL, ENTRY_POINT.blend, BLEND_GROUP),
+            kernel('BlendScreenProbes', blendWgsl(this.settings.emitterDirectionGate), ENTRY_POINT.blend, BLEND_GROUP),
             kernel('debug-view', DEBUG_WGSL, DEBUG_ENTRY_POINT, DEBUG_GROUP),
         ]);
         const [[clearCounters, spawn, compact, sample, populate, blend, debug], cellsView] = await Promise.all([compiling, WorldCacheCellsView.create(context, cache)]);
@@ -506,9 +508,15 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             ? this.sphere?.update(this.settings.useDirectLighting, frame) : undefined;
         const slots = this.settings.separateEmitterMotion ? sampled : undefined;
         const window = radius > 0 && this.settings.separateEmitterMotion ? this.settings.emitterMotionWindow : undefined;
-        if (frame.changes.global.length) this.emitterWindow.clear();
+        if (frame.changes.global.length) {
+            this.emitterWindow.clear();
+            this.probeWindow.clear();
+        }
         const split = splitEmitterMotion(frame.changes, radius > 0 ? slots : undefined, Math.min(radius, this.settings.geometryReceiverRadius ?? radius), window?.reach);
         this.indirectReceivers = this.emitterWindow.update(split.world, frame.frame, window, SHARC_MAX_CHANGE_BOXES);
+        const probeWindow = this.settings.emitterDirectionGate ? window : undefined;
+        const local = probeWindow ? splitEmitterMotion(frame.changes, slots, 0, probeWindow.reach, 6).world : [];
+        this.probeReceivers = this.probeWindow.update(local, frame.frame, probeWindow, MAX_HISTORY_CHANGE_BOXES);
         const { stationary, moving, emitters } = receiverChanges(
             split.changes,
             this.worldCacheInUse === 'sharc' ? this.settings.receiverRadius : 0,
@@ -539,6 +547,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             this.treesPending = false;
             this.changeEvents.clear();
             this.emitterWindow.clear();
+            this.probeWindow.clear();
+            this.probeReceivers = [];
             this.indirectReceivers = [];
             this.movingReceivers = [];
             this.emitterBounds = [];
@@ -563,13 +573,18 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const armedEvents = this.changeEvents.armedEvents(frame.frame);
         const armed = historyChangesFromEvents(armedEvents);
         const reject = this.worldCacheInUse === 'sharc' && !!this.settings.receiverRadius && this.settings.probeChangeReset && armedAtChangeEdge(armedEvents);
-        context.device.queue.writeBuffer(prepared.historyChanges, 0, historyChangesWords(armed, reject, this.movingReceivers, this.emitterBounds, !!this.settings.motionGuiding && !!this.settings.directionalMotion));
+        const candidates = this.settings.emitterDirectionGate && this.settings.emitterMotionWindow
+            ? compactReceivers([], this.probeReceivers, MAX_HISTORY_CHANGE_BOXES - armed.boxes.length - this.movingReceivers.length)
+            : undefined;
+        const changesData = historyChangesWords(armed, reject, this.movingReceivers, this.emitterBounds,
+            !!this.settings.motionGuiding && !!this.settings.directionalMotion, candidates);
+        context.device.queue.writeBuffer(prepared.historyChanges, 0, changesData);
         const changes: WorldCacheChanges = {
             events: this.changeEvents.events(frame.frame),
             everything: armed.everything,
             boxes: armed.boxes,
             movingReceivers: compactReceivers(this.movingReceivers, this.indirectReceivers, SHARC_MAX_CHANGE_BOXES - armed.boxes.length),
-            indirectStart: this.movingReceivers.length,
+            indirectStart: this.settings.emitterMotionWindow ? this.movingReceivers.length : undefined,
             indirectMinWeight: this.settings.emitterMotionWindow?.minNewWeight,
         };
         const { kernels, history } = prepared;
@@ -986,6 +1001,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      */
     resetHistory(): void {
         this.emitterWindow.clear();
+        this.probeWindow.clear();
+        this.probeReceivers = [];
         this.indirectReceivers = [];
         this.worldCacheResetPending = true;
         this.resetScreenHistory();
@@ -1331,6 +1348,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
 
     private releasePrepared(): void {
         this.emitterWindow.clear();
+        this.probeWindow.clear();
+        this.probeReceivers = [];
         this.indirectReceivers = [];
         const prepared = this.prepared;
         if (!prepared) return;

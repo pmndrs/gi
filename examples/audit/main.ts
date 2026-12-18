@@ -30,7 +30,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'shadingNormals', 'visibility']) {
+for (const key of ['sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'priority', 'tails', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -137,7 +137,7 @@ const scripted = !stress && id === 'sponza' && params.has('orbitLights') && !par
 function launch(aim?: T.Vector3) {
     if (balls.length >= 30) return;
     const i = balls.length;
-    const mesh = ball(-2 + (i % 3) * 2.2, 2 + (i % 3) * 0.63, i % 2 ? 1.3 : -1.3, 0.48, [0xff5022, 0x1ddcff, 0xffb222, 0xe039ff, 0x42ff95, 0xff326c][i % 6], solo && i !== 6 ? 0 : 2);
+    const mesh = ball(-2 + (i % 3) * 2.2, 2 + (i % 3) * 0.63, i % 2 ? 1.3 : -1.3, 0.48, [0xff5022, 0x1ddcff, 0xffb222, 0xe039ff, 0x42ff95, 0xff326c][i % 6], solo && i !== 6 ? Number(params.get('background') ?? 0) : 2);
     const velocity = aim ? aim.sub(mesh.position).add(new T.Vector3(0, 4.905, 0)) : new T.Vector3(1.2 + (i % 3), 0.75, i % 2 ? -1 : 1);
     if (i >= scripted) world.add(mesh.position, velocity, 0.48);
     balls.push(mesh);
@@ -261,11 +261,17 @@ if (method !== 'direct') {
         if (params.has('cosine')) settings.hemisphereCosine = true;
         if (params.has('unfiltered')) settings.probeFilter = false;
         if (params.has('share')) settings.rayGuidingUniformShare = Number(params.get('share'));
+        if (params.has('priority')) settings.sharc = { ...settings.sharc, motionRetraceStride: Number(params.get('priority') || 8) };
         if (params.has('samples')) settings.sharc = { ...settings.sharc, minSamples: Number(params.get('samples')) };
         if (params.has('cells')) settings.sharc = { ...settings.sharc, cellPixels: Number(params.get('cells')) };
         if (params.has('rays')) settings.maxProbeRays = Number(params.get('rays'));
         if (params.has('fraction'))
             settings.sharc = { ...settings.sharc, updateFraction: Number(params.get('fraction')), bounceRays: Number(params.get('bounce') ?? 2) };
+        if (params.has('tails')) {
+            const tailBypass = params.get('tails');
+            if (tailBypass !== 'local' && tailBypass !== 'all') throw new Error('Choose tails=local or tails=all');
+            settings.sharc = { ...settings.sharc, tailBypass };
+        }
         if (params.has('history')) settings.sharc = { ...settings.sharc, historyFrames: Number(params.get('history')) };
         if (params.has('cap')) settings.historySampleCap = Number(params.get('cap'));
         if (params.has('clip')) settings.denoiserHistoryClip = Number(params.get('clip'));
@@ -278,6 +284,10 @@ if (method !== 'direct') {
         if (params.has('adaptive')) settings.adaptiveHistory = Number(params.get('adaptive') || 1);
         if (params.has('diagnostics') && event) settings.historyInAlpha = true;
         if (params.has('indirectMotion')) settings.separateEmitterMotion = true;
+        if (params.has('fast')) {
+            if (!params.has('reach')) throw new Error('Use reach with fast');
+            settings.emitterDirectionGate = { ratio: Number(params.get('fast') || 4), minVotes: Number(params.get('votes') || 8) };
+        }
         if (params.has('reach')) {
             if (!settings.separateEmitterMotion) throw new Error('Use indirectMotion with reach');
             settings.emitterMotionWindow = {
@@ -493,7 +503,9 @@ if (batch) {
             ? (await import('../../tools/audit/throw-bounces.json')).default.patches.slice(0, 2)
                 .flatMap(p => p.points.map(({ x, y }) => [x, y] as const))
             : undefined;
+        const ages = park && params.has('lookupAges') ? await (await import('./lookup-ages.ts')).lookupAges(device, cache!, patches) : undefined;
         const { frames, shots, preview } = await capture({
+            lookup: ages,
             canvas,
             device,
             patches,
@@ -545,6 +557,7 @@ if (batch) {
             },
         });
         const report = {
+            ...(ages ? { lookupAges: ages.windows } : {}),
             version: 1,
             scene: id,
             method,

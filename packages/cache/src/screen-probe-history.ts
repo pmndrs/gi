@@ -585,7 +585,7 @@ export function historyChangesFromEvents(armed: readonly Pick<ChangeEvent, 'box'
 }
 
 /** `RcHistoryChanges` (wgsl/screen-probes.ts) for `changes`. */
-export function historyChangesWords(changes: HistoryChanges, rejectReceivers = false, moving: readonly Aabb[] = [], emitters: readonly Aabb[] = [], motionGuiding = false): ArrayBuffer {
+export function historyChangesWords(changes: HistoryChanges, rejectReceivers = false, moving: readonly Aabb[] = [], emitters: readonly Aabb[] = [], motionGuiding = false, indirect: readonly Aabb[] = []): ArrayBuffer {
     const words = new ArrayBuffer(HISTORY_CHANGES_BYTES);
     const uints = new Uint32Array(words);
     const floats = new Float32Array(words);
@@ -605,5 +605,16 @@ export function historyChangesWords(changes: HistoryChanges, rejectReceivers = f
     // The first upper bound's unused w is a per-dispatch switch, even if
     // a hard reset occupies the first slot. All bounds tests read xyz.
     if (motionGuiding && emitters.length) floats[11] = 1;
+    // The second high bound's spare w holds the exclusive end of the indirect
+    // range. Keep totalBoxCount unchanged so motion caps and guides never see it.
+    if (indirect.length && !changes.everything && boxes.length < MAX_HISTORY_CHANGE_BOXES) {
+        const end = Math.min(MAX_HISTORY_CHANGE_BOXES, boxes.length + indirect.length);
+        for (let i = boxes.length; i < end; i++) {
+            const { min, max } = indirect[i - boxes.length];
+            floats.set(min, 4 + i * 8);
+            floats.set(max, 8 + i * 8);
+        }
+        floats[19] = end;
+    }
     return words;
 }

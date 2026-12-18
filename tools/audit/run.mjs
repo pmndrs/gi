@@ -2,17 +2,21 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { findBrowser, removeProfile, startChrome } from '../gpu/chrome.ts';
+import { discoverGpuLuid, findBrowser, removeProfile, startChrome } from '../gpu/chrome.ts';
 import { CdpClient } from '../gpu/cdp.ts';
 import { withBenchLock } from '../reference/bench-lock.ts';
 
 const out = process.env.AUDIT_OUTPUT || 'bench/results/incoming/audit';
 await mkdir(out, { recursive: true });
+const gpu = process.env.AUDIT_GPU;
+if (gpu && gpu !== 'nvidia' && gpu !== 'intel') throw new Error('AUDIT_GPU must be nvidia or intel');
+const luid = gpu ? await discoverGpuLuid(gpu) : null;
+let sequence = 0;
 async function run(query) {
     const shadow = new URLSearchParams(query).has('shadow');
     const height = shadow ? Number(new URLSearchParams(query).get('display') ?? 1080) : 720;
     const profileDir = await mkdtemp(join(tmpdir(), 'pmndrs-gi-'));
-    const chrome = startChrome(findBrowser(null), { profileDir, luid: null, withoutGpu: false });
+    const chrome = startChrome(findBrowser(null), { profileDir, luid, withoutGpu: false });
     try {
         await chrome.ready();
         const [page] = (await (await fetch(chrome.devtoolsOrigin + '/json/list')).json()).filter((p) => p.type === 'page');
@@ -47,7 +51,9 @@ async function run(query) {
                 await c.evaluate('delete window.auditExport');
             } else result = await c.evaluate('window.auditResult');
             if (!result) continue;
-            const name = join(out, query.replace(/[^a-z0-9.-]/gi, '_'));
+            if (gpu && result.adapter?.[0]?.toLowerCase() !== gpu) throw new Error('Unexpected adapter ' + JSON.stringify(result.adapter));
+            // Keep filenames short on Windows. The JSON retains the full query.
+            const name = join(out, process.env.AUDIT_SHORT_NAMES === '1' ? String(++sequence).padStart(3, '0') : query.replace(/[^a-z0-9.-]/gi, '_'));
             await writeFile(name + '.json', JSON.stringify(result, null, 2));
             // Keep the DevTools payload small on detailed high-resolution frames.
             const format = height > 1080 ? 'jpeg' : 'png';

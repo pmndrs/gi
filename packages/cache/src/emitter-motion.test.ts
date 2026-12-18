@@ -65,6 +65,14 @@ describe('EmitterMotionWindow', () => {
         ]);
     });
 
+    it('bounds probe expansion by actual travel while keeping the SHaRC margin', () => {
+        const slots = new Set([0]);
+        const small = { ...changes, regions: [{ ...move, moved: 0.125 }] };
+        expect(splitEmitterMotion(small, slots, 0, 5, 6).world[0].min[0]).toBe(-0.75);
+        expect(splitEmitterMotion(small, slots, 0, 5).world[0].min[0]).toBe(-5);
+        expect(splitEmitterMotion(changes, slots, 0, 5, 6).world[0].min[0]).toBe(-5);
+    });
+
     it('expires vacated regions by frame number, including gaps and the frame of motion', () => {
         const window = new EmitterMotionWindow();
         window.update([bounds], 2, options, 4);

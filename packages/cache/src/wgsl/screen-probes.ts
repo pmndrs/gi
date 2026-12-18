@@ -1417,7 +1417,12 @@ export const BLEND_GROUP: GPUBindGroupLayoutDescriptor = {
     ],
 };
 
-export const BLEND_WGSL = /* wgsl */ `
+export function blendWgsl(gate?: { ratio?: number; minVotes?: number }): string {
+    const { ratio = 4, minVotes = 8 } = gate ?? {};
+    if (!Number.isFinite(ratio) || ratio <= 1 || ratio > 1e6 || !Number.isInteger(minVotes) || minVotes < 1 || minVotes > 64) {
+        throw new RangeError('@pmndrs/gi: emitterDirectionGate needs ratio in (1, 1e6] and integer minVotes in [1, 64]');
+    }
+    return /* wgsl */ `
 ${CAPSAICIN_WGSL}
 ${FRAME_WGSL}
 ${screenNormalWgsl(1)}
@@ -1456,6 +1461,21 @@ ${historyWordsWgsl(9)}
 // The previous history sample counts (D46), from SampleScreenProbes.
 @group(1) @binding(19) var<storage, read> rcPreviousCellCounts: array<u32>;
 
+${gate ? `
+var<workgroup> rcActive: atomic<u32>;
+var<workgroup> rcTotalOld: atomic<u32>;
+var<workgroup> rcTotalNew: atomic<u32>;
+var<workgroup> rcRise: atomic<u32>;
+var<workgroup> rcFall: atomic<u32>;
+
+fn rcInBounceWindow(point: vec3f) -> bool {
+    let end = u32(rcChanges.boxes[3].w);
+    for (var i = rcChanges.totalBoxCount; i < end; i++) {
+        if (all(point >= rcChanges.boxes[2u*i].xyz) && all(point <= rcChanges.boxes[2u*i+1u].xyz)) { return true; }
+    }
+    return false;
+}
+` : ''}
 // BlendScreenProbes (gi1.comp:1166-1331), each cell a running mean (register D46).
 //
 // Capsaicin takes this frame's mean of a cell's rays and then its biased hysteresis against the
@@ -1510,6 +1530,39 @@ fn ${ENTRY_POINT.blend}(
     // The backup for cells with neither a sample nor history (gi1.comp:1212-1234; D41, D47).
     rcComputeRadianceBackup(localId);
 
+    ${gate ? `
+    // Compare matched directions only. Each sampled angular bin has one
+    // vote irrespective of importance sampling density. Saturating at 32
+    // keeps 64 fixed-point contributions inside u32, even under HDR.
+    var eligible = false;
+    if (isProbe && rcChanges.boxes[3].w > 0.0 && rcFrame.probeChangeReset != 0u) {
+        let origin = rcTransformPointProjection((vec2f(seed) + 0.5) / vec2f(rcFrame.bufferDimensions), rcLoadDepth(seed));
+        eligible = rcInBounceWindow(origin);
+        let samples = rcRadianceSampleCount(localId);
+        if (eligible && samples > 0u) {
+            let old = textureLoad(rcPreviousProbeBuffer, pos, 0);
+            let fresh = rcRecoverRadianceSum(localId) / f32(samples);
+            if (old.w > 0.0 && fresh.w > 0.0) {
+                let a = clamp(rcLuminance(old.xyz), 0.0, 32.0);
+                let b = clamp(rcLuminance(fresh.xyz), 0.0, 32.0);
+                atomicAdd(&rcTotalOld, u32(round(1e6 * a)));
+                atomicAdd(&rcTotalNew, u32(round(1e6 * b)));
+                if (max(a, b) > 0.000025) { atomicAdd(&rcActive, 1u); }
+                if (a > 3.0 * b + 0.000025) { atomicAdd(&rcFall, 1u); }
+                if (b > 3.0 * a + 0.000025) { atomicAdd(&rcRise, 1u); }
+            }
+        }
+    }
+    workgroupBarrier();
+    let oldEnergy = f32(atomicLoad(&rcTotalOld));
+    let newEnergy = f32(atomicLoad(&rcTotalNew));
+    let rising = atomicLoad(&rcRise);
+    let falling = atomicLoad(&rcFall);
+    let litBins = atomicLoad(&rcActive);
+    let up = newEnergy > ${ratio.toExponential()} * oldEnergy && rising >= ${minVotes}u && rising >= 4u * falling && 3u * rising >= 2u * litBins;
+    let down = oldEnergy > ${ratio.toExponential()} * newEnergy && falling >= ${minVotes}u && falling >= 4u * rising && 3u * falling >= 2u * litBins;
+    let fast = eligible && (up || down);
+    ` : ''}
     // We can now map back to our regular probe grid (gi1.comp:1236-1256).
     if (!isProbe) {
         return; // out of bounds
@@ -1536,6 +1589,7 @@ fn ${ENTRY_POINT.blend}(
     var radiance: vec4f;
     var count = 0u;
     var historySampleCap = max(rcFrame.historySampleCap, 1u);
+
     if (rcChanges.totalBoxCount > rcChanges.boxCount && rcFrame.probeChangeReset != 0u) {
         let p = rcTransformPointProjection((vec2f(seed) + 0.5) / vec2f(rcFrame.bufferDimensions), rcLoadDepth(seed));
         let dir = rcFromProbeFrame(rcMapToHemiOctahedron((vec2f(cell) + 0.5) / f32(RC_PROBE_SIZE)), normal);
@@ -1557,6 +1611,12 @@ fn ${ENTRY_POINT.blend}(
             radiance = frameMean; // the hysteresis below (gi1.comp:1249-1254)
         } else {
             radiance = select(mix(previousRadiance, frameMean, weight), frameMean, historyCount == 0u);
+            ${gate ? `
+            // Respond only in directions that agree with the probe. Preserve
+            // sample count and hit distance for next-frame reprojection.
+            if (fast && (rcLuminance(frameMean.xyz) > rcLuminance(previousRadiance.xyz)) == up) {
+                radiance = vec4f(frameMean.xyz, radiance.w);
+            }` : ''}
         }
     } else if (keepsHistory && rcFrame.capsaicinEmptyCells == 0u) {
         radiance = previousRadiance; // no ray this frame: the cell keeps what it held (D41)
@@ -1633,6 +1693,10 @@ fn ${ENTRY_POINT.blend}(
     rcHistoryWords[rcCellCountWord(atlasIndex)] = count;
 }
 `;
+
+}
+
+export const BLEND_WGSL = blendWgsl();
 
 export const RAY_ORIGIN_WGSL = /* wgsl */ `
 // The pixel's position on the screen's depth, pushed off the surface for a ray's origin.

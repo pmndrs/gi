@@ -201,6 +201,28 @@ describe('SHaRC hash cache: WGSL', () => {
         expect(Math.max(...Object.values(SHARC_COUNTER))).toBeLessThan(SHARC_COUNTER_WORDS);
     });
 
+    it('reserves a bounded number of additional paths only for the compiled retrace mode', () => {
+        const rayCapacity = 49728;
+        const ordinary = sharcPathCapacity(rayCapacity, 1 / 16);
+        expect(sharcPathCapacity(rayCapacity, 1 / 16, 0)).toBe(ordinary);
+        expect(sharcPathCapacity(rayCapacity, 1 / 16, 8) - ordinary).toBe(Math.ceil(rayCapacity / (8 * 64)) * 64);
+        expect(sharcPathCapacity(rayCapacity, 1, 2)).toBe(rayCapacity);
+        expect(() => resolveSharcSettings({ motionRetraceStride: 3 })).toThrow(RangeError);
+        expect(sharcBeginWgsl(options)).not.toContain('let motionStride = ');
+        const code = sharcBeginWgsl({ ...options, motionRetraceStride: 8 });
+        expect(balanced(code)).toBe(true);
+        expect(code).toContain('let motionStride = 8u');
+        expect(code).toContain('cached.levelOffset');
+    });
+
+    it('isolates optional tail read bypass from second-vertex insertion', () => {
+        expect(resolveSharcSettings().tailBypass).toBeUndefined();
+        expect(resolveSharcSettings({ tailBypass: 'all' }).cacheTail).toBe(true);
+        expect(resolveSharcSettings({ tailBypass: 'local' }).cacheTail).toBe(true);
+        expect(sharcBounce2Wgsl(options)).toContain('localBypass && kind == 2.0');
+        expect(sharcCombineWgsl(options)).toContain('if (g_Sharc.cacheTail != 0u)');
+    });
+
     it('bakes the fallback and pyramid levels and the bucket loops in as constants (Tint loop counters on D3D12)', () => {
         expect(sharcCombineWgsl(options)).toContain('const SHARC_FALLBACK_LEVELS: u32 = 3u;');
         expect(sharcCombineWgsl(options)).toContain('const SHARC_PYRAMID_LEVELS: u32 = 3u;');
@@ -256,7 +278,7 @@ it('packs the optional response weight only on indirect motion, preserving hard 
     writeChanges(f, u, { ...changes, indirectMinWeight: 0.5 }, true, 0);
     expect([f[w + 3], f[w + 7]]).toEqual([0, 0]);
     expect([f[w + 11], f[w + 15]]).toEqual([1, 3]);
-    expect([f[w + 19], f[w + 23]]).toEqual([1, 1]);
+    expect([f[w + 19], f[w + 23]]).toEqual([2, 1]);
     writeChanges(f, u, changes, true, 0);
     expect(f[w + 23]).toBe(3);
 });
