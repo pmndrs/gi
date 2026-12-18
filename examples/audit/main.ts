@@ -388,6 +388,7 @@ if (method !== 'direct') {
                 tileLists: params.has('lists'),
                 depthTiles: params.has('depthTiles') && params.get('depthTiles') !== 'control',
                 compareResolve: pairedResolve,
+                parallelTaps: ['parallel', 'both'].includes(params.get('proposal') ?? ''),
                 visibilityPeriod: Number(params.get('period') ?? 0),
                 surfaceWeights: params.has('surface'),
                 stableVisibility: params.has('stable'),
