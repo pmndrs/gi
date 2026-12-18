@@ -14,7 +14,7 @@ struct RcBlockerChange {
     padding: u32,
 }
 struct RcReuse {
-    // Exact lane mask, changed box count, shape-compatible lane mask, reserved.
+    // Exact lane mask, changed box count, shape-compatible lane mask, new sphere lanes.
     flags: vec4u,
     halfSize: array<vec4f, ${MAX_LIGHTS}>,
     boxes: array<RcBlockerChange, ${MAX_BOXES}>,
@@ -101,8 +101,20 @@ export class EmitterReuse {
         return true;
     }
 
-    pack(table: EmitterTable, changes: SceneChanges, frame: number): Uint32Array<ArrayBuffer> {
+    pack(table: EmitterTable, changes: SceneChanges, frame: number, arrival = false): Uint32Array<ArrayBuffer> {
         this.data.fill(0, 0, 4);
+        // Only explicit opaque spheres have an analytic shadow segment.
+        // Keep this independent of reuse eligibility (e.g. a topology change).
+        if (arrival && frame === this.last + 1) {
+            for (const region of changes.regions) {
+                if (region.reason !== 'geometry' || region.instance === undefined || region.moved !== undefined) continue;
+                for (let lane = 0; lane < table.words[0]; lane++) {
+                    const base = 4 + 12 * lane;
+                    if (table.words[base] === region.instance + 1 && table.words[base + 2] === 0)
+                        this.data[3] |= 1 << lane;
+                }
+            }
+        }
         const valid = frame === this.last + 1 && !changes.global.length && !changes.lightsOverflowed && this.blockers(changes);
         const { words, values, triangles } = table;
         for (let lane = 0; valid && lane < words[0]; lane++) {

@@ -208,6 +208,10 @@ export class SphereLighting {
         if (!Number.isInteger(period) || period < 0 || period > 4) throw new RangeError('Expected visibility period from 0 to 4');
         if (period && many && options.adaptiveVisibility) throw new Error('Choose either adaptive visibility or visibility reuse');
         if (many && (options.cornerWeights || options.edgeWeights) && !options.surfaceWeights) throw new Error('Corner weights require surface weights');
+        if (many && options.arrivalShadows && period !== 1)
+            throw new Error('Arrival shadows require visibilityPeriod=1');
+        if (many && options.shadowTransmission && !context.queries.rays.capabilities.shadowTransmission)
+            throw new Error('Shadow transmission requires backend support');
         if (many && options.stableVisibility && !period) throw new Error('Stable visibility requires visibilityPeriod >= 1');
         const pitch = many ? 6 : options.pitch ?? 6;
         if (many) lightGrid(1, 1, options.capacity ?? 8, options.maxShadowRays ?? 96000, !!options.adaptiveVisibility);
@@ -232,7 +236,7 @@ export class SphereLighting {
             ...(binding ? [{ binding, visibility: 4, texture: { sampleType: 'uint' as const } }] : []),
         ]);
         const [a, b, comparison, lists] = await Promise.all([
-            compile(many ? 'rcTraceEmitters' : 'rcTraceSphere', `const RETAIN: f32 = ${retain}f;\nconst ADAPTIVE = ${many && !!options.adaptiveVisibility};\n` + (many ? emitterTrace(period, !!context.queries.rays.capabilities.stochasticAlphaFeedback, options.cornerWeights || !!options.edgeWeights, options.edgeWeights) : trace), [
+            compile(many ? 'rcTraceEmitters' : 'rcTraceSphere', `const RETAIN: f32 = ${retain}f;\nconst ADAPTIVE = ${many && !!options.adaptiveVisibility};\n` + (many ? emitterTrace(period, !!context.queries.rays.capabilities.stochasticAlphaFeedback, options.cornerWeights || !!options.edgeWeights, options.edgeWeights, options.shadowTransmission, options.arrivalShadows) : trace), [
                 write(4), { binding: 5, visibility: 4, buffer: { type: 'storage' } },
                 ...(many ? [{ binding: 6, visibility: 4, buffer: { type: 'read-only-storage' as const } }] : []),
                 ...(period ? [{ binding: 7, visibility: 4, buffer: { type: 'uniform' as const } }] : []),
@@ -273,7 +277,7 @@ export class SphereLighting {
             const limit = Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize);
             table.pack(enabled ? this.options.sources() : [], this.options.capacity ?? 8, Math.floor(limit / TRIANGLE_BYTES));
             if (this.invalidation && this.reuse && frame) {
-                device.queue.writeBuffer(this.invalidation, 0, this.reuse.pack(table, frame.changes, frame.frame));
+                device.queue.writeBuffer(this.invalidation, 0, this.reuse.pack(table, frame.changes, frame.frame, this.options.arrivalShadows));
             }
             const size = Math.max(1, table.candidateCount) * TRIANGLE_BYTES;
             if (!this.triangles || this.triangles.size < size) {

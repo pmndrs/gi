@@ -30,6 +30,10 @@ export interface EmitterLightingOptions {
     surfaceWeights?: boolean;
     /** Fade grazing mesh taps and prefilter uncertain shadow samples. Requires visibility history. */
     stableVisibility?: boolean;
+    /** Integrate blended opacity along explicit shadow rays. Requires backend support. */
+    shadowTransmission?: boolean;
+    /** Use opaque sphere intersections on the frame a caster is added. Requires visibilityPeriod=1. */
+    arrivalShadows?: boolean;
     /** Downweight taps with a nearer neighbor on both axes. Experimental, requires surfaceWeights. */
     cornerWeights?: boolean;
     /** Also limit taps next to a single foreground edge. Experimental grazing mode requires normal disagreement. */

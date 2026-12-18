@@ -150,6 +150,16 @@ fn giTraceClosest(ray: GiRay) -> GiHit {
 fn giTraceAny(ray: GiRay) -> bool {
     return bvhTraceAny(ray);
 }
+
+// The any-hit walk visits transparent intersections in arbitrary order.
+// Their transmission multiplies. An opaque hit still ends the walk.
+fn giTraceTransmission(ray: GiRay) -> f32 {
+    giWalkTransmission = 1.0;
+    let blocked = giTraceAny(ray);
+    let transmission = giWalkTransmission;
+    giWalkTransmission = -1.0;
+    return select(transmission, 0.0, blocked);
+}
 `;
 
 /**

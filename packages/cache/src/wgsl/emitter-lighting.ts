@@ -49,7 +49,7 @@ fn rcLightPoint(pixel: vec2u) -> vec3f {
 `;
 }
 
-export function emitterTrace(period: number, feedback: boolean, corners = false, edges: boolean | 'grazing' = false) {
+export function emitterTrace(period: number, feedback: boolean, corners = false, edges: boolean | 'grazing' = false, transmission = false, arrival = false) {
     return /* wgsl */ `
 ${period ? REUSE_WGSL : ''}
 const PERIOD = ${period}u;
@@ -110,6 +110,10 @@ fn rcTriangleWeight(t: RcLightTriangle, p: vec3f, n: vec3f) -> f32 {
     return clamp(0.5 * dot(n, center) * outgoing / (distance2 * distance2), 0.0, 3.141592654);
 }
 
+fn rcShadowVisibility(ray: GiRay) -> f32 {
+    return ${transmission ? 'giTraceTransmission(ray)' : 'select(1.0, 0.0, giTraceAny(ray))'};
+}
+
 fn rcShadowSample(face: u32, p: vec3f, n: vec3f, seed: u32) -> f32 {
     let t = triangles[face];
     let uv = rcPair(seed);
@@ -118,8 +122,7 @@ fn rcShadowSample(face: u32, p: vec3f, n: vec3f, seed: u32) -> f32 {
     let d = length(to);
     if (d < 1e-4 || dot(n, to) <= 0.0) { return 0.0; }
     rcShadowEnd = q;
-    let blocked = giTraceAny(GiRay(p, 0.0, to / d, d - max(0.0001, d * 0.00005)));
-    return select(1.0, 0.0, blocked);
+    return rcShadowVisibility(GiRay(p, 0.0, to / d, d - max(0.0001, d * 0.00005)));
 }
 
 // A weighted reservoir selects a shadow target. Integrate unoccluded
@@ -155,9 +158,27 @@ fn rcSphereSample(light: RcEmitter, p: vec3f, axis: vec3f, d: f32, seed: u32) ->
     let chord = sqrt(max(0.0, light.radius * light.radius - d * d * h * (2.0 - h)));
     let tMax = max(0.0, d * (1.0 - h) - chord - 0.0001);
     rcShadowEnd = p + tMax * dir;
-    return select(1.0, 0.0, giTraceAny(GiRay(p, 0.0, dir, tMax)));
+    return rcShadowVisibility(GiRay(p, 0.0, dir, tMax));
 }
 
+${arrival ? `// A newly registered sphere can illuminate receivers before its triangles
+// participate in the shadow walk. Test only the current sample segment.
+fn rcArrivalShadow(lane: u32, p: vec3f, end: vec3f) -> bool {
+    var mask = rcReuse.flags.w & ~(1u << lane);
+    let segment = end - p;
+    let length2 = dot(segment, segment);
+    if (length2 <= 0.0) { return false; }
+    while (mask != 0u) {
+        let blocker = emitters.lights[firstTrailingBit(mask)];
+        mask &= mask - 1u;
+        let delta = blocker.center - p;
+        let t = saturate(dot(segment, delta) / length2);
+        let offset = delta - t * segment;
+        if (dot(offset, offset) < blocker.radius * blocker.radius) { return true; }
+    }
+    return false;
+}
+` : ''}
 fn rcSampleLight(tile: vec2u, lane: u32, index: u32) -> vec4f {
     let light = emitters.lights[lane];
     let pitch = emitters.grid.y;
@@ -214,6 +235,8 @@ fn rcSampleLight(tile: vec2u, lane: u32, index: u32) -> vec4f {
         }
     }
     ${period === 1 ? 'if (status == 1u) { sampledTarget = rcShadowEnd; }' : ''}
+    ${arrival ? `let newlyBlocked = rcReuse.flags.w != 0u && rcArrivalShadow(lane, p, sampledTarget);
+    if (newlyBlocked) { value = 0.0; }` : ''}
     let rawSample = vec2f(value, unoccluded);
     // Near a mesh the cosine approximation varies rapidly as its triangles
     // cross the horizon. Filter the integrated signal, not just the binary
@@ -232,6 +255,7 @@ fn rcSampleLight(tile: vec2u, lane: u32, index: u32) -> vec4f {
         blend = prev.id == light.info.x && distance(previousCenter, light.center) < 0.5 * light.radius &&
             dot(prev.normal, n) > 0.75 && (drift < 0.001 * eye || (local && drift < 0.20 * light.radius));` : ''}
     }
+    ${arrival ? 'if (newlyBlocked) { blend = false; }' : ''}
     ${period ? `if (STABLE_VISIBILITY && blend && RETAIN > 0.0) {
         // Prefilter a pair of raw visibility samples before the running
         // stages. Keep the current projected angle and radiance live.

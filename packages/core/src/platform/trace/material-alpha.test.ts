@@ -213,6 +213,13 @@ describe('the material test module', () => {
         expect(module.code({ group: 0, firstBinding: 9 })).toContain('@group(0) @binding(9) var<uniform> giMaterialTestFrame');
 
         const rays = new PlatformRayQueries(gpu.device, scene, { buildIn: 'main', meshTrees: { gpuFirst: false } });
+        expect(rays.capabilities.shadowTransmission).toBe(true);
+        const slot = { group: 0, firstBinding: 0 };
+        const shader = rays.module.code(slot);
+        const start = shader.indexOf('fn giTraceTransmission(');
+        expect(start).toBeGreaterThan(0);
+        expect(shader.slice(start)).toMatch(/giWalkTransmission = 1.0;[\s\S]+giTraceAny\(ray\);[\s\S]+giWalkTransmission = -1.0;/);
+        expect(module.code(slot)).toContain('giWalkTransmission *= 1.0 - saturate(alpha);');
         const walkFrame = gpu.buffers.find((buffer) => buffer.label.endsWith('trace walk frame'));
         expect(walkFrame).toBeDefined();
         const frames: number[] = [];

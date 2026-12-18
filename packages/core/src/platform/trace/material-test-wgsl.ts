@@ -233,6 +233,9 @@ function materialTestWgsl(slot: BindingSlot): string {
 // Per invocation. Mark both accepted and rejected stochastic intersections.
 // Consumers that do not query this flag need no extra bindings or readback.
 var<private> giWalkStochastic: bool;
+// A negative value selects the ordinary stochastic test. Only the
+// transmittance entry point opts into deterministic shadow coverage.
+var<private> giWalkTransmission: f32 = -1.0;
 fn giTraceUsedStochasticAlpha() -> bool { return giWalkStochastic; }
 
 // The frame number, for the stochastic hash (written by the rays backend each update).
@@ -330,6 +333,11 @@ fn giMaterialPasses(instance: u32, triangle: u32, barycentrics: vec2f, frontFace
     // 4. Stochastic: a share 1 - alpha of the rays passes. A random number at or
     //    above the opacity passes whatever the texture says, without reading it.
     if (material.alphaMode == GI_ALPHA_STOCHASTIC) {
+        if (giWalkTransmission >= 0.0) {
+            let alpha = giMaterialAlpha(material, instance, triangle, barycentrics);
+            giWalkTransmission *= 1.0 - saturate(alpha);
+            return giWalkTransmission > 0.0;
+        }
         giWalkStochastic = true;
         let random = giMaterialStochasticValue(instance, triangle, barycentrics);
         if (random >= material.opacity) {
@@ -368,6 +376,7 @@ export function createMaterialTestModule(sceneModule: WgslModule, textureModule:
  */
 export const NO_MATERIALS_WGSL = /* wgsl */ `
 // ---- No materials: this tracer has no scene copy (trace/material-test-wgsl.ts) ----
+var<private> giWalkTransmission: f32 = -1.0;
 fn giMaterialPasses(instance: u32, triangle: u32, barycentrics: vec2f, frontFace: bool) -> bool {
     return false;
 }

@@ -79,6 +79,8 @@ export interface RayQueries {
         /** giTraceUsedStochasticAlpha() reports whether any walk in this
          * invocation tested stochastic alpha. Such visibility varies by frame. */
         readonly stochasticAlphaFeedback?: boolean;
+        /** giTraceTransmission(ray) integrates stochastic opacity along one shadow segment. */
+        readonly shadowTransmission?: boolean;
         /**
          * Rays pass see-through materials (`blocksLight: false`) and the back
          * faces of single-sided ones (`doubleSided: false`), triangle by

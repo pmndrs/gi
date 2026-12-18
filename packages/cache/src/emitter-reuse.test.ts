@@ -17,6 +17,16 @@ function setup() {
 }
 
 describe('emitter visibility reuse', () => {
+    it('uses integrated transmission only when enabled for both emitter types', () => {
+        const control = emitterTrace(1, true);
+        expect(control).not.toContain('giTraceTransmission');
+        expect(control).toContain('giTraceAny(ray)');
+        const integrated = emitterTrace(1, true, false, false, true);
+        expect(integrated).toContain('return giTraceTransmission(ray)');
+        expect(integrated.match(/rcShadowVisibility\(GiRay/g)).toHaveLength(2);
+        expect(integrated).not.toContain('giTraceAny(');
+    });
+
     it('specializes corner weights without changing shadow sampling', () => {
         for (const period of [0, 1, 2, 3, 4]) {
             const baseline = emitterTrace(period, true);
@@ -37,6 +47,29 @@ describe('emitter visibility reuse', () => {
             expect(grazing.match(/rc(?:Sphere|Mesh)Sample\(/g)).toEqual(baseline.match(/rc(?:Sphere|Mesh)Sample\(/g));
             expect(variant.match(/rc(?:Sphere|Mesh)Sample\(/g)).toEqual(baseline.match(/rc(?:Sphere|Mesh)Sample\(/g));
         }
+    });
+
+    it('marks only newly registered sphere lanes for the current frame, including dark blockers', () => {
+        const { t, r } = setup();
+        const mesh = { instance: 87, positions: [0, 1, 2, 0, 2, 2, 0, 1, 3], radiance: light.radiance };
+        const spheres = Array.from({ length: 31 }, (_, i) =>
+            ({ ...light, instance: i * 2, radiance: [0, 0, 0] as const }));
+        t.pack([mesh, ...spheres], 32, 64);
+        const add = (instance: number) => ({ reason: 'geometry', bounds: move.bounds, instance } as const);
+        const changes = { ...clean, regions: [add(87), add(2), add(60), add(100), move] };
+        expect(r.pack(t, changes, 1)[3]).toBe(0);
+        expect(r.pack(t, changes, 2, true)[3]).toBe(0x80000004);
+        expect(r.pack(t, clean, 3, true)[3]).toBe(0);
+        expect(r.pack(t, changes, 8, true)[3]).toBe(0);
+    });
+
+    it('only clears visibility history for intersecting segments and excludes the sampled light', () => {
+        const shader = emitterTrace(1, true, false, false, true, true);
+        expect(shader).toContain('rcReuse.flags.w & ~(1u << lane)');
+        expect(shader).toContain('saturate(dot(segment, delta) / length2)');
+        expect(shader).toContain('rcArrivalShadow(lane, p, sampledTarget)');
+        expect(shader).toContain('if (newlyBlocked) { blend = false; }');
+        expect(emitterTrace(1, true)).not.toContain('rcArrivalShadow');
     });
 
     it('compares exact shape and pose per lane independently of radiance', () => {
