@@ -1,5 +1,6 @@
 // Usage from GI checkout: node tools/audit/rail-pacing.mjs <raw-dir-or-run>...
 // CPU and callback samples align with rail ticks. Older gpu[] arrays are compacted, so only use their whole-run means.
+import { animationClock } from './animation-clock.mjs';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -90,7 +91,7 @@ const groups = Object.groupBy(data, d => d.key);
 console.log(JSON.stringify({
     frames: N,
     runs: data.map(({file,run:r})=>({file, query: r.query, ...r.summary, missing: N-r.gpu.length,
-        aligned: aligned(r), cadence: cadence(r.intervals), intervalBins: bins(r.intervals), cpuBins: bins(r.cpu),
+        animation: animationClock(r), aligned: aligned(r), cadence: cadence(r.intervals), intervalBins: bins(r.intervals), cpuBins: bins(r.cpu),
         emitterWorkLastFrame: r.emitterWork, finalFrame: r.stats.frame, latestPass: r.stats.passes[0]?.frame
     })),
     all: analyze(data),

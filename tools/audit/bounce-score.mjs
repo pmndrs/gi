@@ -129,19 +129,21 @@ function parked(lab, p) {
     const on = fixture.frames.find((f) => f.frame === 0).transforms;
     assert.deepEqual(lab.camera, fixture.camera);
     assert.deepEqual(lab.projection, fixture.projection);
-    assert.equal(lab.frames.length, 300);
+    const hold = Number(p.get('hold') ?? 120);
+    assert.ok(Number.isInteger(hold) && hold >= 120 && hold <= 720 && (!soak || hold === 120));
+    assert.equal(lab.frames.length, 180 + hold);
     const duration = p.has('reach') ? Number(p.get('duration') ?? 32) : 1;
     for (const [i, f] of lab.frames.entries()) {
         assert.equal(f.frame, i - 60);
         assert.equal(f.encoded, lab.frames[0].encoded + i + (soak ? 4 * Math.max(0, i - 180) : 0));
         if (f.frame < 0) continue;
         const expected = on.map((a) => a.slice(0, 3));
-        if (!soak && f.frame >= 120) expected[6][1] = -30;
+        if (!soak && f.frame >= hold) expected[6][1] = -30;
         assert.deepEqual(
             f.transforms.map((a) => a.slice(0, 3)),
             expected,
         );
-        assert.equal(f.indirect > 0, (soak ? f.encoded - lab.frames[60].encoded : f.frame % 120) < duration);
+        assert.equal(f.indirect > 0, (soak ? f.encoded - lab.frames[60].encoded : f.frame % hold) < duration);
     }
     return Object.fromEntries(
         ['Left curtain', 'Right curtain', 'Floor'].map((name) => {
@@ -150,7 +152,7 @@ function parked(lab, p) {
             const signal = (f, stage) => f.stages[stage][name].mean;
             assert.ok(signal(lab.frames[60], 'Sphere direct') > 0);
             if (soak) assert.ok(signal(lab.frames.at(-1), 'Sphere direct') > 0);
-            else assert.ok(signal(lab.frames[180], 'Sphere direct') < 0.00001);
+            else assert.ok(signal(lab.frames[60 + hold], 'Sphere direct') < 0.00001);
             const stats = (stage) => {
                 const low = mean(lab.frames.slice(20, 60).map((f) => signal(f, stage)));
                 const values = lab.frames.slice(60).map((f) => (signal(f, stage) - low) / cpu);
@@ -169,8 +171,8 @@ function parked(lab, p) {
                         })),
                     };
                 }
-                const up = values.slice(0, 120),
-                    down = values.slice(120);
+                const up = values.slice(0, hold),
+                    down = values.slice(hold);
                 const late = mean(up.slice(-20));
                 function crossing(phase, level, sign) {
                     const i = phase.findIndex((_, i) => i + 2 < phase.length && phase.slice(i, i + 3).every((x) => sign * (x - level) >= 0));

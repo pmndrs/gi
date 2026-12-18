@@ -1,7 +1,8 @@
 // One command for both the local lab and the Windows handoff.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { paired } from './paired-response.mjs';
 
 const dir = process.env.AUDIT_OUTPUT ?? join('bench/results/incoming', 'decay-' + Date.now());
 const passes = Number(process.env.AUDIT_REPEATS || '1');
@@ -16,10 +17,16 @@ const runs = {
 };
 runs.early = runs.spikes.replace('frames=300', 'frames=120');
 runs.mixed = runs.park + '&background=.02';
+runs.medium = runs.park + '&background=.05';
+runs.bright = runs.park + '&background=.1';
+runs.long = runs.mixed + '&hold=360';
+runs.dark = runs.throw.replace('lab=lit', 'lab=dark');
 runs.soak = runs.park + '&soak';
 const gate = process.env.AUDIT_GATE ?? 'standard';
 const lower = '&fast=3&votes=6';
 const options = {
+    response: [3, 1.5].map(ratio => '&fast=' + ratio + '&votes=6&fine&motionScale=32'),
+    lookup: ['', '&lookupGuard=expiry', '&shortLevels=3&lookupGuard=expiry'].map(x => lower + '&fine&motionScale=32' + x),
     standard: ['', '&fast'],
     lower: ['', lower],
     both: ['', '&fast', lower],
@@ -36,9 +43,21 @@ const options = {
     // Same ray budget in each arm. Vary the share, level selection and visit history independently.
     convergence: ['share=0.5', 'share=1', 'share=0.5&samples=4', 'share=0.5&history=8'].map(query => lower + '&' + query),
 };
-if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=standard, lower, both, selective, order, stability, convergence, contact, motion, precision, transport or grazing');
+options.paired = [3, 2, 1.5].map(ratio => '&fast=' + ratio + '&votes=6&fine&motionScale=32');
+if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=paired, response, lookup, standard, lower, both, selective, order, stability, convergence, contact, motion, precision, transport or grazing');
 const variants = options[gate];
 const suite = process.argv.slice(2);
+if (gate === 'paired') {
+    if (!suite.length) suite.push('mixed', 'medium', 'bright');
+    if (suite.some(key => !['mixed', 'medium', 'bright', 'long'].includes(key))) throw Error('Use mixed, medium, bright or long for matched removal');
+}
+if (gate === 'response' || gate === 'lookup' || gate === 'paired') {
+    if (!suite.length) suite.push('mixed', 'long', 'park', 'room', 'dark', 'throw');
+    for (const key of ['mixed', 'long', 'park', 'medium', 'bright']) runs[key] += '&traceHistory';
+    for (const key of ['dark', 'throw']) runs[key] += '&secondary';
+    for (const key of ['rail', 'early', 'spikes']) runs[key] += '&drawLast&denseSun&edges=grazing&depthTiles';
+    runs.rail += '&pacing';
+}
 if (gate === 'contact') {
     if (!suite.length) suite.push('mixed');
     if (suite.some(key => !['mixed', 'park'].includes(key))) throw Error('Use mixed or park for contact');
@@ -46,7 +65,6 @@ if (gate === 'contact') {
 if (gate === 'motion') {
     if (!suite.length) suite.push('dark', 'throw');
     if (suite.some(key => !['dark', 'throw'].includes(key))) throw Error('Use dark or throw for motion');
-    runs.dark = runs.throw.replace('lab=lit', 'lab=dark');
 }
 if (gate === 'transport') {
     if (!suite.length) suite.push('soak');
@@ -68,7 +86,9 @@ for (let pass = 0; pass < passes; pass++) {
         } else {
             if (!Object.hasOwn(runs, key)) throw new Error('Unknown case ' + key);
             for (const variant of pass % 2 ? variants.toReversed() : variants) {
-                queries.push(runs[key] + '&reach=5' + variant);
+                const query = runs[key] + '&reach=5' + variant;
+                queries.push(query);
+                if (gate === 'paired') queries.push(query.replace('lab=lit', 'lab=dark&matchMotion'));
             }
         }
     }
@@ -79,5 +99,12 @@ mkdirSync(raw);
 execFileSync(process.execPath, ['tools/audit/run.mjs', ...queries], {
     stdio: 'inherit', env: { ...process.env, AUDIT_OUTPUT: raw, AUDIT_SHORT_NAMES: '1' },
 });
-writeFileSync(join(dir, 'summary.json'), execFileSync(process.execPath, ['tools/audit/bounce-score.mjs', raw]));
+if (gate === 'paired') {
+    const read = i => JSON.parse(readFileSync(join(raw, String(i).padStart(3, '0') + '.json'), 'utf8'));
+    const results = [];
+    for (let i = 1; i <= queries.length; i += 2) results.push(paired(read(i), read(i + 1)));
+    writeFileSync(join(dir, 'summary.json'), JSON.stringify(results, null, 2));
+} else {
+    writeFileSync(join(dir, 'summary.json'), execFileSync(process.execPath, ['tools/audit/bounce-score.mjs', raw], { maxBuffer: 64 * 1024 * 1024 }));
+}
 console.log('Results written to', dir);

@@ -539,7 +539,8 @@ if (batch) {
         if (world.balls.some((ball) => !ball.asleep)) throw new Error('Starter balls are still moving. Increase frames to 360.');
         const park = params.has('park');
         if (params.has('soak') && (!park || params.has('lookupAges'))) throw new Error('Use soak with park and without lookupAges');
-        if (park && (!solo || !cache || event !== 'lit' || balls.length !== 6 || !params.has('secondary'))) {
+        const darkPark = event === 'dark' && params.has('matchMotion') && params.has('seventh') && !params.has('soak');
+        if (park && (!solo || !cache || (event !== 'lit' && !darkPark) || balls.length !== 6 || !params.has('secondary'))) {
             throw new Error('park requires the isolated Sponza throw with secondary capture');
         }
         // Hold the first reference pose for the requested interval, then move the still-lit
@@ -594,7 +595,10 @@ if (batch) {
             }),
             draw(frame) {
                 if (parkedPose) {
-                    if (frame === -60) launch();
+                    if (frame === -60) {
+                        launch();
+                        if (darkPark) balls[6].material.emissiveIntensity = 0;
+                    }
                     // Hold the lamp for 720 GI frames, sampling every fifth frame
                     // after the first 120. Use encoded, not capture index, as time.
                     if (frame >= 120 && params.has('soak')) {

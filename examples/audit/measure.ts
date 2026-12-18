@@ -25,6 +25,11 @@ function percentile(xs: number[], p: number) {
 export async function measure(run: Run) {
     const { renderer, device, gi, render, move, params, start, id } = run;
     const warm = Number(params.get('warm') ?? 60);
+    // A short late-position rail starts 60 poses earlier to prime the cache.
+    // Opening bursts retain the original stationary warmup.
+    const railStart = Number(params.get('railStart') ?? 0);
+    if (params.has('railStart') && (!params.has('rail') || !Number.isSafeInteger(railStart) || railStart < warm || id !== 'sponza' || !params.has('lights')))
+        throw new Error('railStart needs a Sponza lights rail with enough poses for warmup');
     const frames = Number(params.get('frames') ?? 120);
     if (!Number.isInteger(warm) || warm < 1 || !Number.isInteger(frames) || frames < 1) throw new Error('Use positive frame counts.');
     const cpu: number[] = [],
@@ -35,6 +40,10 @@ export async function measure(run: Run) {
     // frame and when we learned its timing. No waits during measurement.
     const pacing = params.has('pacing') ? {
         startMs: 0,
+        railStart,
+        // Keep both clocks at both endpoints of every interval. The animation
+        // timeline is a browser signal, not a completed presentation fence.
+        animation: [] as { timestamp: number; callback: number }[],
         frames: [] as { frame: number; hidden: boolean; encodeMs?: number }[],
         passes: [] as { frame: number; received: number; ms: Record<string, number> }[],
         completed: [] as { tick: number; ms: number }[],
@@ -46,9 +55,10 @@ export async function measure(run: Run) {
         loaded = 0;
     document.querySelector('.example-nav')?.remove();
     await new Promise<void>((resolve, reject) => {
-        renderer.setAnimationLoop(() => {
+        renderer.setAnimationLoop((timestamp: number) => {
             try {
                 const now = performance.now();
+                if (pacing && tick >= 0) pacing.animation.push({ timestamp, callback: now });
                 if (tick === 0) {
                     loaded = now - start;
                     if (pacing) pacing.startMs = performance.timeOrigin + now;
@@ -61,7 +71,7 @@ export async function measure(run: Run) {
                     resolve();
                     return;
                 }
-                if (tick >= 0) move(tick, 1 / 60);
+                if (tick >= 0 || railStart) move(railStart + tick, 1 / 60);
                 render();
                 if (tick >= 0) {
                     cpu.push(performance.now() - now);
