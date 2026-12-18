@@ -337,6 +337,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     private readonly emitterWindow = new EmitterMotionWindow();
     private indirectReceivers: HistoryChanges['boxes'] = [];
     private movingReceivers: HistoryChanges['boxes'] = [];
+    private denoiserMoving: HistoryChanges['boxes'] = [];
     /** Camera-cut detection (cut-detection.ts), made in `prepare` when `settings.cutDetection` is on. */
     private cutDetection: ScreenCutDetection | null = null;
     /**
@@ -524,9 +525,18 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             this.settings.directionalMotion,
         );
         this.movingReceivers = moving;
+        this.denoiserMoving = this.denoiserMotion(split.changes, moving);
         this.emitterBounds = emitters;
         this.changeEvents.update(frame.frame, stationary);
         return 0;
+    }
+
+    // Retain both endpoint boxes, including small occluders. Only the extra
+    // GI-1 margin changes. SHaRC and the probe atlas see the usual bounds.
+    protected denoiserMotion(changes: TechniqueFrame['changes'], moving: HistoryChanges['boxes']) {
+        const scale = this.settings.denoiserMotionScale;
+        if (scale === undefined || !moving.length) return moving;
+        return receiverChanges(changes, this.settings.receiverRadius, this.settings.geometryReceiverRadius, false, scale).moving;
     }
 
     encodeScreen(encoder: GPUCommandEncoder, hostFrame: TechniqueScreenFrame): void {
@@ -551,6 +561,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             this.probeReceivers = [];
             this.indirectReceivers = [];
             this.movingReceivers = [];
+            this.denoiserMoving = [];
             this.emitterBounds = [];
         }
         // Sized by the host's depth and normals (neither reads velocity).
@@ -658,8 +669,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const wroteLitImage = this.encodeIrradiance(encoder, frame, prepared, resources);
         // The GI-1 reset is a short blend. Restrict it to the same local
         // moving receivers as the probes, without overflowing to a global reset.
-        const denoiserChanges = !armed.everything && this.movingReceivers.length
-            ? { everything: false, boxes: [...armed.boxes, ...this.movingReceivers].slice(0, this.settings.compactDenoiserResets ? undefined : MAX_HISTORY_CHANGE_BOXES) }
+        const denoiserChanges = !armed.everything && this.denoiserMoving.length
+            ? { everything: false, boxes: [...armed.boxes, ...this.denoiserMoving].slice(0, this.settings.compactDenoiserResets ? undefined : MAX_HISTORY_CHANGE_BOXES) }
             : armed;
         this.encodeDenoiser(encoder, frame, prepared, resources, denoiserChanges);
         if (this.sphere && this.irradiance?.irradiance) {
@@ -1435,7 +1446,8 @@ function worldCacheCounters(cache: WorldCache | null): Record<string, number> {
 /** Use the local movement bounds for continuous motion. Accumulating the
  * whole trajectory into a hard reset every eight frames causes pulsing.
  * Material edits include switching off an emitter, when emits is false. */
-export function receiverChanges(changes: TechniqueFrame['changes'], radius = 0, geometryRadius = radius, directional = false) {
+export function receiverChanges(changes: TechniqueFrame['changes'], radius = 0, geometryRadius = radius, directional = false, motionScale?: number) {
+    if (motionScale !== undefined && (!Number.isFinite(motionScale) || motionScale < 0)) throw new RangeError('@pmndrs/gi: denoiserMotionScale must be finite and nonnegative');
     if (!Number.isFinite(geometryRadius) || geometryRadius < 0) throw new RangeError('@pmndrs/gi: geometryReceiverRadius must be finite and nonnegative');
     if (!Number.isFinite(radius) || radius < 0) throw new RangeError('@pmndrs/gi: receiverRadius must be finite and nonnegative');
     const moving: HistoryChanges['boxes'][number][] = [];
@@ -1450,7 +1462,8 @@ export function receiverChanges(changes: TechniqueFrame['changes'], radius = 0, 
         const { min, max } = region.bounds;
         const animated = region.reason === 'geometry' && region.moved !== undefined;
         const margin = region.reason === 'geometry' ? Math.min(radius, geometryRadius) : radius;
-        const r = animated ? Math.min(margin, Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * 3) : margin;
+        const travel = motionScale === undefined || region.moved === undefined ? Infinity : Math.max(0, region.moved) * motionScale;
+        const r = animated ? Math.min(margin, travel, Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * 3) : margin;
         const bounds = { min: [min[0] - r, min[1] - r, min[2] - r], max: [max[0] + r, max[1] + r, max[2] + r] } as const;
         if (animated) {
             // Bound the work even at the lab's 30-ball limit. Overflow
