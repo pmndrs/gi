@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu';
-import { mrt, normalView, output, packNormalToRGB, pass } from 'three/tsl';
+import { texture, vec2, mrt, normalView, output, packNormalToRGB, pass } from 'three/tsl';
 import { createGI, type GIPlatform } from '@pmndrs/gi/core';
 import { DDGITechnique } from '@pmndrs/gi/ddgi';
 import { RADIANCE_CACHE_REALTIME, RadianceCacheTechnique, applyCompareValues, DEFAULT_RADIANCE_CACHE_SETTINGS, variantPreset } from '@pmndrs/gi/radiance-cache';
@@ -30,7 +30,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['drawLast', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
+for (const key of ['drawLast', 'denseSun', 'corners', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -116,7 +116,22 @@ if (id === 'sponza' && params.has('sunFilter')) {
     const radius = Number(params.get('sunFilter'));
     if (!(radius > 0 && radius <= 8)) throw new Error('Choose a sun filter radius above 0 and at most 8 texels');
     scene.traverse(object => {
-        if (object instanceof T.DirectionalLight) object.shadow.radius = radius;
+        if (!(object instanceof T.DirectionalLight)) return;
+        object.shadow.radius = radius;
+        if (params.has('denseSun')) {
+            const shadow = object.shadow;
+            // Test a deterministic 4 by 4 grid of hardware PCF taps.
+            const filterNode = ({ depthTexture, shadowCoord }: { depthTexture: T.DepthTexture; shadowCoord: T.Node<'vec3'> }) => {
+                const tap = (x: number, y: number) => {
+                    const uv = shadowCoord.xy.add(vec2(x / shadow.mapSize.x, y / shadow.mapSize.y));
+                    return texture(depthTexture, uv).compare(shadowCoord.z);
+                };
+                const d = radius / 3;
+                const row = (y: number) => tap(-radius, y).add(tap(-d, y)).add(tap(d, y)).add(tap(radius, y));
+                return row(-radius).add(row(-d)).add(row(d)).add(row(radius)).mul(1 / 16);
+            };
+            Object.assign(shadow, { filterNode });
+        }
     });
 }
 if (merged)
@@ -316,6 +331,7 @@ if (method !== 'direct') {
                 visibilityPeriod: Number(params.get('period') ?? 0),
                 surfaceWeights: params.has('surface'),
                 stableVisibility: params.has('stable'),
+                cornerWeights: params.has('corners'),
                 adaptiveVisibility: params.has('refine'),
                 diagnostics: stepLab || !!event || params.has('directSeries'),
                 ...(params.has('visibility') ? { visibilityHistory: Number(params.get('visibility')) } : {}),
@@ -516,7 +532,8 @@ if (batch) {
                 .flatMap(p => p.points.map(({ x, y }) => [x, y] as const))
             : undefined;
         const ages = park && params.has('lookupAges') ? await (await import('./lookup-ages.ts')).lookupAges(device, cache!, patches) : undefined;
-        const { frames, shots, preview } = await capture({
+        const { frames, shots, preview, grid } = await capture({
+            materialGrid: params.has('soak'),
             lookup: ages,
             canvas,
             device,
@@ -591,6 +608,7 @@ if (batch) {
             camera: camera.matrixWorld.toArray(),
             projection: camera.projectionMatrix.toArray(),
             preview,
+            grid,
             shots,
         };
         Object.assign(result, { lab: report });

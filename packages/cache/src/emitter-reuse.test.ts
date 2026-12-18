@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SceneChanges } from '@pmndrs/gi-core/platform/contract/scene-copy';
+import { emitterTrace } from './wgsl/emitter-lighting.ts';
 import { EmitterTable } from './emitter-table.ts';
 import { EmitterReuse, REUSE_BYTES } from './emitter-reuse.ts';
 
@@ -16,6 +17,17 @@ function setup() {
 }
 
 describe('emitter visibility reuse', () => {
+    it('specializes corner weights without changing shadow sampling', () => {
+        for (const period of [0, 1, 2, 3, 4]) {
+            const baseline = emitterTrace(period, true);
+            const variant = emitterTrace(period, true, true);
+            expect(baseline).toEqual(emitterTrace(period, true, false));
+            expect(baseline).not.toContain('support * confidence');
+            expect(variant).toContain('support * confidence');
+            expect(variant.match(/rc(?:Sphere|Mesh)Sample\(/g)).toEqual(baseline.match(/rc(?:Sphere|Mesh)Sample\(/g));
+        }
+    });
+
     it('compares exact shape and pose per lane independently of radiance', () => {
         const { t, r } = setup();
         expect(r.mask).toBe(0);

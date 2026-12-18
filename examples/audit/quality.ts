@@ -74,7 +74,7 @@ export async function sampleQuality({ occluders, id, texture, device, renderer, 
     // Keep color at known trouble spots. On colored cloth, luma alone
     // can hide an abrupt change in one channel of incoming light.
     const traces = spikes && w === 1920 && h === 1080
-        ? [[1128, 400], [784, 464], [784, 488], [1072, 688]].map(([x, y]) => ({
+        ? [[1128, 400], [784, 464], [784, 488], [1072, 688], [1224, 792], [1096, 768], [1096, 776], [1056, 656], [1184, 408]].map(([x, y]) => ({
             x, y, linear: [] as number[][], display: [] as number[][],
         }))
         : [];

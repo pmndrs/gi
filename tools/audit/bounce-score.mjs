@@ -130,11 +130,19 @@ function parked(lab, p) {
                 const low = mean(lab.frames.slice(20, 60).map((f) => signal(f, stage)));
                 const values = lab.frames.slice(60).map((f) => (signal(f, stage) - low) / cpu);
                 if (soak) {
-                    // Last 20 observations ending at rendered frames 119, 315, 515 and 715.
-                    return { windows: [120, 160, 200, 240].map((end) => ({
-                        lastFrame: lab.frames[59 + end].encoded - lab.frames[60].encoded,
-                        fractionCPU: mean(values.slice(end - 20, end)),
-                    })) };
+                    // Score reversals only on consecutive frames. Later observations
+                    // are five renders apart and cannot resolve one-frame flashes.
+                    const held = lab.frames.slice(120, 180).map(f => f.stages[stage][name]);
+                    return {
+                        held60to119: {
+                            reversal: mean(held.map(m => m.reversal)),
+                            reversal4: mean(held.map(m => m.reversal4)),
+                        },
+                        windows: [120, 160, 200, 240].map((end) => ({
+                            lastFrame: lab.frames[59 + end].encoded - lab.frames[60].encoded,
+                            fractionCPU: mean(values.slice(end - 20, end)),
+                        })),
+                    };
                 }
                 const up = values.slice(0, 120),
                     down = values.slice(120);

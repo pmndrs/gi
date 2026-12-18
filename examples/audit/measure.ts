@@ -30,6 +30,15 @@ export async function measure(run: Run) {
         intervals: number[] = [],
         gpu: number[] = [];
     const times: Record<string, number>[] = [];
+    // Pass timestamps are delayed and can skip frames. Preserve the source
+    // frame and when we learned its timing. No waits during measurement.
+    const pacing = params.has('pacing') ? {
+        startMs: 0,
+        frames: [] as { frame: number; hidden: boolean; encodeMs?: number }[],
+        passes: [] as { frame: number; received: number; ms: Record<string, number> }[],
+        completed: [] as { tick: number; ms: number }[],
+    } : undefined;
+    const pending: Promise<void>[] = [];
     let previous = 0,
         tick = -warm,
         lastPass = -1,
@@ -41,6 +50,7 @@ export async function measure(run: Run) {
                 const now = performance.now();
                 if (tick === 0) {
                     loaded = now - start;
+                    if (pacing) pacing.startMs = performance.timeOrigin + now;
                     lastPass = gi?.stats.frame ?? -1;
                 }
                 if (tick > 0) intervals.push(now - previous);
@@ -54,11 +64,25 @@ export async function measure(run: Run) {
                 render();
                 if (tick >= 0) {
                     cpu.push(performance.now() - now);
-                    const passes = gi?.stats.passes ?? [];
+                    const snapshot = gi?.stats;
+                    if (pacing) {
+                        pacing.frames.push({ frame: snapshot?.frame ?? tick, hidden: document.hidden, encodeMs: snapshot?.encodeCpuMs });
+                        // Submission through JS callback, including any outstanding
+                        // GPU queue and callback delay. Separate from GPU timestamps.
+                        if (tick % 15 === 0) {
+                            const sample = tick;
+                            const submitted = performance.now();
+                            pending.push(device.queue.onSubmittedWorkDone().then(() => {
+                                pacing.completed.push({ tick: sample, ms: performance.now() - submitted });
+                            }));
+                        }
+                    }
+                    const passes = snapshot?.passes ?? [];
                     if (passes.length && passes[0].frame > lastPass) {
                         const row: Record<string, number> = {};
                         lastPass = passes[0].frame;
                         for (const { name, gpuMs } of passes) row[name] = (row[name] ?? 0) + (gpuMs ?? 0);
+                        pacing?.passes.push({ frame: lastPass, received: tick, ms: row });
                         times.push(row);
                         gpu.push(Object.values(row).reduce((a, b) => a + b, 0));
                     }
@@ -72,6 +96,7 @@ export async function measure(run: Run) {
         });
     });
     await device.queue.onSubmittedWorkDone();
+    if (pending.length) await Promise.all(pending);
     const stats = gi?.stats;
     const names = new Set(times.flatMap((row) => Object.keys(row)));
     const perPass = Object.fromEntries([...names].map((k) => [k, mean(times.map((row) => row[k] ?? 0))]));
@@ -100,6 +125,7 @@ export async function measure(run: Run) {
         summary,
         quality,
         perPass,
+        pacing,
         loadedWithWarmupMs: loaded,
         stats,
         intervals,

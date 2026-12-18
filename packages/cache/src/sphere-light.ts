@@ -205,6 +205,7 @@ export class SphereLighting {
         const period = many ? options.visibilityPeriod ?? 0 : 0;
         if (!Number.isInteger(period) || period < 0 || period > 4) throw new RangeError('Expected visibility period from 0 to 4');
         if (period && many && options.adaptiveVisibility) throw new Error('Choose either adaptive visibility or visibility reuse');
+        if (many && options.cornerWeights && !options.surfaceWeights) throw new Error('Corner weights require surface weights');
         if (many && options.stableVisibility && !period) throw new Error('Stable visibility requires visibilityPeriod >= 1');
         const pitch = many ? 6 : options.pitch ?? 6;
         if (many) lightGrid(1, 1, options.capacity ?? 8, options.maxShadowRays ?? 96000, !!options.adaptiveVisibility);
@@ -222,7 +223,7 @@ export class SphereLighting {
         });
         const listBinding = many && options.tileLists ? (diagnostics ? 10 : 7) : 0;
         const [a, b, lists] = await Promise.all([
-            compile(many ? 'rcTraceEmitters' : 'rcTraceSphere', `const RETAIN: f32 = ${retain}f;\nconst ADAPTIVE = ${many && !!options.adaptiveVisibility};\n` + (many ? emitterTrace(period, !!context.queries.rays.capabilities.stochasticAlphaFeedback) : trace), [
+            compile(many ? 'rcTraceEmitters' : 'rcTraceSphere', `const RETAIN: f32 = ${retain}f;\nconst ADAPTIVE = ${many && !!options.adaptiveVisibility};\n` + (many ? emitterTrace(period, !!context.queries.rays.capabilities.stochasticAlphaFeedback, options.cornerWeights) : trace), [
                 write(4), { binding: 5, visibility: 4, buffer: { type: 'storage' } },
                 ...(many ? [{ binding: 6, visibility: 4, buffer: { type: 'read-only-storage' as const } }] : []),
                 ...(period ? [{ binding: 7, visibility: 4, buffer: { type: 'uniform' as const } }] : []),

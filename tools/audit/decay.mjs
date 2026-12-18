@@ -24,11 +24,19 @@ const options = {
     lower: ['', lower],
     both: ['', '&fast', lower],
     selective: [lower, lower + '&selective'],
+    stability: [lower + '&drawLast', lower + '&drawLast&denseSun&corners'],
     order: [lower, lower + '&drawLast'],
+    // Same ray budget in each arm. Vary the share, level selection and visit history independently.
+    convergence: ['share=0.5', 'share=1', 'share=0.5&samples=4', 'share=0.5&history=8'].map(query => lower + '&' + query),
 };
-if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=standard, lower, both, selective or order');
+if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=standard, lower, both, selective, order, stability or convergence');
 const variants = options[gate];
 const suite = process.argv.slice(2);
+if (gate === 'stability') {
+    if (!suite.length) suite.push('rail', 'early', 'spikes');
+    if (suite.some(key => !['rail', 'early', 'spikes'].includes(key))) throw Error('Use rail, early or spikes for stability');
+    runs.rail += '&pacing';
+}
 if (!suite.length) suite.push('park', 'throw', 'timed', 'rail', 'spikes');
 const queries = [];
 for (let pass = 0; pass < passes; pass++) {

@@ -2,6 +2,7 @@
 // Three's front-side triangle raycaster at each measured pixel center.
 import { readFileSync } from 'node:fs';
 import * as T from 'three/webgpu';
+import { lightGrid } from '../../packages/cache/src/emitter-table.ts';
 import { stressLights } from '../../examples/audit/stress-lights.ts';
 
 const manifest = JSON.parse(readFileSync('scenes/manifests/sponza.json', 'utf8'));
@@ -71,9 +72,26 @@ async function architecture() {
 }
 
 const args = process.argv.slice(2);
-const files = args.filter(arg => arg !== '--static');
+// Optional --tap=lane,x,y,frame. Inspect all four samples that feed a
+// single receiver, even when it never generates a qualifying reversal.
+const tap = args.find(arg => arg.startsWith('--tap='));
+const files = args.filter(arg => arg !== '--static' && arg !== tap);
 const background = args.includes('--static') ? await architecture() : [];
 const staticHits = new Map();
+// Geometric attribution only. This ray does not model raster depth bias,
+// normal-map derivatives, stochastic alpha, or the shadow filter footprint.
+const sun = manifest.lights.find(light => light.type === 'directional');
+const toSun = new T.Vector3(...sun.direction).normalize().negate();
+function sunOccluders(receiver, meshes) {
+    const ray = new T.Raycaster(receiver.point, toSun, 0.001);
+    const architecture = ray.intersectObjects(background, false)[0];
+    const moving = ray.intersectObjects(meshes, false)[0];
+    return {
+        architecture: architecture?.object.name ?? null,
+        emitter: moving?.object.name ?? null,
+        emitterDistance: moving?.distance ?? null,
+    };
+}
 function inspect({ x, y, frame }, { meshes, move } = { meshes: lights, move: pose }) {
     const key = x + ',' + y;
     if (!staticHits.has(key)) staticHits.set(key, ray(x, y).intersectObjects(background, false)[0] ?? null);
@@ -109,6 +127,7 @@ function inspect({ x, y, frame }, { meshes, move } = { meshes: lights, move: pos
             material: hit === behind ? hit?.object.material.name : undefined,
             face: hit?.faceIndex, distance: hit?.distance,
             worldPosition: hit?.point.toArray(), coverage, neighbors,
+            ...(behind && hit === behind ? { toSun: sunOccluders(behind, meshes) } : {}),
         });
     }
     return { x, y, frame, samples };
@@ -128,6 +147,24 @@ for (const file of files) {
     if (fixture) for (const mesh of fixture.meshes) mesh.name += ' ' + mesh.geometry.type;
     const prefix = fixture ? fixture.meshes.length + '/' + fixture.movers + '/' : '';
     const records = {};
+    if (tap) {
+        const [lane, x, y, frame] = tap.slice(6).split(',').map(Number);
+        const count = fixture?.meshes.length;
+        if (!count || Number(p.get('capacity') ?? count) !== count || !p.has('surface') || p.has('textured') || !p.has('shadows') ||
+            ![lane, x, y, frame].every(n => Number.isInteger(n) && n >= 0) || lane >= count || x >= width || y >= height)
+            throw Error('Expected --tap=lane,x,y,frame with untextured stress lights, surface weights and an explicit shadow budget');
+        const { pitch, w, h } = lightGrid(width, height, count, Number(p.get('shadows')), p.has('refine'));
+        // Mirror rcTapOffset and the clamped bilinear footprint in rcDirectEmitters.
+        const axis = (v, k, n, size) => {
+            const phase = Math.fround(0.5 + Math.fround(lane * Math.fround(k)));
+            const offset = Math.floor(Math.fround((phase % 1) * pitch));
+            const first = Math.floor((v - offset) / pitch);
+            return [first, first + 1].map(t => Math.min(size - 1, Math.max(0, Math.min(n - 1, t)) * pitch + offset));
+        };
+        records.receiver = inspect({ x, y, frame }, fixture);
+        records.taps = axis(y, 0.569840296, h, height).flatMap(ty =>
+            axis(x, 0.754877666, w, width).map(tx => inspect({ x: tx, y: ty, frame }, fixture)));
+    }
     for (const signal of ['display', 'irradiance']) {
         for (const group of ['all', 'receiver', 'clear']) {
             const scores = run.moving.spikes[signal][group];
@@ -143,6 +180,11 @@ for (const file of files) {
     for (const pixel of run.moving.spikes.sentinels ?? []) {
         const id = prefix + [pixel.x, pixel.y, pixel.frame].join(',');
         if (!points.has(id)) points.set(id, inspect(pixel, fixture ?? undefined));
+    }
+    for (const pixel of run.moving.spikes.display.clear?.flashes ?? []) {
+        const id = prefix + [pixel.x, pixel.y, pixel.frame].join(',');
+        if (!points.has(id)) points.set(id, inspect(pixel, fixture ?? undefined));
+        records['flash.' + id] = { id, display: pixel.display, irradiance: pixel.irradiance };
     }
     cases.push({ query: run.query, records });
 }

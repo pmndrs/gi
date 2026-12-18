@@ -30,6 +30,8 @@ export interface EmitterLightingOptions {
     surfaceWeights?: boolean;
     /** Fade grazing mesh taps and prefilter uncertain shadow samples. Requires visibility history. */
     stableVisibility?: boolean;
+    /** Downweight taps with a nearer neighbor on both axes. Experimental, requires surfaceWeights. */
+    cornerWeights?: boolean;
     /** Build conservative per-tile lists by testing visibility support. */
     tileLists?: boolean;
     /** 0 disables reuse, 1 reuses unchanged visibility. Values 2–4 also stagger distant moving spheres (approximate). */

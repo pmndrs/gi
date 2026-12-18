@@ -27,6 +27,8 @@ interface Capture {
     canvas: HTMLCanvasElement;
     patches: typeof curtains;
     record?: string[];
+    /** Match the 48 × 32 stationary CPU grid. Reuse the indirect readback. */
+    materialGrid?: boolean;
     /** Exact screen pixels, in texels from the top left, independent of the patch sample stride. */
     points?: readonly (readonly [number, number])[];
     diagnostics?: ReceiverInputs;
@@ -38,7 +40,7 @@ interface Capture {
 }
 
 // Diagnostic readback only. All stages come from the same render, with a fixed simulation step.
-export async function capture({ device, canvas, patches, record = [], points, diagnostics, stages, draw, lookup, before, after }: Capture) {
+export async function capture({ device, canvas, patches, record = [], materialGrid, points, diagnostics, stages, draw, lookup, before, after }: Capture) {
     const { width, height } = canvas;
     const copy = document.createElement('canvas');
     copy.width = width;
@@ -82,6 +84,7 @@ export async function capture({ device, canvas, patches, record = [], points, di
     const count = textures().length;
     const read = count ? device.createBuffer({ size: bytes * count, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) : null;
     const stride = 3;
+    const grid: Record<string, Record<string, number[]>> = {};
     const windows = new Map<string, ReceiverWindow>();
     const maps = new Map<string, CanvasRenderingContext2D>();
     try {
@@ -134,6 +137,23 @@ export async function capture({ device, canvas, patches, record = [], points, di
                 bytesPerRow,
                 offset,
             } of areas) {
+                // Window ends are capture indices. The scorer checks the actual
+                // rendered frame offsets for the decimated part of the hold.
+                if (raw && materialGrid) {
+                    const end = [0, 120, 160, 200, 240].find(end => frame >= end - 20 && frame < end);
+                    if (end !== undefined) {
+                        const layer = sources.findIndex(([stage]) => stage === 'Filtered indirect');
+                        if (layer < 0) throw new Error('Missing indirect output');
+                        const patch = grid[name] ??= {};
+                        const means = patch[end] ??= new Array<number>(48 * 32).fill(0);
+                        for (let j = 0; j < 32; j++) for (let i = 0; i < 48; i++) {
+                            const row = Math.floor((j + 0.5) * h / 32);
+                            const column = Math.floor((i + 0.5) * w / 48);
+                            const at = (layer * bytes + offset + row * bytesPerRow) / 2 + column * 4;
+                            means[j * 48 + i] += (0.2126 * half(raw[at]) + 0.7152 * half(raw[at + 1]) + 0.0722 * half(raw[at + 2])) / 20;
+                        }
+                    }
+                }
                 const pixels = context.getImageData(x, y, w, h);
                 const rgb = pixels.data;
                 if (record.includes(name)) {
@@ -224,5 +244,5 @@ export async function capture({ device, canvas, patches, record = [], points, di
         read?.destroy();
         lookup?.dispose();
     }
-    return { frames, shots, preview: copy.toDataURL('image/jpeg', 0.86) };
+    return { frames, shots, grid: materialGrid ? grid : undefined, preview: copy.toDataURL('image/jpeg', 0.86) };
 }
