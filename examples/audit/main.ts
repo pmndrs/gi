@@ -31,7 +31,7 @@ const form = document.querySelector('form')!;
 form.hidden = batch;
 if (batch) form.style.display = 'none';
 document.querySelector('.example-nav')?.remove();
-for (const key of ['depthTiles', 'drawLast', 'denseSun', 'corners', 'edges', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
+for (const key of ['fine', 'depthTiles', 'drawLast', 'denseSun', 'corners', 'edges', 'sunFilter', 'movers', 'textured', 'fraction', 'bounce', 'film', 'map', 'local', 'directional', 'adaptive', 'guide', 'rays', 'capacity', 'shadows', 'refine', 'indirectMotion', 'reach', 'duration', 'weight', 'fast', 'votes', 'selective', 'priority', 'tails', 'shadingNormals', 'visibility']) {
     if (!params.has(key)) continue;
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -121,19 +121,34 @@ if (id === 'sponza' && params.has('sunFilter')) {
         object.shadow.radius = radius;
         if (params.has('denseSun')) {
             const shadow = object.shadow;
-            // Test a deterministic 4 by 4 grid of hardware PCF taps.
+            // Hold the sun's world footprint fixed as shadow resolution increases.
+            const grid = Number(params.get('denseSun') || 4);
+            if (![4, 6, 8].includes(grid)) throw new Error('Choose a 4, 6 or 8 tap grid');
+            shadow.mapSize.multiplyScalar(grid / 4);
             const filterNode = ({ depthTexture, shadowCoord }: { depthTexture: T.DepthTexture; shadowCoord: T.Node<'vec3'> }) => {
-                const tap = (x: number, y: number) => {
+                const tap = (x: number, y: number): T.Node<'vec4'> => {
                     const uv = shadowCoord.xy.add(vec2(x / shadow.mapSize.x, y / shadow.mapSize.y));
                     return texture(depthTexture, uv).compare(shadowCoord.z);
                 };
-                const d = radius / 3;
-                const row = (y: number) => tap(-radius, y).add(tap(-d, y)).add(tap(d, y)).add(tap(radius, y));
-                return row(-radius).add(row(-d)).add(row(d)).add(row(radius)).mul(1 / 16);
+                const offsets = Array.from({ length: grid }, (_, i) => (2 * i + 1 - grid) * radius / 3);
+                const row = (y: number) => offsets.map(x => tap(x, y)).reduce((a, b) => a.add(b));
+                return offsets.map(row).reduce((a, b) => a.add(b)).mul(1 / (grid * grid));
             };
             Object.assign(shadow, { filterNode });
         }
     });
+}
+// The original CPU throw reference excludes blended decals. Match its ray scene
+// without changing the camera, rasterized dirt or any opaque materials.
+let skippedDecals = 0;
+if (params.has('matchDecals')) {
+    if (id !== 'sponza') throw new Error('Decal control requires Sponza');
+    scene.traverse((mesh) => {
+        if (!(mesh instanceof T.Mesh) || mesh.material.name !== 'dirt_decal' || !mesh.material.transparent) return;
+        mesh.userData.giContributes = false;
+        skippedDecals++;
+    });
+    if (!skippedDecals) throw new Error('No blended dirt decals in this fixture');
 }
 if (merged)
     scene.traverse((o) => {
@@ -293,12 +308,14 @@ if (method !== 'direct') {
         if (params.has('rays')) settings.maxProbeRays = Number(params.get('rays'));
         if (params.has('fraction'))
             settings.sharc = { ...settings.sharc, updateFraction: Number(params.get('fraction')), bounceRays: Number(params.get('bounce') ?? 2) };
+        if (params.has('freshLookup')) settings.sharc = { ...settings.sharc, freshLookup: true };
         if (params.has('tails')) {
             const tailBypass = params.get('tails');
             if (tailBypass !== 'local' && tailBypass !== 'all') throw new Error('Choose tails=local or tails=all');
             settings.sharc = { ...settings.sharc, tailBypass };
         }
         if (params.has('history')) settings.sharc = { ...settings.sharc, historyFrames: Number(params.get('history')) };
+        if (params.has('fine')) settings.fineProbeSums = true;
         if (params.has('cap')) settings.historySampleCap = Number(params.get('cap'));
         if (params.has('clip')) settings.denoiserHistoryClip = Number(params.get('clip'));
         if (params.has('noJitter')) settings.interpolationJitter = false;
@@ -335,7 +352,7 @@ if (method !== 'direct') {
                 surfaceWeights: params.has('surface'),
                 stableVisibility: params.has('stable'),
                 cornerWeights: params.has('corners') || params.has('edges'),
-                edgeWeights: params.has('edges'),
+                edgeWeights: params.get('edges') === 'grazing' ? 'grazing' : params.has('edges'),
                 adaptiveVisibility: params.has('refine'),
                 diagnostics: stepLab || !!event || params.has('directSeries'),
                 ...(params.has('visibility') ? { visibilityHistory: Number(params.get('visibility')) } : {}),
@@ -539,9 +556,16 @@ if (batch) {
                 .flatMap(p => p.points.map(({ x, y }) => [x, y] as const))
             : undefined;
         const ages = park && params.has('lookupAges') ? await (await import('./lookup-ages.ts')).lookupAges(device, cache!, patches) : undefined;
+        let transport;
+        if (params.has('transport')) {
+            if (!park || ages || width !== 1920 || height !== 1080 || !params.has('soak') || params.get('fraction') !== '1' || params.get('share') !== '1' ||
+                params.get('tails') !== 'all' || params.has('unfiltered') || params.has('background') || params.has('diagnostics'))
+                throw new Error('Use transport on an isolated 1080p filtered soak with fraction=1&share=1&tails=all');
+            transport = await (await import('./transport.ts')).traceTransport(device, cache!, patches);
+        }
         const { frames, shots, preview, grid, rawGrid } = await capture({
             materialGrid: params.has('soak'),
-            lookup: ages,
+            lookup: transport ?? ages,
             canvas,
             device,
             patches,
@@ -599,6 +623,8 @@ if (batch) {
         });
         const report = {
             ...(ages ? { lookupAges: ages.windows } : {}),
+            transport: transport?.windows,
+            skippedDecals,
             version: 1,
             scene: id,
             method,

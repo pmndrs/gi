@@ -414,6 +414,8 @@ export interface RadianceCacheSettings {
     probeBlend: 'running-mean' | 'capsaicin-hysteresis';
     /** The most samples a cell's running mean counts (D46; 8). 1 makes every cell a one-frame estimate. */
     historySampleCap: number;
+    /** Experimental. Keep dim indirect light through repeated fixed-point reprojection. Set before prepare. */
+    fineProbeSums?: boolean;
     /**
      * A probe cell no ray reached this frame (register D41). `keep-previous` (ours): it
      * keeps its previous value; only a cell with no history takes the backup, the mean of
@@ -496,6 +498,7 @@ export const SCREEN_HISTORY_SETTINGS: readonly (keyof RadianceCacheSettings)[] =
 
 /** Settings read at `prepare` only: changing one makes the technique again (the viewer restarts it; compare-toggles.ts). */
 export const PREPARE_SETTINGS: readonly (keyof RadianceCacheSettings)[] = [
+    'fineProbeSums',
     'worldCache',
     'hashGridCacheSize',
     'ssgi',

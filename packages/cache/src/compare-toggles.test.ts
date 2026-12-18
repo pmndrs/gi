@@ -21,6 +21,7 @@ import {
 import { RadianceCacheTechnique, temporalRuleUniforms } from './radiance-cache-technique.ts';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, PREPARE_SETTINGS, SCREEN_HISTORY_SETTINGS, type RadianceCacheSettings } from './settings.ts';
 import { BLEND_WGSL, FRAME_UNIFORM_OFFSETS, SAMPLE_WGSL } from './wgsl/screen-probes.ts';
+import { probeSums } from './wgsl/capsaicin.ts';
 import { REPROJECT_WGSL } from './wgsl/temporal-probes.ts';
 
 /** A value other than the default: Capsaicin's where it differs, else the other end or choice. */
@@ -230,4 +231,20 @@ describe('the world-cache variant presets (P6.5)', () => {
         expect(compareValuesFromText('variant=budgeted,cellShadingBudget=5000')).toEqual({ cellShading: 'budgeted', cellShadingBudget: 5000 });
         expect(() => compareValuesFromText('variant=sharcc')).toThrow(/no radiance-cache variant/);
     });
+});
+
+it('keeps precision consistent through the three probe accumulation passes', () => {
+    for (const shader of [REPROJECT_WGSL, SAMPLE_WGSL, BLEND_WGSL]) {
+        expect(probeSums(shader)).toBe(shader);
+        expect(shader).toContain('RC_FLOAT_QUANTIZE: f32 = 1e4;');
+        const fine = probeSums(shader, true);
+        expect(fine).toContain('RC_FLOAT_QUANTIZE: f32 = 65536.0;');
+        expect(fine).toContain('atomicAdd(&rcRadianceValues[word + 1u], 1u)');
+    }
+    expect(65504 * 65536).toBeLessThan(2 ** 32);
+    // A dim bin with full history receives one sample per visit. Rounding
+    // each visit can erase the entire step, even with nonzero input.
+    const first = (scale: number) => Math.round((0.0003 / 8) * scale) / scale;
+    expect(first(10000)).toBe(0);
+    expect(first(65536)).toBeGreaterThan(0);
 });

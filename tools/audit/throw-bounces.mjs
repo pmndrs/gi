@@ -12,6 +12,8 @@ import { MeshBVH } from 'three-mesh-bvh';
 // Audit the parked emitter against a denser 48 x 32 grid without
 // changing the checked-in full-throw benchmark or its receiver grid.
 const park = process.argv[4] === '--park';
+const withDecals = process.argv.includes('--decals');
+if (withDecals && !park) throw Error('Use --park --decals');
 const columns = park ? 48 : 12;
 const rowsPerPatch = park ? 32 : 8;
 const earlyFrames = park ? 1 : 5;
@@ -25,9 +27,12 @@ if (run.event !== 'lit' || frames.length !== 120 || frames.some((f, i) => f.fram
 }
 
 // Decode the same quantized geometry without browser image resources.
-// Ignore translucent decals. Opaque triangles here block light on either side.
+// The historical control ignores blended decals. --park --decals estimates their
+// expected transmission for GI rays. Camera rays still hit opaque receivers.
 globalThis.ProgressEvent ??= class { constructor(type, init) { this.type = type; Object.assign(this, init); } };
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const decalPositions = [], decalIndices = [], decalUvs = [];
+let decalAlpha, decalOpacity;
 const positions = [], indices = [], uvs = [], surfaceIds = [], surfaces = [];
 const textureSize = 128;
 const textures = new Map();
@@ -55,6 +60,18 @@ for (const asset of ['ultra-light/sponza', 'curtains/curtains']) {
     const name = 'examples/audit/local/' + asset;
     const gltf = JSON.parse(readFileSync(name + '.gltf', 'utf8'));
     gltf.buffers[0].uri = 'data:application/octet-stream;base64,' + readFileSync(name + '.bin').toString('base64');
+    if (withDecals) for (const m of gltf.materials.filter(m => m.alphaMode === 'BLEND')) {
+        // Only Sponza's zero-diffuse dirt decal can be treated as an absorber.
+        const pbr = m.pbrMetallicRoughness;
+        assert.ok(!decalAlpha && m.name === 'dirt_decal' && !pbr.metallicRoughnessTexture && (pbr.metallicFactor ?? 1) === 1);
+        const tex = gltf.textures[pbr.baseColorTexture.index];
+        const path = join(dirname(name), gltf.images[tex.extensions.EXT_texture_avif.source].uri);
+        // Alpha is the second AVIF plane. Match mip 1 of the 256 px texture store approximately.
+        decalAlpha = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-map', '0:1', '-vf', 'scale=128:128',
+            '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1']);
+        assert.equal(decalAlpha.length, 128 ** 2);
+        decalOpacity = pbr.baseColorFactor?.[3] ?? 1;
+    }
     const materials = gltf.materials.map(({ name: material, pbrMetallicRoughness: pbr }) => ({
         material, factor: pbr.baseColorFactor ?? [1, 1, 1], metallic: pbr.metallicFactor ?? 1,
         base: loadTexture(gltf, dirname(name), pbr.baseColorTexture),
@@ -66,7 +83,20 @@ for (const asset of ['ultra-light/sponza', 'curtains/curtains']) {
     const { scene } = await loader.parseAsync(JSON.stringify(gltf), '');
     scene.updateMatrixWorld(true);
     scene.traverse((mesh) => {
-        if (!mesh.isMesh || mesh.material.transparent) return;
+        if (!mesh.isMesh) return;
+        if (mesh.material.transparent) {
+            if (!withDecals) return;
+            const position = mesh.geometry.getAttribute('position'), uv = mesh.geometry.getAttribute('uv');
+            const index = mesh.geometry.index, start = decalPositions.length / 3;
+            const vertex = new T.Vector3();
+            for (let i = 0; i < position.count; i++) {
+                vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+                decalPositions.push(vertex.x, vertex.y, vertex.z);
+                decalUvs.push(uv.getX(i), uv.getY(i));
+            }
+            for (let i = 0; i < (index ? index.count : position.count); i++) decalIndices.push(start + (index ? index.getX(i) : i));
+            return;
+        }
         const surface = surfaces.length;
         const material = materials[Number(mesh.material.name.slice(1))];
         assert.ok(material);
@@ -85,6 +115,28 @@ for (const asset of ['ultra-light/sponza', 'curtains/curtains']) {
         const index = mesh.geometry.index;
         for (let i = 0; i < (index ? index.count : attr.count); i++) indices.push(start + (index ? index.getX(i) : i));
     });
+}
+let decalTree;
+if (withDecals) {
+    assert.ok(decalAlpha && decalIndices.length);
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute('position', new T.Float32BufferAttribute(decalPositions, 3));
+    geometry.setAttribute('uv', new T.Float32BufferAttribute(decalUvs, 2));
+    geometry.setIndex(decalIndices);
+    decalTree = new MeshBVH(geometry);
+}
+function decalTransmission(segment, distance) {
+    if (!decalTree) return 1;
+    let pass = 1;
+    // Integrate independent stochastic alpha decisions. UVs repeat on both axes.
+    const alpha = (x, y) => decalAlpha[(x & 127) + 128 * (y & 127)] / 255;
+    for (const { uv } of decalTree.raycast(segment, T.DoubleSide, 0.0001, distance)) {
+        const x = uv.x * 128 - 0.5, y = uv.y * 128 - 0.5;
+        const i = Math.floor(x), j = Math.floor(y);
+        const row = k => alpha(i, k) * (1 - (x - i)) + alpha(i + 1, k) * (x - i);
+        pass *= 1 - decalOpacity * (row(j) * (1 - (y - j)) + row(j + 1) * (y - j));
+    }
+    return pass;
 }
 const geo = new T.BufferGeometry();
 geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
@@ -173,7 +225,7 @@ function connect(vertex, pose, samples, stats, random) {
             stats[state]++;
             stats.unoccluded += 2 * Math.PI * extent * cosine * intensity(rgb) / samples;
         }
-        if (state === 'clear') sum += cosine;
+        if (state === 'clear') sum += cosine * decalTransmission(ray, t);
     }
     return 2 * Math.PI * extent * sum / samples;
 }
@@ -211,12 +263,14 @@ function staticPath(receiver) {
     return out;
 }
 function reflected(path, pose, result) {
+    let transmission = 1;
     for (let depth = 0; depth < path.length; depth++) {
         const vertex = path[depth];
         ray.copy(vertex.segment);
         if (pose.some((s) => intersects(s, vertex.distance))) return;
+        transmission *= decalTransmission(vertex.segment, vertex.distance);
         seed = vertex.lightSeed;
-        result[depth] += vertex.weight * connect(vertex, pose, 1, null, random);
+        result[depth] += transmission * vertex.weight * connect(vertex, pose, 1, null, random);
     }
 }
 const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
@@ -280,5 +334,5 @@ for (const patch of run.patches) {
         direct: rows.map((r) => r.direct), total: rows.map((r) => r.direct + r.one + r.two) });
     console.error(patch.name, summary[0], ...(park ? [] : [summary[3]]));
 }
-console.log(JSON.stringify({ source: file, ...(park ? { park: true } : {}), triangles: indices.length / 3, textureSize, pathsPerPoint: count, directSamples, patches },
+console.log(JSON.stringify({ source: file, ...(withDecals ? { decals: true } : {}), ...(park ? { park: true } : {}), triangles: indices.length / 3, textureSize, pathsPerPoint: count, directSamples, patches },
     (k, v) => typeof v === 'number' ? +v.toFixed(8) : v));

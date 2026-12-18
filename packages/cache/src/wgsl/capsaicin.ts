@@ -35,6 +35,15 @@
 
 import { PROBE_CELLS, PROBE_SIZE, PROBE_SPAWN_TILE_SIZE } from '../settings.ts';
 
+const scale = 'const RC_FLOAT_QUANTIZE: f32 = 1e4;';
+
+/** 65504 * 65536 fits one u32. Each channel already adds with a separate carry word. */
+export function probeSums(code: string, fine = false): string {
+    if (!fine) return code;
+    if (!code.includes(scale)) throw new Error('Missing probe sum scale');
+    return code.replace(scale, 'const RC_FLOAT_QUANTIZE: f32 = 65536.0;');
+}
+
 export const CAPSAICIN_WGSL = /* wgsl */ `
 // ---- Capsaicin constants -------------------------------------------------------------------
 
@@ -46,7 +55,7 @@ const RC_PROBE_SPAWN_TILE_SIZE: u32 = ${PROBE_SPAWN_TILE_SIZE}u;
 // kGI1_InvalidId (gi1.hlsl:30): no probe in a probe-mask texel.
 const RC_INVALID_ID: u32 = 0xffffffffu;
 // kGI1_FloatQuantize (screen_probes.hlsl:33): radiance as integers for atomic sums.
-const RC_FLOAT_QUANTIZE: f32 = 1e4;
+${scale}
 // MAX_HIT_DISTANCE (gi1.comp:127): a probe ray's length; also the hit distance
 // BlendScreenProbes gives a cell no ray reached (gi1.comp:1232).
 const RC_MAX_HIT_DISTANCE: f32 = 1e9;

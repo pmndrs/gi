@@ -215,6 +215,13 @@ describe('SHaRC hash cache: WGSL', () => {
         expect(code).toContain('cached.levelOffset');
     });
 
+    it('requires an estimate for every hit before bypassing first-hit reads', () => {
+        expect(() => resolveSharcSettings({ updateFraction: 0.25, freshLookup: true })).toThrow(/freshLookup/);
+        expect(resolveSharcSettings({ updateFraction: 1, freshLookup: true }).freshLookup).toBe(true);
+        expect(sharcCombineWgsl(options)).toContain('let own = probeRay.hitT <');
+        expect(sharcCombineWgsl({ ...options, freshLookup: true })).toContain('let own = true;');
+    });
+
     it('isolates optional tail read bypass from second-vertex insertion', () => {
         expect(resolveSharcSettings().tailBypass).toBeUndefined();
         expect(resolveSharcSettings({ tailBypass: 'all' }).cacheTail).toBe(true);

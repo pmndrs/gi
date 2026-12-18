@@ -2,6 +2,8 @@
 
 [Open the rendering lab](http://127.0.0.1:5196/audit/lab.html) · [Sponza investigation and recording guide](CURTAINS.md) · [Directional motion](RECEIVERS.md) · [Phases and parallel tasks](PHASES.md)
 
+The [probe transport study](TRANSPORT.md) follows indirect light from SHaRC through interpolation, corrects the decal reference and checks moving-light flashes.
+
 The [same-frame resolve study](RESOLVE.md) compares two shaders on identical inputs and checks the remaining column flash and reflected light before denoising.
 
 The [Sponza flicker and pacing study](FLICKER.md) traces a curtain flash to a nearby shadow sample, tests a sun shadow filter and compares indirect light by material.

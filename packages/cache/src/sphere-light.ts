@@ -232,7 +232,7 @@ export class SphereLighting {
             ...(binding ? [{ binding, visibility: 4, texture: { sampleType: 'uint' as const } }] : []),
         ]);
         const [a, b, comparison, lists] = await Promise.all([
-            compile(many ? 'rcTraceEmitters' : 'rcTraceSphere', `const RETAIN: f32 = ${retain}f;\nconst ADAPTIVE = ${many && !!options.adaptiveVisibility};\n` + (many ? emitterTrace(period, !!context.queries.rays.capabilities.stochasticAlphaFeedback, options.cornerWeights || options.edgeWeights, options.edgeWeights) : trace), [
+            compile(many ? 'rcTraceEmitters' : 'rcTraceSphere', `const RETAIN: f32 = ${retain}f;\nconst ADAPTIVE = ${many && !!options.adaptiveVisibility};\n` + (many ? emitterTrace(period, !!context.queries.rays.capabilities.stochasticAlphaFeedback, options.cornerWeights || !!options.edgeWeights, options.edgeWeights) : trace), [
                 write(4), { binding: 5, visibility: 4, buffer: { type: 'storage' } },
                 ...(many ? [{ binding: 6, visibility: 4, buffer: { type: 'read-only-storage' as const } }] : []),
                 ...(period ? [{ binding: 7, visibility: 4, buffer: { type: 'uniform' as const } }] : []),

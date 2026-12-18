@@ -214,6 +214,7 @@ export interface SharcCompileOptions {
     readonly fallbackLevels: number;
     /** Each sample also adds into its `fallbackLevels` coarser cells. */
     readonly pyramid: boolean;
+    readonly freshLookup?: boolean;
     readonly motionRetraceStride?: number;
 }
 
@@ -944,7 +945,7 @@ ${perItemEntry(SHARC_ENTRY_POINT.combine)}
     }
     let estimate = sharcPathVec3(did, SHARC_PATH_DIRECT0) + first.albedo * arriving;
     sharcInsertSample(first.position, first.normal, estimate, &random);
-    let own = probeRay.hitT < sharcCellSize(sharcLevel(first.position));
+    let own = ${options.freshLookup ? 'true' : 'probeRay.hitT < sharcCellSize(sharcLevel(first.position))'};
     sharcSetRaySample(ray, select(vec3f(0.0), estimate, sharcFinite(estimate)), select(SHARC_RAY_LOOKUP_WITH_ESTIMATE, SHARC_RAY_OWN, own));
 }
 `;

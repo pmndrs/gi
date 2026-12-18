@@ -32,8 +32,8 @@ export interface EmitterLightingOptions {
     stableVisibility?: boolean;
     /** Downweight taps with a nearer neighbor on both axes. Experimental, requires surfaceWeights. */
     cornerWeights?: boolean;
-    /** Also limit taps next to a single foreground edge. */
-    edgeWeights?: boolean;
+    /** Also limit taps next to a single foreground edge. Experimental grazing mode requires normal disagreement. */
+    edgeWeights?: boolean | 'grazing';
     /** Build conservative per-tile lists by testing visibility support. */
     tileLists?: boolean;
     /** Replace tile lists with conservative 8x8 receiver-depth masks during resolve. */

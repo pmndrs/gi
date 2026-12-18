@@ -341,7 +341,7 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.project}(
  * `rcProbeMask` (the probe mask with its mip chain), `RcFrame`,
  * `RcScreenProbesConstants` and the host's depth.
  */
-const PROBE_LOOKUP_WGSL = /* wgsl */ `
+export const PROBE_LOOKUP_WGSL = /* wgsl */ `
 // The probe tiles across and down: the probe mask's level 0.
 fn rcProbeMaskDimensions() -> vec2u {
     return rcFrame.probeCount;
@@ -428,7 +428,8 @@ export const INTERPOLATE_GROUP: GPUBindGroupLayoutDescriptor = {
     ],
 };
 
-export const INTERPOLATE_WGSL = /* wgsl */ `
+// Keep audit replays on exactly the same lookup, weighting and SH code.
+export const INTERPOLATION_INPUTS_WGSL = /* wgsl */ `
 ${CAPSAICIN_WGSL}
 ${SPHERICAL_HARMONICS_WGSL}
 ${FRAME_WGSL}
@@ -439,54 +440,10 @@ ${screenNormalWgsl(3)}
 @group(1) @binding(4) var rcProbeMask: texture_2d<u32>;
 // g_ScreenProbes_ProbeSHBuffer, as a texture (register D26).
 @group(1) @binding(5) var rcProbeSHBuffer: texture_2d<u32>;
-// g_GIDenoiser_ColorBuffer: irradiance in rgb, the denoiser hint in alpha.
-@group(1) @binding(6) var rcColorBuffer: texture_storage_2d<rgba16float, write>;
-// g_OcclusionAndBentNormalBuffer and g_NearFieldGlobalIlluminationBuffer: the platform's SSGI
-// (gi/ssgi, RC4.2), the bent normal signed in xyz and the visibility in w; 1 x 1 placeholders
-// when SSGI is off (hasOcclusion 0).
-@group(1) @binding(7) var rcOcclusionAndBentNormal: texture_2d<f32>;
-@group(1) @binding(8) var rcNearFieldGlobalIllumination: texture_2d<f32>;
-// FrameScreen.lighting and FrameScreen.albedo, and the lit image they make with this frame's
-// irradiance: Capsaicin's PrevCombinedIllumination for next frame's SSGI (register D51).
-@group(1) @binding(9) var rcLighting: texture_2d<f32>;
-@group(1) @binding(10) var rcAlbedo: texture_2d<f32>;
-@group(1) @binding(11) var rcCombinedIllumination: texture_storage_2d<rgba16float, write>;
+`;
 
-${shIrradianceWgsl('rcCalculateSHIrradianceBentCone', 'probeSH')}
-
-${PROBE_LOOKUP_WGSL}
-// The pixel's result: irradiance and the denoiser's hint, and with writeCombined the lit image
-// next frame's SSGI reads as its lighting (Capsaicin's combine pass writes it from the resolved GI,
-// combine.comp:74): the host's own light plus albedo / pi x E, nothing for a sky pixel.
-fn rcStoreResult(did: vec2u, irradiance: vec3f, denoiserHint: f32, isSky: bool) {
-    textureStore(rcColorBuffer, did, vec4f(irradiance, denoiserHint));
-    if (rcScreenProbes.writeCombined != 0u) {
-        var lit = vec3f(0.0);
-        if (!isSky) {
-            lit = textureLoad(rcLighting, did, 0).rgb + textureLoad(rcAlbedo, did, 0).rgb * irradiance * RC_INV_PI;
-        }
-        textureStore(rcCombinedIllumination, did, vec4f(lit, 1.0));
-    }
-}
-
-// InterpolateScreenProbes (gi1.comp:1514-1640), the diffuse part. Capsaicin's GI-1.1 half
-// (the glossy reflections' queue and buffers, gi1.comp:1528-1530, 1640 on) is left out with
-// the reflections (register D8).
-@compute @workgroup_size(8, 8)
-fn ${SCREEN_IRRADIANCE_ENTRY_POINT.interpolate}(@builtin(global_invocation_id) id: vec3u) {
-    let did = id.xy;
-    if (any(did >= rcFrame.bufferDimensions)) {
-        return; // outside the screen: Capsaicin writes black past the buffer, which has no texels here
-    }
-    // A sky pixel is one at the far plane (register D17; Capsaicin: a zero geometry normal).
-    if (rcIsSkyPixel(did)) {
-        rcStoreResult(did, vec3f(0.0), 1.0, true);
-        return; // discard sky pixels
-    }
-
-    var normal = rcLoadNormal(did);
-    let depth = rcLoadDepth(did);
-
+export function probeSelectionWgsl(onMissing: string): string {
+    return /* wgsl */ `
     var pos = did;
     let worldPos = rcWorldPositionAt(did);
     let cellSize = distance(rcFrame.eye, worldPos) * rcScreenProbes.cellSize;
@@ -508,7 +465,7 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.interpolate}(@builtin(global_invocation_id) i
     probes.x = rcFindClosestProbe(pos);
 
     if (probes.x == RC_INVALID_ID) {
-        rcStoreResult(did, vec3f(0.0), 1.0, false);
+        ${onMissing}
         return; // couldn't find any nearby probe...
     }
 
@@ -558,24 +515,10 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.interpolate}(@builtin(global_invocation_id) i
     }
 
     w /= w.x + w.y + w.z + w.w; // weights must sum up to 1
+`;
+}
 
-    // Capsaicin's '#ifndef HAS_OCCLUSION' branch (gi1.comp:1617-1620), what it runs without its
-    // SSGI technique: no ambient occlusion (ao 1, so the cone is the whole hemisphere), no
-    // near-field light to start from, and the shading normal. Our one normal is
-    // FrameScreen.normal, the host's shading normal (register D17).
-    var ao = 1.0;
-    var irradiance = vec3f(0.0);
-    normal = rcLoadNormal(did);
-    // The HAS_OCCLUSION branch (gi1.comp:1621-1627): SSGI's visibility narrows each probe's SH
-    // lookup to the cone around the bent normal, and its near-field light, irradiance already
-    // (register D52), is what the probes' sum starts from.
-    if (rcScreenProbes.hasOcclusion != 0u) {
-        let aoAndBentNormal = textureLoad(rcOcclusionAndBentNormal, did, 0);
-        ao = aoAndBentNormal.w;
-        irradiance = textureLoad(rcNearFieldGlobalIllumination, did, 0).rgb;
-        normal = normalize(aoAndBentNormal.xyz);
-    }
-
+export const WEIGHTED_SH_WGSL = /* wgsl */ `
     for (var j = 0u; j < 4u; j++) {
         // A missing neighbour has weight 0; its 'probe' is a tile past the screen, so it is
         // skipped rather than read (Capsaicin reads it and multiplies by 0).
@@ -603,6 +546,78 @@ fn ${SCREEN_IRRADIANCE_ENTRY_POINT.interpolate}(@builtin(global_invocation_id) i
             }
         }
     }
+`;
+
+export const INTERPOLATE_WGSL = /* wgsl */ `
+${INTERPOLATION_INPUTS_WGSL}
+// g_GIDenoiser_ColorBuffer: irradiance in rgb, the denoiser hint in alpha.
+@group(1) @binding(6) var rcColorBuffer: texture_storage_2d<rgba16float, write>;
+// g_OcclusionAndBentNormalBuffer and g_NearFieldGlobalIlluminationBuffer: the platform's SSGI
+// (gi/ssgi, RC4.2), the bent normal signed in xyz and the visibility in w; 1 x 1 placeholders
+// when SSGI is off (hasOcclusion 0).
+@group(1) @binding(7) var rcOcclusionAndBentNormal: texture_2d<f32>;
+@group(1) @binding(8) var rcNearFieldGlobalIllumination: texture_2d<f32>;
+// FrameScreen.lighting and FrameScreen.albedo, and the lit image they make with this frame's
+// irradiance: Capsaicin's PrevCombinedIllumination for next frame's SSGI (register D51).
+@group(1) @binding(9) var rcLighting: texture_2d<f32>;
+@group(1) @binding(10) var rcAlbedo: texture_2d<f32>;
+@group(1) @binding(11) var rcCombinedIllumination: texture_storage_2d<rgba16float, write>;
+
+${shIrradianceWgsl('rcCalculateSHIrradianceBentCone', 'probeSH')}
+
+${PROBE_LOOKUP_WGSL}
+// The pixel's result: irradiance and the denoiser's hint, and with writeCombined the lit image
+// next frame's SSGI reads as its lighting (Capsaicin's combine pass writes it from the resolved GI,
+// combine.comp:74): the host's own light plus albedo / pi x E, nothing for a sky pixel.
+fn rcStoreResult(did: vec2u, irradiance: vec3f, denoiserHint: f32, isSky: bool) {
+    textureStore(rcColorBuffer, did, vec4f(irradiance, denoiserHint));
+    if (rcScreenProbes.writeCombined != 0u) {
+        var lit = vec3f(0.0);
+        if (!isSky) {
+            lit = textureLoad(rcLighting, did, 0).rgb + textureLoad(rcAlbedo, did, 0).rgb * irradiance * RC_INV_PI;
+        }
+        textureStore(rcCombinedIllumination, did, vec4f(lit, 1.0));
+    }
+}
+
+// InterpolateScreenProbes (gi1.comp:1514-1640), the diffuse part. Capsaicin's GI-1.1 half
+// (the glossy reflections' queue and buffers, gi1.comp:1528-1530, 1640 on) is left out with
+// the reflections (register D8).
+@compute @workgroup_size(8, 8)
+fn ${SCREEN_IRRADIANCE_ENTRY_POINT.interpolate}(@builtin(global_invocation_id) id: vec3u) {
+    let did = id.xy;
+    if (any(did >= rcFrame.bufferDimensions)) {
+        return; // outside the screen: Capsaicin writes black past the buffer, which has no texels here
+    }
+    // A sky pixel is one at the far plane (register D17; Capsaicin: a zero geometry normal).
+    if (rcIsSkyPixel(did)) {
+        rcStoreResult(did, vec3f(0.0), 1.0, true);
+        return; // discard sky pixels
+    }
+
+    var normal = rcLoadNormal(did);
+    let depth = rcLoadDepth(did);
+
+${probeSelectionWgsl('rcStoreResult(did, vec3f(0.0), 1.0, false);')}
+
+    // Capsaicin's '#ifndef HAS_OCCLUSION' branch (gi1.comp:1617-1620), what it runs without its
+    // SSGI technique: no ambient occlusion (ao 1, so the cone is the whole hemisphere), no
+    // near-field light to start from, and the shading normal. Our one normal is
+    // FrameScreen.normal, the host's shading normal (register D17).
+    var ao = 1.0;
+    var irradiance = vec3f(0.0);
+    normal = rcLoadNormal(did);
+    // The HAS_OCCLUSION branch (gi1.comp:1621-1627): SSGI's visibility narrows each probe's SH
+    // lookup to the cone around the bent normal, and its near-field light, irradiance already
+    // (register D52), is what the probes' sum starts from.
+    if (rcScreenProbes.hasOcclusion != 0u) {
+        let aoAndBentNormal = textureLoad(rcOcclusionAndBentNormal, did, 0);
+        ao = aoAndBentNormal.w;
+        irradiance = textureLoad(rcNearFieldGlobalIllumination, did, 0).rgb;
+        normal = normalize(aoAndBentNormal.xyz);
+    }
+
+${WEIGHTED_SH_WGSL}
 
     let denoiserHint = select(1.0, 0.0, useBackup); // hint to the denoiser that we should ideally not keep this sample...
 

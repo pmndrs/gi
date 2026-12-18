@@ -25,16 +25,26 @@ const options = {
     both: ['', '&fast', lower],
     selective: [lower, lower + '&selective'],
     stability: [lower + '&drawLast', lower + '&drawLast&denseSun&corners'],
+    precision: [lower, lower + '&fine'],
+    transport: ['', '&fine', '&freshLookup', '&cap=1', '&matchDecals'].map(extra =>
+        lower + '&tails=all&share=1&transport' + extra),
+    grazing: ['&denseSun&edges', '&denseSun&edges=grazing', '&denseSun&edges=grazing&fine', '&denseSun=6&edges=grazing&fine'].map(extra =>
+        lower + '&drawLast&depthTiles' + extra),
     order: [lower, lower + '&drawLast'],
     // Same ray budget in each arm. Vary the share, level selection and visit history independently.
     convergence: ['share=0.5', 'share=1', 'share=0.5&samples=4', 'share=0.5&history=8'].map(query => lower + '&' + query),
 };
-if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=standard, lower, both, selective, order, stability or convergence');
+if (!Object.hasOwn(options, gate)) throw new Error('Expected AUDIT_GATE=standard, lower, both, selective, order, stability, convergence, precision, transport or grazing');
 const variants = options[gate];
 const suite = process.argv.slice(2);
-if (gate === 'stability') {
+if (gate === 'transport') {
+    if (!suite.length) suite.push('soak');
+    if (suite.some(key => key !== 'soak')) throw Error('Use soak for transport');
+    runs.soak = runs.soak.replace('fraction=0.0625', 'fraction=1');
+}
+if (gate === 'stability' || gate === 'grazing') {
     if (!suite.length) suite.push('rail', 'early', 'spikes');
-    if (suite.some(key => !['rail', 'early', 'spikes'].includes(key))) throw Error('Use rail, early or spikes for stability');
+    if (suite.some(key => !['rail', 'early', 'spikes'].includes(key))) throw Error('Use rail, early or spikes for ' + gate);
     runs.rail += '&pacing';
 }
 if (!suite.length) suite.push('park', 'throw', 'timed', 'rail', 'spikes');

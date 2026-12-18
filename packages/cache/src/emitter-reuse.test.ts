@@ -24,6 +24,13 @@ describe('emitter visibility reuse', () => {
             expect(baseline).toEqual(emitterTrace(period, true, false));
             expect(baseline).not.toContain('support * confidence');
             expect(variant).toContain('support * confidence');
+            const broad = emitterTrace(period, true, true, true);
+            const grazing = emitterTrace(period, true, true, 'grazing');
+            expect(variant).toContain('let distanceToEdge = corner;');
+            expect(broad).toContain('let distanceToEdge = min(dx, dy);');
+            expect(grazing).toContain('dot(n, rcLoadNormal(pixel))');
+            expect(grazing).toContain('mix(min(dx, dy), corner, trusted)');
+            expect(grazing.match(/rc(?:Sphere|Mesh)Sample\(/g)).toEqual(baseline.match(/rc(?:Sphere|Mesh)Sample\(/g));
             expect(variant.match(/rc(?:Sphere|Mesh)Sample\(/g)).toEqual(baseline.match(/rc(?:Sphere|Mesh)Sample\(/g));
         }
     });

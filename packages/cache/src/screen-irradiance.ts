@@ -188,6 +188,17 @@ export class ScreenIrradiance {
         return new ScreenIrradiance(context, { probeMaskMips, filter, project, interpolate }, constants, [blurDirection(1, 0), blurDirection(0, 1)]);
     }
 
+    /** Borrowed for post-frame diagnostics only. The frame owns all resources. */
+    get replayInputs() {
+        const inputs = this.groups?.inputs;
+        return inputs && {
+            frame: inputs.frameUniforms,
+            constants: this.constants,
+            depth: screenTextureView(inputs.depth),
+            normal: screenTextureView(inputs.normal),
+        };
+    }
+
     /** The latest frame's irradiance image (screen-sized), or null before the first {@link encode}. */
     get irradiance(): GPUTexture | null {
         return this.sized?.irradiance ?? null;

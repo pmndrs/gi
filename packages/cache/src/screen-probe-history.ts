@@ -21,6 +21,7 @@
  * and pointed at each size's buffers with `rebind` (register D44).
  */
 
+import { probeSums } from './wgsl/capsaicin.ts';
 import type { GpuIndirectArgs, GpuPrefixScan, GpuScreenHistory, GpuWord, ScreenHistoryTextures } from '@pmndrs/gi-core/platform/contract/compute';
 import type { FrameScreen } from '@pmndrs/gi-core/platform/contract/frame';
 import type { Aabb } from '@pmndrs/gi-core/platform/contract/math';
@@ -186,14 +187,14 @@ export class ScreenProbeHistory {
     ) {}
 
     /** Compiles the kernels and makes the scans, the indirect arguments and the screen history. */
-    static async create(context: TechniqueContext, counters: GPUBuffer): Promise<ScreenProbeHistory> {
+    static async create(context: TechniqueContext, counters: GPUBuffer, fineProbeSums = false): Promise<ScreenProbeHistory> {
         const kernel = (label: string, code: string, entryPoint: string, group: GPUBindGroupLayoutDescriptor, withIndirect = false) =>
             context.kernels.computeKernel({ label: `${TECHNIQUE_ID}/${label}`, modules: withIndirect ? [context.compute.indirectModule] : [], code, entryPoint, ownGroups: [group] });
         const entry = TEMPORAL_ENTRY_POINT;
         const [initCachedTileLRU, clearProbeMask, reproject, count, scatter, patch, reorder, forgetCached] = await Promise.all([
             kernel(entry.initCachedTileLRU, INIT_CACHED_TILE_LRU_WGSL, entry.initCachedTileLRU, INIT_CACHED_TILE_LRU_GROUP),
             kernel('ClearProbeMask (previous)', CLEAR_PROBE_MASK_WGSL, ENTRY_POINT.clearProbeMask, CLEAR_PROBE_MASK_GROUP),
-            kernel(entry.reproject, REPROJECT_WGSL, entry.reproject, REPROJECT_GROUP),
+            kernel(entry.reproject, probeSums(REPROJECT_WGSL, fineProbeSums), entry.reproject, REPROJECT_GROUP),
             kernel(entry.count, COUNT_WGSL, entry.count, COUNT_GROUP),
             kernel(entry.scatter, SCATTER_WGSL, entry.scatter, SCATTER_GROUP, true),
             kernel(entry.patch, PATCH_WGSL, entry.patch, PATCH_GROUP, true),

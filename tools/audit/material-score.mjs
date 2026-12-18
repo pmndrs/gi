@@ -17,6 +17,52 @@ for (let i = 60; i < lab.frames.length; i++) {
     assert.deepEqual(f.transforms.map(t => t.slice(0, 3)), pose);
 }
 const ends = [120, 160, 200, 240];
+const reference = { paths: cpu.pathsPerPoint, cpuDecals: !!cpu.decals, gpuDecals: !p.has('matchDecals') };
+reference.matchedDecals = reference.cpuDecals === reference.gpuDecals;
+const transport = lab.transport;
+const stages = ['atSeed', 'fresh', 'delivered', 'rounded', 'center', 'blended', 'filtered', 'updatedSH', 'sh', 'raw'];
+const metrics = ['support', 'backup', 'alignment', 'offset', 'unavailable'];
+const checks = { maxRawError: 0, maxSHError: 0 };
+if (transport) {
+    assert.ok(reference.matchedDecals, 'Transport needs the matching CPU decal policy');
+    assert.deepEqual(Object.keys(transport), ['0', '120', '240']);
+    for (const [end, values] of Object.entries(transport)) {
+        const raw = lab.patches.flatMap(patch => lab.rawGrid[patch.name][end]);
+        for (const key of [...stages, ...metrics, 'raw20']) {
+            assert.equal(values[key].length, raw.length);
+            assert.ok(values[key].every(Number.isFinite));
+        }
+        raw.forEach((value, i) => {
+            const error = Math.abs(values.raw20[i] - value);
+            const shError = Math.abs(values.sh[i] - values.raw[i]);
+            assert.ok(error <= 1e-8 + 1e-6 * value, 'Mismatched raw readback');
+            assert.ok(shError <= 6e-8 + 0.001 * values.sh[i], 'SH replay disagrees with rgba16float output');
+            checks.maxRawError = Math.max(checks.maxRawError, error);
+            checks.maxSHError = Math.max(checks.maxSHError, shError);
+        });
+    }
+}
+function accumulate(row, point, index) {
+    row.transport ??= [120, 240].map(end => ({ end, updatedCPU: 0,
+        ...Object.fromEntries([...stages, ...metrics].map(k => [k, 0])) }));
+    for (const totals of row.transport) {
+        const lit = transport[totals.end];
+        totals.updatedCPU += point.indirect * lit.support[index];
+        for (const k of metrics) totals[k] += lit[k][index];
+        for (const k of stages) totals[k] += lit[k][index] - transport[0][k][index];
+    }
+}
+function summarize(row) {
+    for (const totals of row.transport) {
+        for (const k of metrics) totals[k] /= row.count;
+        // Current rays only exist for freshly spawned taps. Normalize all
+        // intermediate estimates by the same weighted receiver reference.
+        for (const k of stages) {
+            const cpu = k === 'raw' || k === 'sh' ? row.cpu : totals.updatedCPU;
+            totals[k] = cpu > 0 ? totals[k] / cpu : null;
+        }
+    }
+}
 const result = [];
 for (const patch of cpu.patches) {
     const box = lab.patches.find(q => q.name === patch.name);
@@ -37,6 +83,7 @@ for (const patch of cpu.patches) {
         const name = patch.surfaces.find(s => s.id === point.id).material;
         const material = name.startsWith('curtain_') ? 'fabric' : name;
         const row = groups.get(material) ?? { receiver: patch.name, material, count: 0, cpu: 0, gpu: ends.map(() => 0), raw: raw ? ends.map(() => 0) : undefined };
+        if (transport) accumulate(row, point, lab.patches.indexOf(box) * 48 * 32 + index);
         row.count++;
         row.cpu += point.indirect;
         ends.forEach((end, n) => {
@@ -52,9 +99,10 @@ for (const patch of cpu.patches) {
         groups.set(material, row);
     }
     for (const row of groups.values()) {
+        if (transport) summarize(row);
         result.push({ ...row, rawFractionCPU: row.raw?.map(v => row.cpu > 0 ? v / row.cpu : null),
             fractionCPU: row.gpu.map(v => row.cpu > 0 ? v / row.cpu : null),
             share: row.cpu / patch.points.reduce((a, b) => a + b.indirect, 0) });
     }
 }
-console.log(JSON.stringify({ query, offsets: ends.map(end => lab.frames[end + 59].encoded - lab.frames[60].encoded), result }, null, 2));
+console.log(JSON.stringify({ query, reference, checks: transport ? checks : undefined, offsets: ends.map(end => lab.frames[end + 59].encoded - lab.frames[60].encoded), result }, null, 2));

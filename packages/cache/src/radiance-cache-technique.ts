@@ -52,6 +52,7 @@
  * made in `prepare`, for the largest screen the device can draw.
  */
 
+import { probeSums } from './wgsl/capsaicin.ts';
 import type { GpuCompaction, GpuIndirectArgs, GpuScreenSpaceGI, ScreenSpaceGITextures } from '@pmndrs/gi-core/platform/contract/compute';
 import { ChangeEventTracker } from '@pmndrs/gi-core/platform/contract/change-events';
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
@@ -359,6 +360,11 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     private disposed = false;
     private sphere: SphereLighting | null = null;
 
+    /** Read-only, current-frame bindings for replaying screen probe interpolation in diagnostics. */
+    get interpolationInputs() {
+        return this.irradiance?.replayInputs;
+    }
+
     /** Totals with the explicit term and its isolated diagnostic output. */
     get emitterOutputs() {
         return this.sphere?.outputs ?? null;
@@ -427,10 +433,10 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             kernel('SpawnScreenProbes', SPAWN_WGSL, ENTRY_POINT.spawn, SPAWN_GROUP),
             // The platform's GiIndirectArgs and giIndirectItemIndex (code only, nothing bound).
             kernel('CompactScreenProbes', COMPACT_WGSL, ENTRY_POINT.compact, COMPACT_GROUP, [context.compute.indirectModule]),
-            kernel('SampleScreenProbes', SAMPLE_WGSL, ENTRY_POINT.sample, SAMPLE_GROUP),
+            kernel('SampleScreenProbes', probeSums(SAMPLE_WGSL, this.settings.fineProbeSums), ENTRY_POINT.sample, SAMPLE_GROUP),
             // Hit shading brings the scene copy and the rays in as its dependencies.
             kernel(`PopulateScreenProbes (${workList})`, populateWgsl(context.shade.direct.traceWgsl('rcRayScratch', workList), many ? 'many' : !!sphere), ENTRY_POINT.populate, sphere ? { entries: [...POPULATE_GROUP.entries, { binding: 6, visibility: 4, buffer: { type: 'uniform' } }] } : POPULATE_GROUP, [context.shade.module]),
-            kernel('BlendScreenProbes', blendWgsl(this.settings.emitterDirectionGate), ENTRY_POINT.blend, BLEND_GROUP),
+            kernel('BlendScreenProbes', probeSums(blendWgsl(this.settings.emitterDirectionGate), this.settings.fineProbeSums), ENTRY_POINT.blend, BLEND_GROUP),
             kernel('debug-view', DEBUG_WGSL, DEBUG_ENTRY_POINT, DEBUG_GROUP),
         ]);
         const [[clearCounters, spawn, compact, sample, populate, blend, debug], cellsView] = await Promise.all([compiling, WorldCacheCellsView.create(context, cache)]);
@@ -459,7 +465,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             count: compaction.count,
             itemsPerWorkgroup: WORKGROUP_SIZE.spawn,
         });
-        const history = await ScreenProbeHistory.create(context, counters);
+        const history = await ScreenProbeHistory.create(context, counters, this.settings.fineProbeSums);
 
         const direct = sphere ? await SphereLighting.create(context, sphere) : null;
         this.releaseScreen();
