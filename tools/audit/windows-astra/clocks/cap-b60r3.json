@@ -1,0 +1,45 @@
+{
+  "updatedAt": "2026-12-19T04:08:09.627Z",
+  "samples": 19,
+  "loadedSamples": 4,
+  "loadedThresholdPercent": 70,
+  "smMhz": {
+    "min": 210,
+    "median": 1425,
+    "max": 1500
+  },
+  "memMhz": {
+    "min": 405,
+    "median": 7151,
+    "max": 7151
+  },
+  "smMhzLoaded": {
+    "min": 1447,
+    "median": 1473.5,
+    "max": 1500
+  },
+  "memMhzLoaded": {
+    "min": 7151,
+    "median": 7151,
+    "max": 7151
+  },
+  "utilizationPercent": {
+    "min": 0,
+    "median": 0,
+    "max": 100
+  },
+  "temperatureCLoaded": {
+    "min": 75,
+    "median": 77,
+    "max": 79
+  },
+  "thermalLimitedShare": 0,
+  "powerCappedShare": 1,
+  "sampleIntervalMs": 200,
+  "start": {
+    "temperatureC": 61,
+    "coolBelowC": 62,
+    "waitedSeconds": 15,
+    "capped": false
+  }
+}

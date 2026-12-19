@@ -1,0 +1,10 @@
+GPU at 62 C (no cool-down wait)
+Frame 1: 237506 rays
+Frame 33: 237506 rays
+Frame 65: 237506 rays
+Frame 97: 237506 rays
+Frame 128: 237506 rays
+GPU clock over 101 samples: SM min 210 / median 210 / max 2040 MHz, memory min 405 / median 405 / max 7151 MHz; under load (5 samples at 70%+ use): SM min 1672 / median 1680 / max 1680 MHz, memory min 7151 / median 7151 / max 7151 MHz
+Timing VALID: started at 62 C, thermal throttling in 0% of 5 loaded samples. SM clock median under load 1680 MHz (information only). Power limit in 60% of loaded samples.
+GPU clock over 52 samples: SM min 210 / median 952.5 / max 2040 MHz, memory min 405 / median 3980.5 / max 7151 MHz; under load (7 samples at 70%+ use): SM min 1485 / median 1582 / max 1657 MHz, memory min 7151 / median 7151 / max 7151 MHz
+Timing VALID: started at 61 C, thermal throttling in 0% of 7 loaded samples. SM clock median under load 1582 MHz (information only). Power limit in 100% of loaded samples.

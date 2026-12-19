@@ -1,0 +1,13 @@
+cap-2
+  probe tracing / cell population    0.917
+  cache update / resolve             0.521
+  screen probes                      1.047
+  denoise / resolve                  0.425
+  reflections                        0.149
+  GI-1.2 block                       3.063
+  diffuse subtotal                   2.910
+  unassigned                         []
+  visibility buffer                  0.518
+  SSGI                               0.306
+  FSR                                0.747
+  whole frame (top-level sum)        4.875

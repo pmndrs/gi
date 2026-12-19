@@ -1,0 +1,4100 @@
+{
+  "cap-1": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:44:06.242Z",
+      "samples": 37,
+      "loadedSamples": 12,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1425,
+        "max": 2047
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 802,
+        "median": 1417,
+        "max": 1440
+      },
+      "memMhzLoaded": {
+        "min": 810,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 61,
+        "median": 74,
+        "max": 77
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.8333333333333334,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 56,
+        "coolBelowC": 62,
+        "waitedSeconds": 0,
+        "capped": false
+      }
+    },
+    "first": "Frame61",
+    "last": "Frame360",
+    "count": 300,
+    "gpuPeakDeltaMiB": 2091,
+    "msMedianP95": {
+      "LightBuilder": [
+        0.0,
+        0.0
+      ],
+      "BlueNoiseSampler": [
+        0.0,
+        0.0
+      ],
+      "StratifiedSampler": [
+        0.0,
+        0.0
+      ],
+      "BrdfLut": [
+        0.0,
+        0.0
+      ],
+      "PrefilterIBL": [
+        0.0,
+        0.0
+      ],
+      "RandomNumberGenerator": [
+        0.0,
+        0.0
+      ],
+      "LightSamplerGridStream": [
+        0.0,
+        0.0
+      ],
+      "Visibility buffer": [
+        0.525,
+        0.558
+      ],
+      "Visibility buffer / VisibilityBufferPass1": [
+        0.428,
+        0.456
+      ],
+      "SSGI": [
+        0.305,
+        0.344
+      ],
+      "SSGI / Main": [
+        0.3045,
+        0.344
+      ],
+      "GI-1.2": [
+        3.117,
+        3.214
+      ],
+      "GI-1.2 / PurgeRadianceCache": [
+        0.018,
+        0.019
+      ],
+      "GI-1.2 / ReprojectScreenProbes": [
+        0.2,
+        0.218
+      ],
+      "GI-1.2 / LookupScreenProbes": [
+        0.032,
+        0.033
+      ],
+      "GI-1.2 / SpawnScreenProbes": [
+        0.023,
+        0.024
+      ],
+      "GI-1.2 / PatchScreenProbes": [
+        0.005,
+        0.006
+      ],
+      "GI-1.2 / SampleScreenProbes": [
+        0.216,
+        0.226
+      ],
+      "GI-1.2 / PopulateScreenProbesCells": [
+        0.144,
+        0.149
+      ],
+      "GI-1.2 / PopulateMultibounceCells": [
+        0.141,
+        0.146
+      ],
+      "GI-1.2 / CalculateLightSamplerBounds": [
+        0.026,
+        0.027
+      ],
+      "GI-1.2 / CalculateLightSamplerConfiguration": [
+        0.016,
+        0.016
+      ],
+      "GI-1.2 / BuildLightSampler": [
+        0.009,
+        0.009
+      ],
+      "GI-1.2 / GenerateReservoirs": [
+        0.087,
+        0.089
+      ],
+      "GI-1.2 / GenerateMultibounceReservoirs": [
+        0.0465,
+        0.048
+      ],
+      "GI-1.2 / PopulateRadianceCache": [
+        0.254,
+        0.269
+      ],
+      "GI-1.2 / UpdateRadianceCache": [
+        0.268,
+        0.269
+      ],
+      "GI-1.2 / UpdateMultibounceCells": [
+        0.092,
+        0.098
+      ],
+      "GI-1.2 / ResolveCells": [
+        0.147,
+        0.154
+      ],
+      "GI-1.2 / BlendScreenProbes": [
+        0.102,
+        0.104
+      ],
+      "GI-1.2 / ReorderScreenProbes": [
+        0.022,
+        0.023
+      ],
+      "GI-1.2 / FilterProbeMask": [
+        0.025,
+        0.027
+      ],
+      "GI-1.2 / FilterScreenProbes": [
+        0.217,
+        0.228
+      ],
+      "GI-1.2 / ProjectScreenProbes": [
+        0.048,
+        0.061
+      ],
+      "GI-1.2 / InterpolateScreenProbes": [
+        0.384,
+        0.408
+      ],
+      "GI-1.2 / TraceReflections": [
+        0.005,
+        0.005
+      ],
+      "GI-1.2 / MarkFireflies": [
+        0.009,
+        0.01
+      ],
+      "GI-1.2 / CleanupFireflies": [
+        0.015,
+        0.015
+      ],
+      "GI-1.2 / ResolveReflections Atrous First": [
+        0.018,
+        0.026
+      ],
+      "GI-1.2 / ResolveReflections Atrous 1": [
+        0.025,
+        0.026
+      ],
+      "GI-1.2 / ResolveReflections Atrous 2": [
+        0.024,
+        0.024
+      ],
+      "GI-1.2 / ResolveReflections Atrous Last": [
+        0.033,
+        0.036
+      ],
+      "GI-1.2 / ReprojectReflections": [
+        0.04,
+        0.047
+      ],
+      "GI-1.2 / ReprojectGI": [
+        0.222,
+        0.231
+      ],
+      "GI-1.2 / FilterGI": [
+        0.088,
+        0.09
+      ],
+      "GI-1.2 / ResolveGI1": [
+        0.097,
+        0.097
+      ],
+      "Atmosphere": [
+        0.0,
+        0.0
+      ],
+      "Skybox": [
+        0.0,
+        0.0
+      ],
+      "Combine": [
+        0.039,
+        0.041
+      ],
+      "FSR": [
+        0.76,
+        0.794
+      ],
+      "FSR / Update Exposure": [
+        0.003,
+        0.004
+      ],
+      "FSR / FSR": [
+        0.756,
+        0.79
+      ],
+      "Auto Exposure": [
+        0.037,
+        0.038
+      ],
+      "Auto Exposure / BuildHistogram": [
+        0.029,
+        0.03
+      ],
+      "Auto Exposure / AutoExposure": [
+        0.004,
+        0.004
+      ],
+      "Auto Exposure / AutoExposureCopyBack": [
+        0.003,
+        0.004
+      ],
+      "Bloom": [
+        0.065,
+        0.067
+      ],
+      "Bloom / Bloom Blur": [
+        0.034,
+        0.035
+      ],
+      "Bloom / Bloom Combine": [
+        0.03,
+        0.031
+      ],
+      "Tone mapping": [
+        0.077,
+        0.08
+      ],
+      "Tone mapping / ToneMap": [
+        0.076,
+        0.08
+      ],
+      "Lens": [
+        0.029,
+        0.03
+      ],
+      "Lens / Lens": [
+        0.028,
+        0.03
+      ],
+      "probe tracing / cell population": [
+        0.937,
+        0.978
+      ],
+      "cache update / resolve": [
+        0.526,
+        0.539
+      ],
+      "screen probes": [
+        1.065,
+        1.103
+      ],
+      "denoise / resolve": [
+        0.432,
+        0.442
+      ],
+      "reflections": [
+        0.146,
+        0.161
+      ],
+      "diffuse": [
+        2.959,
+        3.065
+      ],
+      "top sum": [
+        4.968,
+        5.129
+      ]
+    }
+  },
+  "cap-2": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:46:54.175Z",
+      "samples": 27,
+      "loadedSamples": 10,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1425,
+        "max": 2025
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1207,
+        "median": 1425,
+        "max": 1515
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 15,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 71,
+        "median": 79.5,
+        "max": 82
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.7,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    },
+    "first": "Frame61",
+    "last": "Frame360",
+    "count": 300,
+    "gpuPeakDeltaMiB": 2091,
+    "msMedianP95": {
+      "LightBuilder": [
+        0.0,
+        0.0
+      ],
+      "BlueNoiseSampler": [
+        0.0,
+        0.0
+      ],
+      "StratifiedSampler": [
+        0.0,
+        0.0
+      ],
+      "BrdfLut": [
+        0.0,
+        0.0
+      ],
+      "PrefilterIBL": [
+        0.0,
+        0.0
+      ],
+      "RandomNumberGenerator": [
+        0.0,
+        0.0
+      ],
+      "LightSamplerGridStream": [
+        0.0,
+        0.0
+      ],
+      "Visibility buffer": [
+        0.515,
+        0.566
+      ],
+      "Visibility buffer / VisibilityBufferPass1": [
+        0.419,
+        0.463
+      ],
+      "SSGI": [
+        0.309,
+        0.333
+      ],
+      "SSGI / Main": [
+        0.3085,
+        0.333
+      ],
+      "GI-1.2": [
+        3.041,
+        3.257
+      ],
+      "GI-1.2 / PurgeRadianceCache": [
+        0.018,
+        0.019
+      ],
+      "GI-1.2 / ReprojectScreenProbes": [
+        0.201,
+        0.213
+      ],
+      "GI-1.2 / LookupScreenProbes": [
+        0.031,
+        0.034
+      ],
+      "GI-1.2 / SpawnScreenProbes": [
+        0.022,
+        0.024
+      ],
+      "GI-1.2 / PatchScreenProbes": [
+        0.005,
+        0.006
+      ],
+      "GI-1.2 / SampleScreenProbes": [
+        0.209,
+        0.229
+      ],
+      "GI-1.2 / PopulateScreenProbesCells": [
+        0.14,
+        0.152
+      ],
+      "GI-1.2 / PopulateMultibounceCells": [
+        0.136,
+        0.147
+      ],
+      "GI-1.2 / CalculateLightSamplerBounds": [
+        0.025,
+        0.027
+      ],
+      "GI-1.2 / CalculateLightSamplerConfiguration": [
+        0.015,
+        0.016
+      ],
+      "GI-1.2 / BuildLightSampler": [
+        0.009,
+        0.009
+      ],
+      "GI-1.2 / GenerateReservoirs": [
+        0.086,
+        0.09
+      ],
+      "GI-1.2 / GenerateMultibounceReservoirs": [
+        0.045,
+        0.048
+      ],
+      "GI-1.2 / PopulateRadianceCache": [
+        0.247,
+        0.274
+      ],
+      "GI-1.2 / UpdateRadianceCache": [
+        0.268,
+        0.269
+      ],
+      "GI-1.2 / UpdateMultibounceCells": [
+        0.09,
+        0.099
+      ],
+      "GI-1.2 / ResolveCells": [
+        0.144,
+        0.157
+      ],
+      "GI-1.2 / BlendScreenProbes": [
+        0.101,
+        0.105
+      ],
+      "GI-1.2 / ReorderScreenProbes": [
+        0.021,
+        0.023
+      ],
+      "GI-1.2 / FilterProbeMask": [
+        0.025,
+        0.027
+      ],
+      "GI-1.2 / FilterScreenProbes": [
+        0.21,
+        0.23
+      ],
+      "GI-1.2 / ProjectScreenProbes": [
+        0.05,
+        0.059
+      ],
+      "GI-1.2 / InterpolateScreenProbes": [
+        0.374,
+        0.415
+      ],
+      "GI-1.2 / TraceReflections": [
+        0.005,
+        0.005
+      ],
+      "GI-1.2 / MarkFireflies": [
+        0.009,
+        0.01
+      ],
+      "GI-1.2 / CleanupFireflies": [
+        0.014,
+        0.015
+      ],
+      "GI-1.2 / ResolveReflections Atrous First": [
+        0.019,
+        0.026
+      ],
+      "GI-1.2 / ResolveReflections Atrous 1": [
+        0.025,
+        0.026
+      ],
+      "GI-1.2 / ResolveReflections Atrous 2": [
+        0.024,
+        0.025
+      ],
+      "GI-1.2 / ResolveReflections Atrous Last": [
+        0.032,
+        0.034
+      ],
+      "GI-1.2 / ReprojectReflections": [
+        0.041,
+        0.045
+      ],
+      "GI-1.2 / ReprojectGI": [
+        0.217,
+        0.234
+      ],
+      "GI-1.2 / FilterGI": [
+        0.087,
+        0.09
+      ],
+      "GI-1.2 / ResolveGI1": [
+        0.097,
+        0.098
+      ],
+      "Atmosphere": [
+        0.0,
+        0.0
+      ],
+      "Skybox": [
+        0.0,
+        0.0
+      ],
+      "Combine": [
+        0.039,
+        0.041
+      ],
+      "FSR": [
+        0.739,
+        0.803
+      ],
+      "FSR / Update Exposure": [
+        0.003,
+        0.004
+      ],
+      "FSR / FSR": [
+        0.735,
+        0.799
+      ],
+      "Auto Exposure": [
+        0.036,
+        0.038
+      ],
+      "Auto Exposure / BuildHistogram": [
+        0.028,
+        0.03
+      ],
+      "Auto Exposure / AutoExposure": [
+        0.004,
+        0.004
+      ],
+      "Auto Exposure / AutoExposureCopyBack": [
+        0.003,
+        0.004
+      ],
+      "Bloom": [
+        0.063,
+        0.067
+      ],
+      "Bloom / Bloom Blur": [
+        0.032,
+        0.035
+      ],
+      "Bloom / Bloom Combine": [
+        0.029,
+        0.031
+      ],
+      "Tone mapping": [
+        0.075,
+        0.081
+      ],
+      "Tone mapping / ToneMap": [
+        0.075,
+        0.081
+      ],
+      "Lens": [
+        0.028,
+        0.03
+      ],
+      "Lens / Lens": [
+        0.028,
+        0.03
+      ],
+      "probe tracing / cell population": [
+        0.913,
+        0.993
+      ],
+      "cache update / resolve": [
+        0.519,
+        0.544
+      ],
+      "screen probes": [
+        1.04,
+        1.121
+      ],
+      "denoise / resolve": [
+        0.424,
+        0.447
+      ],
+      "reflections": [
+        0.149,
+        0.157
+      ],
+      "diffuse": [
+        2.889,
+        3.104
+      ],
+      "top sum": [
+        4.84,
+        5.195
+      ]
+    }
+  },
+  "cap-3": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:47:15.815Z",
+      "samples": 27,
+      "loadedSamples": 10,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1425,
+        "max": 2040
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1440,
+        "median": 1518.5,
+        "max": 1552
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 5,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 77,
+        "median": 81.5,
+        "max": 84
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 1,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 60,
+        "coolBelowC": 62,
+        "waitedSeconds": 15,
+        "capped": false
+      }
+    },
+    "first": "Frame61",
+    "last": "Frame360",
+    "count": 300,
+    "gpuPeakDeltaMiB": 2091,
+    "msMedianP95": {
+      "LightBuilder": [
+        0.0,
+        0.0
+      ],
+      "BlueNoiseSampler": [
+        0.0,
+        0.0
+      ],
+      "StratifiedSampler": [
+        0.0,
+        0.0
+      ],
+      "BrdfLut": [
+        0.0,
+        0.0
+      ],
+      "PrefilterIBL": [
+        0.0,
+        0.0
+      ],
+      "RandomNumberGenerator": [
+        0.0,
+        0.0
+      ],
+      "LightSamplerGridStream": [
+        0.0,
+        0.0
+      ],
+      "Visibility buffer": [
+        0.494,
+        0.521
+      ],
+      "Visibility buffer / VisibilityBufferPass1": [
+        0.4015,
+        0.425
+      ],
+      "SSGI": [
+        0.2905,
+        0.327
+      ],
+      "SSGI / Main": [
+        0.2905,
+        0.327
+      ],
+      "GI-1.2": [
+        2.9615,
+        3.08
+      ],
+      "GI-1.2 / PurgeRadianceCache": [
+        0.017,
+        0.018
+      ],
+      "GI-1.2 / ReprojectScreenProbes": [
+        0.1925,
+        0.208
+      ],
+      "GI-1.2 / LookupScreenProbes": [
+        0.031,
+        0.032
+      ],
+      "GI-1.2 / SpawnScreenProbes": [
+        0.022,
+        0.023
+      ],
+      "GI-1.2 / PatchScreenProbes": [
+        0.005,
+        0.005
+      ],
+      "GI-1.2 / SampleScreenProbes": [
+        0.201,
+        0.212
+      ],
+      "GI-1.2 / PopulateScreenProbesCells": [
+        0.135,
+        0.142
+      ],
+      "GI-1.2 / PopulateMultibounceCells": [
+        0.131,
+        0.138
+      ],
+      "GI-1.2 / CalculateLightSamplerBounds": [
+        0.024,
+        0.026
+      ],
+      "GI-1.2 / CalculateLightSamplerConfiguration": [
+        0.015,
+        0.016
+      ],
+      "GI-1.2 / BuildLightSampler": [
+        0.008,
+        0.009
+      ],
+      "GI-1.2 / GenerateReservoirs": [
+        0.083,
+        0.087
+      ],
+      "GI-1.2 / GenerateMultibounceReservoirs": [
+        0.044,
+        0.046
+      ],
+      "GI-1.2 / PopulateRadianceCache": [
+        0.237,
+        0.251
+      ],
+      "GI-1.2 / UpdateRadianceCache": [
+        0.268,
+        0.268
+      ],
+      "GI-1.2 / UpdateMultibounceCells": [
+        0.086,
+        0.091
+      ],
+      "GI-1.2 / ResolveCells": [
+        0.139,
+        0.145
+      ],
+      "GI-1.2 / BlendScreenProbes": [
+        0.098,
+        0.101
+      ],
+      "GI-1.2 / ReorderScreenProbes": [
+        0.021,
+        0.022
+      ],
+      "GI-1.2 / FilterProbeMask": [
+        0.024,
+        0.025
+      ],
+      "GI-1.2 / FilterScreenProbes": [
+        0.203,
+        0.214
+      ],
+      "GI-1.2 / ProjectScreenProbes": [
+        0.046,
+        0.058
+      ],
+      "GI-1.2 / InterpolateScreenProbes": [
+        0.359,
+        0.381
+      ],
+      "GI-1.2 / TraceReflections": [
+        0.004,
+        0.005
+      ],
+      "GI-1.2 / MarkFireflies": [
+        0.009,
+        0.009
+      ],
+      "GI-1.2 / CleanupFireflies": [
+        0.014,
+        0.014
+      ],
+      "GI-1.2 / ResolveReflections Atrous First": [
+        0.019,
+        0.025
+      ],
+      "GI-1.2 / ResolveReflections Atrous 1": [
+        0.024,
+        0.025
+      ],
+      "GI-1.2 / ResolveReflections Atrous 2": [
+        0.024,
+        0.024
+      ],
+      "GI-1.2 / ResolveReflections Atrous Last": [
+        0.031,
+        0.034
+      ],
+      "GI-1.2 / ReprojectReflections": [
+        0.038,
+        0.045
+      ],
+      "GI-1.2 / ReprojectGI": [
+        0.21,
+        0.22
+      ],
+      "GI-1.2 / FilterGI": [
+        0.086,
+        0.088
+      ],
+      "GI-1.2 / ResolveGI1": [
+        0.096,
+        0.097
+      ],
+      "Atmosphere": [
+        0.0,
+        0.0
+      ],
+      "Skybox": [
+        0.0,
+        0.0
+      ],
+      "Combine": [
+        0.038,
+        0.039
+      ],
+      "FSR": [
+        0.718,
+        0.75
+      ],
+      "FSR / Update Exposure": [
+        0.003,
+        0.004
+      ],
+      "FSR / FSR": [
+        0.714,
+        0.746
+      ],
+      "Auto Exposure": [
+        0.034,
+        0.036
+      ],
+      "Auto Exposure / BuildHistogram": [
+        0.027,
+        0.029
+      ],
+      "Auto Exposure / AutoExposure": [
+        0.004,
+        0.004
+      ],
+      "Auto Exposure / AutoExposureCopyBack": [
+        0.003,
+        0.003
+      ],
+      "Bloom": [
+        0.061,
+        0.064
+      ],
+      "Bloom / Bloom Blur": [
+        0.031,
+        0.033
+      ],
+      "Bloom / Bloom Combine": [
+        0.028,
+        0.03
+      ],
+      "Tone mapping": [
+        0.072,
+        0.076
+      ],
+      "Tone mapping / ToneMap": [
+        0.072,
+        0.076
+      ],
+      "Lens": [
+        0.027,
+        0.029
+      ],
+      "Lens / Lens": [
+        0.027,
+        0.028
+      ],
+      "probe tracing / cell population": [
+        0.879,
+        0.927
+      ],
+      "cache update / resolve": [
+        0.509,
+        0.522
+      ],
+      "screen probes": [
+        1.008,
+        1.052
+      ],
+      "denoise / resolve": [
+        0.415,
+        0.428
+      ],
+      "reflections": [
+        0.142,
+        0.156
+      ],
+      "diffuse": [
+        2.811,
+        2.929
+      ],
+      "top sum": [
+        4.7065,
+        4.903
+      ]
+    }
+  },
+  "cap-albedo": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:54:40.886Z",
+      "samples": 33,
+      "loadedSamples": 13,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1425,
+        "max": 2032
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 645,
+        "median": 1432,
+        "max": 1500
+      },
+      "memMhzLoaded": {
+        "min": 810,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 64,
+        "median": 79,
+        "max": 82
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.7692307692307693,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 15,
+        "capped": false
+      }
+    }
+  },
+  "cap-aligned": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T04:04:10.877Z",
+      "samples": 83,
+      "loadedSamples": 13,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 232,
+        "max": 1792
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 240,
+        "median": 1507,
+        "max": 1792
+      },
+      "memMhzLoaded": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 62,
+        "median": 79,
+        "max": 83
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.7692307692307693,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    }
+  },
+  "cap-b60": {
+    "verdict": "NO VERDICT",
+    "clock": {
+      "updatedAt": "2026-12-19T04:04:30.640Z",
+      "samples": 18,
+      "loadedSamples": 4,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1425,
+        "max": 1747
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1665,
+        "median": 1665,
+        "max": 1747
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 72,
+        "median": 72,
+        "max": 78
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.25,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 15,
+        "capped": false
+      }
+    },
+    "first": "Frame61",
+    "last": "Frame120",
+    "count": 60,
+    "gpuPeakDeltaMiB": 2090
+  },
+  "cap-b60r2": {
+    "verdict": "NO VERDICT",
+    "clock": {
+      "updatedAt": "2026-12-19T04:06:58.890Z",
+      "samples": 21,
+      "loadedSamples": 3,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1425,
+        "max": 2047
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1507,
+        "median": 1507,
+        "max": 1507
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 76,
+        "median": 76,
+        "max": 76
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 1,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 60,
+        "coolBelowC": 62,
+        "waitedSeconds": 0,
+        "capped": false
+      }
+    },
+    "first": "Frame61",
+    "last": "Frame120",
+    "count": 60,
+    "gpuPeakDeltaMiB": 2090
+  },
+  "cap-b60r3": {
+    "verdict": "NO VERDICT",
+    "clock": {
+      "updatedAt": "2026-12-19T04:08:09.627Z",
+      "samples": 19,
+      "loadedSamples": 4,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1425,
+        "max": 1500
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1447,
+        "median": 1473.5,
+        "max": 1500
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 75,
+        "median": 77,
+        "max": 79
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 1,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 15,
+        "capped": false
+      }
+    },
+    "first": "Frame61",
+    "last": "Frame120",
+    "count": 60,
+    "gpuPeakDeltaMiB": 2090
+  },
+  "cap-depth": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:53:51.690Z",
+      "samples": 30,
+      "loadedSamples": 10,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1410,
+        "max": 1477
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1282,
+        "median": 1342,
+        "max": 1477
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 77,
+        "median": 80.5,
+        "max": 83
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 1,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 15,
+        "capped": false
+      }
+    }
+  },
+  "cap-gi-quality": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:42:10.043Z",
+      "samples": 95,
+      "loadedSamples": 10,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 2017
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 210,
+        "median": 1559.5,
+        "max": 1582
+      },
+      "memMhzLoaded": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 57,
+        "median": 72,
+        "max": 76
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.8,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 54,
+        "coolBelowC": 62,
+        "waitedSeconds": 0,
+        "capped": false
+      }
+    }
+  },
+  "cap-normal": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:53:01.849Z",
+      "samples": 50,
+      "loadedSamples": 10,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1425,
+        "max": 2032
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1245,
+        "median": 1410,
+        "max": 1507
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 68,
+        "median": 77.5,
+        "max": 82
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.8,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 20,
+        "capped": false
+      }
+    }
+  },
+  "cap-normals": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:54:58.468Z",
+      "samples": 33,
+      "loadedSamples": 12,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1425,
+        "max": 2032
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1012,
+        "median": 1395,
+        "max": 1425
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 67,
+        "median": 79,
+        "max": 83
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.8333333333333334,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    }
+  },
+  "cap-world": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:54:18.177Z",
+      "samples": 33,
+      "loadedSamples": 10,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1425,
+        "max": 1950
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1380,
+        "median": 1440,
+        "max": 1447
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 2,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 73,
+        "median": 78.5,
+        "max": 82
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 1,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 0,
+        "capped": false
+      }
+    }
+  },
+  "ch-archive": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:53:29.280Z",
+      "samples": 55,
+      "loadedSamples": 10,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1380,
+        "max": 2040
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1380,
+        "median": 1417.5,
+        "max": 1522
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 2,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 64,
+        "median": 75.5,
+        "max": 79
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.7,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 15,
+        "capped": false
+      }
+    }
+  },
+  "ch-live": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T05:04:44.188Z",
+      "samples": 52,
+      "loadedSamples": 7,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 952.5,
+        "max": 2040
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 3980.5,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1485,
+        "median": 1582,
+        "max": 1657
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 1,
+        "max": 98
+      },
+      "temperatureCLoaded": {
+        "min": 74,
+        "median": 78,
+        "max": 81
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 1,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 15,
+        "capped": false
+      }
+    }
+  },
+  "sharc-1": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:45:32.535Z",
+      "samples": 69,
+      "loadedSamples": 17,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 217,
+        "max": 2032
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 210,
+        "median": 1537,
+        "max": 1822
+      },
+      "memMhzLoaded": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 60,
+        "median": 79,
+        "max": 86
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.8823529411764706,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 58,
+        "coolBelowC": 62,
+        "waitedSeconds": 0,
+        "capped": false
+      }
+    },
+    "count": 256,
+    "requested": 300,
+    "memoryMiB": {
+      "radianceCache": 217.4,
+      "worldCache": 82.9,
+      "ddgi": 0
+    },
+    "cache": "sharc",
+    "second": null,
+    "counters": {
+      "SHaRC backend": 1,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache slots": 1048576,
+      "world cache per-ray words (bytes)": 28154880,
+      "world cache path records": 118080,
+      "world cache GPU memory (bytes)": 86876072
+    },
+    "msMedianP95": {
+      "radiance-cache/ClearCounters": [
+        0.00205,
+        0.00205
+      ],
+      "radiance-cache/SharcLookup": [
+        0.14131,
+        0.1495
+      ],
+      "radiance-cache/FilterScreenProbes": [
+        0.23552,
+        0.24371
+      ],
+      "radiance-cache/SharcResolve": [
+        0.08192,
+        0.08294
+      ],
+      "radiance-cache/SpawnScreenProbes": [
+        0.05222,
+        0.06246
+      ],
+      "radiance-cache/SharcBegin": [
+        0.1832,
+        0.19437
+      ],
+      "radiance-cache/ProjectScreenProbes": [
+        0.09523,
+        0.09933
+      ],
+      "radiance-cache/FilterProbeMask": [
+        0.02662,
+        0.02765
+      ],
+      "radiance-cache/SharcBounce2": [
+        0.35021,
+        0.36659
+      ],
+      "radiance-cache/SharcLight": [
+        0.2519,
+        0.26419
+      ],
+      "radiance-cache/InterpolateScreenProbes": [
+        0.46899,
+        0.48742
+      ],
+      "radiance-cache/BlendScreenProbes": [
+        0.20275,
+        0.21094
+      ],
+      "radiance-cache/SampleScreenProbes": [
+        0.24474,
+        0.25395
+      ],
+      "radiance-cache/ReprojectScreenProbes": [
+        0.31232,
+        0.32358
+      ],
+      "radiance-cache/ReorderScreenProbes": [
+        0.01741,
+        0.01843
+      ],
+      "radiance-cache/LookupScreenProbes": [
+        0.05018,
+        0.06042
+      ],
+      "radiance-cache/SharcBounce1": [
+        0.32051,
+        0.33894
+      ],
+      "radiance-cache/PopulateScreenProbesCells (trace)": [
+        0.58675,
+        0.6103
+      ],
+      "radiance-cache/SharcCombine": [
+        0.38195,
+        0.40448
+      ],
+      "radiance-cache/PatchScreenProbes": [
+        0.03072,
+        0.03584
+      ],
+      "solver": [
+        4.04136,
+        4.18406
+      ],
+      "probe tracing / cell population": [
+        0.83149,
+        0.86426
+      ],
+      "screen probes": [
+        1.49504,
+        1.55341
+      ],
+      "SHaRC": [
+        1.71275,
+        1.77869
+      ],
+      "world cache (page)": [
+        1.71275,
+        1.77869
+      ]
+    }
+  },
+  "sharc-2": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:45:57.334Z",
+      "samples": 65,
+      "loadedSamples": 16,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 382,
+        "max": 2025
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1425,
+        "median": 1552,
+        "max": 1582
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 64,
+        "median": 82,
+        "max": 87
+      },
+      "thermalLimitedShare": 0.1875,
+      "powerCappedShare": 0.625,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 5,
+        "capped": false
+      }
+    },
+    "count": 256,
+    "requested": 300,
+    "memoryMiB": {
+      "radianceCache": 217.4,
+      "worldCache": 82.9,
+      "ddgi": 0
+    },
+    "cache": "sharc",
+    "second": null,
+    "counters": {
+      "SHaRC backend": 1,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache slots": 1048576,
+      "world cache per-ray words (bytes)": 28154880,
+      "world cache path records": 118080,
+      "world cache GPU memory (bytes)": 86876072
+    }
+  },
+  "sharc-3": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:48:26.934Z",
+      "samples": 66,
+      "loadedSamples": 15,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 300,
+        "max": 2025
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1380,
+        "median": 1485,
+        "max": 1567
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 71,
+        "median": 81,
+        "max": 88
+      },
+      "thermalLimitedShare": 0.13333333333333333,
+      "powerCappedShare": 0.6666666666666666,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 20,
+        "capped": false
+      }
+    },
+    "count": 256,
+    "requested": 300,
+    "memoryMiB": {
+      "radianceCache": 217.4,
+      "worldCache": 82.9,
+      "ddgi": 0
+    },
+    "cache": "sharc",
+    "second": null,
+    "counters": {
+      "SHaRC backend": 1,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache slots": 1048576,
+      "world cache per-ray words (bytes)": 28154880,
+      "world cache path records": 118080,
+      "world cache GPU memory (bytes)": 86876072
+    }
+  },
+  "sharc-b300": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T04:06:30.906Z",
+      "samples": 214,
+      "loadedSamples": 18,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 2040
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 210,
+        "median": 1612,
+        "max": 1830
+      },
+      "memMhzLoaded": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 61,
+        "median": 80,
+        "max": 85
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.7222222222222222,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    },
+    "count": 256,
+    "requested": 300,
+    "memoryMiB": {
+      "radianceCache": 217.4,
+      "worldCache": 82.9,
+      "ddgi": 0
+    },
+    "cache": "sharc",
+    "second": null,
+    "counters": {
+      "SHaRC backend": 1,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache slots": 1048576,
+      "world cache per-ray words (bytes)": 28154880,
+      "world cache path records": 118080,
+      "world cache GPU memory (bytes)": 86876072
+    },
+    "msMedianP95": {
+      "radiance-cache/ClearCounters": [
+        0.00205,
+        0.00205
+      ],
+      "radiance-cache/SharcLookup": [
+        0.14029,
+        0.14848
+      ],
+      "radiance-cache/FilterScreenProbes": [
+        0.22733,
+        0.24269
+      ],
+      "radiance-cache/SharcResolve": [
+        0.0809,
+        0.08294
+      ],
+      "radiance-cache/SpawnScreenProbes": [
+        0.05069,
+        0.05939
+      ],
+      "radiance-cache/SharcBegin": [
+        0.18125,
+        0.19046
+      ],
+      "radiance-cache/ProjectScreenProbes": [
+        0.09216,
+        0.0983
+      ],
+      "radiance-cache/FilterProbeMask": [
+        0.0256,
+        0.02765
+      ],
+      "radiance-cache/SharcBounce2": [
+        0.34304,
+        0.36352
+      ],
+      "radiance-cache/SharcLight": [
+        0.24781,
+        0.26317
+      ],
+      "radiance-cache/InterpolateScreenProbes": [
+        0.45107,
+        0.48435
+      ],
+      "radiance-cache/BlendScreenProbes": [
+        0.19251,
+        0.20685
+      ],
+      "radiance-cache/SampleScreenProbes": [
+        0.23654,
+        0.2519
+      ],
+      "radiance-cache/ReprojectScreenProbes": [
+        0.30208,
+        0.32051
+      ],
+      "radiance-cache/ReorderScreenProbes": [
+        0.01638,
+        0.01741
+      ],
+      "radiance-cache/LookupScreenProbes": [
+        0.04915,
+        0.05632
+      ],
+      "radiance-cache/SharcBounce1": [
+        0.3113,
+        0.33382
+      ],
+      "radiance-cache/PopulateScreenProbesCells (trace)": [
+        0.56525,
+        0.60416
+      ],
+      "radiance-cache/SharcCombine": [
+        0.37786,
+        0.39834
+      ],
+      "radiance-cache/PatchScreenProbes": [
+        0.0297,
+        0.03584
+      ],
+      "solver": [
+        3.92013,
+        4.16256
+      ],
+      "probe tracing / cell population": [
+        0.80179,
+        0.85606
+      ],
+      "screen probes": [
+        1.43667,
+        1.53907
+      ],
+      "SHaRC": [
+        1.68338,
+        1.76026
+      ],
+      "world cache (page)": [
+        1.68338,
+        1.76026
+      ]
+    }
+  },
+  "sharc-b60": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:51:11.873Z",
+      "samples": 57,
+      "loadedSamples": 5,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 232,
+        "max": 2032
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1425,
+        "median": 1425,
+        "max": 1552
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 97
+      },
+      "temperatureCLoaded": {
+        "min": 68,
+        "median": 68,
+        "max": 78
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.4,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    },
+    "count": 60,
+    "requested": 60,
+    "memoryMiB": {
+      "radianceCache": 217.4,
+      "worldCache": 82.9,
+      "ddgi": 0
+    },
+    "cache": "sharc",
+    "second": null,
+    "counters": {
+      "SHaRC backend": 1,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache slots": 1048576,
+      "world cache per-ray words (bytes)": 28154880,
+      "world cache path records": 118080,
+      "world cache GPU memory (bytes)": 86876072
+    },
+    "msMedianP95": {
+      "radiance-cache/ClearCounters": [
+        0.00205,
+        0.00205
+      ],
+      "radiance-cache/SharcLookup": [
+        0.14234,
+        0.15053
+      ],
+      "radiance-cache/FilterScreenProbes": [
+        0.23757,
+        0.23962
+      ],
+      "radiance-cache/SharcResolve": [
+        0.08192,
+        0.08294
+      ],
+      "radiance-cache/SpawnScreenProbes": [
+        0.05274,
+        0.05939
+      ],
+      "radiance-cache/SharcBegin": [
+        0.1829,
+        0.1863
+      ],
+      "radiance-cache/ProjectScreenProbes": [
+        0.09626,
+        0.09728
+      ],
+      "radiance-cache/FilterProbeMask": [
+        0.02662,
+        0.02765
+      ],
+      "radiance-cache/SharcBounce2": [
+        0.35277,
+        0.36045
+      ],
+      "radiance-cache/SharcLight": [
+        0.25242,
+        0.26112
+      ],
+      "radiance-cache/InterpolateScreenProbes": [
+        0.47206,
+        0.48435
+      ],
+      "radiance-cache/BlendScreenProbes": [
+        0.20378,
+        0.20582
+      ],
+      "radiance-cache/SampleScreenProbes": [
+        0.24371,
+        0.24883
+      ],
+      "radiance-cache/ReprojectScreenProbes": [
+        0.31437,
+        0.31744
+      ],
+      "radiance-cache/ReorderScreenProbes": [
+        0.01741,
+        0.01741
+      ],
+      "radiance-cache/LookupScreenProbes": [
+        0.05018,
+        0.05222
+      ],
+      "radiance-cache/SharcBounce1": [
+        0.32205,
+        0.3328
+      ],
+      "radiance-cache/PopulateScreenProbesCells (trace)": [
+        0.58982,
+        0.59699
+      ],
+      "radiance-cache/SharcCombine": [
+        0.38298,
+        0.39629
+      ],
+      "radiance-cache/PatchScreenProbes": [
+        0.03072,
+        0.03482
+      ],
+      "solver": [
+        4.05504,
+        4.10624
+      ],
+      "probe tracing / cell population": [
+        0.83405,
+        0.8448
+      ],
+      "screen probes": [
+        1.50374,
+        1.51859
+      ],
+      "SHaRC": [
+        1.71776,
+        1.75798
+      ],
+      "world cache (page)": [
+        1.71776,
+        1.75798
+      ]
+    }
+  },
+  "sharc-quality": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:52:25.264Z",
+      "samples": 72,
+      "loadedSamples": 15,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 397,
+        "max": 2025
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1417,
+        "median": 1425,
+        "max": 1485
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 69,
+        "median": 79,
+        "max": 86
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.8,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 20,
+        "capped": false
+      }
+    }
+  },
+  "sp-cap-albedo": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T04:01:36.199Z",
+      "samples": 111,
+      "loadedSamples": 20,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 2070
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1147,
+        "median": 1402,
+        "max": 2070
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 69,
+        "median": 84,
+        "max": 87
+      },
+      "thermalLimitedShare": 0.25,
+      "powerCappedShare": 0.6,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 30,
+        "capped": false
+      }
+    }
+  },
+  "sp-cap-normals": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T04:02:12.975Z",
+      "samples": 103,
+      "loadedSamples": 20,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 2017
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 615,
+        "median": 1387.5,
+        "max": 2017
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 69,
+        "median": 81.5,
+        "max": 87
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.85,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 15,
+        "capped": false
+      }
+    }
+  },
+  "sp-cap-quality": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:57:26.666Z",
+      "samples": 162,
+      "loadedSamples": 17,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 2070
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1080,
+        "median": 1507,
+        "max": 2070
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 65,
+        "median": 80,
+        "max": 86
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.8823529411764706,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 58,
+        "coolBelowC": 62,
+        "waitedSeconds": 0,
+        "capped": false
+      }
+    }
+  },
+  "sp-cap-world": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T04:00:42.269Z",
+      "samples": 97,
+      "loadedSamples": 20,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 2062
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 975,
+        "median": 1462,
+        "max": 2062
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 70,
+        "median": 85,
+        "max": 88
+      },
+      "thermalLimitedShare": 0.35,
+      "powerCappedShare": 0.5,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 30,
+        "capped": false
+      }
+    }
+  },
+  "sp-capture": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:59:43.590Z",
+      "samples": 226,
+      "loadedSamples": 152,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 900,
+        "max": 1785
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 622,
+        "median": 900,
+        "max": 1657
+      },
+      "memMhzLoaded": {
+        "min": 810,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 100,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 64,
+        "median": 88,
+        "max": 89
+      },
+      "thermalLimitedShare": 0.9210526315789473,
+      "powerCappedShare": 0.06578947368421052,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 15,
+        "capped": false
+      }
+    }
+  },
+  "sp-web-quality": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:58:22.273Z",
+      "samples": 216,
+      "loadedSamples": 144,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 900,
+        "max": 2002
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 270,
+        "median": 900,
+        "max": 1545
+      },
+      "memMhzLoaded": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 100,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 63,
+        "median": 87,
+        "max": 89
+      },
+      "thermalLimitedShare": 0.8541666666666666,
+      "powerCappedShare": 0.11805555555555555,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    }
+  },
+  "sponza-cap-b60": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T04:03:40.570Z",
+      "samples": 83,
+      "loadedSamples": 10,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 2040
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 210,
+        "median": 1447.5,
+        "max": 1507
+      },
+      "memMhzLoaded": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 63,
+        "median": 78.5,
+        "max": 81
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.7,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 25,
+        "capped": false
+      }
+    },
+    "first": "Frame61",
+    "last": "Frame120",
+    "count": 60,
+    "gpuPeakDeltaMiB": 3649,
+    "msMedianP95": {
+      "LightBuilder": [
+        0.0,
+        0.0
+      ],
+      "BlueNoiseSampler": [
+        0.0,
+        0.0
+      ],
+      "StratifiedSampler": [
+        0.0,
+        0.0
+      ],
+      "BrdfLut": [
+        0.0,
+        0.0
+      ],
+      "PrefilterIBL": [
+        0.0,
+        0.0
+      ],
+      "RandomNumberGenerator": [
+        0.0,
+        0.0
+      ],
+      "LightSamplerGridStream": [
+        0.0,
+        0.0
+      ],
+      "Visibility buffer": [
+        1.921,
+        2.098
+      ],
+      "Visibility buffer / VisibilityBufferPass1": [
+        1.815,
+        1.986
+      ],
+      "SSGI": [
+        0.302,
+        0.348
+      ],
+      "SSGI / Main": [
+        0.302,
+        0.347
+      ],
+      "GI-1.2": [
+        7.149,
+        7.817
+      ],
+      "GI-1.2 / PurgeRadianceCache": [
+        0.02,
+        0.021
+      ],
+      "GI-1.2 / ReprojectScreenProbes": [
+        0.22,
+        0.256
+      ],
+      "GI-1.2 / LookupScreenProbes": [
+        0.034,
+        0.036
+      ],
+      "GI-1.2 / SpawnScreenProbes": [
+        0.024,
+        0.026
+      ],
+      "GI-1.2 / PatchScreenProbes": [
+        0.01,
+        0.011
+      ],
+      "GI-1.2 / SampleScreenProbes": [
+        0.2965,
+        0.316
+      ],
+      "GI-1.2 / PopulateScreenProbesCells": [
+        0.6555,
+        0.715
+      ],
+      "GI-1.2 / PopulateMultibounceCells": [
+        0.5385,
+        0.574
+      ],
+      "GI-1.2 / CalculateLightSamplerBounds": [
+        0.028,
+        0.029
+      ],
+      "GI-1.2 / CalculateLightSamplerConfiguration": [
+        0.017,
+        0.018
+      ],
+      "GI-1.2 / BuildLightSampler": [
+        0.5435,
+        0.617
+      ],
+      "GI-1.2 / GenerateReservoirs": [
+        0.6335,
+        0.697
+      ],
+      "GI-1.2 / GenerateMultibounceReservoirs": [
+        0.3085,
+        0.33
+      ],
+      "GI-1.2 / PopulateRadianceCache": [
+        0.691,
+        0.754
+      ],
+      "GI-1.2 / UpdateRadianceCache": [
+        0.4195,
+        0.423
+      ],
+      "GI-1.2 / UpdateMultibounceCells": [
+        0.065,
+        0.072
+      ],
+      "GI-1.2 / ResolveCells": [
+        0.144,
+        0.163
+      ],
+      "GI-1.2 / BlendScreenProbes": [
+        0.11,
+        0.114
+      ],
+      "GI-1.2 / ReorderScreenProbes": [
+        0.023,
+        0.024
+      ],
+      "GI-1.2 / FilterProbeMask": [
+        0.027,
+        0.029
+      ],
+      "GI-1.2 / FilterScreenProbes": [
+        0.1905,
+        0.211
+      ],
+      "GI-1.2 / ProjectScreenProbes": [
+        0.059,
+        0.072
+      ],
+      "GI-1.2 / InterpolateScreenProbes": [
+        0.422,
+        0.485
+      ],
+      "GI-1.2 / TraceReflections": [
+        0.045,
+        0.047
+      ],
+      "GI-1.2 / MarkFireflies": [
+        0.043,
+        0.052
+      ],
+      "GI-1.2 / CleanupFireflies": [
+        0.015,
+        0.016
+      ],
+      "GI-1.2 / ResolveReflections Atrous First": [
+        0.0655,
+        0.075
+      ],
+      "GI-1.2 / ResolveReflections Atrous 1": [
+        0.125,
+        0.136
+      ],
+      "GI-1.2 / ResolveReflections Atrous 2": [
+        0.127,
+        0.139
+      ],
+      "GI-1.2 / ResolveReflections Atrous Last": [
+        0.3235,
+        0.346
+      ],
+      "GI-1.2 / ReprojectReflections": [
+        0.087,
+        0.096
+      ],
+      "GI-1.2 / ReprojectGI": [
+        0.245,
+        0.272
+      ],
+      "GI-1.2 / FilterGI": [
+        0.313,
+        0.34
+      ],
+      "GI-1.2 / ResolveGI1": [
+        0.292,
+        0.311
+      ],
+      "Atmosphere": [
+        0.0,
+        0.0
+      ],
+      "Skybox": [
+        0.0,
+        0.0
+      ],
+      "Combine": [
+        0.056,
+        0.056
+      ],
+      "FSR": [
+        0.83,
+        0.9
+      ],
+      "FSR / Update Exposure": [
+        0.004,
+        0.004
+      ],
+      "FSR / FSR": [
+        0.8255,
+        0.896
+      ],
+      "Auto Exposure": [
+        0.039,
+        0.041
+      ],
+      "Auto Exposure / BuildHistogram": [
+        0.031,
+        0.033
+      ],
+      "Auto Exposure / AutoExposure": [
+        0.004,
+        0.004
+      ],
+      "Auto Exposure / AutoExposureCopyBack": [
+        0.003,
+        0.004
+      ],
+      "Bloom": [
+        0.074,
+        0.077
+      ],
+      "Bloom / Bloom Blur": [
+        0.037,
+        0.039
+      ],
+      "Bloom / Bloom Combine": [
+        0.036,
+        0.037
+      ],
+      "Tone mapping": [
+        0.082,
+        0.088
+      ],
+      "Tone mapping / ToneMap": [
+        0.082,
+        0.088
+      ],
+      "Lens": [
+        0.033,
+        0.035
+      ],
+      "Lens / Lens": [
+        0.033,
+        0.034
+      ],
+      "probe tracing / cell population": [
+        3.715,
+        4.051
+      ],
+      "cache update / resolve": [
+        0.6515,
+        0.677
+      ],
+      "screen probes": [
+        1.1175,
+        1.264
+      ],
+      "denoise / resolve": [
+        0.9035,
+        0.984
+      ],
+      "reflections": [
+        0.758,
+        0.84
+      ],
+      "diffuse": [
+        6.3895,
+        6.974
+      ],
+      "top sum": [
+        10.488,
+        11.458
+      ]
+    }
+  },
+  "sponza-cap-quality": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:56:03.006Z",
+      "samples": 133,
+      "loadedSamples": 16,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 2070
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1417,
+        "median": 1526,
+        "max": 1612
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 61,
+        "median": 78.5,
+        "max": 84
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.625,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 58,
+        "coolBelowC": 62,
+        "waitedSeconds": 0,
+        "capped": false
+      }
+    }
+  },
+  "sponza-web-b60": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T04:02:57.336Z",
+      "samples": 114,
+      "loadedSamples": 37,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 405,
+        "max": 2032
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1050,
+        "median": 1417,
+        "max": 1822
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 79,
+        "median": 86,
+        "max": 87
+      },
+      "thermalLimitedShare": 0.7567567567567568,
+      "powerCappedShare": 0.24324324324324326,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 20,
+        "capped": false
+      }
+    },
+    "count": 60,
+    "requested": 60,
+    "memoryMiB": {
+      "radianceCache": 1219.7,
+      "worldCache": 1085.1,
+      "ddgi": 0
+    },
+    "cache": "gi1-hash-grid",
+    "second": "gi1-rays",
+    "counters": {
+      "SHaRC backend": 0,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache buckets": 16384,
+      "world cache tile slots per bucket": 16,
+      "world cache tiles": 262144,
+      "world cache cells per tile": 85,
+      "world cache cells": 22282240,
+      "world cache per-ray lists (bytes)": 63045632,
+      "world cache multibounce arrays": 1,
+      "world cache GPU memory (bytes)": 1137837688
+    }
+  },
+  "sponza-web-b60r2": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T04:09:26.830Z",
+      "samples": 330,
+      "loadedSamples": 35,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 2032
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1380,
+        "median": 1537,
+        "max": 1740
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 61,
+        "median": 80,
+        "max": 87
+      },
+      "thermalLimitedShare": 0.08571428571428572,
+      "powerCappedShare": 0.8,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    },
+    "count": 60,
+    "requested": 60,
+    "memoryMiB": {
+      "radianceCache": 1219.7,
+      "worldCache": 1085.1,
+      "ddgi": 0
+    },
+    "cache": "gi1-hash-grid",
+    "second": "gi1-rays",
+    "counters": {
+      "SHaRC backend": 0,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache buckets": 16384,
+      "world cache tile slots per bucket": 16,
+      "world cache tiles": 262144,
+      "world cache cells per tile": 85,
+      "world cache cells": 22282240,
+      "world cache per-ray lists (bytes)": 63045632,
+      "world cache multibounce arrays": 1,
+      "world cache GPU memory (bytes)": 1137837688
+    }
+  },
+  "sponza-web-quality": {
+    "verdict": "NO VERDICT",
+    "clock": {
+      "updatedAt": "2026-12-19T03:56:19.787Z",
+      "samples": 25,
+      "loadedSamples": 0,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 1425,
+        "max": 1425
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "smMhzLoaded": null,
+      "memMhzLoaded": null,
+      "utilizationPercent": {
+        "min": 0,
+        "median": 1,
+        "max": 10
+      },
+      "temperatureCLoaded": null,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 60,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    }
+  },
+  "web-1": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:44:50.315Z",
+      "samples": 87,
+      "loadedSamples": 22,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 405,
+        "max": 2032
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1425,
+        "median": 1717,
+        "max": 1800
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 62,
+        "median": 83,
+        "max": 87
+      },
+      "thermalLimitedShare": 0.09090909090909091,
+      "powerCappedShare": 0.8181818181818182,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 56,
+        "coolBelowC": 62,
+        "waitedSeconds": 0,
+        "capped": false
+      }
+    },
+    "count": 256,
+    "requested": 300,
+    "memoryMiB": {
+      "radianceCache": 1219.7,
+      "worldCache": 1085.1,
+      "ddgi": 0
+    },
+    "cache": "gi1-hash-grid",
+    "second": "gi1-rays",
+    "counters": {
+      "SHaRC backend": 0,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache buckets": 16384,
+      "world cache tile slots per bucket": 16,
+      "world cache tiles": 262144,
+      "world cache cells per tile": 85,
+      "world cache cells": 22282240,
+      "world cache per-ray lists (bytes)": 63045632,
+      "world cache multibounce arrays": 1,
+      "world cache GPU memory (bytes)": 1137837688
+    }
+  },
+  "web-2": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:46:30.258Z",
+      "samples": 82,
+      "loadedSamples": 22,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 536,
+        "max": 2025
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 810,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1492,
+        "median": 1679.5,
+        "max": 1710
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 1,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 67,
+        "median": 86,
+        "max": 87
+      },
+      "thermalLimitedShare": 0.3181818181818182,
+      "powerCappedShare": 0.5909090909090909,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    },
+    "count": 256,
+    "requested": 300,
+    "memoryMiB": {
+      "radianceCache": 1219.7,
+      "worldCache": 1085.1,
+      "ddgi": 0
+    },
+    "cache": "gi1-hash-grid",
+    "second": "gi1-rays",
+    "counters": {
+      "SHaRC backend": 0,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache buckets": 16384,
+      "world cache tile slots per bucket": 16,
+      "world cache tiles": 262144,
+      "world cache cells per tile": 85,
+      "world cache cells": 22282240,
+      "world cache per-ray lists (bytes)": 63045632,
+      "world cache multibounce arrays": 1,
+      "world cache GPU memory (bytes)": 1137837688
+    }
+  },
+  "web-3": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:47:44.249Z",
+      "samples": 84,
+      "loadedSamples": 25,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 375,
+        "max": 2025
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 210,
+        "median": 1567,
+        "max": 1687
+      },
+      "memMhzLoaded": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 63,
+        "median": 83,
+        "max": 87
+      },
+      "thermalLimitedShare": 0.4,
+      "powerCappedShare": 0.48,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    },
+    "count": 256,
+    "requested": 300,
+    "memoryMiB": {
+      "radianceCache": 1219.7,
+      "worldCache": 1085.1,
+      "ddgi": 0
+    },
+    "cache": "gi1-hash-grid",
+    "second": "gi1-rays",
+    "counters": {
+      "SHaRC backend": 0,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache buckets": 16384,
+      "world cache tile slots per bucket": 16,
+      "world cache tiles": 262144,
+      "world cache cells per tile": 85,
+      "world cache cells": 22282240,
+      "world cache per-ray lists (bytes)": 63045632,
+      "world cache multibounce arrays": 1,
+      "world cache GPU memory (bytes)": 1137837688
+    }
+  },
+  "web-b300": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T04:05:29.141Z",
+      "samples": 236,
+      "loadedSamples": 23,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 2040
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1582,
+        "median": 1717,
+        "max": 1852
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 67,
+        "median": 81,
+        "max": 88
+      },
+      "thermalLimitedShare": 0.21739130434782608,
+      "powerCappedShare": 0.782608695652174,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    },
+    "count": 256,
+    "requested": 300,
+    "memoryMiB": {
+      "radianceCache": 1219.7,
+      "worldCache": 1085.1,
+      "ddgi": 0
+    },
+    "cache": "gi1-hash-grid",
+    "second": "gi1-rays",
+    "counters": {
+      "SHaRC backend": 0,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache buckets": 16384,
+      "world cache tile slots per bucket": 16,
+      "world cache tiles": 262144,
+      "world cache cells per tile": 85,
+      "world cache cells": 22282240,
+      "world cache per-ray lists (bytes)": 63045632,
+      "world cache multibounce arrays": 1,
+      "world cache GPU memory (bytes)": 1137837688
+    }
+  },
+  "web-b60": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:50:48.579Z",
+      "samples": 72,
+      "loadedSamples": 10,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 1905
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 337,
+        "median": 1687,
+        "max": 1702
+      },
+      "memMhzLoaded": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 62,
+        "median": 76.5,
+        "max": 81
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.8,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 59,
+        "coolBelowC": 62,
+        "waitedSeconds": 0,
+        "capped": false
+      }
+    },
+    "count": 60,
+    "requested": 60,
+    "memoryMiB": {
+      "radianceCache": 1219.7,
+      "worldCache": 1085.1,
+      "ddgi": 0
+    },
+    "cache": "gi1-hash-grid",
+    "second": "gi1-rays",
+    "counters": {
+      "SHaRC backend": 0,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache buckets": 16384,
+      "world cache tile slots per bucket": 16,
+      "world cache tiles": 262144,
+      "world cache cells per tile": 85,
+      "world cache cells": 22282240,
+      "world cache per-ray lists (bytes)": 63045632,
+      "world cache multibounce arrays": 1,
+      "world cache GPU memory (bytes)": 1137837688
+    },
+    "msMedianP95": {
+      "radiance-cache/ClearCounters": [
+        0.00205,
+        0.00205
+      ],
+      "radiance-cache/ResolveCells": [
+        0.41882,
+        0.43315
+      ],
+      "radiance-cache/FilterScreenProbes": [
+        0.21811,
+        0.2304
+      ],
+      "radiance-cache/UpdateMultibounceCells": [
+        0.36762,
+        0.37888
+      ],
+      "radiance-cache/SpawnScreenProbes": [
+        0.04915,
+        0.05325
+      ],
+      "radiance-cache/PopulateMultibounceCells": [
+        0.92928,
+        0.95334
+      ],
+      "radiance-cache/ProjectScreenProbes": [
+        0.08909,
+        0.09318
+      ],
+      "radiance-cache/PopulateScreenProbesCells": [
+        0.11366,
+        0.128
+      ],
+      "radiance-cache/FilterProbeMask": [
+        0.02458,
+        0.0256
+      ],
+      "radiance-cache/InterpolateScreenProbes": [
+        0.43571,
+        0.45875
+      ],
+      "radiance-cache/BlendScreenProbes": [
+        0.18637,
+        0.19763
+      ],
+      "radiance-cache/SampleScreenProbes": [
+        0.22528,
+        0.23859
+      ],
+      "radiance-cache/ReprojectScreenProbes": [
+        0.29184,
+        0.30618
+      ],
+      "radiance-cache/ReorderScreenProbes": [
+        0.01638,
+        0.01741
+      ],
+      "radiance-cache/LookupScreenProbes": [
+        0.04813,
+        0.05632
+      ],
+      "radiance-cache/PopulateRadianceCache": [
+        1.61126,
+        1.64045
+      ],
+      "radiance-cache/PurgeRadianceCache": [
+        0.05427,
+        0.05814
+      ],
+      "radiance-cache/PopulateScreenProbesCells (trace)": [
+        0.53811,
+        0.5673
+      ],
+      "radiance-cache/GenerateReservoirs": [
+        0.59853,
+        0.61235
+      ],
+      "radiance-cache/UpdateRadianceCache": [
+        1.66349,
+        1.7111
+      ],
+      "radiance-cache/PatchScreenProbes": [
+        0.0297,
+        0.03584
+      ],
+      "radiance-cache/GenerateMultibounceReservoirs": [
+        0.29542,
+        0.3072
+      ],
+      "solver": [
+        8.21896,
+        8.48227
+      ],
+      "probe tracing / cell population": [
+        4.32384,
+        4.42573
+      ],
+      "cache update / resolve": [
+        2.50603,
+        2.57584
+      ],
+      "screen probes": [
+        1.39315,
+        1.46227
+      ],
+      "world cache (page)": [
+        6.05499,
+        6.19795
+      ]
+    }
+  },
+  "web-b60r2": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T04:07:24.003Z",
+      "samples": 68,
+      "loadedSamples": 8,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 315,
+        "max": 2040
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 1425,
+        "median": 1725,
+        "max": 1732
+      },
+      "memMhzLoaded": {
+        "min": 7151,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 67,
+        "median": 78,
+        "max": 82
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.625,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 60,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    },
+    "count": 60,
+    "requested": 60,
+    "memoryMiB": {
+      "radianceCache": 1219.7,
+      "worldCache": 1085.1,
+      "ddgi": 0
+    },
+    "cache": "gi1-hash-grid",
+    "second": "gi1-rays",
+    "counters": {
+      "SHaRC backend": 0,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache buckets": 16384,
+      "world cache tile slots per bucket": 16,
+      "world cache tiles": 262144,
+      "world cache cells per tile": 85,
+      "world cache cells": 22282240,
+      "world cache per-ray lists (bytes)": 63045632,
+      "world cache multibounce arrays": 1,
+      "world cache GPU memory (bytes)": 1137837688
+    },
+    "msMedianP95": {
+      "radiance-cache/ClearCounters": [
+        0.00205,
+        0.00205
+      ],
+      "radiance-cache/ResolveCells": [
+        0.41062,
+        0.42291
+      ],
+      "radiance-cache/FilterScreenProbes": [
+        0.21197,
+        0.22016
+      ],
+      "radiance-cache/UpdateMultibounceCells": [
+        0.36352,
+        0.37376
+      ],
+      "radiance-cache/SpawnScreenProbes": [
+        0.0471,
+        0.0512
+      ],
+      "radiance-cache/PopulateMultibounceCells": [
+        0.91699,
+        0.93798
+      ],
+      "radiance-cache/ProjectScreenProbes": [
+        0.08602,
+        0.08909
+      ],
+      "radiance-cache/PopulateScreenProbesCells": [
+        0.11162,
+        0.11878
+      ],
+      "radiance-cache/FilterProbeMask": [
+        0.02355,
+        0.02458
+      ],
+      "radiance-cache/InterpolateScreenProbes": [
+        0.42189,
+        0.4352
+      ],
+      "radiance-cache/BlendScreenProbes": [
+        0.18022,
+        0.18637
+      ],
+      "radiance-cache/SampleScreenProbes": [
+        0.22016,
+        0.22733
+      ],
+      "radiance-cache/ReprojectScreenProbes": [
+        0.28365,
+        0.29286
+      ],
+      "radiance-cache/ReorderScreenProbes": [
+        0.01536,
+        0.01638
+      ],
+      "radiance-cache/LookupScreenProbes": [
+        0.04608,
+        0.04813
+      ],
+      "radiance-cache/PopulateRadianceCache": [
+        1.5913,
+        1.61178
+      ],
+      "radiance-cache/PurgeRadianceCache": [
+        0.05242,
+        0.05427
+      ],
+      "radiance-cache/PopulateScreenProbesCells (trace)": [
+        0.52275,
+        0.5417
+      ],
+      "radiance-cache/GenerateReservoirs": [
+        0.58675,
+        0.60109
+      ],
+      "radiance-cache/UpdateRadianceCache": [
+        1.63584,
+        1.6681
+      ],
+      "radiance-cache/PatchScreenProbes": [
+        0.02765,
+        0.03072
+      ],
+      "radiance-cache/GenerateMultibounceReservoirs": [
+        0.29184,
+        0.29901
+      ],
+      "solver": [
+        8.05189,
+        8.2017
+      ],
+      "probe tracing / cell population": [
+        4.23782,
+        4.31923
+      ],
+      "cache update / resolve": [
+        2.46621,
+        2.50838
+      ],
+      "screen probes": [
+        1.34502,
+        1.38547
+      ],
+      "world cache (page)": [
+        5.96531,
+        6.05453
+      ]
+    }
+  },
+  "web-b60r3": {
+    "verdict": "VALID",
+    "clock": {
+      "updatedAt": "2026-12-19T04:07:49.334Z",
+      "samples": 67,
+      "loadedSamples": 10,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 210,
+        "max": 2040
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 405,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 360,
+        "median": 1642,
+        "max": 1642
+      },
+      "memMhzLoaded": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 64,
+        "median": 76.5,
+        "max": 82
+      },
+      "thermalLimitedShare": 0,
+      "powerCappedShare": 0.7,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    },
+    "count": 60,
+    "requested": 60,
+    "memoryMiB": {
+      "radianceCache": 1219.7,
+      "worldCache": 1085.1,
+      "ddgi": 0
+    },
+    "cache": "gi1-hash-grid",
+    "second": "gi1-rays",
+    "counters": {
+      "SHaRC backend": 0,
+      "screen width": 1280,
+      "screen height": 720,
+      "probe pitch": 8,
+      "GI1 recent regions": 0,
+      "GI1 global reset": 0,
+      "moving receiver regions": 0,
+      "indirect receiver regions": 0,
+      "probe receiver regions": 0,
+      "spawn tiles": 3600,
+      "probe rays at most": 230400,
+      "world cache buckets": 16384,
+      "world cache tile slots per bucket": 16,
+      "world cache tiles": 262144,
+      "world cache cells per tile": 85,
+      "world cache cells": 22282240,
+      "world cache per-ray lists (bytes)": 63045632,
+      "world cache multibounce arrays": 1,
+      "world cache GPU memory (bytes)": 1137837688
+    },
+    "msMedianP95": {
+      "radiance-cache/ClearCounters": [
+        0.00205,
+        0.00205
+      ],
+      "radiance-cache/ResolveCells": [
+        0.42189,
+        0.43827
+      ],
+      "radiance-cache/FilterScreenProbes": [
+        0.22323,
+        0.2304
+      ],
+      "radiance-cache/UpdateMultibounceCells": [
+        0.37222,
+        0.38298
+      ],
+      "radiance-cache/SpawnScreenProbes": [
+        0.04915,
+        0.05837
+      ],
+      "radiance-cache/PopulateMultibounceCells": [
+        0.93542,
+        0.95642
+      ],
+      "radiance-cache/ProjectScreenProbes": [
+        0.09114,
+        0.09318
+      ],
+      "radiance-cache/PopulateScreenProbesCells": [
+        0.11366,
+        0.128
+      ],
+      "radiance-cache/FilterProbeMask": [
+        0.0256,
+        0.0256
+      ],
+      "radiance-cache/InterpolateScreenProbes": [
+        0.44698,
+        0.45978
+      ],
+      "radiance-cache/BlendScreenProbes": [
+        0.19046,
+        0.19558
+      ],
+      "radiance-cache/SampleScreenProbes": [
+        0.23142,
+        0.23962
+      ],
+      "radiance-cache/ReprojectScreenProbes": [
+        0.29901,
+        0.3113
+      ],
+      "radiance-cache/ReorderScreenProbes": [
+        0.01638,
+        0.01741
+      ],
+      "radiance-cache/LookupScreenProbes": [
+        0.04813,
+        0.05018
+      ],
+      "radiance-cache/PopulateRadianceCache": [
+        1.62714,
+        1.65069
+      ],
+      "radiance-cache/PurgeRadianceCache": [
+        0.05504,
+        0.05885
+      ],
+      "radiance-cache/PopulateScreenProbesCells (trace)": [
+        0.55245,
+        0.57446
+      ],
+      "radiance-cache/GenerateReservoirs": [
+        0.60262,
+        0.61952
+      ],
+      "radiance-cache/UpdateRadianceCache": [
+        1.68704,
+        1.71827
+      ],
+      "radiance-cache/PatchScreenProbes": [
+        0.02918,
+        0.03379
+      ],
+      "radiance-cache/GenerateMultibounceReservoirs": [
+        0.30259,
+        0.31334
+      ],
+      "solver": [
+        8.32486,
+        8.52336
+      ],
+      "probe tracing / cell population": [
+        4.36634,
+        4.46157
+      ],
+      "cache update / resolve": [
+        2.53517,
+        2.60301
+      ],
+      "screen probes": [
+        1.41773,
+        1.46944
+      ],
+      "world cache (page)": [
+        6.12189,
+        6.2296
+      ]
+    }
+  },
+  "web-quality": {
+    "verdict": "INVALID",
+    "clock": {
+      "updatedAt": "2026-12-19T03:51:41.739Z",
+      "samples": 87,
+      "loadedSamples": 25,
+      "loadedThresholdPercent": 70,
+      "smMhz": {
+        "min": 210,
+        "median": 570,
+        "max": 1942
+      },
+      "memMhz": {
+        "min": 405,
+        "median": 810,
+        "max": 7151
+      },
+      "smMhzLoaded": {
+        "min": 210,
+        "median": 1560,
+        "max": 1717
+      },
+      "memMhzLoaded": {
+        "min": 405,
+        "median": 7151,
+        "max": 7151
+      },
+      "utilizationPercent": {
+        "min": 0,
+        "median": 0,
+        "max": 100
+      },
+      "temperatureCLoaded": {
+        "min": 63,
+        "median": 84,
+        "max": 87
+      },
+      "thermalLimitedShare": 0.4,
+      "powerCappedShare": 0.48,
+      "sampleIntervalMs": 200,
+      "start": {
+        "temperatureC": 61,
+        "coolBelowC": 62,
+        "waitedSeconds": 10,
+        "capped": false
+      }
+    }
+  }
+}

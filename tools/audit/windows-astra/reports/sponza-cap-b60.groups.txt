@@ -1,0 +1,13 @@
+sponza-cap-b60
+  probe tracing / cell population    3.600
+  cache update / resolve             0.642
+  screen probes                      1.119
+  denoise / resolve                  0.893
+  reflections                        0.770
+  GI-1.2 block                       7.031
+  diffuse subtotal                   6.254
+  unassigned                         []
+  visibility buffer                  1.871
+  SSGI                               0.307
+  FSR                                0.815
+  whole frame (top-level sum)        10.302

@@ -1,0 +1,39 @@
+import json
+from pathlib import Path as P
+r=P('../reports')
+d=json.load(open(r/'timings.json'))
+q=json.load(open(r/'quality.json'))
+def fmt(v):return ' / '.join(f'{i:.5f}' for i in v) if v else '—'
+lines=['# Windows Astra calibration','', 'GI e6b7e0be · RTX 3060 Laptop · driver 592.00 · D3D12 DXR vs WebGPU software BVH. Local results only.','', '[Replay and file guide](REPLAY.md) · [Manifest and hashes](manifest.json) · [Raw native runs](gi/artifacts/native/capsaicin/runs/) · [Clock records](clocks/) · [Images and masks](images/) · [Reports](reports/)','', '## Linear diffuse','', 'Errors are absolute linear RGB channel differences, with equal pixel weights. Means are RGB, without exposure or gain fitting.','', '| Scene and WebGPU arm | Matched pixels | Native mean | WebGPU mean | MAE | RMSE | p95 absolute |','|---|---:|---|---|---:|---:|---:|']
+def row(label,x):
+ lines.append(f"| {label} | {x['count']:,} | {fmt(x['nativeMean'])} | {fmt(x['webMean'])} | {x['mae']:.5f} | {x['rmse']:.5f} | {x['p95abs']:.5f} |")
+for scene in ['cap','sp-cap']:
+ if scene not in q:continue
+ for key,v in q[scene].items():
+  if type(v)==dict and key!='alignedNativeVsOriginal':row(('Two-room ' if scene=='cap' else 'Intel Sponza + curtains ')+key,v)
+for n in ['ch-archive','ch-live']:
+ if n in q:row(n+' ordinary',q[n]['ordinary'])
+lines+=['','Capsaicin v1.3 914b9159 uses raster visibility and inline DXR by default. Its GlobalIllumination EXR with specular disabled is emissive + albedo × E / π. WebGPU uses denoised irradiance × albedo / π, excluding the separate direct buffer. Black sky, static first camera, 1280 × 720. The native AOV incorporates near-field SSGI. Shading, jitter, path selection and reconstruction differ. The differences measure agreement with this reference, not accuracy against ground truth.','',
+'The two-room rig and original GLB share binary geometry and materials. Lamp [2, 2.45, 2], RGB [1, .96, .88], 12 × 683 / (4π) glTF candela for the native importer, WebGPU intensity 12. Native original range 14 m, WebGPU fixture unlimited. Supplemental aligned native uses 10 km range and the WebGPU .05–2000 clip planes in place of .1–10000. Near-source falloff and finite range math still differ. The aligned row uses the original surface mask. The aligned control changes native RGB by only 0.00184 MAE versus the original.','',
+'Surface proxy uses positive native forward depth, WebGPU depth below far, depth difference under 2 cm, normal dot above .99, and maximum albedo channel difference below .005. Native resolve diagnostics export world position, shading normal and BRDF albedo separately. WebGPU uses geometric normals. Pixel classes do not prove triangle identity. Sponza normal maps, texture filtering, edges and metalness can exclude many pixels. On Sponza, median absolute RGB channel difference in albedo after normal and depth gating is 0.02777. Only 1.89% of the image passes the strict test. The small error on this dark subset is not a whole-scene estimate. The two-room WebGPU variants have bit-identical primary depth, normal and albedo buffers.','']
+for k in ['cap','sp-cap']:
+ if k in q:
+  z=q[k];lines.append(f"{k} · {z['pixels']:,} pixels → {z['valid']:,} valid → {z['depth']:,} depth → {z['normals']:,} normals → {z['matched']:,} albedo ({z['matched']/z['pixels']:.2%} of image).")
+lines+=['','Chandra 9af00e8 · emitter-only OBJ · 640 × 360 · 128 updates · one bounce. The WebGPU mask is a separate depth-tested class render checked against direct emission. Rows in quality.json are native miss, ordinary, red, cyan and columns are WebGPU in the same order. No upstream GPU timestamps are exported. The archive rows use GI’s checked-in reference, with SHA-256 validation. The fresh native run used Sefirot 571a946, LuisaCompute CUDA/OptiX, CUDA 12.4.1 and the GI capture.rs driver. The driver printed 237,506 rays at updates 1, 33, 65, 97 and 128. The fixture reports 393 groups and 262,267 triangles. The fresh native primary file is byte-identical to the archive. Native diffuse differs from the archive by 0.0007723 mean absolute RGB over the whole image. No native device memory measurement is available for Chandra. Its untimed native capture used the supplied run.ps1 lock with no cool wait, starting at 62 °C. See reports/ch-live-upstream.log.','']
+for n in ['ch-archive','ch-live']:
+ if n in q:lines.append(n+' primary matrix '+str(q[n]['nativeRowsWebCols']))
+lines+=['','## Timing and clock gates','', 'Median / nearest-rank p95 in ms from framewise sums. Native shows the diffuse subtotal from summarize.py. WebGPU shows the sum of stamped solver stages. Separate coverage and clocks preclude speed ratios.','', '| Run | Samples | Verdict | Median / p95 | Start °C | Loaded SM MHz min / median / max | Loaded n | Thermal / power | Memory MiB |','|---|---:|---|---|---:|---|---:|---|---:|']
+for n,x in d.items():
+ if 'count' not in x:continue
+ c=x['clock'];s=c['smMhzLoaded'];ms=x.get('msMedianP95',{});m=x.get('gpuPeakDeltaMiB') or x['memoryMiB']['radianceCache']
+ lines.append(f"| {n} | {x['count']} | {x['verdict']} | {fmt(ms.get('diffuse',ms.get('solver')))} | {c['start']['temperatureC']} | {s['min']} / {s['median']} / {s['max']} | {c['loadedSamples']} | {c['thermalLimitedShare']:.1%} / {c['powerCappedShare']:.1%} | {m} |")
+lines+=['','Native memory is the observed device-wide peak increase. WebGPU memory is solver accounting, including 1085.1 MiB of hash grid or 82.9 MiB of SHaRC for two-room. Native CSV columns 61–360 or 61–120. WebGPU requested 300, retained the last 256 due to MAX_BUFFERED_SAMPLES, or retained 60 of 60. b300 adds a 30 s idle period after warmup. b60 means a separate 60-frame burst. r2 and r3 denote repeats. Sponza web b60r2 includes a 45 s pause after warmup. The limits snapshot recorded a target of 87 °C and a dynamic limit of 73.46 W, default 80 W. Clocks were unlocked.','', '## Selected stage times','', '| Run | Probe trace + population | Update + resolve | Screen probes | Interpolation within probes | Denoise + resolve | Reflections | Visibility | SSGI | FSR |','|---|---|---|---|---|---|---|---|---|---|']
+for n,x in d.items():
+ if 'msMedianP95' not in x:continue
+ a=x['msMedianP95']
+ lines.append('| '+n+' | '+' | '.join(fmt(a.get(k)) for k in ['probe tracing / cell population','cache update / resolve' if 'sharc' not in n else 'SHaRC','screen probes',('GI-1.2 / ' if 'diffuse' in a else 'radiance-cache/')+'InterpolateScreenProbes','denoise / resolve','reflections','Visibility buffer','SSGI','FSR'])+' |')
+lines+=['','SHaRC update column covers its full SharcBegin through SharcLookup sequence, including SharcBounce2. Its GI-1 secondBounceInUse field is null. The hash grid reports gi1-rays, populated multibounce cells and a second reservoir pass. No DDGI stack. The 230,400 probe ray figure is a capacity, not a measured ray count. No per-frame ray counters were read back.','',
+'WebGPU PageScreen, scene sync, BVH build/refit, presentation and GI denoiser are outside the selected stamps. The denoiser runs with timestamps disabled. Native build/refit and presentation are not separately exposed. Shading is partly fused with probe tracing and cache population. See reports/timings.json for per-pass distributions, memory, counters and clock records. Quality captures never contribute timing.','',
+'## Next controlled test','',
+'Export one two-room PopulateScreenProbesCells trace batch with a canonical triangle map, instance transforms, origins, directions, tMin/tMax, masks and sidedness. Replay the same bytes with the WebGPU software BVH and D3D12 inline RayQuery. Disable material evaluation and secondary rays. Compare miss bits, instance/triangle IDs, distances and barycentrics before timing traversal alone. Separate ties at shared edges. A native software replay of the same BVH bytes is needed to isolate API overhead.']
+P('../RESULTS.md').write_text('\n'.join(lines)+'\n',encoding='utf8')

@@ -1,0 +1,555 @@
+{
+  "gi": "e6b7e0beddcc1c06d394b0fe51d899b0699e0e26",
+  "capsaicin": "914b91596cd119eda85fbc1d3c7ee6ac391b1452",
+  "chandra": "9af00e8de135a4126cb137d1ec62b451bd6b8e37",
+  "sefirot": "571a9461897b7c8d52df0caa1d533d6c5e44ad9c",
+  "objSha256LF": "ec7b65b793692db211e3011d71f8b02f3d3b57ec5c7da90e5805360ce44f452b",
+  "driver": "592.00",
+  "gpu": "RTX 3060 Laptop 6144 MiB",
+  "native": "D3D12, raster visibility, DXR inline GI (gi1_use_dxr10=false)",
+  "web": "WebGPU NVIDIA Ampere, @pmndrs/bvh 0.1.3 software SceneTrees",
+  "nativeBinaries": [
+    {
+      "name": "amd_fidelityfx_framegeneration_dx12.dll",
+      "Hash": "1429C91128D59A20120DD09B189A7E7DDFECF7E7B700D825BCE4C4C6E9C0D451"
+    },
+    {
+      "name": "amd_fidelityfx_loader_dx12.dll",
+      "Hash": "11633127B050EC02E147987713900F403056147DF529851B1388F987897D5B0E"
+    },
+    {
+      "name": "amd_fidelityfx_upscaler_dx12.dll",
+      "Hash": "241E6E5E4D848424EB8EC9A6B22C43FE34CF0CF52D30002CA435BA42E53A9CA0"
+    },
+    {
+      "name": "capsaicin.dll",
+      "Hash": "7B57B2E616B2FDB1E3F7CE1788231CDFE734606AC5C84E592B2B86CA12D88C04"
+    },
+    {
+      "name": "D3D12Core.dll",
+      "Hash": "625BD40005B1C3708695D5256ECF230D278E6B8EDBA5A88AF70F3D91324F3052"
+    },
+    {
+      "name": "d3d12SDKLayers.dll",
+      "Hash": "C0730CC70D3250D3DE19C04C17845BA9E70EECAF502D684D1409195EBC5B5959"
+    },
+    {
+      "name": "dxcompiler.dll",
+      "Hash": "5888D3E590F5BFD8743484E7F31313996734ADEC5741506271A5C6368CBE8BA9"
+    },
+    {
+      "name": "dxil.dll",
+      "Hash": "0CF5FA4B90F74550166108B3870C883F4A85243976B246B1DA3EA90AD5B92015"
+    },
+    {
+      "name": "ktx.dll",
+      "Hash": "41E6B7562672E39CC52FD8A352B2A1D6C65AD661A82DA38AD3197F8F375A24E1"
+    },
+    {
+      "name": "scene_viewer.exe",
+      "Hash": "950B7E5CAD1C33471D8929011F607494205104591AFEECDA855570F8A0329B1A"
+    },
+    {
+      "name": "WinPixEventRuntime.dll",
+      "Hash": "81ADCFD8253C3489BE720DA7E30F16004DC9A1F02A8B418C6C3AEF4993032E6D"
+    },
+    {
+      "name": "yaml-cpp.dll",
+      "Hash": "33CBE018E3C1711722EA312547B315F8755F634EFECCA290E2A7C093483769DE"
+    }
+  ],
+  "chandraBuild": {
+    "capture.exe": "5f89b55f8128c8c0196e215ee8235c02b060141f2d724beb62c219629bda4172",
+    "chandra.exe": "1f8a6c81f538e06c58b1ee7d097efb210aa5d3af417f11ec254cd9fc5048ad87",
+    "glslang.dll": "3a32f16d291a3574c7733aa4200ba9619cc810180365e0aab9b7279e12add64f",
+    "luisa-api.dll": "5d998af6c0bb79d845359438d8f1eb825dba44d05a6937613ea7abc9aa728641",
+    "luisa-ast.dll": "96b86c77b1c7aece2584d0905c130286195406405ed144612948345118d5b9eb",
+    "luisa-backend-cuda.dll": "0fc35f43e44773a9875e612e325d1cd1e68d290305928188ceef3af7cda0ff3f",
+    "luisa-core.dll": "2ca253a35fafcb263c7dde515bd64f5459fd79a5245f880fc5ea255420006dce",
+    "luisa-ir.dll": "3cd8356d4c90f0fbf493464ae06d0b62deb514ff1ebbda935fdc649562e5b1e4",
+    "luisa-runtime.dll": "a1e2af0eb9d1bee6c911cdf3f6faf1d10a1e047f3d69a88d3988e8234fa7e335",
+    "luisa-validation-layer.dll": "3b81caecbfc4196d410bf91fe625b3a6847db1e50141ebc841df66b1b2d173b2",
+    "luisa-xir.dll": "bc07e4317b0e6596d81678f1ac20fb7f369b84ed323d66420c55fe73529cbfe3",
+    "luisa_compute_backend_impl.dll": "a999f3e6bb8f79af67eabc2c479a3354a0b12f9c2210ec36fe1a9029d0fd3579",
+    "luisa_nvrtc.exe": "1a06d0196763d40c729abfa0e0e5bbc8b7b33d35dbd974c7c5b73436f9ec22a2"
+  },
+  "chandraArchive": {
+    "source": "https://github.com/entropylost/chandra",
+    "chandra": "9af00e8de135a4126cb137d1ec62b451bd6b8e37",
+    "sefirot": "571a9461897b7c8d52df0caa1d533d6c5e44ad9c",
+    "luisaRust": "374e0b3d2e936f56ec93ad1a9021911b010ecb74",
+    "luisaCpp": "cbeea79a7f611ac417b988c23993af05cd789cbb",
+    "nvidiaDriver": "592.00",
+    "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+    "cudaToolkitRelease": "12.4.1",
+    "rustc": "1.102.0-nightly (65ce8611f 2026-11-18)",
+    "width": 640,
+    "height": 360,
+    "frames": 128,
+    "lighting": "emitter-only",
+    "outputs": {
+      "diffuse.rgb32f": {
+        "bytes": 2764800,
+        "sha256": "19a4684f3459d3c9ffbd2f2701bc78a079e7d256a4857e8d4d3af95492e85b0f"
+      },
+      "specular.rgb32f": {
+        "bytes": 2764800,
+        "sha256": "3c7adbaa0932909962fbc7478459d900867f04534275b0c6823b58fa10cf9e55"
+      },
+      "primary.u8": {
+        "bytes": 230400,
+        "sha256": "2697926c53726925aa6cf59db1d1379cab5f9e8863cd79b2d7bdb7e76584c2a7"
+      },
+      "diffuse.png": {
+        "bytes": 146181,
+        "sha256": "ac46a99bf41fe62b4155e2bebe7032dcbe3fd38a08d49371dcecd3a3d29b53fd"
+      },
+      "specular.png": {
+        "bytes": 31455,
+        "sha256": "81bbb0e7395193206b007bd78845b83d6ad51ed64400a390a6ca49ddc878ef6c"
+      }
+    }
+  },
+  "scenes": {
+    "two-room": {
+      "manifest": "8d0e4fe59db826d0ea991fe452c5942c06a1eb2a6a024ed6103ff3f3845c9be5",
+      "wgManifest": "8d0e4fe59db826d0ea991fe452c5942c06a1eb2a6a024ed6103ff3f3845c9be5",
+      "changedFields": [],
+      "rigHash": "b1ea68ca6c15766aeba180654ae090fc56387ae5a923f64634519292f0ad58a6",
+      "geometry": "8642035f4c20f38feab7d4a1f642612a57d0435fe8078db7308b6f861b96831c",
+      "materials": "40647d0fa1d0498f795bd7034ef6e407b3bb3eaf184cc1e704d7deeaeaa30637",
+      "lights": {
+        "lights": [
+          {
+            "type": "point",
+            "color": [
+              1,
+              0.96,
+              0.88
+            ],
+            "intensity": 652.2169567905871,
+            "name": "room-a-lamp",
+            "range": 14
+          }
+        ]
+      },
+      "lampInput": [
+        {
+          "type": "point",
+          "label": "room-a-lamp",
+          "color": [
+            1,
+            0.96,
+            0.88
+          ],
+          "intensity": 12,
+          "position": [
+            2,
+            2.45,
+            2
+          ],
+          "range": 14
+        }
+      ],
+      "camera": {
+        "name": "lit-room",
+        "position": [
+          0.4,
+          1.6,
+          3.6
+        ],
+        "target": [
+          3.2,
+          0.9,
+          1.0
+        ],
+        "fovYDeg": 70
+      },
+      "viewFromBookmark": [
+        [
+          0.6804510993672778,
+          -0.0,
+          0.7327934916262991,
+          -2.910237009601588
+        ],
+        [
+          0.13204897169558105,
+          0.9836300952834098,
+          -0.12261690228875383,
+          -1.1852068928921742
+        ],
+        [
+          -0.7207977319914393,
+          0.18019943299785982,
+          0.6693121797063364,
+          -2.409523846942811
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "viewHash": "7d49c537b6e090df8c3d131f2d67a76e3625146a73a070e3e19b7679d17b11ee",
+      "cameraNative": {
+        "type": "perspective",
+        "name": "lit-room",
+        "perspective": {
+          "yfov": 1.2217304763960306,
+          "aspectRatio": 1.7777777777777777,
+          "znear": 0.1,
+          "zfar": 10000.0
+        }
+      },
+      "nativeNode": {
+        "name": "cam_lit-room",
+        "camera": 0,
+        "translation": [
+          0.4,
+          1.6,
+          3.6
+        ],
+        "rotation": [
+          -0.08292892194152111,
+          -0.3980787661411356,
+          -0.03616277456048144,
+          0.912879150594018
+        ]
+      },
+      "webClip": [
+        0.05,
+        2000
+      ],
+      "blackSky": true,
+      "resolution": [
+        1280,
+        720
+      ],
+      "stationary": true,
+      "assets": {
+        "generatedGLB": "c6c9aa24ef55513c9efe4cbc4879d4ce1876b8d886d130f2d6acacdb252c73da",
+        "payload": "eb93ba6764755981f89ede672e31fb3cba4366bd8428163ecbc73ada75574b2d"
+      }
+    },
+    "sponza": {
+      "manifest": "fc219058b446226dbd20356117a9b10b6665b9d3466167af8f05b5f88a386345",
+      "wgManifest": "0888d6370c2261adc43437084f9291d460c86eeb111a984278348b5d967a0a54",
+      "changedFields": [
+        "motions"
+      ],
+      "rigHash": "26e58d98606232f16326c72daf97608f75dfa64cbb413f1f0cef02f5f8bbb1a4",
+      "geometry": "935b250c0e9b680673c77ac0098826372f9e8178692b7ddbc7003db2976d97ab",
+      "materials": "715ca8d6714c9e69cf61407d7f761c60c05808d73d22c64bfb369152fb5d75be",
+      "lights": {
+        "lights": [
+          {
+            "type": "directional",
+            "color": [
+              1,
+              0.95,
+              0.85
+            ],
+            "intensity": 2049.0,
+            "name": "sun"
+          }
+        ]
+      },
+      "lampInput": [
+        {
+          "type": "directional",
+          "label": "sun",
+          "color": [
+            1,
+            0.95,
+            0.85
+          ],
+          "intensity": 3,
+          "direction": [
+            0.3,
+            -0.9,
+            0.1
+          ]
+        },
+        {
+          "type": "point",
+          "label": "arcade-lamp",
+          "color": [
+            1,
+            0.96,
+            0.88
+          ],
+          "intensity": 0,
+          "position": [
+            0,
+            2,
+            4.7
+          ],
+          "range": 0
+        }
+      ],
+      "camera": {
+        "name": "colonnade-from-the-floor",
+        "position": [
+          -1.5,
+          1.7,
+          0.3
+        ],
+        "target": [
+          10,
+          2.4,
+          0
+        ],
+        "fovYDeg": 75
+      },
+      "viewFromBookmark": [
+        [
+          0.02607808458055653,
+          -0.0,
+          0.9996599089213337,
+          -0.2607808458055653
+        ],
+        [
+          -0.06071587090479648,
+          0.9981538329864306,
+          0.0015838922844729514,
+          -1.7884104901194686
+        ],
+        [
+          -0.9978143697726954,
+          -0.060736526855729285,
+          0.026029940081026836,
+          -1.4012784410286114
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "viewHash": "5711e2b6aff4a891c543550160231ada8ea346d1834833568f9373f2445b478b",
+      "cameraNative": {
+        "type": "perspective",
+        "name": "colonnade-from-the-floor",
+        "perspective": {
+          "yfov": 1.3089969389957472,
+          "aspectRatio": 1.7777777777777777,
+          "znear": 0.1,
+          "zfar": 10000.0
+        }
+      },
+      "nativeNode": {
+        "name": "cam_colonnade-from-the-floor",
+        "camera": 0,
+        "translation": [
+          -1.5,
+          1.7,
+          0.3
+        ],
+        "rotation": [
+          0.021761844551295813,
+          -0.697503729080506,
+          0.021201547785714037,
+          0.7159367740324585
+        ]
+      },
+      "webClip": [
+        0.05,
+        2000
+      ],
+      "blackSky": true,
+      "resolution": [
+        1280,
+        720
+      ],
+      "stationary": true,
+      "assets": {
+        "assets\\downloads\\sponza-intel\\main_sponza\\NewSponza_Main_glTF_003.bin": "903d443b46b51c8397c25b65286d9f9e111121f12a3e0e303f19019982568d6b",
+        "assets\\downloads\\sponza-intel-curtains\\pkg_a_curtains\\NewSponza_Curtains_glTF.bin": "c89c2876636a0baa9a506e3206d8336239d9a6b79e73c9e1dd53cd47f2caca0c",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\arch_stone_wall_01_Normal.png": "93b68d95919a3749cc512eed655d7eb90ab5ac41916d8dcf4e2b8cbead87a8bf",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\arch_stone_wall_01_BaseColor.png": "f5e9bc1e3cbf2b7921214eaac6a11fd41dacee832c04ad984dc22a2222dff8ee",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\arch_stone_wall_01_Roughnessarch_stone_wall_01_Metalness.png": "22539d589fc3d243d4e7514207345ed8df7dceb96cafec27fd534a0d9d3624c2",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stone_trims_01_Normal.png": "bb3e8f766c90e0031e64c7f09282606bcdbdc11c90273390ef4fa215eebf6a96",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stone_trims_01_BaseColor.png": "5ea8456376a8c47556b66e6d238b44143232c318595cb5a7fec619918f4fa2d5",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stone_trims_01_Roughnessstone_trims_01_Metalness.png": "ee30f2ef85a36a71b3f89ccccc1c5829e5e658b3e2d3442c8dabbab8aee81f04",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\metal_door_01_Normal.png": "acefe4fef4bc3803e4bd0bca64bf2d454b99471b747c5a40b352392deda18e2d",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\metal_door_01_BaseColor.png": "faed05cba21aa3bdf5345ad1ce56f9f691ca79975e79e3088d66a0535783908e",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\metal_door_01_Roughnessmetal_door_01_Metalness.png": "ca800359da554b83fddf17c44167656d802172e5cd371b48634eb3bd584ba1d5",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\brickwall_02_Normal.png": "3215b6023b84cdcb5d64c597bdb1dea3b26796fa281f9f32ff8facfe75ee3f9b",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\brickwall_02_BaseColor.png": "3948ab59f28ea9f2a8d4ad5991684bfbd73a1c0b41df24cb17914ed700e6eec8",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\brickwall_02_Roughnessbrickwall_02_Metalness.png": "b815f29199f6b022297150932e05e4045b75fa88d06ffab8a4652a9775c6c2ea",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stones_2ndfloor_01_Normal.png": "26c5e8970ceccc04f9294ee93daba986c832f2c83fe400bfdba2d9afcf26ab5a",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stones_2ndfloor_01_BaseColor.png": "84600847c56d8f2a1cea356a6c23c47c376945f8bb57009f31aa5ba92eff824f",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stones_2ndfloor_01_Roughnessstones_2ndfloor_01_Metalness.png": "4e2793c0e43d413dc71e6f1446e964c6ff8e62a16bbce63f837464cbe85ee508",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stone_trims_02_Normal.png": "667d817ca57cf2a7b08d4a758e81cd831e9057640dd9da2f7b6d7a9ade895d6d",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stone_trims_02_BaseColor.png": "2da121b42c61db49f8d705273250b58d0c9a6e07b9a8416cd763e24268677110",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stone_trims_02_Roughnessstone_trims_02_Metalness.png": "7bceb5aac85a32fbca64e21a5dab573252be1a451b8df5a4a7b309908e01e704",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\ceiling_plaster_01_Normal.png": "3eb0290a68296825395255d17f8955f9491ba987748d3db0a63403b16467e8b9",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\ceiling_plaster_02_BaseColor.png": "27eff1d3319d6e973ea21cb8e19f37537ca81a1ca32149db882b3beb310d0bb2",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\ceiling_plaster_02_Roughnessceiling_plaster_01_Metalness.png": "00dcd032555d79298a43afb41cdb414581ab2a9ea9634005f8f7a94acee6ba21",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\window_frame_01_Normal.png": "305a0e029b6e66375bc11a16a67d54eee74a442fcbfceb08386359bc1ea88da7",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\window_frame_01_BaseColor.png": "8e604ffd29853064d1531605400c37412dddc6ab92e54717f3d820b347bf5ec1",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\window_frame_01_Roughnesswindow_frame_01_Metalness.png": "2fcb3fdbe62f18ff9a76915d6de4057b848a2ee1fae374a084fac8ca086dc042",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stone_01_tile_Normal.png": "fe91b6c8b6f204b925ff114c4769f6ada0166b350e5ca2068980ab167a3476cb",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stone_01_tile_BaseColor.png": "5c0d679452ec3bcc859a7b37516447a81a7f9ca7932421b9035e7b9c9b51aac2",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\stone_01_tile_Roughnessstone_01_tile_Metalness.png": "5f29fb6a6aeacb082c29fdfbba74b0ce992792c54d3ccfe115f4260829dcac35",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_1stfloor_Normal.png": "710891086f5c309c2c311701223cc0588cad0d3ee69981570ffbb420a7282e2d",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_1stfloor_BaseColor.png": "550cfe96e3ca5de16d54220166b6a7def204d86e6b00d4bd80cef7cd4cfb86ef",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_1stfloor_Roughnesscol_1stfloor_Metalness.png": "ad4445b735d6780c1d8869f3c7eb670e81ad11c453fb551862dc59a7758a5e54",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_head_1stfloor_Normal.png": "84feed7386757fda006c111aa980a27ec6a490f09bbca6f8a6411d55414983a8",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_head_1stfloor_BaseColor.png": "5eaac7d7ed45cce8ac1b97dc1d3d0682390beefc9b2b70d05d4fd32c11a4777c",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_head_1stfloor_Roughnesscol_head_1stfloor_Metalness.png": "87425360ab892072eb52598ab9b7b92ca7cbf49b2d18b29d8b5e08fb7d106651",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\door_stoneframe_02_Normal.png": "8d64ecdb3b40f099e3d611b58cd2b5340039e9ae899059b1cd8e4ab8c973497a",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\door_stoneframe_02_BaseColor.png": "6ebbb3da6fcab6ae64ec8eda034095601abe7357191aca008a73b423c70874e1",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\door_stoneframe_02_Roughnessdoor_stoneframe_02_Metalness.png": "2f771cb393b6ef0deb898fe251cb5e0db256ea8ccb8ea3208ceaef1a9901c991",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\door_stoneframe_01_Normal.png": "b2a6878fed03384bab49fe02bd2337e2a4058ea738168873bd70231d6859350b",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\door_stoneframe_01_BaseColor.png": "88c0df694fd2d811027b50e232b21d8b35f4f4745fc02d660c675ef2dbfb321d",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\door_stoneframe_01_Roughnessdoor_stoneframe_01_Metalness.png": "1cfd6f6a12e6fffd7c0c1ad88f832f9fa503aa7fe72b91089ded7ea569409077",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\brickwall_01_Normal.png": "e9399623ebf3d864c7623bc00a67e5d47bc9f0346824b7f15312fe957576e493",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\brickwall_01_BaseColor.png": "969a6da1e8e44ea0aeed7cce3f24167d065cba5f071f795e93a095f1a8a2b75b",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\brickwall_01_Roughnessbrickwall_01_Metalness.png": "5f966027ea85bf8d1f0340b340fe4b5dc9de64c9bb468cb8175bb45da8b122f2",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\wood_door_01_Normal.png": "268394add0e44c136bdd128f825506b168420422df5efb3e11beabc2db8b3d96",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\wood_door_01_BaseColor.png": "42cfe025886886331a155799a26aa5785f4dbcc7fc0fd1680e2ed2f16c943510",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\wood_door_01_Roughnesswood_door_01_Metalness.png": "2822301ceb425cd16409c50a7e8c33208015ed6a566cd84816e81393365c261e",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\wood_tile_01_Normal.png": "b7584c93738fc5589301040e44f703fb61e318c5ffb05e5145825b715754525e",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\wood_tile_01_BaseColor.png": "9c535ca22ccdf00c5ceda58466cd2a2550f91cefaacae590a2c652162541c4d3",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\wood_tile_01_Roughnesswood_tile_01_Metalness.png": "bbce95cc0a45df8c0e63d503dad8d9e2e4b4811b71118483f624249e6aafe166",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\floor_tiles_01_Normal.png": "20fc587e443f6b1b46c4e5147ae510bbdce3e395b6096a4d3eb667a1ed82c2e7",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\floor_tiles_01_BaseColor.png": "664ef508713a07145d0c5ff1d7a81118edacd7ba9ef2ac0b4a064661a1dca856",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\floor_tiles_01_Roughnessfloor_tiles_01_Metalness.png": "b1fb2945ba655f98417d3b0c654db160933005d5aa22b2860b96d244ba06bac6",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\lionhead_01_Normal.png": "089240a3b727a4244747cc3139ed9ccfb67313f6fb780945795f06aa3249fd78",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\lionhead_01_BaseColor.png": "ea55f25111146eeb02d887edcdde1127c57fbe8a2e60eec9920665ff2e70ea76",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\lionhead_01_Roughnesslionhead_01_Metalness.png": "3d02c6875f7d5df034b1179e36fe15c9b3d86029be4592c0ff710f4c48061c4c",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\dirt_decal_01_dirt_decal_01_mask_gltf_alpha_dirt_decal_Opacity.png": "c0e93909f800898413e92bdc1ac3cdfe7a538982ba4e705532cb43803ee2690b",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_head_2ndfloor_02_Normal.png": "245b714a59f9e1e1edf67222971f1055311b22d45a160501d29a4d5bfa4c9209",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_head_2ndfloor_02_BaseColor.png": "8d71acbc4c1053f89dcc9aaeef5f0548c0b5c28ceac861231510e0ad99a429d0",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_head_2ndfloor_02_Roughnesscol_head_2ndfloor_02_Metalness.png": "30306fda25481cd16f5fbe264d95654ebdce8692514269b4d7015d3473b4a2fc",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_brickwall_01_Normal.png": "1de9363a3ae409068fa2501fd8306fb7d6da3882d30447db0a319d611c559e26",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_brickwall_01_BaseColor.png": "8c1b16564e5037b19f712166fa8cd85e9b71f578ac759efcbc6badcc5a5013c1",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_brickwall_01_Roughnesscol_brickwall_01_Metalness.png": "1fc41bdfb681e2d3216a8f7d35ad8437a26c041c9fdf2bef1f0642fc1992cf63",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_head_2ndfloor_03_Normal.png": "4bfba6d40af88115d6b6c56a8b28898b4ec77232ccfa71092f2a508e1734c148",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_head_2ndfloor_03_BaseColor.png": "fb5b2fcb958cc6467bfdae13ead4373ba92f9b287b6b3c2dd3cc383b0d7459e7",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\col_head_2ndfloor_03_Roughnesscol_head_2ndfloor_03_Metalness.png": "1cdf9860281252e19588681edc51e69c925e0931dd19a8a06a388e97b127cc73",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\ceiling_plaster_01_BaseColor.png": "09a69be37f4c6b5107505b6ff0d30c2ca1d1c8272d43090ac83b4161a2e1ae62",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\ceiling_plaster_01_Roughnessceiling_plaster_01_Metalness.png": "637b3723c70e6e3c8d38a24aa04ac7ad23f92f32d5e179465abc0872ec0a369e",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\roof_tiles_01_Normal.png": "97ad83743eaf033fb8c96dccf2eb4ddffeb9861962c8ff0a368711b28ca4be24",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\roof_tiles_01_BaseColor.png": "40d20d4cd4e864a3898ec560a709e81e14a6e2e12fb740bd955643be8409c019",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\roof_tiles_01_Roughnessroof_tiles_01_Metalness.png": "fd82a33169f85777bf803e60a76981cc549b4f390a22d16e7f25d4552f81d89c",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\ornament_01_Normal.png": "97be25155ca75c7501bb07f7c3e5a7d5f29853720c429841db399dc16e7bf4b1",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\ornament_01_BaseColor.png": "0f129caeef3a5ad207b1c4198b3c76c8d2138431893124bb61bb1fa294764d6f",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\textures\\ornament_01_Roughnessornament_01_Metalness.png": "3e7fb5fcf61d13aa877e11d543907be042f7bdd9d036248738bb7619a4f6c187",
+        "assets\\downloads\\sponza-intel-curtains\\pkg_a_curtains_1k\\textures\\metal_door_01_Normal.png": "acefe4fef4bc3803e4bd0bca64bf2d454b99471b747c5a40b352392deda18e2d",
+        "assets\\downloads\\sponza-intel-curtains\\pkg_a_curtains_1k\\textures\\metal_door_01_BaseColor.png": "faed05cba21aa3bdf5345ad1ce56f9f691ca79975e79e3088d66a0535783908e",
+        "assets\\downloads\\sponza-intel-curtains\\pkg_a_curtains_1k\\textures\\metal_door_01_Roughnessmetal_door_01_Metalness.png": "ca800359da554b83fddf17c44167656d802172e5cd371b48634eb3bd584ba1d5",
+        "assets\\downloads\\sponza-intel-curtains\\pkg_a_curtains_1k\\textures\\curtain_fabric_Normal.png": "d49395116e3b808aaae6a6a2659b0e9d78d1204c18ee0cab641c07cdeba6bb14",
+        "assets\\downloads\\sponza-intel-curtains\\pkg_a_curtains_1k\\textures\\curtain_fabric_red_BaseColor.png": "5d84faf8c913778e9d1c133780d4d8d5c2a1a24491c8490dca94827eee58990a",
+        "assets\\downloads\\sponza-intel-curtains\\pkg_a_curtains_1k\\textures\\curtain_fabric_Roughnesscurtain_fabric_Metalness.png": "e8bab2fb4d420a4b02db07c84c0a725ed8814b67bee17ae84d361f3fdf450598",
+        "assets\\downloads\\sponza-intel-curtains\\pkg_a_curtains_1k\\textures\\curtain_fabric_blue_BaseColor.png": "3b8511be0bf82d9d2aabb0c1ebb49fc8bc3e6738c32ba92a174837efa95d7981",
+        "assets\\downloads\\sponza-intel-curtains\\pkg_a_curtains_1k\\textures\\curtain_fabric_green_BaseColor.png": "c6ac6771cfa0599a45204d108228a35702856f34fa618bc273374d9c72855776",
+        "assets\\downloads\\sponza-intel\\main_sponza_1k\\NewSponza_Main_1k.gltf": "d5f974f1270d7f9d512fda4f6eeb6550ae6861bf7d50c442eab7495b1b494e30",
+        "assets\\downloads\\sponza-intel-curtains\\pkg_a_curtains_1k\\NewSponza_Curtains_1k.gltf": "19f03dcbd8afb3e46a6d9bba65211584b854a6aeb4c978376b45f1ed3c316bbb"
+      }
+    }
+  },
+  "chandraRuntime": {
+    "backend": "LuisaCompute CUDA/OptiX",
+    "luisaRust": "374e0b3d2e936f56ec93ad1a9021911b010ecb74",
+    "luisaCpp": "cbeea79a7f611ac417b988c23993af05cd789cbb",
+    "captureDriver": "bc47612856bf4c6b3f26964e16417e5d233a89632876d00fb4154a65ad18f9ec",
+    "nativeTimestamps": false
+  },
+  "inputCode": {
+    "tools/gpu/pages/radiance-cache-variants-timing/main.ts": "d6a814d4a48e0bc47afdeeff2775a178a38eb65a7e5a8f8878c0795a514b0037",
+    "tools/gpu/pages/rc-chandra/main.ts": "4e9777939c462a23b689e12528365f1d39498fbbc2755784bc0b18ad86aa97d5",
+    "tools/reference/capsaicin/make_scenes.py": "561c7b8382b1716e8db813527fcc70500c839ad04eb131895f962377db9b0dfe",
+    "tools/reference/capsaicin/run-capsaicin.ps1": "bb44812099cc78bba6d85bcbc42cf02ef3a7663583b7c2b4c38cd1b0e0fdb6b8",
+    "tools/reference/capsaicin/astra-local.ps1": "22438c172c5fedeedf7a00de6abf0b44cd85cc720f7e4f2b558e2fd8dcc18016",
+    "tools/reference/bench-lock.ts": "d78e27e80b1c14ead4383b807a97f7e9f5b0446b28cc0836a65b75abe3c323b1",
+    "pnpm-lock.yaml": "b2d9eb26de9af81949604b36ef073a52382e7ab379fb78a1d01f14dae3e3ba96",
+    "scenes/src/procedural/two-rooms.ts": "41333c1e2b51930b34d89f268a233d0f144ebc245c025f7f4a3740a181cc4236"
+  },
+  "localFiles": {},
+  "localFilesNote": "Hashes from the Windows run, including large local-only files. Replay scripts here accept environment paths.",
+  "includedSha256": {
+    "clocks/cap-1.json": "69b24e0d1e35fc63be83a3b8676f63993dbf5cf3015f48c795592ca0cfc680ca",
+    "clocks/cap-2.json": "2052add4be01bad604c506dc2b5e1b218d6657fe626a8a7c1599423ea99fb280",
+    "clocks/cap-3.json": "170606dafd60805298e24dacdd0a6349f07347db24442e2565e4197c002b5223",
+    "clocks/cap-albedo.json": "1f8b2e2e35b92912d848e4c6fe7672ad77151685ee2d1a32e7c2338d5d0d34ce",
+    "clocks/cap-aligned.json": "5a37cb8b4b63fafa123e149d792cb0978043ad19663b55fa84b6ab1e2baf45d5",
+    "clocks/cap-b60.json": "c64d0f05a9b968c076bb3d58056a743c099cf1bf3ed14de8a04c33c226e15bd5",
+    "clocks/cap-b60r2.json": "147b2e7664deea7cd6a25538b1379c39fcd72c9b7c9b454aed9ff4b0048d70f9",
+    "clocks/cap-b60r3.json": "f668657cb8c227ac1e337690c62e7ea2abfc2855fe6b613b1cda682269ba1d19",
+    "clocks/cap-depth.json": "16b2adcbe0c38355d4236bd074135f17d0509ddb82fe610049c68137c945663f",
+    "clocks/cap-gi-quality.json": "4a25405123ecad442b33cfadc82299ec2980fd55b5fafc7f75e8b41cb41d8e82",
+    "clocks/cap-normals.json": "409d3591381e3529944b2e68c2bb9484b2da8426dce8fe6efbe2ae66add0f1b5",
+    "clocks/cap-world.json": "ace4c3dced941032485f2d051cb84a652e9ecc066b265f8392d844396e1dd82e",
+    "clocks/ch-archive.json": "2b41ec1a204b1d031fd9175f8c26515e5e46bdd667c1607e610c9d7b6ce35fd5",
+    "clocks/ch-live.json": "c0e999a6f9bda4a6ee2eb57246c2e409280136a797bcb1cba5271e7bee320305",
+    "clocks/sharc-1.json": "42aab92459de9f08e541af3243435cd1255a35d6b88e99a48099226f568ee842",
+    "clocks/sharc-2.json": "901f35b9586640b836d93b98f732269bc27892c2d79c85463f3e6e5bf1ded2ab",
+    "clocks/sharc-3.json": "75f2e34fde35526ed7e423578be2f2e243f700b9f28aff7c3c38e8059d1b8e5f",
+    "clocks/sharc-b300.json": "91ca998a5697d2a33256880863a1840f9c67b7c1c158633073524fc31975d15c",
+    "clocks/sharc-b60.json": "f4f35430002a37ed8d06860e700f0b616904d65da9a348c47d4cc0e1da9bfd31",
+    "clocks/sharc-quality.json": "28b938f3ccd8beeeac7d3a855375841fb3a9cb2afc70004cfbf025c60da016bf",
+    "clocks/sp-cap-albedo.json": "83c5084f965fd9d35a14fc592f8e4390274ea6208f91d1f7cf97e32a8dac7d20",
+    "clocks/sp-cap-normals.json": "628913173bdffc30edeff384aa963a6e8bc639fa3023b672e47b2a1d779af9c2",
+    "clocks/sp-cap-quality.json": "8bdd422e6363214a46ab74912a2364db82c2652e4563df8d8caf34482cddd244",
+    "clocks/sp-cap-world.json": "fc23fa0728e0aa46b77efa4433efedc7dc2b65d07df06144057373cb14496180",
+    "clocks/sp-capture.json": "a46310d07cfba0ea94ddfa2dad7bb2e389a8caff9f64b35f5b17216cf674a98a",
+    "clocks/sponza-cap-b60.json": "930d2e33adfc815e61a920cd523554641db34601516ea76d0135186ad37028a0",
+    "clocks/sponza-web-b60.json": "00dee4655fe3b4ab9eb395c817eb8ed3c37da4801a3ef7a906fe69f629ec5d29",
+    "clocks/sponza-web-b60r2.json": "8df1403a4aacbf8eaa72357264fc30e5542100caa7618f6752441536b1f43a8d",
+    "clocks/web-1.json": "77528eebc881f1f3a62b743d40b13f94921278ed7f6c1c7f6327a09b4588a0b9",
+    "clocks/web-2.json": "09b95c7d6f1c79b6fc12640099021001b87584b74188b74d6994b34dfc150467",
+    "clocks/web-3.json": "16b6a4a2611c9d519b3bdf7420b2d2264f9abc6c9dcada78aa5fc1395f34bffd",
+    "clocks/web-b300.json": "c5973a0d871390bc928b532f73133caeb21e081245a569e3c9bf0f848dd58fa1",
+    "clocks/web-b60.json": "1f19a02be4fc87fd218059362757c34771abf3d37f65a64d65b82a134d7943aa",
+    "clocks/web-b60r2.json": "b4f14c6b61cdd905ccbaa3ef6ce7e53dd90d2c51ae94b2076a5397d6e05fab1e",
+    "clocks/web-b60r3.json": "c2035d396a0d9270eca5cf7a8f967efe507026b4877124c9d91ffdfb5615495b",
+    "clocks/web-quality.json": "7c4dcc1ec572428406cae32873f410bd94b0089c34155b564777b05626e87920",
+    "images/cap-linear.png": "32d75a9840316d2449bbdf3a483233c4575640d43d9ecacee7a7416b8f673124",
+    "images/cap-matched-mask.png": "da1e9d5aeab646386f7e7e2fcdd48f0b61ee2d5c33f5affa7cc68bcfdbf74974",
+    "images/ch-live-abs.png": "696ff3ec935f19209def32f09a3577eec9f8879c02f857f871d589a1f0a01752",
+    "images/ch-live-native-classes.png": "7e72313b28bfb22f09438c3812a24d55c3bb4189374ea01ac396a52319f5b4b0",
+    "images/ch-live-native.png": "efaa7d68509bc55435a57b41d1b82cdae2e9234430566c15450a6c8fff130401",
+    "images/ch-live-web-classes.png": "7e72313b28bfb22f09438c3812a24d55c3bb4189374ea01ac396a52319f5b4b0",
+    "images/ch-live-web.png": "5900c618f939ee9bfb4418c890ce987e05b0b53be5fef7c591544207830eea7c",
+    "images/sharc-quality-linear.png": "77a21d195cbf2d0131e3f4ec1f223f9b2ce848c2adc9c53331b8fabe1a50983e",
+    "images/sp-cap-matched-mask.png": "447f7eb25c26e16512a5fc1f1fb4d113c550d7b127a35ea473c85dbe72fbf350",
+    "images/web-quality-linear.png": "429cb6121821972fd51eb1d6c88089946f638abe0ad2499787b213ad7d91d674",
+    "README.md": "4a72ad7a07885c8430865e8d71bc0ea1f55a34ec45a96675f221c6b19eb606b9",
+    "REPLAY.md": "1ccba62148be53978c869fff9725e05d74d67bcbc5a03b8fc4b14834e8ed3443",
+    "reports/cap-1.groups.txt": "b12630868e38d06473aeddd0bda0c8a53d95b0a6ce20ee9a41b77224f3222934",
+    "reports/cap-2.groups.txt": "b1ed14e55f092b4d8c1b7d37a3bb959730d7c93c1e2578f8eeeb2f764ec049ec",
+    "reports/cap-3.groups.txt": "0a381382fdbb7d2b27794a749cf6e7e8bf8024438fd8968c0008ac7c9f8d8e8c",
+    "reports/cap-binaries.json": "7ac77a3f561f39dae05a5bab49832167b20e23dda54a47bb823bf9c2f1929b26",
+    "reports/capsaicin.patch": "d19346bf92eedd18c1a80b672eb56f8cb0167d460aac72b7675e2f6d00afbcda",
+    "reports/ch-live-upstream.log": "24d892f5aabef6d070691893ab2762c03f31c593d07bef0186659c12f0b269bc",
+    "reports/ch-live.json": "978dd5db1b213341cfd47d6305b0013454835fce60bd50d4a9769a7af40c1e44",
+    "reports/limits.txt": "d7959284864bb561e6ec00cd810652021999e9b8285d67e86931dc3b56dfa8d4",
+    "reports/native-submodules.txt": "f1fc237f472d3a611d6dc6f30e98e057b30e1a562b7afa51e22c4795e81bffdf",
+    "reports/quality.json": "0982c0efec7d91d2042f470053d03005775f90339fc6e488b782bb61a15cf25f",
+    "reports/sponza-cap-b60.groups.txt": "9a353ec6f25d0aa2603b5ab7d259389a128736a6fbbbb3c4145f5578fff0c178",
+    "reports/timings.json": "754a6330332e8961a95b9273c414a0b2803d854073cd54d0c5d0f0d2b100eba6",
+    "scripts/align.py": "0f79d1907301d69af40c81185a9093d3b0b2ae2824b5a745086f66ff0fdd6d17",
+    "scripts/bursts.ps1": "0deba6e7524542de558693f793934a73c1d2fb82e4aaeefd96d94495b754a83e",
+    "scripts/cap.ps1": "f49f228e1a3090ac3cd80c033f53fec47001bc7cb932a7d2b1a22e3783d46d82",
+    "scripts/chandra-hook.cjs": "f9664517fbb4173128140ade3bc2e7548c1d103556c5969f1d39bd6392e73a75",
+    "scripts/chandra.ps1": "453fa6aea1bdc651488aa914bd69135ee2bd634a5d79fdfb850c62f59b9c7661",
+    "scripts/compare.py": "2de5df8386df74bf55b41d448d70029e4a268574f480f5554ffce982d34c0921",
+    "scripts/manifest.py": "fd7c0878f8e1d8e344d0dc5f530d928e33c66b6f503e567fcf954b70d959db4c",
+    "scripts/masks.ps1": "0bb61dc2ee9f7fc8373f80fc2d5a572d2d1d584cade4e9681238af2334db2c5e",
+    "scripts/quality.ps1": "ac4443896086eb61f23dd1af46a1a9bda74a70e88c4e7c7977f933403268fe31",
+    "scripts/receive.py": "a25b4e27851e129b7a881e0f00df328741537b459601f56c654cb7c00491fa08",
+    "scripts/replay.ps1": "f066ab976c85eedde7e814942298ae01c62aa81826706fecb3af1b4ab91452ba",
+    "scripts/report.py": "3810b07afa75bbc2c0af23519b8b036dcc4a3d86094f897ebab714983d912cae",
+    "scripts/series.ps1": "6019aae6f6edf31ba8686253f725f041793ce48b85aba9aa9ae5d92d72b1c43f",
+    "scripts/sp.ps1": "4f01a7d674a2d6c09220ba00a271c20b121a0ec0b6e98c8fa843886514dae7f8",
+    "scripts/stage.ps1": "37eb3b52999d09aca5c80cd4726aa55351e1edc7289fafd463584b976327daea",
+    "scripts/stats.py": "dde63f30e562f1d774a4bacd5272b50b0bfa14c53866c2c935b46ae3f34ec6a9",
+    "scripts/supplement.ps1": "d23d1d20cc59391f310e3fb30e0110e3245266fa5327875145ece07411477277",
+    "scripts/web-hook.cjs": "fcdfe11b5bc15932550283bf4ee40b2678776293d55755a5e80be62f0fd38c8d",
+    "scripts/web.ps1": "515a980901e83fc9d97ed19912588092fd63728f9cb64481b10e47c2a42d4486"
+  }
+}
