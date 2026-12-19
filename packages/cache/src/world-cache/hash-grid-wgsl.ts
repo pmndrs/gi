@@ -524,10 +524,10 @@ fn HashGridCache_AddNewTile(tile_index: u32) {
 // the tile is new, or this thread touched it first this frame). That rule can pick two threads
 // for a new tile: the one that claimed its slot, and one that found the tile and touched it before
 // the claimer did. Two UpdateTiles workgroups then update the tile at once and race on its scratch
-// (register D32). The tile's own word, set to the frame plus one, lets exactly one of them append
-// it: plus one, so the zeroed words of a new or reset cache never read as frame 0.
+// (register D32). Reserve zero for new slots, including at frame 0xffffffff.
+// The host clears only these stamps before the low 31 bits repeat.
 fn HashGridCache_ListTileForUpdate(tile_index: u32) -> bool {
-    let listed = g_HashGridCacheConstants.frame_index + 1u;
+    let listed = (g_HashGridCacheConstants.frame_index & 0x7fffffffu) + 1u;
     return atomicExchange(&g_HashGridCache_TileWords[HASHGRIDCACHE_UPDATELISTEDTILEBUFFER + tile_index], listed) != listed;
 }
 

@@ -656,6 +656,38 @@ try {
         log(`concurrent insert: ${CONCURRENT_THREADS} threads, one tile, one slot, one new`);
     }
 
+    // D32: a newly claimed slot and its first touch must enqueue one update
+    // even at the frame where frame_index + 1 equals an empty word.
+    {
+        const updates: number[] = [];
+        const insert = async () => {
+            runKernel('insert', encodeHits([sharing.hits[0]]), 1, CONCURRENT_THREADS);
+            updates.push((await readWords(device, io.counters, 0, 2))[COUNTER.updates]);
+        };
+        for (const frame of [0, 0x7fff_ffff, 0xffff_ffff]) {
+            clearCache();
+            encodeFrame(frame);
+            await insert();
+            await insert();
+            encodeFrame(frame + 1);
+            assert((await hashSlot(firstSlot)) !== 0, 'update stamp rollover discarded a live tile');
+            await insert();
+        }
+        // Reuse a slot with the same low 31 bits, without clearing it first.
+        // Its old tile should decay and its new occupant should be listed.
+        clearCache();
+        // The first triplet ends at 2, so the next begins at 2 + 2^31.
+        for (const frame of [1, 0x8000_0002]) {
+            encodeFrame(frame);
+            await insert();
+            await insert();
+            encodeFrame(frame + 1);
+            await insert();
+        }
+        data.updateStamp = updates;
+        assert(updates.every((count, index) => count === (index % 3 === 1 ? 0 : 1)), `update-list counts [${updates.join(', ')}], expected 1, 0, 1 at each boundary`);
+    }
+
     // ---- 7. Purge after 50 idle frames, and across the frame counter's wrap ----
     const purgeRun = async (startFrame: number, label: string): Promise<Record<string, number>> => {
         clearCache();
