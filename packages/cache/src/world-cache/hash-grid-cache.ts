@@ -308,6 +308,7 @@ export class HashGridCache implements WorldCache {
     private lastFramePingPong: number | null = null;
     /** The options whose change empties the cache, as the last `encodeFrame` read them; null before the first. */
     private lastClearOptions: HashGridCacheClearOptions | null = null;
+    private updateListEpoch = 0;
     /** The second-bounce estimator the last `encodeFrame` ran (experiment E10); null before the first or with multibounce off. */
     private lastSecondBounce: SecondBounceInUse | null = null;
     /** E10's pass for the current fallback module, or null when none was wanted yet. */
@@ -811,6 +812,13 @@ export class HashGridCache implements WorldCache {
                 const indirectStart = scratch.updateCellValueIndirectBuffer * WORD_BYTES;
                 encoder.clearBuffer(prepared.buffers.tileWords, indirectStart, scratch.bytes / 2);
             }
+        }
+        // D32: reserve zero for empty stamps. Only the update list stamps
+        // repeat after 2^31 frames. Keep the live tiles and decay stamps.
+        const epoch = Math.floor(frame.frame / 0x8000_0000);
+        if (epoch !== this.updateListEpoch) {
+            encoder.clearBuffer(prepared.buffers.tileWords, prepared.layout.tileWords.updateListedTileBuffer * WORD_BYTES, prepared.capacity.numTiles * WORD_BYTES);
+            this.updateListEpoch = epoch;
         }
         this.lastClearOptions = clearOptions;
         const useMultibounce = clearOptions.useMultibounce;

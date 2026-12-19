@@ -18,8 +18,8 @@ export const HIT_WORDS = 8;
 /** Results per thread, by kernel. */
 export const RESULT_WORDS = { hashes: 2, descriptors: 4, insert: 3, find: 2, packHalves: 1 } as const;
 
-/** Counter words: how many inserts found a new tile. */
-export const COUNTER = { newTiles: 0 } as const;
+/** Counter words: newly allocated tiles and distinct update-list entries. */
+export const COUNTER = { newTiles: 0, updates: 1 } as const;
 
 export const TEST_ENTRY_POINT = {
     hashes: 'testHashes',
@@ -95,7 +95,10 @@ fn ${TEST_ENTRY_POINT.insert}(@builtin(global_invocation_id) id: vec3u) {
     }
     let inserted = HashGridCache_InsertCell(testHitData(id.x % test_params.item_count));
     if (inserted.cell_index != kGI1_InvalidId) {
-        HashGridCache_TouchTile(inserted.tile_index);
+        let previous = HashGridCache_TouchTile(inserted.tile_index);
+        if ((inserted.is_new_tile || previous != g_HashGridCacheConstants.frame_index) && HashGridCache_ListTileForUpdate(inserted.tile_index)) {
+            atomicAdd(&test_counters[${COUNTER.updates}u], 1u);
+        }
         if (inserted.is_new_tile) {
             HashGridCache_AddNewTile(inserted.tile_index);
             atomicAdd(&test_counters[${COUNTER.newTiles}u], 1u);
