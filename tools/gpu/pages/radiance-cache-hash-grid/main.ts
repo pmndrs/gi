@@ -717,6 +717,57 @@ try {
         log('find stops at the first empty slot: slot 0 purged, slot 1\'s tile not found, re-inserted into slot 0 (Capsaicin\'s behaviour)');
     }
 
+    // A pending deposit is owned by the old tile. A hit on that same tile preserves
+    // the deposit. A different tile that gets the slot must start without it.
+    {
+        const scratch = layout.updateScratch.updateCellValueIndirectBuffer;
+        assert(scratch !== null, 'expected multibounce storage');
+        const words = capacity.numCellsPerTileMip[0] * 4;
+        const pending = new Uint32Array(words);
+        for (let i = 0; i < words; i += 4) pending.set([11, 22, 33, 1], i);
+        const [first, second, neighbor] = sharing.hits;
+        const offset = (slot: number): number => (scratch + slot * capacity.numCellsPerTile * 4) * 4;
+        const read = (slot: number): Promise<Uint32Array> => readWords(device, cache.buffers.tileWords, offset(slot), words);
+        const seed = (slot: number): void => device.queue.writeBuffer(cache.buffers.tileWords, offset(slot), pending);
+        const rows: { mode: string; stale: number; kept: number }[] = [];
+        for (const mode of ['expiry', 'reset']) {
+            clearCache();
+            const start = mode === 'expiry' ? 10000 : 11000;
+            encodeFrame(start);
+            runKernel('insert', encodeHits([first]), 1);
+            const slot = (await results(3))[1];
+            assert(slot === firstSlot, 'initial claim in wrong slot');
+            seed(slot);
+            runKernel('insert', encodeHits([first]), 1);
+            assert((await results(3))[2] === 0, 'same tile claimed twice');
+            assert((await read(slot)).every((v, i) => v === pending[i]), 'same owner lost its deposit');
+            if (mode === 'expiry') {
+                runKernel('insert', encodeHits([neighbor]), 1);
+                assert((await results(3))[1] === slot + 1, 'wrong neighbor slot');
+                seed(slot + 1);
+                for (let age = 1; age <= TILE_DECAY; age++) {
+                    encodeFrame(start + age);
+                    runKernel('touch', encodeHits([neighbor]), 1);
+                }
+            } else {
+                const encoder = device.createCommandEncoder();
+                cache.reset(encoder);
+                device.queue.submit([encoder.finish()]);
+                encodeFrame(start + 1);
+            }
+            assert((await hashSlot(slot)) === 0, 'slot still in use');
+            runKernel('insert', encodeHits([second]), 1);
+            const claim = await results(3);
+            assert(claim[1] === slot && claim[2] === 1, 'did not reclaim the slot');
+            const stale = (await read(slot)).filter((v) => v !== 0).length;
+            const kept = mode === 'expiry' ? (await read(slot + 1)).filter((v, i) => v === pending[i]).length : 0;
+            rows.push({ mode, stale, kept });
+        }
+        data.pendingDeposits = rows;
+        assert(rows[0].kept === words, 'cleared another tile’s pending deposit');
+        assert(rows.every((r) => r.stale === 0), 'stale indirect scratch survived a change of tile owner');
+    }
+
     // ---- 9. Halves rounded to nearest, ties to even, clamped (register D31) ----
     {
         const step = 2 ** -10;
