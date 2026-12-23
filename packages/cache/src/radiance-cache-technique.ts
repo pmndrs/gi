@@ -885,7 +885,9 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const prepared = this.prepared;
         if (!prepared) return 0;
         const screenProbes = prepared.bytes + prepared.compaction.memoryBytes + prepared.compactArgs.memoryBytes + prepared.history.memoryBytes + (this.screenResources?.bytes ?? 0);
-        const screenIrradiance = (this.irradiance?.memoryBytes ?? 0) + (this.denoiser?.memoryBytes ?? 0);
+        // SSGI keeps both output images and two sets of three running means
+        // resident until disposal, even while the sampling option is paused.
+        const screenIrradiance = (this.irradiance?.memoryBytes ?? 0) + (this.denoiser?.memoryBytes ?? 0) + (this.screenSpaceGI?.memoryBytes ?? 0);
         return screenProbes + screenIrradiance + (this.cache?.memoryBytes ?? 0) + (this.tail?.memoryBytes ?? 0);
     }
 
