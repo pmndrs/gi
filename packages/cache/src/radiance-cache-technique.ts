@@ -310,6 +310,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     /** The platform's SSGI (RC4.2), made in `prepare` when `settings.ssgi` is on. */
     private screenSpaceGI: GpuScreenSpaceGI | null = null;
     private latestFrameIndex = 0;
+    /** Whether this draw can use last frame's combined image for SSGI. */
+    private ssgiLightingValid = false;
     /** The camera of the latest `encodeScreen`, which the next one reprojects from. */
     private previousCamera: PreviousCamera | null = null;
     /**
@@ -495,8 +497,13 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         if (layout.maxProbeSpawnCount > prepared.spawnTileCapacity) {
             throw new GILimitError('maxTextureDimension2D', Math.max(hostFrame.screen.width, hostFrame.screen.height), context.device.limits.maxTextureDimension2D);
         }
+        // A probe rule change can discard the probe history while the prior image is still usable.
+        // A later cut or depth-motion restart in encodeMotion must revoke it before the SSGI read.
+        const previous = this.litImage;
+        const consecutive = ((this.latestFrameIndex + 1) >>> 0) === (hostFrame.frame >>> 0);
         this.latestFrameIndex = hostFrame.frame >>> 0;
         this.resetHistoryForSettings();
+        this.ssgiLightingValid = consecutive && previous?.width === layout.width && previous.height === layout.height;
         // The host's screen, or where the motion comes from depth the host's screen with camera
         // motion from depth as its velocity (depth-motion.ts): everything below reads `frame.screen`.
         const frame = this.encodeMotion(encoder, hostFrame);
@@ -652,12 +659,14 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const screen = frame.screen;
         // Made in prepare when settings.ssgi was on at construction; turning it off later stops it.
         const screenSpaceGI = settings.ssgi ? this.screenSpaceGI : null;
+        // Even when temporal feedback keeps the image current, skipped SSGI means are stale.
+        if (!screenSpaceGI || !this.ssgiLightingValid) this.screenSpaceGI?.reset();
         const occlusion =
             screenSpaceGI?.encode(encoder, {
                 screen,
                 camera: frame.camera,
                 frame: frame.frame,
-                lighting: irradiance.combinedFor(resources.layout),
+                lighting: this.ssgiLightingValid ? irradiance.combinedFor(resources.layout) : (screen.lighting ?? null),
                 settings: { sliceCount: settings.ssgiSliceCount, stepCount: settings.ssgiStepCount, viewRadius: settings.ssgiViewRadius, falloffRange: settings.ssgiFalloffRange, historyFrames: settings.ssgiHistoryFrames },
                 // Last frame's depth and normals (the probes' history copy, made at the end of the frame).
                 history: prepared.history.screenTexturesFor(resources.layout),
@@ -912,6 +921,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.depthMotion?.reset();
         this.previousCamera = null;
         this.litImage = null;
+        this.ssgiLightingValid = false;
     }
 
     dispose(): void {
