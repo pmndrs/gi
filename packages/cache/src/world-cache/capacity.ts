@@ -7,7 +7,10 @@
  * give 2^14 buckets × 16 tiles = 262,144 tiles, each a slab of 8 × 8 cells
  * with three coarser levels (4 × 4, 2 × 2, 1 × 1): 85 cells, so 22,282,240
  * cells. Every cell has a direct and an indirect value (a `uint2` of four
- * halves each) and two update scratch arrays (four `uint`s each): about 1 GiB
+ * halves each). The reference also reserves two four-word update records per
+ * cell, including the coarse levels. Only mip 0 receives deposits. UpdateTiles
+ * reduces its values into the other levels, so we keep the values at every
+ * level and pack the two scratch arrays at mip 0 density. This saves 168 MiB
  * (`research/gi-1.0/source-map.md` §4.2; docs/internal/design/radiance-cache.md,
  * "World-cache memory").
  *
@@ -22,7 +25,7 @@
  *   A few MiB.
  * - **cell values** (`vec2u`): `ValueBuffer` then `ValueIndirectBuffer`.
  * - **update scratch** (`u32`, atomics): `UpdateCellValueBuffer` then
- *   `UpdateCellValueIndirectBuffer`, four words per cell each.
+ *   `UpdateCellValueIndirectBuffer`, four words per finest-level cell each.
  *
  * The per-ray lists Capsaicin sizes from the screen (visibility, query and
  * resolve lists, `gi1.cpp:637-695`) are in a fourth buffer, made for the
@@ -53,7 +56,7 @@ export interface HashGridCacheOptions {
     /**
      * P6.8 (pmndrs/gi#104): which capacity `prepare` makes. `'capsaicin'` (the
      * default, and what leaving it out means): what the two options above
-     * give, Capsaicin's 262,144 tile slots (about 1 GiB) unless they were
+     * give, Capsaicin's 262,144 tile slots (about 857 MiB) unless they were
      * changed. `'compact'`: {@link COMPACT_HASH_GRID_CACHE_SIZE}, half of
      * that, whatever the two options say.
      */
@@ -97,7 +100,7 @@ export interface HashGridCacheOptions {
      * empties the cache, as Capsaicin's `needs_hash_grid_clear` does
      * (gi1.cpp:1740-1745). Like Capsaicin's `USE_MULTI_BOUNCE` define it also
      * sizes the cache at `prepare` (register D67): prepared without it, the
-     * indirect values and their update scratch (535 MB at the default
+     * indirect values and their update scratch (426 MiB at the default
      * capacity) and the three second-bounce kernels aren't made, so turning
      * it on takes effect at the next `prepare`; turning it off takes effect
      * at once and frees the memory at the next `prepare`.
@@ -180,8 +183,8 @@ export type HashGridCacheSize = 'capsaicin' | 'compact';
 
 /**
  * The compact capacity (P6.8, pmndrs/gi#104): 2^11 buckets × 2^6 tile slots =
- * 131,072 tiles, half of Capsaicin's 2^14 × 2^4, so half the memory (513 MiB
- * against 1,025 with multibounce).
+ * 131,072 tiles, half of Capsaicin's 2^14 × 2^4, so half the memory (429 MiB
+ * against 857 with multibounce).
  *
  * Why this shape: the tiles a view needs follow the screen, not the scene (a
  * cell's size is in projected pixels). At 1280 × 720, turning on the spot and
@@ -289,7 +292,7 @@ export function hashGridCacheCapacity(
     ] as const;
     const numTiles = numTilesPerBucket * numBuckets;
     const numCells = numCellsPerTile * numTiles;
-    // Cell indices are u32 on the GPU, and the scratch holds four words per cell.
+    // Keep the original conservative u32 indexing bound even with packed scratch.
     if (numCells * 4 * 2 > 0xffffffff) throw new RangeError(`@pmndrs/gi: the world cache's ${numCells} cells are too many to index with 32 bits`);
     return { numBuckets, numTilesPerBucket, sizeTileMip, numCellsPerTileMip, numCellsPerTile, firstCellOffsetTileMip, numTiles, numCells };
 }
@@ -411,10 +414,13 @@ export interface HashGridCacheBufferLayout {
     };
     /**
      * Update scratch, in the words: `UpdateCellValueBuffer`, then
-     * `UpdateCellValueIndirectBuffer` `4 × numCells` words later (null
+     * `UpdateCellValueIndirectBuffer` `4 × numTiles × finestPerTile` words later (null
      * without multibounce, register D67).
      */
     readonly updateScratch: {
+        /** Strides in cells for values (all levels) and scratch (mip 0). */
+        readonly valuesPerTile: number;
+        readonly finestPerTile: number;
         readonly updateCellValueBuffer: number;
         readonly updateCellValueIndirectBuffer: number | null;
         readonly bytes: number;
@@ -473,13 +479,16 @@ export function hashGridCacheBufferLayout(capacity: HashGridCacheCapacity, multi
     const scratchStart = alignSection(tileWordsEnd);
     // The direct array, then (with multibounce) the indirect one right after it, in each buffer.
     const arrays = multibounce ? 2 : 1;
-    const scratchWordsPerArray = UPDATE_SCRATCH_WORDS_PER_CELL * numCells;
+    const finestPerTile = capacity.numCellsPerTileMip[0];
+    const scratchWordsPerArray = UPDATE_SCRATCH_WORDS_PER_CELL * numTiles * finestPerTile;
     const wordsBytes = (scratchStart + arrays * scratchWordsPerArray) * WORD_BYTES;
     const cellValuesBytes = arrays * numCells * CELL_VALUE_BYTES;
     return {
         multibounce,
         tileWords: { hashBuffer, decayTileBuffer, packedTileIndexBuffer0, packedTileIndexBuffer1, updateListedTileBuffer, bytes: tileWordsEnd * WORD_BYTES },
         updateScratch: {
+            valuesPerTile: capacity.numCellsPerTile,
+            finestPerTile,
             updateCellValueBuffer: scratchStart,
             updateCellValueIndirectBuffer: multibounce ? scratchStart + scratchWordsPerArray : null,
             bytes: arrays * scratchWordsPerArray * WORD_BYTES,
@@ -493,7 +502,7 @@ export function hashGridCacheBufferLayout(capacity: HashGridCacheCapacity, multi
 /**
  * Throws `GILimitError` naming the first limit the packed buffers pass: each
  * is bound whole as one storage binding, so it must fit both the binding
- * limit and the buffer limit (the words, about 750 MB at Capsaicin's default
+ * limit and the buffer limit (the words, about 542 MB at Capsaicin's default
  * capacity, are the larger). A device made with WebGPU's default limits
  * (128 MiB bindings, 256 MiB buffers; three's own device, register D14)
  * fails on `maxStorageBufferBindingSize`.

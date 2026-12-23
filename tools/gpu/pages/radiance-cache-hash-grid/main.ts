@@ -1,10 +1,10 @@
 /**
  * RC3.1: the radiance cache's hash grid (packages/core/src/techniques/
  * radiance-cache/world-cache) on the GPU, at Capsaicin's default capacity
- * (2^14 buckets × 16 tiles × 85 cells, about 1 GiB). With
+ * (2^14 buckets × 16 tiles × 85 cells, about 857 MiB). With
  * `VITE_RC_HASH_GRID_SIZE=compact` every check runs at the compact capacity
  * instead (`hashGridCacheSize: 'compact'`, 2^11 buckets × 64 tiles, about
- * 0.5 GiB; P6.8, pmndrs/gi#104).
+ * 429 MiB; P6.8, pmndrs/gi#104).
  *
  * 1. **Limits:** a device with WebGPU's default limits (a second adapter,
  *    made and destroyed first) gets `GILimitError` naming
@@ -726,7 +726,7 @@ try {
         const pending = new Uint32Array(words);
         for (let i = 0; i < words; i += 4) pending.set([11, 22, 33, 1], i);
         const [first, second, neighbor] = sharing.hits;
-        const offset = (slot: number): number => (scratch + slot * capacity.numCellsPerTile * 4) * 4;
+        const offset = (slot: number): number => (scratch + slot * capacity.numCellsPerTileMip[0] * 4) * 4;
         const read = (slot: number): Promise<Uint32Array> => readWords(device, cache.buffers.tileWords, offset(slot), words);
         const seed = (slot: number): void => device.queue.writeBuffer(cache.buffers.tileWords, offset(slot), pending);
         const rows: { mode: string; stale: number; kept: number }[] = [];

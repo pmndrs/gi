@@ -2,7 +2,7 @@
  * Register D67: the world cache's multibounce arrays are sized from
  * `useMultibounce` at `prepare`, as Capsaicin's `USE_MULTI_BOUNCE` define
  * does. Prepared without it, the indirect values and their update scratch
- * aren't made (535 MB at the default capacity), no kernel carries code that
+ * aren't made (426 MiB at the default capacity), no kernel carries code that
  * reads them, and the three second-bounce kernels aren't built.
  */
 
@@ -17,8 +17,9 @@ import { clearCountersWgsl, hashGridCacheWgsl, purgeTilesWgsl } from './hash-gri
 import type { WorldCacheContext } from './world-cache.ts';
 
 const capacity = hashGridCacheCapacity(DEFAULT_HASH_GRID_CACHE_OPTIONS);
-/** The indirect values (a `uint2` per cell) and their update scratch (four words per cell): gi1.cpp:497-510, 535-552. */
-const INDIRECT_BYTES = capacity.numCells * 8 + capacity.numCells * 16;
+/** The indirect values (a `uint2` per cell) and their update scratch (four words per finest-level cell): gi1.cpp:497-510, 535-552. */
+const FINEST = capacity.numTiles * capacity.numCellsPerTileMip[0];
+const INDIRECT_BYTES = capacity.numCells * 8 + FINEST * 16;
 
 /** Every kernel built with or without multibounce, by its builder's name. */
 function kernelsBuiltEitherWay(layout: HashGridCacheBufferLayout): Record<string, string> {
@@ -81,13 +82,13 @@ function recordingContext(): { context: WorldCacheContext; made: Made; warnings:
 const SECOND_BOUNCE_KERNELS = ['radiance-cache/PopulateMultibounceCells', 'radiance-cache/GenerateMultibounceReservoirs', 'radiance-cache/UpdateMultibounceCells'];
 
 describe('the multibounce arrays sized at prepare (register D67)', () => {
-    it("leaves out the indirect values and their scratch, 534,773,760 bytes at Capsaicin's default capacity", () => {
+    it("leaves out the indirect values and their scratch, 446,693,376 bytes at Capsaicin's default capacity", () => {
         const on = hashGridCacheBufferLayout(capacity, true);
         const off = hashGridCacheBufferLayout(capacity, false);
-        expect(INDIRECT_BYTES).toBe(534_773_760);
+        expect(INDIRECT_BYTES).toBe(446_693_376);
         expect(on.totalBytes - off.totalBytes).toBe(INDIRECT_BYTES);
         expect(off.cellValues.bytes).toBe(capacity.numCells * 8);
-        expect(off.updateScratch.bytes).toBe(capacity.numCells * 16);
+        expect(off.updateScratch.bytes).toBe(FINEST * 16);
         expect(off.tileWords).toEqual(on.tileWords);
         // Main's packing (register D6) unchanged: the indirect arrays are the last section of both
         // buffers, so without them each buffer ends where they would start and nothing else moves.
@@ -116,7 +117,7 @@ describe('the multibounce arrays sized at prepare (register D67)', () => {
         const scratchStartBytes = hashGridCacheBufferLayout(capacity, false).updateScratch.updateCellValueBuffer * 4;
         expect(off.made.buffers.get('radiance-cache/hash-grid cell values')).toBe(capacity.numCells * 8);
         // The words: the tile words, then the direct update scratch only.
-        expect(off.made.buffers.get('radiance-cache/hash-grid words')).toBe(scratchStartBytes + capacity.numCells * 16);
+        expect(off.made.buffers.get('radiance-cache/hash-grid words')).toBe(scratchStartBytes + FINEST * 16);
         for (const kernel of SECOND_BOUNCE_KERNELS) expect(off.made.kernels).not.toContain(kernel);
         expect(cacheOff.preparedWithMultibounce).toBe(false);
         expect(cacheOff.stats['multibounce arrays']).toBe(0);
@@ -125,7 +126,7 @@ describe('the multibounce arrays sized at prepare (register D67)', () => {
         const cacheOn = new HashGridCache({ ...DEFAULT_HASH_GRID_CACHE_OPTIONS });
         await cacheOn.prepare(on.context);
         expect(on.made.buffers.get('radiance-cache/hash-grid cell values')).toBe(capacity.numCells * 16);
-        expect(on.made.buffers.get('radiance-cache/hash-grid words')).toBe(scratchStartBytes + capacity.numCells * 32);
+        expect(on.made.buffers.get('radiance-cache/hash-grid words')).toBe(scratchStartBytes + FINEST * 32);
         for (const kernel of SECOND_BOUNCE_KERNELS) expect(on.made.kernels).toContain(kernel);
         expect(cacheOn.preparedWithMultibounce).toBe(true);
         expect(cacheOn.stats['multibounce arrays']).toBe(1);

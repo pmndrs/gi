@@ -64,7 +64,7 @@ describe("experiment E10: the world cache's second bounce from a stacked techniq
         expect(code).toContain('giIrradianceAt(surface.position, surface.normal, worldCacheProbeRayDirection(probe_ray), vec2f(0.0))');
         expect(code).toContain('saturate(giCoverageAt(surface.position, surface.normal))');
         // One sample per first-bounce entry into its cell's indirect scratch, and the bypass routing (D38).
-        expect(code).toContain('HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell_index');
+        expect(code).toContain('HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * HashGridCache_FinestIndex(cell_index)');
         expect(code).toContain('first_bounce_bypass_buffer');
     });
 

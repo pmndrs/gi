@@ -378,6 +378,13 @@ struct HashGridCache_TileCell {
     cell_offset_mip0: vec2u,
 }
 
+// Only use with mip 0 cell indices. Drop the coarse records preceding
+// this tile. Both strides are fixed when the grid is prepared.
+fn HashGridCache_FinestIndex(cell_index: u32) -> u32 {
+    let tile = cell_index / ${layout.updateScratch.valuesPerTile}u;
+    return cell_index - tile * ${layout.updateScratch.valuesPerTile - layout.updateScratch.finestPerTile}u;
+}
+
 // Used with HashGridCache_CellIndex for climbing mip levels (:194-205).
 fn HashGridCache_CellOffsetMip0(cell_index_mip0: u32) -> HashGridCache_TileCell {
     let tile_index = cell_index_mip0 / g_HashGridCacheConstants.num_cells_per_tile;    // cell_index_mip0 considers if tiles use mipmaps
@@ -520,7 +527,7 @@ fn HashGridCache_AddNewTile(tile_index: u32) {
             `g_HashGridCache_CellValues[HASHGRIDCACHE_VALUEINDIRECTBUFFER + cell_index] = vec2u(0u, 0u);
         // A previous owner can leave a pending bounce after its last UpdateTiles.
         // Discard that deposit on a new claim, before this frame's deposits begin.
-        let pending = HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell_index;
+        let pending = HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * HashGridCache_FinestIndex(cell_index);
         if (atomicLoad(&g_HashGridCache_TileWords[pending + 3u]) != 0u) {
             for (var word = 0u; word < 4u; word++) {
                 atomicStore(&g_HashGridCache_TileWords[pending + word], 0u);

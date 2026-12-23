@@ -93,7 +93,7 @@ export interface RadianceCacheSettings {
     /**
      * `gi1_use_multibounce` (gi1.h:55, default true): GI-1.2's second-bounce
      * cells. Phase 3. Like Capsaicin's `USE_MULTI_BOUNCE` define it sizes the
-     * world cache at `prepare` (register D67): prepared with it off, the 535 MB
+     * world cache at `prepare` (register D67): prepared with it off, the 426 MiB
      * of indirect values and scratch aren't made. Turning it on takes effect
      * at the next `prepare` (call `GIPlatform.prepare()` again; until then the
      * cache runs one bounce and warns once); turning it off stops the second
@@ -125,8 +125,8 @@ export interface RadianceCacheSettings {
     hashGridCacheNumTilesPerBucket: number;
     /**
      * P6.8 (pmndrs/gi#104): the GI-1.2 hash grid's capacity. `'capsaicin'` (the default): what the two
-     * settings above give, Capsaicin's 262,144 tile slots, about 1 GiB. `'compact'`: 131,072 slots in
-     * deeper buckets (`COMPACT_HASH_GRID_CACHE_SIZE`, 2^11 × 2^6), about 0.5 GiB, whatever the two
+     * settings above give, Capsaicin's 262,144 tile slots, about 857 MiB. `'compact'`: 131,072 slots in
+     * deeper buckets (`COMPACT_HASH_GRID_CACHE_SIZE`, 2^11 × 2^6), about 429 MiB, whatever the two
      * settings say; measured to hold a 1280 × 720 view, not a 1920 × 1080 one (docs/DECISIONS.md).
      * Read at `prepare`.
      */

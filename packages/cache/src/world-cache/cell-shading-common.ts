@@ -108,8 +108,7 @@ fn HashGridCache_ChangeEpoch(position: vec3f, margin: f32) -> u32 {
 
 // Where a finest-level cell's last-reset frame is: its word and the shift of its 16 bits.
 fn HashGridCache_ResetSlot(cell_index: u32) -> vec2u {
-    let tile_index = cell_index / g_HashGridCacheConstants.num_cells_per_tile;
-    let linear = tile_index * g_HashGridCacheConstants.num_cells_per_tile_mip0 + (cell_index % g_HashGridCacheConstants.num_cells_per_tile);
+    let linear = HashGridCache_FinestIndex(cell_index);
     return vec2u(linear >> 1u, (linear & 1u) * 16u);
 }
 
@@ -166,7 +165,7 @@ fn HashGridCache_CellSampleKey(visibility_index: u32) -> u32 {
 // the cell's direct update scratch, which is zero between frames (UpdateTiles clears what it reads)
 // and which, with cells lit on the budget, nothing else writes until ClaimCells.
 fn HashGridCache_OfferCellSample(visibility_index: u32, cell_index: u32) {
-    atomicMax(&g_HashGridCache_TileWords[HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * cell_index], HashGridCache_CellSampleKey(visibility_index));
+    atomicMax(&g_HashGridCache_TileWords[HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * HashGridCache_FinestIndex(cell_index)], HashGridCache_CellSampleKey(visibility_index));
 }
 
 // A ray from 'origin' to 'position' shorter than the cell at 'position': it reads no cell and is
@@ -179,7 +178,7 @@ fn HashGridCache_ShorterThanCell(origin: vec3f, position: vec3f) -> bool {
 // frame's samples whole (with cellChangeResetHistory samples of the history beside them).
 fn HashGridCache_MarkChangeReset(cell_index: u32, position: vec3f) {
     if (HashGridCache_ChangeResetPerHit() && HashGridCache_ClaimChangeReset(cell_index, position)) {
-        atomicOr(&g_HashGridCache_TileWords[HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * cell_index + 3u], HASHGRIDCACHE_CHANGE_RESET_BIT);
+        atomicOr(&g_HashGridCache_TileWords[HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * HashGridCache_FinestIndex(cell_index) + 3u], HASHGRIDCACHE_CHANGE_RESET_BIT);
     }
 }
 `;

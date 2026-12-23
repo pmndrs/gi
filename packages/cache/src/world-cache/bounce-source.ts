@@ -234,7 +234,7 @@ fn ${SAMPLE_BOUNCE_SOURCE_ENTRY_POINT}(
 
     // One sample per entry into the cell's indirect scratch, which UpdateTiles blends this frame.
     let quantized_radiance = HashGridCache_QuantizeRadiance(radiance);
-    let scratch = HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell_index;
+    let scratch = HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * HashGridCache_FinestIndex(cell_index);
     if (dot(radiance, radiance) > 0.0) {
         atomicAdd(&g_HashGridCache_TileWords[scratch + 0u], quantized_radiance.x);
         atomicAdd(&g_HashGridCache_TileWords[scratch + 1u], quantized_radiance.y);

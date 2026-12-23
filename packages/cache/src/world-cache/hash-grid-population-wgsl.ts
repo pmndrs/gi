@@ -424,7 +424,7 @@ fn HashGridCache_AddSampleOfNoLight(cell_index: u32) {
     if (HashGridCache_CellShadingBudgeted()) {
         return;
     }
-    atomicAdd(&g_HashGridCache_TileWords[HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * cell_index + 3u], 1u);
+    atomicAdd(&g_HashGridCache_TileWords[HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * HashGridCache_FinestIndex(cell_index) + 3u], 1u);
 }
 
 // GIDenoiser_RemoveNaNs (gi_denoiser.hlsl:74-81): maps the colour to [0, 1), clamps it and maps
@@ -829,7 +829,7 @@ fn ${POPULATION_ENTRY_POINT.populateCells}(
     // And update the hash-grid cell payload
     let cell_index         = HashGridCache_RayListWord(g_HashGridCache_RayLists.visibility_cell_buffer, visibility_index);
     let quantized_radiance = HashGridCache_QuantizeRadiance(lighting);
-    let scratch            = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * cell_index;
+    let scratch            = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * HashGridCache_FinestIndex(cell_index);
 
     // Lever E8 (cells lit on a budget): only rays shorter than their cell have shadow rays here, and
     // their samples stay with their rays; the cell's sample is ShadeCells', and until ClaimCells the
@@ -1014,7 +1014,7 @@ fn ${POPULATION_ENTRY_POINT.updateTiles}(
         // value and count, as the indirect values do (register D37); Capsaicin's blend would step the
         // count down each such frame and read 0 after 16, though nothing was learned about the cell.
         // Experiment E9: a cell marked near a recent change takes this frame's samples whole.
-        let direct_scratch = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * cell_index;
+        let direct_scratch = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * HashGridCache_FinestIndex(cell_index);
         let change_reset = (atomicAnd(&g_HashGridCache_TileWords[direct_scratch + 3u], ~HASHGRIDCACHE_CHANGE_RESET_BIT) & HASHGRIDCACHE_CHANGE_RESET_BIT) != 0u;
         let previous_direct_radiance = HashGridCache_UnpackRadiance(g_HashGridCache_CellValues[HASHGRIDCACHE_VALUEBUFFER + cell_index]);
         let new_direct_samples = UpdateTiles_TakeScratch(direct_scratch);
@@ -1055,7 +1055,7 @@ fn ${POPULATION_ENTRY_POINT.updateTiles}(
             if (change_reset && !indirect_replace && previous_indirect_radiance.w > 1.0) {
                 previous_indirect_radiance = vec4f(previous_indirect_radiance.rgb / previous_indirect_radiance.w, 1.0);
             }
-            let new_indirect_samples = UpdateTiles_TakeScratch(HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell_index);
+            let new_indirect_samples = UpdateTiles_TakeScratch(HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * HashGridCache_FinestIndex(cell_index));
             var indirect_radiance = previous_indirect_radiance;
             let max_indirect = g_HashGridCacheConstants.max_multibounce_sample_count;
             if (change_reset && indirect_replace) {
@@ -1572,7 +1572,7 @@ fn ${POPULATION_ENTRY_POINT.updateMultibounceCells}(
     }
     // No 1 / (1 - p): the cell's mean is over the kept rays, every one of which counts (register D37).
     let quantized_radiance = HashGridCache_QuantizeRadiance(radiance);
-    let scratch = HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell_index_base;
+    let scratch = HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * HashGridCache_FinestIndex(cell_index_base);
 
     if (adds_sample) {
         if (dot(radiance, radiance) > 0.0) {
