@@ -44,6 +44,7 @@ import { TraceBatchKernel } from '@pmndrs/gi-core/platform/trace/trace-gpu';
 import { DDGITechnique, type DDGITechniqueOptions } from '@pmndrs/gi-ddgi/ddgi-technique';
 import { exportIrradianceSH } from '@pmndrs/gi-ddgi/irradiance-sh';
 import { DEFAULT_DDGI_SETTINGS, type DDGISettingsInput } from '@pmndrs/gi-ddgi/settings';
+import { createLightPair } from '@pmndrs/gi-cache/light-pair';
 import { loadMlp } from '@pmndrs/gi-cache/neural-cache/mlp-loader';
 import { RADIANCE_CACHE_STORAGE_BUFFERS_PER_STAGE, RadianceCacheTechnique } from '@pmndrs/gi-cache/radiance-cache-technique';
 import { DEFAULT_RADIANCE_CACHE_SETTINGS, type RadianceCacheSettings } from '@pmndrs/gi-cache/settings';
@@ -369,6 +370,7 @@ const MAKES_PIPELINE = /\bcreate(Compute|Render)Pipeline(Async)?\s*\(/;
  * (checked: the file declares no storage buffer).
  */
 const PIPELINE_SOURCES: Readonly<Record<string, RegExp | 'no storage buffers'>> = {
+    'cache/src/light-pair.ts': /^radiance-cache\/light-pair\/(scatter|smooth)$/,
     'core/src/platform/compute/gpu-compute.ts': /gi\/indirect-args|gi\/compaction/,
     'core/src/platform/compute/scan.ts': /gi\/(scan |compaction)/,
     'core/src/platform/kernel-builder.ts': /radiance-cache\/|ddgi\/|split-rc\//,
@@ -465,6 +467,18 @@ describe('storage buffers per shader stage in every pipeline gi builds (pmndrs/g
         expect(over).toEqual([]);
         // What the technique declares is its real need: the most any pass of any configuration binds.
         expect(worst).toBe(RADIANCE_CACHE_STORAGE_BUFFERS_PER_STAGE);
+    });
+
+    it('counts the optional lamp pair on its own device before technique preparation', async () => {
+        const lamp = (giLightGroup: number) => ({ intensity: 1, color: { r: 1, g: 1, b: 1 }, userData: { giLightGroup } });
+        const pipelines = await inventory([], async (device) => {
+            const pair = createLightPair(device, 1280, 720, lamp(0), lamp(1));
+            pair.dispose();
+        });
+        expect(pipelines.map(({ label, storageBuffers }) => [label, storageBuffers])).toEqual([
+            ['radiance-cache/light-pair/scatter', 3],
+            ['radiance-cache/light-pair/smooth', 1],
+        ]);
     });
 
     it(`the radiance cache declares its ${APPLE_STORAGE_BUFFERS_PER_STAGE} in its requirements, so the platform reports it`, () => {

@@ -333,7 +333,9 @@ Every name `@pmndrs/gi/radiance-cache` exports. A unit test (`tools/docs/docs-co
 
 | Name | What it is |
 | --- | --- |
-| `RadianceCacheTechnique` | The technique: `new RadianceCacheTechnique(settings?)`, then `gi.addTechnique` and `gi.setOutput`. Its members are above. |
+| `RadianceCacheTechnique` | The technique: `new RadianceCacheTechnique(settings?, lightPair?)`, then `gi.addTechnique` and `gi.setOutput`. Its members are above. |
+| `createLightPair` | Experimental. Call `createLightPair(device, width, height, lampA, lampB)` with two fixed point lights at their positive reference strengths. Assign groups 0 and 1 first. See the [setup and scene constraints](../internal/design/gi1-light-pair.md). |
+| `LightPair` | Pass the same pair to the technique and the opaque composite's `lightPair` option. Wrap each synchronous GI update in `pair.sync(() => threeGI.update(camera, dt))` before rendering. The technique disposes the pair. |
 | `RadianceCacheProbes` | What `cache.probes` returns. |
 | `RadianceCacheShadingModule` | Its shading module (`cache.shading`): reads the irradiance by `screenUV`, coverage 1. |
 | `RADIANCE_CACHE_DEBUG_VIEW`, `RadianceCacheDebugViewId` | The debug views' ids: `probeAtlas` 0, `probeMask` 1, `sphericalHarmonics` 2, `worldCacheCells` 3. |

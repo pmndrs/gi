@@ -89,12 +89,13 @@ export function createLightPair(device: GPUDevice, width: number, height: number
     });
     const empty = device.createTexture({ size: [1, 1], format: 'rgba16float', usage: GPUTextureUsage.TEXTURE_BINDING });
     const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
-    const pipeline = (code: string) =>
+    const pipeline = (label: string, code: string) =>
         device.createComputePipeline({
+            label,
             layout: 'auto',
             compute: { module: device.createShaderModule({ code }), entryPoint: 'main' },
         });
-    const scatter = pipeline(`
+    const scatter = pipeline('radiance-cache/light-pair/scatter', `
 @group(0) @binding(0) var<storage,read> lists:array<u32>;
 @group(0) @binding(1) var<storage,read> spawn:array<u32>;
 @group(0) @binding(2) var<storage,read_write> bins:array<atomic<u32>>;
@@ -109,7 +110,7 @@ fn main(@builtin(global_invocation_id) id:vec3u){
     atomicAdd(&bins[tile],lists[index]>>3u);
     atomicAdd(&bins[tile+1u],lists[index+1u]>>3u);
 }`);
-    const smooth = pipeline(`
+    const smooth = pipeline('radiance-cache/light-pair/smooth', `
 @group(0) @binding(0) var<storage,read> bins:array<vec2u>;
 @group(0) @binding(1) var motion:texture_2d<f32>;
 @group(0) @binding(2) var last:texture_2d<f32>;
