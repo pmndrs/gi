@@ -493,7 +493,8 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         const pair = this.lightPair;
         if (pair) {
             const s = this.settings;
-            if (pair.device !== context.device || pair.width !== hostFrame.screen.width || pair.height !== hostFrame.screen.height) {
+            // The platform proxies the host device to count compiles, preserving its queue.
+            if (pair.device.queue !== context.device.queue || pair.width !== hostFrame.screen.width || pair.height !== hostFrame.screen.height) {
                 throw new Error('Light pair needs its original device and screen size');
             }
             if (s.worldCache !== 'gi1-hash-grid' || !s.useMultibounce || s.secondBounce !== 'gi1-rays' ||
