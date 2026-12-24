@@ -525,7 +525,7 @@ export class HashGridCache implements WorldCache {
         const multibounceWork = multibounce
             ? Promise.all([
                   populationKernel('PopulateMultibounceCells', populateMultibounceCellsWgsl(layout), POPULATION_ENTRY_POINT.populateMultibounceCells, true),
-                  populationKernel('GenerateMultibounceReservoirs', generateMultibounceReservoirsWgsl(layout), POPULATION_ENTRY_POINT.generateMultibounceReservoirs, true),
+                  populationKernel('GenerateMultibounceReservoirs', generateMultibounceReservoirsWgsl(layout, !!this.lightPair), POPULATION_ENTRY_POINT.generateMultibounceReservoirs, true),
                   populationKernel('UpdateMultibounceCells', updateMultibounceCellsWgsl(layout), POPULATION_ENTRY_POINT.updateMultibounceCells, false),
                   // generateDispatch(radiance_cache_visibility_count_buffer0_, ...) (gi1.cpp:2385-2390)
                   indirectArgs('PopulateMultibounceCells args', HASH_GRID_COUNTER.visibilityCount0, POPULATION_WORKGROUP_SIZE.populateMultibounceCells),
@@ -554,8 +554,8 @@ export class HashGridCache implements WorldCache {
             indirectArgs('PurgeTiles (ping-pong 0)', HASH_GRID_COUNTER.packedTileCount1, PURGE_TILES_WORKGROUP_SIZE),
             indirectArgs('PurgeTiles (ping-pong 1)', HASH_GRID_COUNTER.packedTileCount0, PURGE_TILES_WORKGROUP_SIZE),
             populationKernel('PopulateScreenProbes (cache half)', populateScreenProbesWgsl(layout), POPULATION_ENTRY_POINT.populateScreenProbes, false),
-            populationKernel('GenerateReservoirs', generateReservoirsWgsl(layout), POPULATION_ENTRY_POINT.generateReservoirs, true, [temporalFeedbackGroup]),
-            populationKernel('PopulateCells', populateCellsWgsl(layout), POPULATION_ENTRY_POINT.populateCells, true),
+            populationKernel('GenerateReservoirs', generateReservoirsWgsl(layout, !!this.lightPair), POPULATION_ENTRY_POINT.generateReservoirs, true, [temporalFeedbackGroup]),
+            populationKernel('PopulateCells', populateCellsWgsl(layout, !!this.lightPair), POPULATION_ENTRY_POINT.populateCells, true),
             populationKernel('UpdateTiles', updateTilesWgsl(layout), POPULATION_ENTRY_POINT.updateTiles, false),
             populationKernel('ResolveCells', resolveCellsWgsl(layout), POPULATION_ENTRY_POINT.resolveCells, false),
             // Capsaicin dispatches PopulateScreenProbes over every possible ray; here it is its own

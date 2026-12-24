@@ -98,7 +98,7 @@ import {
     PROBE_RAYS_HEADER_BYTES,
     PROBE_SPAWN_SEEDS_OFFSET,
     SAMPLE_GROUP,
-    SAMPLE_WGSL,
+    sampleScreenProbesWgsl,
     SPAWN_GROUP,
     SPAWN_WGSL,
     WORKGROUP_SIZE,
@@ -393,7 +393,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             kernel('SpawnScreenProbes', SPAWN_WGSL, ENTRY_POINT.spawn, SPAWN_GROUP),
             // The platform's GiIndirectArgs and giIndirectItemIndex (code only, nothing bound).
             kernel('CompactScreenProbes', COMPACT_WGSL, ENTRY_POINT.compact, COMPACT_GROUP, [context.compute.indirectModule]),
-            kernel('SampleScreenProbes', SAMPLE_WGSL, ENTRY_POINT.sample, SAMPLE_GROUP),
+            kernel('SampleScreenProbes', sampleScreenProbesWgsl(!!this.lightPair), ENTRY_POINT.sample, SAMPLE_GROUP),
             // Hit shading brings the scene copy and the rays in as its dependencies.
             kernel(`PopulateScreenProbes (${workList})`, populateWgsl(context.shade.direct.traceWgsl('rcRayScratch', workList)), ENTRY_POINT.populate, POPULATE_GROUP, [context.shade.module]),
             kernel('BlendScreenProbes', BLEND_WGSL, ENTRY_POINT.blend, BLEND_GROUP),
@@ -582,7 +582,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         if (pair) {
             const lists = this.worldCache?.rayLists;
             if (!lists || !screen.velocity) throw new Error('Light pair requires grid lists and motion');
-            pair.encode(encoder, lists.buffer, prepared.probeSpawn, screen.velocity.createView(), frame.frame);
+            pair.encode(encoder, lists.buffer, prepared.probeSpawn, screen.velocity.createView(), frame.frame, timer);
         }
 
         // 6: the rays into the probe atlas, the mask and the off-screen cache.
@@ -1205,7 +1205,6 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         floats.set(cameraRelativeInverseViewProjection(frame.camera), word('inverseViewProjection'));
         floats.set(frame.camera.position, word('eye'));
         uints[word('frameIndex')] = this.latestFrameIndex;
-        uints[word('pairedTransfer')] = Number(!!this.lightPair);
         uints.set([layout.width, layout.height], word('bufferDimensions'));
         uints.set([layout.probeCount[0], layout.probeCount[1]], word('probeCount'));
         uints[word('maxProbeSpawnCount')] = layout.maxProbeSpawnCount;
