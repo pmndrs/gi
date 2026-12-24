@@ -328,7 +328,7 @@ export class HashGridCache implements WorldCache {
     private multibounceNeedsPrepareWarned = false;
 
     /** `options` is kept and read live (the technique passes its settings); without it, a copy of Capsaicin's defaults. */
-    constructor(options: HashGridCacheOptions = { ...DEFAULT_HASH_GRID_CACHE_OPTIONS }) {
+    constructor(options: HashGridCacheOptions = { ...DEFAULT_HASH_GRID_CACHE_OPTIONS }, private readonly lightPair?: { readonly dormantMask: number }) {
         this.options = options;
     }
 
@@ -790,6 +790,7 @@ export class HashGridCache implements WorldCache {
         const tail = hashGridTailRuns(multibounce, secondBounce, this.secondBouncePending) ? this.tail : null;
         tail?.beginFrame(frame);
         this.writeTemporalFeedback(prepared, frame.temporalFeedback);
+        if (this.lightPair) encoder.clearBuffer(rayData.listWords, rayData.layout.bytes);
         this.writeConstants(prepared, frame, secondBounce, tail?.active ?? false, multibounce);
 
         // Capsaicin empties the cache when the cell size, the smallest cell size or multibounce
@@ -1068,9 +1069,10 @@ export class HashGridCache implements WorldCache {
         const { device } = prepared;
         const layout = hashGridCacheRayListLayout(rays.capacity, prepared.capacity.numCells, secondBounceRays, withTail, cellShadingLists, resetFrames ? cellResetFrameWords(prepared.capacity) : 0);
         // The lists grow with the screen: a device that can't bind them gets GILimitError before anything is made (D14).
-        checkHashGridRayListLimits(layout, device.limits);
+        const bytes = layout.bytes + (this.lightPair ? Math.ceil(rays.capacity / 64) * 8 : 0);
+        checkHashGridRayListLimits({ ...layout, bytes }, device.limits);
         // copyDst: E8's bins are cleared each budgeted frame (encoder.clearBuffer).
-        const listWords = device.createBuffer({ label: 'radiance-cache/hash-grid per-ray lists', size: layout.bytes, usage: BUFFER_USAGE.storage | BUFFER_USAGE.copySrc | BUFFER_USAGE.copyDst });
+        const listWords = device.createBuffer({ label: 'radiance-cache/hash-grid per-ray lists', size: bytes, usage: BUFFER_USAGE.storage | BUFFER_USAGE.copySrc | BUFFER_USAGE.copyDst });
         // E9's frames belong to the cache, not the screen: they move to the new lists (a new
         // section starts at zero, as the cache's first frames did). The old lists are destroyed
         // next frame, after the host has submitted this copy.
@@ -1202,6 +1204,12 @@ export class HashGridCache implements WorldCache {
         words[word.useMultibounce] = multibounce ? 1 : 0;
         // RC3.4's sky light (register D62), left out in E10's fallback mode: the fallback's field
         // already holds the sky that reaches a hit (radiance-cache-ddgi-bounce's sky section).
+        // The upper two bits select emitters whose shadow rays use half-rate sampling.
+        if (this.lightPair && this.rayData) {
+            const offset = this.rayData.layout.bytes / WORD_BYTES;
+            if (offset >= 0x40000000) throw new RangeError('Light pair list offset exceeds 30 bits');
+            words[word.pairedTransfer] = offset | (this.lightPair.dormantMask << 30);
+        }
         words[word.environmentLightEnable] = hashGridCacheSamplesSky(options, secondBounce) ? 1 : 0;
         words[word.useNeuralTail] = tailActive ? 1 : 0;
         // E12: read only on GI-1.2's own second-bounce rays (UpdateMultibounceCells), and not with the

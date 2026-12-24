@@ -107,7 +107,8 @@
  * leave `occlusion` off with it, or turn its SSGI off. The node warns.
  */
 
-import { BlendMode, MaterialBlending, Node, NodeUpdateType, NormalBlending, type Camera, type MRTNode, type NodeBuilder, type NodeFrame, type PassNode, type Renderer, type Texture, type TextureNode } from 'three/webgpu';
+import { wrapGpuTexture } from './external-texture.ts';
+import { Vector2, BlendMode, MaterialBlending, Node, NodeUpdateType, NormalBlending, type Camera, type MRTNode, type NodeBuilder, type NodeFrame, type PassNode, type Renderer, type Texture, type TextureNode } from 'three/webgpu';
 import GTAONode from 'three/addons/tsl/display/GTAONode.js';
 import {
     Fn,
@@ -399,6 +400,14 @@ export interface GIOcclusionSource {
 }
 
 export interface DDGICompositeOptions {
+    /** Experimental opaque composite for a fixed pair of point lights.
+     * Pass the same object to the radiance cache and call its sync on each draw. */
+    readonly lightPair?: {
+        readonly output: GPUTexture;
+        readonly first: readonly [number, number, number];
+        readonly second: readonly [number, number, number];
+        readonly powers: readonly [number, number];
+    };
     /**
      * Short-range occlusion on the GI term (file comment). None by default
      * (DECISIONS 2026-11-18). Settings for the composite's own GTAO (a 1 m
@@ -495,11 +504,16 @@ export class DDGICompositeNode extends Node {
     private glassSplit: GlassSplitPass | null = null;
     /** Same pass: the copies taken when three copies the colour for the glass. */
     private readonly glassSnapshot: GlassSnapshot | null = null;
+    private readonly lightPair: DDGICompositeOptions['lightPair'];
+    private readonly shareMap: Texture | null;
+    private readonly powerRatios = uniform(new Vector2(1, 1));
     private readonly intensity = uniform(1);
     private readonly computeCoverage = uniform(1);
 
     constructor(scene: PassNode | GICompositeTextures, source: CompositeGISource, options: DDGICompositeOptions = {}) {
         super('vec4');
+        this.lightPair = options.lightPair;
+        this.shareMap = options.lightPair ? wrapGpuTexture(options.lightPair.output, { dimension: '2d', sampleType: 'float', filtering: 'linear' }) : null;
         this.source = source;
         // Each render of the pipeline's quad: the module's values and the light's settings.
         this.updateType = NodeUpdateType.RENDER;
@@ -577,6 +591,7 @@ export class DDGICompositeNode extends Node {
     private refreshFromLight(): void {
         const light = this.source.light;
         this.intensity.value = light.intensity;
+        if (this.lightPair) this.powerRatios.value.set(...this.lightPair.powers);
         this.computeCoverage.value = light.computeCoverage ? 1 : 0;
         const nodes = this.moduleNodes;
         if (!nodes) return;
@@ -626,6 +641,7 @@ export class DDGICompositeNode extends Node {
     /** Frees the split pass's target and the same-pass copies, and stops watching three's copies. */
     dispose(): void {
         this.glassSplit?.dispose();
+        this.shareMap?.dispose();
         this.glassSnapshot?.dispose();
         super.dispose();
     }
@@ -646,6 +662,7 @@ export class DDGICompositeNode extends Node {
 
         const light = this.source.light;
         this.intensity.value = light.intensity;
+        if (this.lightPair) this.powerRatios.value.set(...this.lightPair.powers);
         this.computeCoverage.value = light.computeCoverage ? 1 : 0;
         if (this.occlusionSource && light.shading.occludesIrradiance && !this.warnedDoubleOcclusion) {
             this.warnedDoubleOcclusion = true;
@@ -727,6 +744,14 @@ export class DDGICompositeNode extends Node {
                 // The per-fragment path adds GI only where its coverage claims the probe slot.
                 If(lighting.w.greaterThan(0), () => {
                     let irradiance = lighting.xyz.mul(this.intensity);
+                    if (this.lightPair && this.shareMap) {
+                        // Per-channel complementary fractions sum to one at reference power.
+                        const f = texture(this.shareMap).sample(screen).r.toVar();
+                        const a = vec3(...this.lightPair.first).mul(f);
+                        const b = vec3(...this.lightPair.second).mul(f.negate().add(1));
+                        const fraction = a.div(a.add(b).max(1e-6)).toVar();
+                        irradiance = irradiance.mul(fraction.mul(this.powerRatios.x.sub(this.powerRatios.y)).add(this.powerRatios.y));
+                    }
                     // Short-range occlusion on the GI term only (file comment).
                     if (occlusionTexture) irradiance = irradiance.mul(occlusionTexture.sample(screen).r);
                     const indirectDiffuse = weight.mul(irradiance).mul(RECIPROCAL_PI);

@@ -52,6 +52,7 @@
  * made in `prepare`, for the largest screen the device can draw.
  */
 
+import type { LightPair } from './light-pair.ts';
 import type { GpuCompaction, GpuIndirectArgs, GpuScreenSpaceGI, ScreenSpaceGITextures } from '@pmndrs/gi-core/platform/contract/compute';
 import { ChangeEventTracker } from '@pmndrs/gi-core/platform/contract/change-events';
 import { GILimitError } from '@pmndrs/gi-core/platform/contract/errors';
@@ -347,7 +348,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     private historyRules: string | null = null;
     private disposed = false;
 
-    constructor(settings: Partial<RadianceCacheSettings> = {}) {
+    constructor(settings: Partial<RadianceCacheSettings> = {}, readonly lightPair?: LightPair) {
         // The SHaRC overrides are copied too, so changing them never touches the frozen defaults.
         this.settings = { ...DEFAULT_RADIANCE_CACHE_SETTINGS, ...settings, sharc: { ...settings.sharc } };
         const ssgi = this.settings.ssgi;
@@ -489,6 +490,17 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             this.changeEvents.clear();
         }
         // Sized by the host's depth and normals (neither reads velocity).
+        const pair = this.lightPair;
+        if (pair) {
+            const s = this.settings;
+            if (pair.device !== context.device || pair.width !== hostFrame.screen.width || pair.height !== hostFrame.screen.height) {
+                throw new Error('Light pair needs its original device and screen size');
+            }
+            if (s.worldCache !== 'gi1-hash-grid' || !s.useMultibounce || s.secondBounce !== 'gi1-rays' ||
+                s.cellShading !== 'per-hit' || s.ssgi || s.cacheFeedback || s.useTemporalFeedback || s.neuralCache !== 'off') {
+                throw new Error('Light pair requires per-hit GI-1 rays with two bounces and no feedback, SSGI or neural tail');
+            }
+        }
         const resources = this.resourcesFor(context, prepared, hostFrame.screen);
         const groups = this.inputGroupsFor(context.device, prepared, resources, hostFrame.screen);
         const layout = resources.layout;
@@ -566,6 +578,11 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
 
         // 5: the world cache lights the rays' hits.
         this.encodeWorldCache(encoder, frame, resources, changes);
+        if (pair) {
+            const lists = this.worldCache?.rayLists;
+            if (!lists || !screen.velocity) throw new Error('Light pair requires grid lists and motion');
+            pair.encode(encoder, lists.buffer, prepared.probeSpawn, screen.velocity.createView(), frame.frame);
+        }
 
         // 6: the rays into the probe atlas, the mask and the off-screen cache.
         const blendPass = beginTimedPass(encoder, timer, 'BlendScreenProbes');
@@ -886,7 +903,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         if (!prepared) return 0;
         const screenProbes = prepared.bytes + prepared.compaction.memoryBytes + prepared.compactArgs.memoryBytes + prepared.history.memoryBytes + (this.screenResources?.bytes ?? 0);
         const screenIrradiance = (this.irradiance?.memoryBytes ?? 0) + (this.denoiser?.memoryBytes ?? 0);
-        return screenProbes + screenIrradiance + (this.cache?.memoryBytes ?? 0) + (this.tail?.memoryBytes ?? 0);
+        return screenProbes + screenIrradiance + (this.lightPair?.bytes ?? 0) + (this.cache?.memoryBytes ?? 0) + (this.tail?.memoryBytes ?? 0);
     }
 
     /**
@@ -904,6 +921,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
      * frame runs as the first one does. The world cache keeps its cells.
      */
     resetScreenHistory(): void {
+        this.lightPair?.reset();
         this.prepared?.history.reset();
         this.denoiser?.reset();
         this.screenSpaceGI?.reset();
@@ -922,6 +940,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         this.cache?.dispose();
         this.cache = null;
         this.cellsView = null;
+        this.lightPair?.dispose();
         this.disposed = true;
     }
 
@@ -940,7 +959,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
             this.cache.dispose();
             this.cache = null;
         }
-        const cache = this.cache ?? (wanted === 'sharc' ? new SharcCache(this.settings) : new HashGridCache(this.settings));
+        const cache = this.cache ?? (wanted === 'sharc' ? new SharcCache(this.settings) : new HashGridCache(this.settings, this.lightPair));
         await cache.prepare(context);
         this.worldCacheStaleWarned = false;
         // P6.4 (register E11): the neural tail runs inside the grid's frame, so it is made after the grid.
@@ -1185,6 +1204,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         floats.set(cameraRelativeInverseViewProjection(frame.camera), word('inverseViewProjection'));
         floats.set(frame.camera.position, word('eye'));
         uints[word('frameIndex')] = this.latestFrameIndex;
+        uints[word('pairedTransfer')] = Number(!!this.lightPair);
         uints.set([layout.width, layout.height], word('bufferDimensions'));
         uints.set([layout.probeCount[0], layout.probeCount[1]], word('probeCount'));
         uints[word('maxProbeSpawnCount')] = layout.maxProbeSpawnCount;

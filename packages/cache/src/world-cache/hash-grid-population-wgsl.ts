@@ -174,6 +174,7 @@ const HASHGRIDCACHE_LIGHT_GROUPS: u32 = ${ALL_LIGHT_GROUPS}u;
 // is set (its default; light_builder.cpp:131-134, 200), so a hit can draw the sky as its light;
 // the platform's light choice takes the sky when GI_DIRECT_SKY_LIGHT_BIT is in the mask.
 fn HashGridCache_LightMask() -> u32 {
+    if (g_HashGridCacheConstants.paired_transfer != 0u) { return 3u; }
     return HASHGRIDCACHE_LIGHT_GROUPS | select(0u, GI_DIRECT_SKY_LIGHT_BIT, g_HashGridCacheConstants.environment_light_enable != 0u);
 }
 `;
@@ -328,6 +329,21 @@ export function checkHashGridRayListLimits(layout: HashGridCacheRayListLayout, l
 }
 
 /** The ray-data group's declarations, and Capsaicin's screen-probe helper the population passes call. */
+// Identical light selection and sampling probabilities at both bounces.
+const PAIR_RESERVOIR_WGSL = /* wgsl */ `
+    var reservoir = giDirectChooseLight(surface, HashGridCache_LightMask(), rcRand(&random));
+    let sample_params = rcRand2(&random);
+    // An off lamp still contributes to the reference RGB and the split. Keep half
+    // of its draws with twice their weight. The zero draws follow the existing
+    // no-light path, including the cell sample count and short-ray bookkeeping.
+    let dormant = g_HashGridCacheConstants.paired_transfer >> 30u;
+    if (dormant != 0u && reservoir.light != GI_DIRECT_NO_LIGHT) {
+        if ((dormant & (1u << giLight(reservoir.light).group)) != 0u) {
+            reservoir.weight *= 2.0;
+            if (rcRand(&random) < 0.5) { reservoir.light = GI_DIRECT_NO_LIGHT; }
+        }
+    }`;
+
 const RAY_DATA_WGSL = /* wgsl */ `
 ${WORLD_CACHE_PROBE_RAYS_WGSL}
 
@@ -714,8 +730,7 @@ fn ${POPULATION_ENTRY_POINT.generateReservoirs}(
     // the platform's materials are diffuse already (register D8). The sky is one of the
     // candidates, as Capsaicin's environment light is (register D33, D62).
     var random = rcMakeRandom(did, g_HashGridCacheConstants.frame_index);
-    let reservoir = giDirectChooseLight(surface, HashGridCache_LightMask(), rcRand(&random));
-    let sample_params = rcRand2(&random);
+${PAIR_RESERVOIR_WGSL}
 
     // Without USE_MULTI_BOUNCE Capsaicin resolves the shadow-ray list (gi1.comp:2363-2368, 2514-2521),
     // so a hit with no light isn't resolved; the resolve list then holds the same entries (register D35).
@@ -824,6 +839,24 @@ fn ${POPULATION_ENTRY_POINT.populateCells}(
     var lighting = vec3f(0.0);
     if (!occluded) {
         lighting = surface.albedo * HASHGRIDCACHE_INV_PI * light_ray.irradiance * light_weight;
+        // The RGB estimate below is unchanged. Accumulate source flux separately.
+        let offset = g_HashGridCacheConstants.paired_transfer & 0x3fffffffu;
+        if (offset != 0u) {
+            let first = atomicLoad(&g_HashGridCache_TileWords[HASHGRIDCACHE_VISIBILITYCOUNTBUFFER0]);
+            var query = HashGridCache_RayListWord(g_HashGridCache_RayLists.visibility_query_buffer, visibility_index);
+            var flux = lighting;
+            if (visibility_index >= first) {
+                let idx = (visibility_index - first) * ${MULTIBOUNCE_INFO_WORDS}u;
+                let base = g_HashGridCache_RayLists.multibounce_info_buffer + idx;
+                let info = HashGridCache_UnpackBRDF(vec2u(HashGridCache_RayListWord(base,0u),HashGridCache_RayListWord(base,1u)));
+                flux *= info.xyz / max(1e-8,info.w*(1.0-g_HashGridCacheConstants.discard_multibounce_ray_probability));
+                query = HashGridCache_RayListWord(g_HashGridCache_RayLists.visibility_query_buffer,query);
+            }
+            let weight = unpack2x16float(g_ProbeRays.rays[query].direction.y).y;
+            let energy = dot(flux,vec3f(1.0/3.0))*weight;
+            let word = offset + 2u*(query/64u) + giLight(light).group;
+            atomicAdd(&g_HashGridCache_RayListWords[word],u32(round(clamp(energy,0.0,255.0)*65536.0)));
+        }
     }
 
     // And update the hash-grid cell payload
@@ -1447,8 +1480,7 @@ fn ${POPULATION_ENTRY_POINT.generateMultibounceReservoirs}(
     // the platform's materials are diffuse already (register D8). The sky is one of the
     // candidates, as Capsaicin's environment light is (register D33, D62).
     var random = rcMakeRandom(did, g_HashGridCacheConstants.frame_index);
-    let reservoir = giDirectChooseLight(surface, HashGridCache_LightMask(), rcRand(&random));
-    let sample_params = rcRand2(&random);
+${PAIR_RESERVOIR_WGSL}
 
     // The segment shorter than its cell: UpdateMultibounceCells then reads this hit's own light
     // instead of its cell's (register D38), kept on the entry's ray (its flags word) for every

@@ -226,6 +226,7 @@ struct RcFrame {
     // 1: where the change reset fires, a cell no ray reached becomes a fill rather than keeping its
     // old light, and ForgetCachedProbes drops the cached tiles' cells across the change (P6.5b).
     probeChangeResetAll: u32,
+    pairedTransfer: u32,
 }
 @group(1) @binding(0) var<uniform> rcFrame: RcFrame;
 `;
@@ -265,6 +266,7 @@ export const FRAME_UNIFORM_OFFSETS = {
     historyProbeSpawnProbes: 304,
     historyEvictedRadiance: 308,
     probeChangeResetAll: 312,
+    pairedTransfer: 316,
 } as const;
 
 /** The host's depth (`FrameScreen.depth`) and the reads Capsaicin makes of its own depth buffer. */
@@ -1132,14 +1134,6 @@ fn ${ENTRY_POINT.sample}(
     }
     rcScanCellRadiance(localId, rcLuminance(previousRadiance.xyz) * cellDirection.z);
 
-    if (!isProbe) {
-        return; // out of bounds
-    }
-
-    // BlendScreenProbes copies the probe this one replaces into the cache (g_ScreenProbes_ProbeBuffer[pos],
-    // gi1.comp:1308); it writes the atlas itself, so the cell is read here (register D43).
-    rcStoreEvictedRadiance(did, rcPackRadiance(textureLoad(rcProbeBuffer, pos, 0)));
-
     // Capsaicin's draws in the order of its DISABLE_SPECULAR_MATERIALS build: rand2() for the GGX
     // sample (gi1.comp:950), the CDF draw of ray guiding (gi1.comp:971), then the point inside the
     // cell (gi1.comp:973). Its default build also draws rand() for the BRDF lobe (gi1.comp:960)
@@ -1172,12 +1166,28 @@ fn ${ENTRY_POINT.sample}(
     } else if (rcCellCdfTotal > 0.0 && uniformShare < 1.0) {
         expectedRays = select(1.0, uniformShare, totalWeight > 0.0) + guidedRays * (1.0 - uniformShare) * cdfStep;
     }
+    var packedDirection = rcPackSample(direction);
+    if (rcFrame.pairedTransfer != 0u) {
+        // Spare half of the direction record. Probability belongs to the chosen cell.
+        workgroupBarrier();
+        rcCellCdf[localId] = expectedRays;
+        workgroupBarrier();
+        let expected = rcCellCdf[sampledCell.x + sampledCell.y * RC_PROBE_SIZE];
+        let weight = max(dot(normal,direction),0.0) / max(0.01,expected);
+        packedDirection.y = pack2x16float(vec2f(direction.z,weight));
+    }
+    // All workgroup lanes have now finished the shared CDF reads and barriers.
+    if (!isProbe) { return; }
+    // BlendScreenProbes copies the probe this one replaces into the cache (g_ScreenProbes_ProbeBuffer[pos],
+    // gi1.comp:1308); it writes the atlas itself, so the cell is read here (register D43).
+    rcStoreEvictedRadiance(did, rcPackRadiance(textureLoad(rcProbeBuffer, pos, 0)));
+
     rcHistoryWords[rcExpectedRaysWord(did)] = bitcast<u32>(expectedRays);
 
     textureStore(rcPreviousProbeBuffer, pos, rcNearestHalf4(previousRadiance));
     // The samples the previous radiance stands for: the contributions' mean count (D46).
     rcPreviousCellCounts[rcAtlasIndex(pos)] = select(0u, rcMeanHistoryCount(localId), totalWeight > 0.0);
-    rcProbeRays.rays[did].direction = rcPackSample(direction);
+    rcProbeRays.rays[did].direction = packedDirection;
 }
 `;
 

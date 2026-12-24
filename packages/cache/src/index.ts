@@ -42,3 +42,5 @@ export {
     type CompareToggle,
     type CompareValues,
 } from './compare-toggles.ts';
+
+export { createLightPair, type LightPair } from './light-pair.ts';

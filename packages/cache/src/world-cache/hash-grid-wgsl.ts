@@ -113,6 +113,7 @@ export const HASH_GRID_CONSTANTS_WORD = {
     cacheFeedback: 33,
     /** RC3.6 (register D68): `GenerateReservoirs` gives a probe ray last frame's lit image where its hit was on screen. */
     temporalFeedback: 34,
+    pairedTransfer: 35,
 } as const;
 
 /** Words each field of `HASH_GRID_CONSTANTS_WORD` takes (one where not listed). */
@@ -169,7 +170,7 @@ struct HashGridCacheConstants {
     use_neural_tail: u32,           // P6.4 (register E11): add the neural tail's answer to each second hit's light
     cache_feedback: u32,            // RC3.6 (register E12): add the second hit's cell's indirect value to its light
     temporal_feedback: u32,         // RC3.6 (register D68): probe rays whose hit was on last frame's screen read its lit image
-    padding5: u32,
+    paired_transfer: u32,
 }
 `;
 
