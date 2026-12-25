@@ -515,7 +515,18 @@ fn HashGridCache_AddNewTile(tile_index: u32) {
     for (var cell_offset = 0u; cell_offset < g_HashGridCacheConstants.num_cells_per_tile_mip0; cell_offset++) {
         let cell_index = HashGridCache_CellIndexLinear(cell_offset, tile_index, 0u);
         g_HashGridCache_CellValues[HASHGRIDCACHE_VALUEBUFFER + cell_index] = vec2u(0u, 0u);
-        ${multibounceWgsl(layout, 'g_HashGridCache_CellValues[HASHGRIDCACHE_VALUEINDIRECTBUFFER + cell_index] = vec2u(0u, 0u);')}
+        ${multibounceWgsl(
+            layout,
+            `g_HashGridCache_CellValues[HASHGRIDCACHE_VALUEINDIRECTBUFFER + cell_index] = vec2u(0u, 0u);
+        // A previous owner can leave a pending bounce after its last UpdateTiles.
+        // Discard that deposit on a new claim, before this frame's deposits begin.
+        let pending = HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell_index;
+        if (atomicLoad(&g_HashGridCache_TileWords[pending + 3u]) != 0u) {
+            for (var word = 0u; word < 4u; word++) {
+                atomicStore(&g_HashGridCache_TileWords[pending + word], 0u);
+            }
+        }`,
+        )}
     }
 }
 

@@ -755,10 +755,9 @@ export class HashGridCache implements WorldCache {
      * (`HashGridCache_AddNewTile`), its coarser levels are rewritten in the
      * same frame (`UpdateTiles`), and the direct scratch is zero between
      * frames (`UpdateTiles` clears what it reads, gi1.comp:2213-2224). The
-     * indirect scratch is not: `UpdateMultibounceCells` fills it after
-     * `UpdateTiles` for the next frame, so what the last frame left there is
-     * blended into whichever new tile takes those cells, once. Capsaicin's
-     * clear leaves it too. The cells' last-reset frames (E9, in the per-ray
+     * indirect scratch can still hold deposits from that frame. Unlike the
+     * native clear, a new owner discards them in HashGridCache_AddNewTile.
+     * The cells' last-reset frames (E9, in the per-ray
      * lists) stay too.
      */
     reset(encoder: GPUCommandEncoder): void {
