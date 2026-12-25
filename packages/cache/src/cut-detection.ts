@@ -72,7 +72,7 @@ export class ScreenCutDetection {
     private current: GPUBuffer;
     private count = 0;
     private latestFrame = 0;
-    /** A cut was read back and not yet taken. */
+    /** A cut or missing verdict requires a history reset. */
     private cutPending = false;
     /** One more at every {@link reset}: a verdict asked for before a reset is dropped. */
     private epoch = 0;
@@ -105,7 +105,7 @@ export class ScreenCutDetection {
     }
 
     /**
-     * Requests a single reset for any cuts since the last call or on a full backlog. Also asks for the
+     * Requests a single reset for any cuts, a full backlog or a lost verdict. Also asks for the
      * verdict of the last encoded frame, which the host has submitted by now
      * (call it at the start of a frame, before {@link encode}).
      */
@@ -192,7 +192,11 @@ export class ScreenCutDetection {
                 }
             },
             () => {
-                if (!this.disposed) this.free.push(page);
+                if (this.disposed) return;
+                this.free.push(page);
+                // A lost result can hide a cut just like a full backlog. Invalidate
+                // once, without counting an unobserved cut or reviving an old epoch.
+                if (epoch === this.epoch) this.cutPending = true;
             },
         );
     }
