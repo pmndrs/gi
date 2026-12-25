@@ -16,11 +16,13 @@
  * without its warm-up: the budget is fixed, and a warm-up is seconds of full
  * GPU load that would heat the card before the timed frames.
  *
- * Which copy: `VITE_X3_SPONZA_COPY`, a folder holding `sponza-main.glb` and
- * `sponza-curtains.glb` (an absolute path, served through vite's `/@fs/`),
- * or unset for the repo's own (examples/public/assets/sponza). Run one copy
- * per page run, so each gets a fresh browser and GPU, and interleave the
- * copies in a hold.
+ * Which copy: `VITE_X3_SPONZA_COPY`, a folder laid out like the
+ * `@pmndrs/sponza` package, holding X3's parts (SPONZA_PARTS in X3's
+ * sponza-files.ts: `standard/sponza.gltf` and `curtains/curtains.gltf`, each
+ * beside its `.bin` and textures; an absolute path, served through vite's
+ * `/@fs/`), such as a build from pmndrs/rendering; or unset for the
+ * installed package, as X3 loads it. Run one copy per page run, so each gets
+ * a fresh browser and GPU, and interleave the copies in a hold.
  *
  * Per view (X3's two), WARM_FRAMES frames and then TIMED_FRAMES timed ones,
  * through three's animation loop as X3 draws (so shadow maps and frame-type
@@ -33,9 +35,10 @@
  * - `frame_gpu_ms`: submit to `onSubmittedWorkDone`, wall ms: the whole
  *   frame's GPU work, GI's passes included.
  * Medians and 95th percentiles. Also the draw calls and triangles three
- * counted in the last frame, and the copy's bytes and load time.
+ * counted in the last frame, and the copy's bytes (each `.gltf` and the
+ * files it names) and load time.
  *
- * Manual (needs a built copy; the repo's is in git). Run it under the bench
+ * Manual (the default copy is the installed package). Run it under the bench
  * lock, VALID holds only (bench/results/README.md, `x3frame/...`):
  *   node tools/reference/bench-lock.ts run --what "x3 frame time" -- pnpm test:gpu --gpu nvidia --filter x3-frame-time --json <file>
  */
@@ -43,6 +46,9 @@
 import * as THREE from 'three/webgpu';
 import { DDGIVolume } from '@pmndrs/gi/three';
 import { loadSponza } from '../../../../examples/together/x3-courtyard-balls/place.ts';
+import { SPONZA_PARTS } from '../../../../examples/together/x3-courtyard-balls/sponza-files.ts';
+// The package's folder as the dev server serves it (`/@fs/...`): its manifest's URL, which sits at the top.
+import sponzaManifestUrl from '@pmndrs/sponza/manifest.json?url';
 import { median, percentile } from '../../../../apps/viewer/src/bench/measurement.ts';
 import { assert } from '../../client.ts';
 import { runThreePage } from '../three-shared/harness.ts';
@@ -56,16 +62,26 @@ const HEIGHT = 720;
 const BUDGET_UNITS = 256;
 const WARM_FRAMES = 30;
 const TIMED_FRAMES = 150;
-const PARTS = ['sponza-main.glb', 'sponza-curtains.glb'];
 
-/** The copy's two files: the folder `VITE_X3_SPONZA_COPY` names, or the repo's. */
+/** The copy's two parts: in the folder `VITE_X3_SPONZA_COPY` names, or in the installed package. */
 function copyFiles(): { label: string; urls: string[] } {
     const folder = env.VITE_X3_SPONZA_COPY;
-    if (folder) return { label: folder, urls: PARTS.map((part) => `/@fs/${folder.replace(/\\/g, '/').replace(/\/$/, '')}/${part}`) };
-    return {
-        label: 'examples/public/assets/sponza',
-        urls: [new URL('../../../../examples/public/assets/sponza/sponza-main.glb', import.meta.url).href, new URL('../../../../examples/public/assets/sponza/sponza-curtains.glb', import.meta.url).href],
+    const base = folder ? new URL(`/@fs/${folder.replace(/\\/g, '/').replace(/\/$/, '')}/`, location.href) : new URL('./', new URL(sponzaManifestUrl, location.href));
+    return { label: folder ?? '@pmndrs/sponza', urls: SPONZA_PARTS.map((part) => new URL(part, base).href) };
+}
+
+/** A `.gltf`'s bytes on the server: its own and those of the buffers and images it names (a `.glb` has them inside). */
+async function gltfBytes(url: string): Promise<number> {
+    const sizeOf = async (file: string): Promise<number> => {
+        const response = await fetch(file, { method: 'HEAD' });
+        assert(response.ok, `${file}: ${response.status}`);
+        return Number(response.headers.get('content-length') ?? Number.NaN);
     };
+    if (!url.endsWith('.gltf')) return sizeOf(url);
+    const json = (await (await fetch(url)).json()) as { buffers?: Array<{ uri?: string }>; images?: Array<{ uri?: string }> };
+    const named = [...(json.buffers ?? []), ...(json.images ?? [])].flatMap((entry) => (entry.uri && !entry.uri.startsWith('data:') ? [new URL(entry.uri, url).href] : []));
+    const sizes = await Promise.all([url, ...new Set(named)].map(sizeOf));
+    return sizes.reduce((total, size) => total + size, 0);
 }
 
 interface FrameSample {
@@ -126,11 +142,7 @@ await runThreePage(
         const { label, urls } = copyFiles();
         data.copy = label;
         let bytes = 0;
-        for (const url of urls) {
-            const response = await fetch(url, { method: 'HEAD' });
-            assert(response.ok, `${url}: ${response.status}`);
-            bytes += Number(response.headers.get('content-length') ?? Number.NaN);
-        }
+        for (const url of urls) bytes += await gltfBytes(url);
         data.copy_mb = round(bytes / 1e6, 2);
         const loadStart = performance.now();
         const place = await loadSponza(renderer, () => {}, urls);

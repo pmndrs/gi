@@ -20,7 +20,7 @@
  * one scene pass (their shading modules declare the same WGSL names).
  *
  * The scene is Sponza's atrium: Intel's New Sponza with its curtains, from
- * the site's compressed copy (place.ts). `?place=courtyard`, or a failed
+ * the `@pmndrs/sponza` package's web copy, served by the site (place.ts). `?place=courtyard`, or a failed
  * load, gives the repo's small procedural courtyard instead.
  *
  * On Sponza, DDGI can take a second, finer volume round the curtains
@@ -92,12 +92,12 @@ note.className = 'x3-place';
 document.body.append(note);
 const placeNote = (html: string): void => void (note.innerHTML = html);
 
-// The place: Sponza's atrium, from the site's compressed copy; the repo's procedural courtyard if that fails (or with `?place=courtyard`).
+// The place: Sponza's atrium, from the package's web copy the site serves; the repo's procedural courtyard if that fails (or with `?place=courtyard`).
 let place: Place;
 if (params.get('place') !== 'courtyard') {
-    placeNote('Loading Sponza (about 60 MB)…');
+    placeNote('Loading Sponza (about 82 MB)…');
     try {
-        place = await loadSponza(renderer, (share) => placeNote(`Loading Sponza (about 60 MB)… ${Math.round(share * 100)}%`));
+        place = await loadSponza(renderer, (share) => placeNote(`Loading Sponza (about 82 MB)… ${Math.round(share * 100)}%`));
         placeNote(`${SPONZA_CREDIT.text} <a href="${SPONZA_CREDIT.href}">Licence and changes</a>`);
     } catch (error) {
         console.warn('x3: Sponza could not be loaded; using the procedural courtyard.', error);
