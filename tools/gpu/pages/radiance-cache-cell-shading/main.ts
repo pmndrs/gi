@@ -80,6 +80,14 @@
  *    and the furnace's lag after its sun doubles (recorded).
  *    `VITE_RC_CELL_SHADING_ONLY=shared` runs section 7 alone.
  *
+ * **Issue 268, a diagnosis (recorded, not gated):** `VITE_RC_CELL_SHADING_ONLY=lit-plane` runs the
+ * lit plane (1) alone on `VITE_RC_CELL_SHADING_SCREEN` (WIDTHxHEIGHT, default 1280x720), then
+ * `wallFootRun` under each of `wallFootVariants`: per low cell at the corner's wall foot, its key
+ * and size in metres, its levels and the one its rays read, and its samples that can bring less
+ * than the lit radiance (no light to draw, a dark bypassing ray, a back face, a shadow), with the
+ * frames they came. A/B by settings and scene only: a shadowless sun, the other screen's cell
+ * metres, a sample cap of 64, budgeted. See the section's comment.
+ *
  * **Quick and full forms** (2026-12-12, `tools/gpu/page-form.ts`): the full form took 6 minutes
  * on the RTX 3060 Laptop, nearly all of it in frames: about 35 scenes of 150-260 frames each at
  * 1280 × 720, every one a gate, and a radiance cache frame there costs 40-55 ms on that card. By
@@ -124,13 +132,23 @@ import { optionalFeatures, requiredLimits } from '../../../../packages/core/src/
 import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
 import { halfBitsToFloat, unpackHalf3 } from '../../../../packages/cache/src/capsaicin-math.ts';
 import { RadianceCacheTechnique } from '../../../../packages/cache/src/radiance-cache-technique.ts';
-import type { RadianceCacheSettings } from '../../../../packages/cache/src/settings.ts';
+import { DEFAULT_RADIANCE_CACHE_SETTINGS, type RadianceCacheSettings } from '../../../../packages/cache/src/settings.ts';
 import { CELL_SHADING_BINS, CELL_SHADING_SUB_BINS, HASH_GRID_COUNTER } from '../../../../packages/cache/src/world-cache/capacity.ts';
 import { CELL_SHADING_SALT } from '../../../../packages/cache/src/world-cache/cell-shading-common.ts';
 import { CELL_CANDIDATE_CHANGED_BIT, CELL_CANDIDATE_ENTRY_MASK, CELL_PRIORITY_CLASS } from '../../../../packages/cache/src/world-cache/cell-shading-wgsl.ts';
 import type { HashGridCache } from '../../../../packages/cache/src/world-cache/hash-grid-cache.ts';
-import { hashGridCacheCellSizeConstant, hashGridCacheGetCellSize, pcgHash, verticalFieldOfView } from '../../../../packages/cache/src/world-cache/hash-grid-cpu.ts';
-import { MULTIBOUNCE_MISS_CELL } from '../../../../packages/cache/src/world-cache/hash-grid-population-wgsl.ts';
+import {
+    type CellValue,
+    hashGridCacheCellIndex,
+    hashGridCacheCellOffsetMip0,
+    hashGridCacheCellSizeConstant,
+    hashGridCacheFilteredRadiance,
+    hashGridCacheGetCellSize,
+    hashGridCacheGetDesc,
+    pcgHash,
+    verticalFieldOfView,
+} from '../../../../packages/cache/src/world-cache/hash-grid-cpu.ts';
+import { BYPASS_CACHE_BIT, MULTIBOUNCE_MISS_CELL } from '../../../../packages/cache/src/world-cache/hash-grid-population-wgsl.ts';
 import { multibounceSettledIndirect } from '../../../../packages/cache/src/world-cache/multibounce-cpu.ts';
 import { WORLD_CACHE_PROBE_RAY_BYTES, WORLD_CACHE_PROBE_RAYS_HEADER_BYTES } from '../../../../packages/cache/src/world-cache/world-cache.ts';
 import { drainDevice, reportGpuTest, summarizeAdapterInfo, watchDevice } from '../../client.ts';
@@ -162,6 +180,8 @@ const CORNER_CAMERA: PageCamera = { position: [0, 2, 6], target: [0, 1, 0], fovY
 const ALBEDO = 0.5;
 const SUN_INTENSITY = 8;
 const SUN_TRAVEL: Vec3 = [0, -1, -1];
+/** The corner's wall: the plane z = 0, facing +z, x within ±halfWidth, y from 0 to height. */
+const CORNER_WALL = { halfWidth: 20, height: 10 } as const;
 const LIT_RADIANCE = (ALBEDO / Math.PI) * SUN_INTENSITY * Math.SQRT1_2;
 const TOLERANCE = 0.02;
 const FURNACE = {
@@ -293,7 +313,8 @@ function describe(platform: GIPlatformImpl, kind: SceneKind): void {
     }
     if (kind === 'corner') {
         quad(platform, 'floor', [[-200, 0, 200], [200, 0, 200], [200, 0, -200], [-200, 0, -200]], [0, 1, 0], ALBEDO);
-        quad(platform, 'wall', [[-20, 0, 0], [20, 0, 0], [20, 10, 0], [-20, 10, 0]], [0, 0, 1], ALBEDO);
+        const { halfWidth, height } = CORNER_WALL;
+        quad(platform, 'wall', [[-halfWidth, 0, 0], [halfWidth, 0, 0], [halfWidth, height, 0], [-halfWidth, height, 0]], [0, 0, 1], ALBEDO);
     } else {
         const half = FURNACE.halfWidth;
         const y = FURNACE.ceilingY;
@@ -397,10 +418,13 @@ async function readRange(device: GPUDevice, source: GPUBuffer, offset: number, b
 }
 
 interface RayState {
-    /** Per ray: hit point, or null for a miss. */
+    /** Per ray: hit point, or null for a miss (origin + hitT × the stored half-precision direction, the point the cache hashes). */
     readonly hits: (Vec3 | null)[];
     /** Per ray: its origin. */
     readonly origins: Vec3[];
+    /** Per ray that hit: its direction (unpacked from halves, as the cache reads it) and its length; null for a miss. */
+    readonly directions: (Vec3 | null)[];
+    readonly hitDistances: number[];
     /** Per ray: rgb radiance and the hit distance, as halves. */
     readonly radiance: Float32Array;
 }
@@ -413,15 +437,20 @@ async function readRays(device: GPUDevice, scenario: Scenario): Promise<RayState
     const floats = new Float32Array(words.buffer);
     const hits: (Vec3 | null)[] = [];
     const origins: Vec3[] = [];
+    const directions: (Vec3 | null)[] = [];
+    const hitDistances: number[] = [];
     for (let ray = 0; ray < count; ray++) {
         const base = (WORLD_CACHE_PROBE_RAYS_HEADER_BYTES + ray * WORLD_CACHE_PROBE_RAY_BYTES) / 4;
         origins.push([floats[base], floats[base + 1], floats[base + 2]]);
         const hitT = floats[base + 6];
+        hitDistances.push(hitT);
         if (hitT < 0) {
             hits.push(null);
+            directions.push(null);
             continue;
         }
         const direction = unpackHalf3([words[base + 4], words[base + 5]]);
+        directions.push(direction);
         hits.push([floats[base] + hitT * direction[0], floats[base + 1] + hitT * direction[1], floats[base + 2] + hitT * direction[2]]);
     }
     const results = probes.rayScratch.rayResults;
@@ -431,7 +460,7 @@ async function readRays(device: GPUDevice, scenario: Scenario): Promise<RayState
         radiance[index * 2] = halfBitsToFloat(packed[index] & 0xffff);
         radiance[index * 2 + 1] = halfBitsToFloat(packed[index] >>> 16);
     }
-    return { hits, origins, radiance };
+    return { hits, origins, directions, hitDistances, radiance };
 }
 
 async function readCounters(device: GPUDevice, cache: HashGridCache): Promise<Uint32Array> {
@@ -455,8 +484,8 @@ function hitRayStats(state: RayState, expected?: number): { mean: number; hits: 
 
 // ---- 1. The lit plane converges ---------------------------------------------------------------------
 
-async function litPlane(device: GPUDevice, mode: Mode, fail: (message: string) => void): Promise<Record<string, number>> {
-    const scenario = await startScenario(device, `lit plane ${modeName(mode)}`, 'corner', [CORNER_SUN], settingsFor(mode, false), FULL_SCREEN);
+async function litPlane(device: GPUDevice, mode: Mode, fail: (message: string) => void, screen: ScreenSize = FULL_SCREEN): Promise<Record<string, number>> {
+    const scenario = await startScenario(device, `lit plane ${modeName(mode)}`, 'corner', [CORNER_SUN], settingsFor(mode, false), screen);
     try {
         let convergedAt = -1;
         let candidatesMax = 0;
@@ -971,6 +1000,466 @@ function partDone(name: string): void {
     partStart = now;
 }
 
+// ---- Issue 268: the corner's wall-foot cells (a diagnostic, not a gate) ------------------------------
+
+/**
+ * pmndrs/gi#268: at 640 × 360 a few floor cells at the corner's wall foot read 3-8% low from about
+ * frame 20. In the corner every lit sample is exactly `LIT_RADIANCE` (one sun, floor and wall both
+ * at 45° to it, so the light choice's weight is 1), and a cell's stored mean is a weighted mean of
+ * its samples (UpdateTiles' blend keeps the mean on a sample-free frame and only steps the count
+ * down). So a cell can read low only by holding samples of less light: a hit with no light to
+ * draw (register D63, `HashGridCache_AddSampleOfNoLight`) or a shadow ray that was occluded. The
+ * cell's size decides which hits share it, so "cell size alone" still needs such samples from
+ * somewhere. This run records, frame by frame, where they come from:
+ *
+ * - per first-bounce entry (a probe ray's hit and its cell): whether it got a shadow ray (none is a
+ *   D63 sample of 0; per hit only, since budgeted cells are lit in ShadeCells, which the lists
+ *   don't show), whether it bypassed the cache (its own light then reads in its ray, so an occluded
+ *   one shows as a dark ray), and what the CPU says the hit can get: on the floor, the wall's front
+ *   or back face, the floor in the wall's shadow, or within `SURFACE_EPSILON` of both planes;
+ * - for each cell whose ray reads low (under 98% of `LIT_RADIANCE`, through the cell): its key
+ *   (level, cell and tile size in metres, direction bin, short-ray flag), the stored values of its
+ *   four levels and the level the ray read (`hashGridCacheFilteredRadiance`), and the tallies
+ *   above for the cell and for every finest cell under the level read, with the frames they came.
+ *
+ * Variants, as A/B switches through settings and the scene only (no shader changes): a shadowless
+ * sun (no occluded samples, D63 still on), cells the size in metres of the other screen's, a
+ * larger sample cap (a few zero samples dip a cell by about their share / cap and fade; a steady
+ * share of zero hits doesn't depend on the cap), and the budgeted mode.
+ */
+const WALL_FOOT_FRAMES = LIT_PLANE_FRAMES;
+/** Frames whose low-ray counts are reported. */
+const WALL_FOOT_CHECKPOINTS = [20, 40, 60, 100, 150] as const;
+/** From this frame low cells are inspected (before it, the cache is still filling and nearly every ray reads under the target). */
+const WALL_FOOT_INSPECT_FROM = 16;
+/** At most this many low cells a frame have their tile's values read back. */
+const WALL_FOOT_INSPECTED_PER_FRAME = 24;
+/** The low cells reported in full, the ones low on the most frames. */
+const WALL_FOOT_REPORTED_CELLS = 8;
+/** Observations and event frames kept per cell. */
+const WALL_FOOT_KEPT_OBSERVATIONS = 6;
+const WALL_FOOT_KEPT_EVENT_FRAMES = 24;
+/**
+ * A hit this close to a plane is on it. The hit point the cache hashes is the origin plus hitT
+ * times a half-precision direction, so it is off its plane by up to about 5e-4 × the ray's length.
+ */
+const SURFACE_EPSILON = 0.01;
+/** The larger sample cap of the cap variant (GI-1.2's default is 16, gi1.h:63). */
+const WALL_FOOT_LARGE_SAMPLE_CAP = 64;
+/** The grid's smallest cell (`hashGridCacheMinCellSize`), which the page leaves at its default. */
+const DEFAULT_MIN_CELL_SIZE = DEFAULT_RADIANCE_CACHE_SETTINGS.hashGridCacheMinCellSize;
+
+/** What a corner hit can get from the sun, by where it is. */
+type CornerHitClass = 'floor' | 'floor in the wall shadow' | 'wall front' | 'wall back' | 'corner' | 'other';
+
+function classifyCornerHit(hit: Vec3, origin: Vec3): CornerHitClass {
+    const onFloor = Math.abs(hit[1]) <= SURFACE_EPSILON;
+    const onWall = Math.abs(hit[2]) <= SURFACE_EPSILON && hit[1] >= -SURFACE_EPSILON && hit[1] <= CORNER_WALL.height + SURFACE_EPSILON && Math.abs(hit[0]) <= CORNER_WALL.halfWidth + SURFACE_EPSILON;
+    if (onFloor && onWall) return 'corner';
+    if (onWall) return origin[2] >= 0 ? 'wall front' : 'wall back';
+    if (!onFloor) return 'other';
+    // The sun comes down at 45° from +z, so the wall shades the floor behind it as far as its height.
+    const inShadow = hit[2] < 0 && hit[2] > -CORNER_WALL.height && Math.abs(hit[0]) <= CORNER_WALL.halfWidth;
+    return inShadow ? 'floor in the wall shadow' : 'floor';
+}
+
+/** A hit the sun can't light: a back face (no light to draw, D63), or the floor in the wall's shadow while the sun casts shadows. */
+function unlitByGeometry(hitClass: CornerHitClass, sunCastsShadows: boolean): boolean {
+    return hitClass === 'wall back' || (hitClass === 'floor in the wall shadow' && sunCastsShadows);
+}
+
+interface WallFootVariant {
+    readonly name: string;
+    readonly mode: 'per-hit' | number;
+    readonly screen: ScreenSize;
+    readonly cellPixels: number;
+    readonly maxSampleCount: number;
+    readonly sunCastsShadows: boolean;
+}
+
+/** The other of the two screens the page uses, and the cell size in pixels that gives a screen the other screen's cells in metres. */
+function otherScreen(screen: ScreenSize): ScreenSize {
+    return screen.height >= FULL_SCREEN.height ? QUICK_SCREEN : FULL_SCREEN;
+}
+function cellPixelsForMetresOf(screen: ScreenSize, source: ScreenSize): number {
+    return (CELL_SIZE_PIXELS * screen.height) / source.height;
+}
+
+function wallFootVariants(screen: ScreenSize): WallFootVariant[] {
+    const size = `${screen.width}x${screen.height}`;
+    const other = otherScreen(screen);
+    const base = { mode: 'per-hit', screen, cellPixels: CELL_SIZE_PIXELS, maxSampleCount: DEFAULT_RADIANCE_CACHE_SETTINGS.hashGridCacheMaxSampleCount, sunCastsShadows: true } as const;
+    return [
+        { ...base, name: `${size} per hit` },
+        { ...base, name: `${size} per hit, shadowless sun`, sunCastsShadows: false },
+        { ...base, name: `${size} per hit, cells of ${other.width}x${other.height} in metres (${cellPixelsForMetresOf(screen, other)} px)`, cellPixels: cellPixelsForMetresOf(screen, other) },
+        { ...base, name: `${size} per hit, sample cap ${WALL_FOOT_LARGE_SAMPLE_CAP}`, maxSampleCount: WALL_FOOT_LARGE_SAMPLE_CAP },
+        { ...base, name: `${size} budgeted 5k`, mode: BUDGETS[0] },
+        { ...base, name: `${other.width}x${other.height} per hit, cells of ${size} in metres (${cellPixelsForMetresOf(other, screen)} px)`, screen: other, cellPixels: cellPixelsForMetresOf(other, screen) },
+    ];
+}
+
+/** Per finest cell, over the run: its entries and the ones that can bring it less than the lit radiance. */
+interface CellTally {
+    entries: number;
+    framesWithEntries: number;
+    /** Per hit: entries with no shadow ray, each a sample of 0 (D63). Budgeted: not seen (ShadeCells). */
+    noLight: number;
+    bypass: number;
+    /** Bypassing entries whose ray (lit by the entry's own shadow ray) reads low: an occluded shadow ray. */
+    bypassDark: number;
+    unlitByGeometry: number;
+    corner: number;
+    /** Entries whose probe ray started behind the wall (z < 0 within its width and height). */
+    originBehindWall: number;
+    /** Frames with a noLight, bypassDark, unlit, corner or behind-the-wall entry. */
+    eventFrames: number[];
+    /** The first frame the cell had an entry (a zero in its first frames weighs most once its count reaches the cap). */
+    firstFrame: number;
+    lastFrame: number;
+}
+
+function emptyTally(): CellTally {
+    return { entries: 0, framesWithEntries: 0, noLight: 0, bypass: 0, bypassDark: 0, unlitByGeometry: 0, corner: 0, originBehindWall: 0, eventFrames: [], firstFrame: 0, lastFrame: 0 };
+}
+
+function addTallies(tallies: readonly CellTally[]): Omit<CellTally, 'lastFrame'> {
+    const sum = emptyTally();
+    sum.firstFrame = tallies.length > 0 ? Math.min(...tallies.map((tally) => tally.firstFrame)) : 0;
+    const frames = new Set<number>();
+    for (const tally of tallies) {
+        sum.entries += tally.entries;
+        sum.framesWithEntries = Math.max(sum.framesWithEntries, tally.framesWithEntries);
+        sum.noLight += tally.noLight;
+        sum.bypass += tally.bypass;
+        sum.bypassDark += tally.bypassDark;
+        sum.unlitByGeometry += tally.unlitByGeometry;
+        sum.corner += tally.corner;
+        sum.originBehindWall += tally.originBehindWall;
+        for (const frame of tally.eventFrames) frames.add(frame);
+    }
+    const { lastFrame: _lastFrame, ...rest } = sum;
+    return { ...rest, eventFrames: [...frames].sort((a, b) => a - b).slice(0, WALL_FOOT_KEPT_EVENT_FRAMES) };
+}
+
+/** This frame's first-bounce entries: each one's cell and probe ray, and its shadow ray (0 none, 1 one, 2 one that bypasses the cache). */
+interface FirstBounceEntries {
+    readonly cells: Uint32Array;
+    readonly queries: Uint32Array;
+    readonly shadow: Uint8Array;
+}
+
+async function readFirstBounceEntries(device: GPUDevice, cache: HashGridCache, counters: Uint32Array): Promise<FirstBounceEntries> {
+    const lists = cache.rayLists;
+    if (!lists) throw new Error('no ray lists');
+    const count = counters[HASH_GRID_COUNTER.visibilityCount0];
+    // Single bounce: the shadow-ray list holds first-bounce entries only.
+    const shadowRays = Math.min(counters[HASH_GRID_COUNTER.visibilityRayCount], count);
+    const cells = new Uint32Array(await readRange(device, lists.buffer, lists.layout.visibilityCellBuffer * 4, count * 4));
+    const queries = new Uint32Array(await readRange(device, lists.buffer, lists.layout.visibilityQueryBuffer * 4, count * 4));
+    const shadowWords = new Uint32Array(await readRange(device, lists.buffer, lists.layout.visibilityRayBuffer * 4, shadowRays * 4));
+    const shadow = new Uint8Array(count);
+    for (const word of shadowWords) {
+        const entry = (word & ~BYPASS_CACHE_BIT) >>> 0;
+        if (entry < count) shadow[entry] = (word & BYPASS_CACHE_BIT) !== 0 ? 2 : 1;
+    }
+    return { cells, queries, shadow };
+}
+
+/** One cell's four levels (finest first; null where the tile has no such level), read back from its tile. */
+async function readCellLevels(device: GPUDevice, cache: HashGridCache, cell: number): Promise<{ levels: (CellValue | null)[]; tileIndex: number; cellOffset: readonly [number, number] }> {
+    const capacity = cache.capacity;
+    const { tileIndex, cellOffset } = hashGridCacheCellOffsetMip0(cell, capacity);
+    const firstCell = tileIndex * capacity.numCellsPerTile;
+    const element = cache.layout.cellValues.valueBuffer + firstCell;
+    const words = new Uint32Array(await readRange(device, cache.buffers.cellValues, element * 8, capacity.numCellsPerTile * 8));
+    const levels: (CellValue | null)[] = [];
+    for (let mip = 0; mip < 4; mip++) {
+        if (mip > 0 && capacity.sizeTileMip[mip] === 0) {
+            levels.push(null);
+            continue;
+        }
+        levels.push(cellValue(words, hashGridCacheCellIndex(cellOffset, tileIndex, mip, capacity) - firstCell));
+    }
+    return { levels, tileIndex, cellOffset };
+}
+
+function valueOverLit(value: CellValue): number {
+    return Number(((value[0] + value[1] + value[2]) / 3 / Math.max(value[3], 1) / LIT_RADIANCE).toFixed(4));
+}
+
+interface LowCellObservation {
+    readonly frame: number;
+    readonly rayOverLit: number;
+    readonly levelRead: number;
+    readonly levelReadCellSizeMetres: number;
+    readonly levelReadOverLit: number;
+    readonly levelReadCount: number;
+    readonly finestOverLit: number;
+    readonly finestCount: number;
+}
+
+interface LowCell {
+    framesLow: number;
+    firstLowFrame: number;
+    lastLowFrame: number;
+    minRayOverLit: number;
+    hit: Vec3;
+    /** The low rays' origins on the observed frames: their heights and surfaces. */
+    originHeights: [number, number];
+    originSurfaces: Record<string, number>;
+    key: Record<string, unknown>;
+    cellSizeMetres: number;
+    /** The coarsest level a low ray of this cell read, and its block of finest cells. */
+    coarsestLevelRead: number;
+    tileIndex: number;
+    cellOffset: readonly [number, number];
+    observations: LowCellObservation[];
+}
+
+function originSurface(origin: Vec3): string {
+    if (Math.abs(origin[2]) < 0.05 && origin[1] > 0.02) return 'wall';
+    if (Math.abs(origin[1]) < 0.05) return 'floor';
+    return 'other';
+}
+
+function rounded(vector: Vec3, digits = 3): Vec3 {
+    return [Number(vector[0].toFixed(digits)), Number(vector[1].toFixed(digits)), Number(vector[2].toFixed(digits))];
+}
+
+/** The lit plane from an empty cache under one variant, with the record described above. */
+async function wallFootRun(device: GPUDevice, variant: WallFootVariant): Promise<Record<string, unknown>> {
+    const budgeted = typeof variant.mode === 'number';
+    const settings: Partial<RadianceCacheSettings> = { ...settingsFor(variant.mode, false), hashGridCacheCellSize: variant.cellPixels, hashGridCacheMaxSampleCount: variant.maxSampleCount };
+    const sun: LightDescriptor = { ...CORNER_SUN, castsShadows: variant.sunCastsShadows };
+    const scenario = await startScenario(device, `wall foot ${variant.name}`, 'corner', [sun], settings, variant.screen);
+    const { width, height } = variant.screen;
+    // Read before the scenario is disposed (the cache's capacity goes with it).
+    const capacity = scenario.cache.capacity;
+    const constants = {
+        cellSize: hashGridCacheCellSizeConstant(verticalFieldOfView(frameCamera(CORNER_CAMERA, width, height).projection), width, height, variant.cellPixels),
+        minCellSize: DEFAULT_MIN_CELL_SIZE,
+        tileCellRatio: TILE_CELLS,
+        numBuckets: capacity.numBuckets,
+    };
+    const tallies = new Map<number, CellTally>();
+    const lowCells = new Map<number, LowCell>();
+    const checkpoints: Record<string, Record<string, number>> = {};
+    const totals: Record<string, number> = { entries: 0, noLight: 0, bypass: 0, bypassDark: 0, originBehindWall: 0 };
+    const hitClasses: Record<string, number> = {};
+    let convergedAt = -1;
+    let lastFrameWithLowCellRay = 0;
+    try {
+        for (let frame = 1; frame <= WALL_FOOT_FRAMES; frame++) {
+            scenario.frame();
+            const state = await readRays(device, scenario);
+            const entries = await readFirstBounceEntries(device, scenario.cache, await readCounters(device, scenario.cache));
+            const value = (ray: number): number => (state.radiance[ray * 4] + state.radiance[ray * 4 + 1] + state.radiance[ray * 4 + 2]) / 3;
+            const entryOfRay = new Int32Array(state.hits.length).fill(-1);
+
+            // The entries: tallies per cell.
+            const touched = new Set<number>();
+            for (let entry = 0; entry < entries.cells.length; entry++) {
+                const ray = entries.queries[entry];
+                const hit = state.hits[ray];
+                if (!hit) continue;
+                entryOfRay[ray] = entry;
+                const cell = entries.cells[entry];
+                let tally = tallies.get(cell);
+                if (!tally) {
+                    tally = emptyTally();
+                    tally.firstFrame = frame;
+                    tallies.set(cell, tally);
+                }
+                if (!touched.has(cell)) {
+                    touched.add(cell);
+                    tally.framesWithEntries++;
+                }
+                tally.lastFrame = frame;
+                tally.entries++;
+                totals.entries++;
+                const origin = state.origins[ray];
+                const hitClass = classifyCornerHit(hit, origin);
+                hitClasses[hitClass] = (hitClasses[hitClass] ?? 0) + 1;
+                let event = false;
+                if (unlitByGeometry(hitClass, variant.sunCastsShadows)) {
+                    tally.unlitByGeometry++;
+                    event = true;
+                }
+                if (hitClass === 'corner') {
+                    tally.corner++;
+                    event = true;
+                }
+                if (origin[2] < 0 && Math.abs(origin[0]) <= CORNER_WALL.halfWidth && origin[1] <= CORNER_WALL.height) {
+                    tally.originBehindWall++;
+                    totals.originBehindWall++;
+                    event = true;
+                }
+                if (!budgeted && entries.shadow[entry] === 0) {
+                    tally.noLight++;
+                    totals.noLight++;
+                    event = true;
+                }
+                if (entries.shadow[entry] === 2) {
+                    tally.bypass++;
+                    totals.bypass++;
+                    if (value(ray) < (1 - TOLERANCE) * LIT_RADIANCE) {
+                        tally.bypassDark++;
+                        totals.bypassDark++;
+                        event = true;
+                    }
+                }
+                if (event && tally.eventFrames.at(-1) !== frame && tally.eventFrames.length < WALL_FOOT_KEPT_EVENT_FRAMES) tally.eventFrames.push(frame);
+            }
+
+            // The rays that read low, by why.
+            const low = { throughCell: 0, bypass: 0, noLight: 0, noEntry: 0, high: 0 };
+            const lowThroughCell = new Map<number, number[]>();
+            state.hits.forEach((hit, ray) => {
+                if (!hit) return;
+                const ratio = value(ray) / LIT_RADIANCE;
+                if (ratio > 1 + TOLERANCE) low.high++;
+                if (ratio >= 1 - TOLERANCE) return;
+                const entry = entryOfRay[ray];
+                if (entry < 0) low.noEntry++;
+                else if (entries.shadow[entry] === 2) low.bypass++;
+                else if (!budgeted && entries.shadow[entry] === 0) low.noLight++;
+                else {
+                    low.throughCell++;
+                    const cell = entries.cells[entry];
+                    const rays = lowThroughCell.get(cell);
+                    if (rays) rays.push(ray);
+                    else lowThroughCell.set(cell, [ray]);
+                }
+            });
+            const anyLow = low.throughCell + low.bypass + low.noLight + low.noEntry > 0;
+            if (!anyLow) {
+                if (convergedAt < 0) convergedAt = frame;
+            } else convergedAt = -1;
+            if (low.throughCell > 0) lastFrameWithLowCellRay = frame;
+            if ((WALL_FOOT_CHECKPOINTS as readonly number[]).includes(frame)) checkpoints[`frame ${frame}`] = { ...low, lowCells: lowThroughCell.size };
+
+            // The low cells: their keys, levels and the level their rays read.
+            if (frame < WALL_FOOT_INSPECT_FROM) continue;
+            const inspected = [...lowThroughCell].sort((a, b) => b[1].length - a[1].length).slice(0, WALL_FOOT_INSPECTED_PER_FRAME);
+            for (const [cell, rays] of inspected) {
+                const ray = rays[0];
+                const hit = state.hits[ray];
+                const direction = state.directions[ray];
+                if (!hit || !direction) continue;
+                const rayOverLit = Math.min(...rays.map(value)) / LIT_RADIANCE;
+                let record = lowCells.get(cell);
+                if (record) {
+                    record.framesLow++;
+                    record.lastLowFrame = frame;
+                    record.minRayOverLit = Math.min(record.minRayOverLit, rayOverLit);
+                }
+                // The tile's values are read back only while the cell's observations aren't all kept.
+                if (record && record.observations.length >= WALL_FOOT_KEPT_OBSERVATIONS) continue;
+                const { levels, tileIndex, cellOffset } = await readCellLevels(device, scenario.cache, cell);
+                const read = hashGridCacheFilteredRadiance(levels, variant.maxSampleCount);
+                if (!record) {
+                    const desc = hashGridCacheGetDesc({ eyePosition: CORNER_CAMERA.position, hitPosition: hit, direction, hitDistance: state.hitDistances[ray] }, constants);
+                    const absolute = direction.map(Math.abs);
+                    const dominantAxis = 'xyz'[absolute.indexOf(Math.max(...absolute))];
+                    record = {
+                        framesLow: 1,
+                        firstLowFrame: frame,
+                        lastLowFrame: frame,
+                        minRayOverLit: rayOverLit,
+                        hit: rounded(hit),
+                        originHeights: [Infinity, -Infinity],
+                        originSurfaces: {},
+                        key: { level: desc.level, tileCoordinate: desc.tileCoordinate, directionBin: desc.directionBin, shortRay: desc.shortRay, dominantAxis, cellOffset: desc.cellOffset },
+                        cellSizeMetres: desc.cellSize,
+                        coarsestLevelRead: 0,
+                        tileIndex,
+                        cellOffset,
+                        observations: [],
+                    };
+                    lowCells.set(cell, record);
+                }
+                record.coarsestLevelRead = Math.max(record.coarsestLevelRead, read.level);
+                for (const lowRay of rays) {
+                    const origin = state.origins[lowRay];
+                    record.originHeights = [Math.min(record.originHeights[0], origin[1]), Math.max(record.originHeights[1], origin[1])];
+                    const surface = originSurface(origin);
+                    record.originSurfaces[surface] = (record.originSurfaces[surface] ?? 0) + 1;
+                }
+                const finest = levels[0];
+                record.observations.push({
+                    frame,
+                    rayOverLit: Number(rayOverLit.toFixed(4)),
+                    levelRead: read.level,
+                    levelReadCellSizeMetres: record.cellSizeMetres * 2 ** read.level,
+                    levelReadOverLit: valueOverLit(read.value),
+                    levelReadCount: read.value[3],
+                    finestOverLit: finest ? valueOverLit(finest) : NaN,
+                    finestCount: finest ? finest[3] : NaN,
+                });
+            }
+        }
+    } finally {
+        scenario.dispose();
+        await device.queue.onSubmittedWorkDone();
+    }
+
+    // The cells low on the most frames, with their own tallies and their level-read block's.
+    const reported = [...lowCells].sort((a, b) => b[1].framesLow - a[1].framesLow).slice(0, WALL_FOOT_REPORTED_CELLS);
+    const cells = reported.map(([cell, record]) => {
+        const level = record.coarsestLevelRead;
+        const side = 1 << level;
+        const blockX = (record.cellOffset[0] >> level) << level;
+        const blockY = (record.cellOffset[1] >> level) << level;
+        const block: CellTally[] = [];
+        for (let y = blockY; y < blockY + side; y++) {
+            for (let x = blockX; x < blockX + side; x++) {
+                const tally = tallies.get(hashGridCacheCellIndex([x, y], record.tileIndex, 0, capacity));
+                if (tally) block.push(tally);
+            }
+        }
+        const { lastFrame: _lastFrame, ...own } = tallies.get(cell) ?? emptyTally();
+        return {
+            cell,
+            hit: record.hit,
+            originHeights: record.originHeights.map((height) => Number(height.toFixed(3))),
+            originSurfaces: record.originSurfaces,
+            cellSizeMetres: record.cellSizeMetres,
+            key: record.key,
+            framesLow: record.framesLow,
+            firstLowFrame: record.firstLowFrame,
+            lastLowFrame: record.lastLowFrame,
+            minRayOverLit: Number(record.minRayOverLit.toFixed(4)),
+            coarsestLevelRead: level,
+            observations: record.observations,
+            cellTally: own,
+            levelReadBlockTally: { cells: block.length, ...addTallies(block) },
+        };
+    });
+    return {
+        settings: { mode: budgeted ? `budgeted ${variant.mode}` : 'per hit', screen: `${width}x${height}`, cellPixels: variant.cellPixels, maxSampleCount: variant.maxSampleCount, sunCastsShadows: variant.sunCastsShadows },
+        cellSizeAtWallFootMetres: hashGridCacheGetCellSize([-0.5, 0, 0.5], CORNER_CAMERA.position, constants),
+        convergedAtFrame: convergedAt,
+        lastFrameWithLowCellRay,
+        lowCellsSeen: lowCells.size,
+        checkpoints,
+        totals: { ...totals, noLight: budgeted ? 'not seen (budgeted)' : totals.noLight, hitClasses },
+        cells,
+    };
+}
+
+/** `VITE_RC_CELL_SHADING_ONLY=lit-plane`: the lit plane's gates on `screen`, then the wall-foot record under each variant. */
+async function litPlaneDiagnosis(device: GPUDevice, screen: ScreenSize, modes: readonly Mode[], data: Record<string, unknown>, fail: (message: string) => void): Promise<void> {
+    const lit: Record<string, unknown> = {};
+    for (const mode of modes) lit[modeName(mode)] = await litPlane(device, mode, fail, screen);
+    data.litPlane = lit;
+    partDone('litPlane');
+    const wallFoot: Record<string, unknown> = {};
+    for (const variant of wallFootVariants(screen)) wallFoot[variant.name] = await wallFootRun(device, variant);
+    data.wallFoot = wallFoot;
+    partDone('wallFoot');
+}
+
 /** Sections 1 to 6 (lever E8 and experiment E9). */
 async function sectionsOneToSix(device: GPUDevice, modes: readonly Mode[], data: Record<string, unknown>, fail: (message: string) => void): Promise<void> {
     const lit: Record<string, unknown> = {};
@@ -1031,10 +1520,22 @@ async function sectionsOneToSix(device: GPUDevice, modes: readonly Mode[], data:
 // ---- The page ---------------------------------------------------------------------------------------------
 
 const startTime = performance.now();
-/** `VITE_RC_CELL_SHADING_ONLY=shared`: section 7 alone (the shared-cell bounce, #54). */
-const onlyShared = (import.meta.env.VITE_RC_CELL_SHADING_ONLY as string | undefined) === 'shared';
+/**
+ * `VITE_RC_CELL_SHADING_ONLY=shared`: section 7 alone (the shared-cell bounce, #54).
+ * `VITE_RC_CELL_SHADING_ONLY=lit-plane`: the lit plane (1) alone and the wall-foot diagnosis (#268).
+ */
+const only = import.meta.env.VITE_RC_CELL_SHADING_ONLY as string | undefined;
+
+/** `VITE_RC_CELL_SHADING_SCREEN=WIDTHxHEIGHT`: the lit plane's screen with `VITE_RC_CELL_SHADING_ONLY=lit-plane` (default 1280x720). */
+function litPlaneScreen(value: string | undefined): ScreenSize {
+    if (value === undefined || value === '') return FULL_SCREEN;
+    const match = /^(\d+)x(\d+)$/.exec(value.trim());
+    if (!match) throw new Error(`VITE_RC_CELL_SHADING_SCREEN is WIDTHxHEIGHT, got '${value}'`);
+    return { width: Number(match[1]), height: Number(match[2]) };
+}
 let deviceErrors: string[] = [];
 try {
+    if (only !== undefined && only !== '' && only !== 'shared' && only !== 'lit-plane') throw new Error(`VITE_RC_CELL_SHADING_ONLY is 'shared' or 'lit-plane', got '${only}'`);
     const adapter = await navigator.gpu?.requestAdapter();
     if (!adapter) throw new Error('WebGPU is not available, or requestAdapter() returned null');
     const device = await adapter.requestDevice({ requiredLimits: requiredLimits(adapter), requiredFeatures: optionalFeatures(adapter) });
@@ -1047,20 +1548,28 @@ try {
     const modes: Mode[] = ['per-hit', 'per-hit+E9', 'per-hit+E9 keep 3', ...BUDGETS];
     const data: Record<string, unknown> = { form: FORM, fullScreen: FULL_SCREEN, pageScreen: PAGE_SCREEN, litRadiance: LIT_RADIANCE, ceilingIndirect: CEILING_INDIRECT, stripsIndirect: STRIPS_INDIRECT };
 
-    // 7. The shared-cell bounce (#54), first: VITE_RC_CELL_SHADING_ONLY=shared runs it alone.
-    const shared: Record<string, unknown> = {};
-    const sharedMode: SharedMode = { shared: SHARED_BUDGET };
-    shared.coldCache = await sharedColdCache(device, fail);
-    shared.miss = await sharedMiss(device, fail);
-    shared.bypass = await sharedBypass(device, fail);
-    shared.furnace = await furnace(device, sharedMode, 'furnace', fail);
-    shared.strips = await furnace(device, sharedMode, 'strips', fail);
-    shared.furnaceLevel = await furnace(device, sharedMode, 'furnace level', fail);
-    shared.zeroBudget = await sharedZeroBudget(device, fail);
-    shared.multibounceLag = await multibounceLag(device, sharedMode);
-    data.sharedCell = shared;
-    partDone('sharedCell');
-    if (!onlyShared) await sectionsOneToSix(device, modes, data, fail);
+    if (only === 'lit-plane') {
+        // Issue 268: the lit plane alone, on VITE_RC_CELL_SHADING_SCREEN, and the wall-foot record.
+        const screen = litPlaneScreen(import.meta.env.VITE_RC_CELL_SHADING_SCREEN as string | undefined);
+        data.only = 'lit-plane';
+        data.litPlaneScreen = screen;
+        await litPlaneDiagnosis(device, screen, modes, data, fail);
+    } else {
+        // 7. The shared-cell bounce (#54), first: VITE_RC_CELL_SHADING_ONLY=shared runs it alone.
+        const shared: Record<string, unknown> = {};
+        const sharedMode: SharedMode = { shared: SHARED_BUDGET };
+        shared.coldCache = await sharedColdCache(device, fail);
+        shared.miss = await sharedMiss(device, fail);
+        shared.bypass = await sharedBypass(device, fail);
+        shared.furnace = await furnace(device, sharedMode, 'furnace', fail);
+        shared.strips = await furnace(device, sharedMode, 'strips', fail);
+        shared.furnaceLevel = await furnace(device, sharedMode, 'furnace level', fail);
+        shared.zeroBudget = await sharedZeroBudget(device, fail);
+        shared.multibounceLag = await multibounceLag(device, sharedMode);
+        data.sharedCell = shared;
+        partDone('sharedCell');
+        if (only !== 'shared') await sectionsOneToSix(device, modes, data, fail);
+    }
     data.seconds = seconds;
 
     await drainDevice(device);
