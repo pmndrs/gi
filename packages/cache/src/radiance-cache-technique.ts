@@ -880,7 +880,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
         return { ...screen, ...worldCacheCounters(this.cache), ...tail, ...cut, ...motion };
     }
 
-    /** GPU bytes: the screen probes' buffers and the world cache's (about 1 GiB at Capsaicin's default capacity). */
+    /** GPU bytes: the screen probes' buffers and the world cache's (about 857 MiB at Capsaicin's default capacity). */
     get memoryBytes(): number {
         const prepared = this.prepared;
         if (!prepared) return 0;
@@ -928,7 +928,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
     /**
      * Makes the world cache at the technique's settings (they carry the hash
      * grid's options under the same names) and prepares it: Capsaicin's
-     * default capacity, about 1 GiB, or `GILimitError` naming the limit on a
+     * default capacity, about 857 MiB, or `GILimitError` naming the limit on a
      * device that can't hold it (register D14). With `worldCache: 'sharc'`,
      * the SHaRC cache at its settings (`settings.sharc`, P6.1) instead; with
      * `'auto'` (P6.7), whichever the stack under this technique means.

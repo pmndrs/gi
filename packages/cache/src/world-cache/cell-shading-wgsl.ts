@@ -167,7 +167,7 @@ fn HashGridCache_ClaimCell(visibility_index: u32) -> HashGridCache_Claim {
 
     // The entry that offered the cell's largest key claims it. Two entries with the same key (one
     // pair in billions) are told apart by the exchange: the first one there wins.
-    let scratch = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * cell_index;
+    let scratch = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * HashGridCache_FinestIndex(cell_index);
     if (atomicLoad(&g_HashGridCache_TileWords[scratch + 0u]) != HashGridCache_CellSampleKey(visibility_index)) {
         return none;
     }
@@ -363,7 +363,7 @@ fn ${CELL_SHADING_ENTRY_POINT.scatterCells}(
     }
     // Not lit this frame: the key and the claim leave the scratch, which UpdateTiles then reads as
     // no sample (the cell keeps its value).
-    let scratch = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * cell_index;
+    let scratch = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * HashGridCache_FinestIndex(cell_index);
     atomicStore(&g_HashGridCache_TileWords[scratch + 0u], 0u);
     atomicStore(&g_HashGridCache_TileWords[scratch + 1u], 0u);
 }
@@ -416,7 +416,7 @@ fn ${CELL_SHADING_ENTRY_POINT.shadeCells}(
     // takes a sample whole into a value with no count).
     let value = HashGridCache_UnpackRadiance(g_HashGridCache_CellValues[HASHGRIDCACHE_VALUEBUFFER + cell_index]);
     let replaces = (shaded & HASHGRIDCACHE_CELL_CHANGED_BIT) != 0u || value.w < 1.0 || value.w == HASHGRIDCACHE_CELL_CHANGED_COUNT;
-    let scratch = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * cell_index;
+    let scratch = HASHGRIDCACHE_UPDATECELLVALUEBUFFER + 4u * HashGridCache_FinestIndex(cell_index);
 
     // No light to draw (it faces away from every light, and the sky is black or not a candidate): a
     // sample of 0, as per hit (HashGridCache_AddSampleOfNoLight, register D63), so a cell's mean is
@@ -489,7 +489,7 @@ fn SharedCellBounce(@builtin(workgroup_id) group: vec3u, @builtin(num_workgroups
     let cell = HashGridCache_RayListWord(g_HashGridCache_RayLists.visibility_cell_buffer, entry);
     var random = rcMakeRandom(cell ^ 0xb487261du, g_HashGridCacheConstants.frame_index);
     let value = HashGridCache_QuantizeRadiance(sharedIndirect(HashGridCache_ProbeSurface(HashGridCache_VisibilityRay(entry)), &random));
-    let scratch = HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * cell;
+    let scratch = HASHGRIDCACHE_UPDATECELLVALUEINDIRECTBUFFER + 4u * HashGridCache_FinestIndex(cell);
     atomicStore(&g_HashGridCache_TileWords[scratch], value.x);
     atomicStore(&g_HashGridCache_TileWords[scratch + 1u], value.y);
     atomicStore(&g_HashGridCache_TileWords[scratch + 2u], value.z);

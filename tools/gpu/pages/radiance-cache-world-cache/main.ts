@@ -1833,7 +1833,11 @@ async function checkLag(device: GPUDevice, scenario: Scenario): Promise<Checks> 
     const indirectScratch = cache.layout.updateScratch.updateCellValueIndirectBuffer;
     if (indirectScratch === null) throw new Error('the world cache was prepared without multibounce: it has no indirect scratch (register D67)');
     const scratchBase = indirectScratch * 4;
-    cells.forEach((cell, index) => encoder.copyBufferToBuffer(cache.buffers.tileWords, scratchBase + cell * 16, staging, index * 16, 16));
+    cells.forEach((cell, index) => {
+        const { numCellsPerTile, numCellsPerTileMip } = cache.capacity;
+        const fine = Math.floor(cell / numCellsPerTile) * numCellsPerTileMip[0] + (cell % numCellsPerTile);
+        encoder.copyBufferToBuffer(cache.buffers.tileWords, scratchBase + fine * 16, staging, index * 16, 16);
+    });
     device.queue.submit([encoder.finish()]);
     const scratch = new Uint32Array(await readRange(device, staging, 0, cells.length * 16));
     staging.destroy();
@@ -1935,7 +1939,7 @@ async function checkMultibounceOff(device: GPUDevice, scenario: Scenario): Promi
     if (layout.cellValues.valueIndirectBuffer !== null || layout.updateScratch.updateCellValueIndirectBuffer !== null) fail('the layout has indirect offsets with multibounce off');
     // The words end after the direct update scratch (register D6: the scratch is their last section).
     const directValueBytes = capacity.numCells * 8;
-    const directScratchBytes = capacity.numCells * 16;
+    const directScratchBytes = capacity.numTiles * capacity.numCellsPerTileMip[0] * 16;
     const wordsBytes = layout.updateScratch.updateCellValueBuffer * 4 + directScratchBytes;
     if (cache.buffers.cellValues.size !== directValueBytes) fail(`the cell values are ${cache.buffers.cellValues.size} bytes, not the direct values' ${directValueBytes}`);
     if (layout.updateScratch.bytes !== directScratchBytes) fail(`the update scratch is ${layout.updateScratch.bytes} bytes, not the direct scratch's ${directScratchBytes}`);

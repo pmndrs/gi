@@ -216,12 +216,12 @@ describe("the hash grid's size setting (P6.8, pmndrs/gi#104)", () => {
         expect(compact.sizeTileMip).toEqual(capsaicin.sizeTileMip);
     });
 
-    it('halves the memory: 513 MiB against 1,025 with multibounce, 258 against 515 without', () => {
+    it('halves the memory: 429 MiB against 857 with multibounce, 216 against 431 without', () => {
         const mib = (bytes: number): number => Math.round(bytes / 2 ** 20);
-        expect(mib(hashGridCacheBufferLayout(capsaicin, true).totalBytes)).toBe(1025);
-        expect(mib(hashGridCacheBufferLayout(compact, true).totalBytes)).toBe(513);
-        expect(mib(hashGridCacheBufferLayout(capsaicin, false).totalBytes)).toBe(515);
-        expect(mib(hashGridCacheBufferLayout(compact, false).totalBytes)).toBe(258);
+        expect(mib(hashGridCacheBufferLayout(capsaicin, true).totalBytes)).toBe(857);
+        expect(mib(hashGridCacheBufferLayout(compact, true).totalBytes)).toBe(429);
+        expect(mib(hashGridCacheBufferLayout(capsaicin, false).totalBytes)).toBe(431);
+        expect(mib(hashGridCacheBufferLayout(compact, false).totalBytes)).toBe(216);
     });
 
     it('is compact whatever the two log2 options say, and they count again with it back', () => {
@@ -244,18 +244,18 @@ describe('the packed buffers (register D6) and the device limits (D14)', () => {
     const capacity = hashGridCacheCapacity(DEFAULT_HASH_GRID_CACHE_OPTIONS);
     const layout = hashGridCacheBufferLayout(capacity, true);
 
-    it('packs the value, indirect value and both update scratch arrays at Capsaicin\'s sizes', () => {
-        // gi1.cpp:487-547: uint2 per cell twice, num_cells << 2 uints twice.
+    it('keeps all cell values and packs both scratch arrays at mip 0 density', () => {
+        // gi1.cpp:487-547: uint2 per cell twice. Scratch keeps only the 64 finest cells per tile.
         expect(layout.cellValues.bytes).toBe(2 * 22282240 * 8);
-        expect(layout.updateScratch.bytes).toBe(2 * 22282240 * 4 * 4);
+        expect(layout.updateScratch.bytes).toBe(2 * 16777216 * 4 * 4);
         // Counters (64 words), then hash, decay, the two packed lists and the update-listed word (D32), one word per tile each.
         expect(layout.tileWords.bytes).toBe((64 + 5 * 262144) * 4);
         // E9's 16-bit frame per finest-level cell (64 a tile), two to a word: in the per-ray lists while used, not here.
         expect(cellResetFrameWords(capacity) * 4).toBe((262144 * 64) / 2 * 4);
         // One words buffer (pmndrs/gi#49): tile words, then update scratch, on a 256-byte boundary.
         expect(layout.updateScratch.updateCellValueBuffer * 4).toBe(Math.ceil(layout.tileWords.bytes / 256) * 256);
-        expect((layout.updateScratch.updateCellValueIndirectBuffer ?? Number.NaN) - layout.updateScratch.updateCellValueBuffer).toBe(22282240 * 4);
-        expect(layout.words.bytes).toBe(5243136 + 713031680);
+        expect((layout.updateScratch.updateCellValueIndirectBuffer ?? Number.NaN) - layout.updateScratch.updateCellValueBuffer).toBe(16777216 * 4);
+        expect(layout.words.bytes).toBe(5243136 + 536870912);
         expect(layout.totalBytes).toBe(356515840 + layout.words.bytes);
         // Offsets on the 256-byte storage-binding alignment.
         const offsets = [layout.tileWords.hashBuffer, layout.tileWords.decayTileBuffer, layout.tileWords.packedTileIndexBuffer0, layout.tileWords.packedTileIndexBuffer1, layout.tileWords.updateListedTileBuffer];
