@@ -15,7 +15,8 @@
  * Gates, with the detection on: no cut read during the pan; exactly one after the jump, acted
  * on (the screen history restarted) within `CUT_FRAMES_GATE` frames; no second one in the
  * frames after (the reset itself must not read as a cut); no NaN or negative values; no
- * device errors. With it off: no detector runs (its counters are absent).
+ * device errors. Then queue the last dark frame and two lit frames without yielding.
+ * The cut must still reset exactly once by frame three. With detection off: no detector runs (its counters are absent).
  *
  * Not gated, reported for both: the error curve after the jump. It is the measure of what the
  * old view's history leaves in the new one. Whether the picture is better is judged by eye in
@@ -67,8 +68,10 @@ async function readE(device: GPUDevice, texture: GPUTexture): Promise<Float32Arr
 interface Run {
     /** Cuts the detector had read by the end of the pan (null with the detection off). */
     readonly cutsDuringPan: number | null;
-    /** Frames after the jump at which the cut was acted on (the counter went up); null if never, or with the detection off. */
+    /** Frames after the jump at which the cut was acted on (resetScreenHistory ran); null if never, or with the detection off. */
     readonly cutActedAtFrame: number | null;
+    /** Frames when the reverse cut actually reset history, with two frames in flight. */
+    readonly queuedResets: number[];
     /** Cuts read by the end of the run, the jump's included (null with the detection off). */
     readonly cutsAtEnd: number | null;
     /** The detector's inconsistent share at the verdict that was the cut (null without one). */
@@ -126,21 +129,29 @@ async function measure(device: GPUDevice, cutDetection: boolean): Promise<Run> {
 
         // 3: the jump.
         camera = { position: [...dark.position], target: [...dark.target], fovYDeg: dark.fovYDeg, near: 0.05, far: 1000 };
+        // A counter goes up in the readback callback. The host consumes it only at the
+        // start of an encode, possibly a frame later. Measure the reset itself.
+        let step = 0;
+        let resets: number[] = [];
+        const reset = technique.resetScreenHistory.bind(technique);
+        technique.resetScreenHistory = () => {
+            resets.push(step);
+            reset();
+        };
         const denoisedFrames: Float32Array[] = [];
         const rawFrames: Float32Array[] = [];
         const rawSum = new Float64Array(WIDTH * HEIGHT);
-        let cutActedAtFrame: number | null = null;
         let cutShare: number | null = null;
         let bad = 0;
         let depth: Float32Array | null = null;
         for (let index = 0; index < AFTER_FRAMES; index++) {
+            step = index + 1;
             frame();
             await device.queue.onSubmittedWorkDone();
             // The new view's surface mask, from its first frame's depth (the camera stays put from here).
             depth ??= new Float32Array((await readTexture(device, screen.screen.depth, 4, WIDTH, HEIGHT)).buffer);
             const read = cuts();
-            if (cutActedAtFrame === null && read !== null && cutsDuringPan !== null && read > cutsDuringPan) {
-                cutActedAtFrame = index + 1;
+            if (cutShare === null && read !== null && cutsDuringPan !== null && read > cutsDuringPan) {
                 cutShare = Number((technique.counters['cut inconsistent share (latest)'] ?? 0).toFixed(3));
             }
             const probes = technique.probes!;
@@ -172,7 +183,21 @@ async function measure(device: GPUDevice, cutDetection: boolean): Promise<Run> {
             }
             return at;
         };
-        return { cutsDuringPan, cutActedAtFrame, cutsAtEnd: cuts(), cutShare, errorAtFrame: errorsAt(denoisedFrames), rawErrorAtFrame: errorsAt(rawFrames), bad };
+        const cutActedAtFrame = resets[0] ?? null;
+        const cutsAtEnd = cuts();
+        resets = [];
+        if (cutDetection) {
+            // Ask for the previous verdict, then queue a cut and a non-cut in the
+            // same task. A single shared result would overwrite the cut here.
+            step = 0;
+            frame();
+            camera = { position: [...lit.position], target: [...lit.target], fovYDeg: lit.fovYDeg, near: 0.05, far: 1000 };
+            for (step = 1; step <= 8; step++) {
+                frame();
+                if (step >= 2) await device.queue.onSubmittedWorkDone();
+            }
+        }
+        return { cutsDuringPan, cutActedAtFrame, cutsAtEnd, queuedResets: resets, cutShare, errorAtFrame: errorsAt(denoisedFrames), rawErrorAtFrame: errorsAt(rawFrames), bad };
     } finally {
         screen.dispose();
         platform.dispose();
@@ -195,6 +220,9 @@ try {
     if (on.cutActedAtFrame === null) failures.push('detection on: the jump to the other room was never read as a cut');
     else if (on.cutActedAtFrame > CUT_FRAMES_GATE) failures.push(`detection on: the cut was acted on ${on.cutActedAtFrame} frames after the jump, gate ${CUT_FRAMES_GATE}`);
     if (on.cutsAtEnd !== null && on.cutsDuringPan !== null && on.cutsAtEnd - on.cutsDuringPan > 1) failures.push(`detection on: ${on.cutsAtEnd - on.cutsDuringPan} cuts after one jump (the reset read as a cut)`);
+    if (on.queuedResets.length !== 1 || on.queuedResets[0] < 1 || on.queuedResets[0] > CUT_FRAMES_GATE) {
+        failures.push(`queued jump: expected one reset by frame ${CUT_FRAMES_GATE}, got ${JSON.stringify(on.queuedResets)}`);
+    }
     if (off.cutsAtEnd !== null) failures.push('detection off: the detector still ran');
     for (const [name, run] of [['detection on', on], ['detection off', off]] as const) if (run.bad > 0) failures.push(`${name}: ${run.bad} bad values`);
     await drainDevice(device);

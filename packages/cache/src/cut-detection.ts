@@ -20,13 +20,13 @@
  * changes what the camera sees, not what the cells and probes hold, so they
  * keep their light.
  *
- * **One or two frames late.** The verdict is a count on the GPU. The detector
+ * **One or more frames late.** The verdict is a count on the GPU. The detector
  * also writes it to a 1 × 1 texture a kernel could read the same frame, but
  * gi's history resets are decided on the CPU (they choose which passes run),
  * so the verdict is read back: asked for at the start of the next frame, once
  * the host has submitted this one, and acted on when it arrives. Those frames
  * still blend the old history; the reset then starts the history over, as a
- * first frame does. Ghosting for two frames against ghosting until the
+ * first frame does. Some ghosting against ghosting until the
  * per-pixel tests catch up (Dennis: ghosting is bad, latency is acceptable).
  *
  * **Any depth `FrameScreen` allows.** `FrameScreen.depth` may be a depth
@@ -45,6 +45,7 @@
 
 import type { FrameScreen } from '@pmndrs/gi-core/platform/contract/frame';
 import { CutDetector } from '@pmndrs/motion-vectors/webgpu';
+import { halfBitsToFloat } from './capsaicin-math.ts';
 import type { ScreenDepthMotion } from './depth-motion.ts';
 
 /** Counts for `stats.counters` and the tests. */
@@ -55,17 +56,23 @@ export interface CutDetectionCounts {
     readonly verdicts: number;
     /** Verdicts that were a cut. */
     readonly cuts: number;
-    /** The latest verdict's share of surface pixels with no matching previous depth (0 before any). */
+    /** The latest verdict's half-precision share of surface pixels with no matching previous depth (0 before any). */
     readonly lastInconsistentShare: number;
 }
 
+const FLAG_BYTES = 8;
+const FLAGS_PER_PAGE = 32;
+
 export class ScreenCutDetection {
     private readonly detector: CutDetector;
-    /** A frame was encoded whose verdict hasn't been asked for yet. */
-    private unread = false;
-    /** A readback is in flight (the detector allows one at a time). */
-    private reading = false;
-    /** A cut was read back and not yet taken. */
+    // Keep writing to one page while up to three older pages are mapped.
+    // Every entry is a single rgba16float verdict from the public flag texture.
+    private readonly pages: GPUBuffer[];
+    private readonly free: GPUBuffer[];
+    private current: GPUBuffer;
+    private count = 0;
+    private latestFrame = 0;
+    /** A cut or missing verdict requires a history reset. */
     private cutPending = false;
     /** One more at every {@link reset}: a verdict asked for before a reset is dropped. */
     private epoch = 0;
@@ -77,6 +84,13 @@ export class ScreenCutDetection {
 
     private constructor(device: GPUDevice) {
         this.detector = new CutDetector(device);
+        this.pages = Array.from({ length: 4 }, () => device.createBuffer({
+            label: 'motion-cut-verdicts',
+            size: FLAGS_PER_PAGE * FLAG_BYTES,
+            usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        }));
+        this.current = this.pages[0];
+        this.free = this.pages.slice(1);
     }
 
     /** Makes the detector and compiles its pipeline. */
@@ -91,12 +105,19 @@ export class ScreenCutDetection {
     }
 
     /**
-     * True once per cut read back since the last call. Also asks for the
+     * Requests a single reset for any cuts, a full backlog or a lost verdict. Also asks for the
      * verdict of the last encoded frame, which the host has submitted by now
      * (call it at the start of a frame, before {@link encode}).
      */
     takeCut(): boolean {
-        this.requestVerdict();
+        // Called after the preceding frame has been submitted. If callbacks have been
+        // starved for a full page, invalidate conservatively instead of losing a cut.
+        if (this.disposed) return false;
+        if (!this.cutPending) this.requestVerdicts();
+        if (this.count === FLAGS_PER_PAGE) {
+            this.count = 0;
+            this.cutPending = true;
+        }
         const cut = this.cutPending;
         this.cutPending = false;
         return cut;
@@ -115,7 +136,8 @@ export class ScreenCutDetection {
         if (this.disposed) return;
         this.detector.encode(encoder, motion.fromDepth, { motions: screen.velocity ? [screen.velocity] : [] });
         this.frames++;
-        this.unread = true;
+        encoder.copyTextureToBuffer({ texture: this.detector.flag.gpu }, { buffer: this.current, offset: this.count * FLAG_BYTES }, [1, 1]);
+        this.count++;
     }
 
     /**
@@ -126,7 +148,7 @@ export class ScreenCutDetection {
      */
     reset(): void {
         this.cutPending = false;
-        this.unread = false;
+        this.count = 0;
         this.epoch++;
     }
 
@@ -134,29 +156,47 @@ export class ScreenCutDetection {
         if (this.disposed) return;
         this.disposed = true;
         this.detector.dispose();
+        for (const page of this.pages) page.destroy();
     }
 
-    private requestVerdict(): void {
-        if (!this.unread || this.reading || this.disposed) return;
-        this.unread = false;
-        this.reading = true;
+    private requestVerdicts(): void {
+        if (!this.count || this.disposed || !this.free.length) return;
+        const page = this.current;
+        const count = this.count;
         const epoch = this.epoch;
-        this.detector.read().then(
-            (result) => {
-                this.reading = false;
-                if (this.disposed || epoch !== this.epoch) return;
-                this.verdicts++;
-                this.lastInconsistentShare = result.share;
-                // The package also says `cut` for a frame with no previous one (nothing to keep).
-                // Here that frame follows a reset or a resize, which started the history over already.
-                if (result.cut && result.hasPrevious) {
-                    this.cuts++;
-                    this.cutPending = true;
+        const frame = this.frames;
+        this.current = this.free.pop()!;
+        this.count = 0;
+        page.mapAsync(GPUMapMode.READ, 0, count * FLAG_BYTES).then(
+            () => {
+                if (this.disposed) return;
+                try {
+                    if (epoch !== this.epoch) return;
+                    const words = new Uint16Array(page.getMappedRange(0, count * FLAG_BYTES));
+                    this.verdicts += count;
+                    // Maps may land out of order. Keep the latest share for diagnostics
+                    // but take every cut with a previous frame, even in older batches.
+                    if (frame > this.latestFrame) {
+                        this.latestFrame = frame;
+                        this.lastInconsistentShare = halfBitsToFloat(words[(count - 1) * 4 + 1]);
+                    }
+                    for (let i = 0; i < count; i++) {
+                        if (words[4 * i] && words[4 * i + 3]) {
+                            this.cuts++;
+                            this.cutPending = true;
+                        }
+                    }
+                } finally {
+                    page.unmap();
+                    this.free.push(page);
                 }
             },
             () => {
-                // A lost readback (the device went away): no verdict for that frame; the next one is asked for as usual.
-                this.reading = false;
+                if (this.disposed) return;
+                this.free.push(page);
+                // A lost result can hide a cut just like a full backlog. Invalidate
+                // once, without counting an unobserved cut or reviving an old epoch.
+                if (epoch === this.epoch) this.cutPending = true;
             },
         );
     }
