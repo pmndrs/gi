@@ -20157,3 +20157,1194 @@ date,commit,device,browser,scene,metric,value
 2026-12-11,cc109927-dirty,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/start_temp_c,59
 2026-12-11,cc109927-dirty,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/thermal_share,0.611
 2026-12-11,cc109927-dirty,RTX 3060 Laptop,Chrome 158.0.8127.108 headless,all,note/timing_valid,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,all,note/issue15_mac_run,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/probes,1728
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/raysPerProbe,256
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/probes,1728
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/load_files_ms,291.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/load_fetch_parse_ms,3.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/load_three_compile_ms,185.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/load_three_first_draw_ms,102.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/scene_shown_from_load_ms,291.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/prepare_ms,557.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_wait_ms,543.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/scene_copy_while_compiling_ms,2.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/scene_copy_cpu_ms,6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/staging_after_copy_mb,4.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/staging_before_first_encode_mb,4.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/staging_after_first_encode_mb,4.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_frame_ms,3.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/trees_ms,11.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_trees_wait_ms,8.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/trees_placed_frame_ms,2.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_step_ms,16.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_draw_ms,309.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/three_gi_compile_ms,307.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/three_gi_compile_wait_ms,307.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/three_gi_compile_when_light_joins,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/gpu_first_trees,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/gpu_tree_build_ms,9.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/meshes_on_gpu_trees_at_first_gi,2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/meshes_on_tinybvh_trees_at_first_gi,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/gpu_trees_refused,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_step_from_load_ms,880.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_shown_from_load_ms,1190.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_pass_from_load_ms,1190.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/settled_from_load_ms,1226.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_step_from_creation_ms,589.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_shown_from_creation_ms,898.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_pass_from_creation_ms,898.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/settled_from_creation_ms,935.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/warmup_ms,362.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/warmup_steps,16
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/warmup_passes,16
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibrated_from_load_ms,2180.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_ms,953.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_steps,816
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_frames,14
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibrated_probes,1728
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_fixed_ms,0.0524
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_us_per_probe,0.742
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_spread,0.0129
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_sizes,2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_filler_frames,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_confirm_factor,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_confirm_measured,0.9984
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_confirm_frames_timed,100
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_started_epoch_ms,1797486122379
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_ended_epoch_ms,1797486123333
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/confirmation_list/rays traced,350976
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/confirmation_list/hits lit by gi/direct,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/confirmation_list/probes updated at priority,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/confirmation_list/probes owed updates,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/confirmation_list/feedback requests,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/pipelines_compiled,58
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box ddgi/trace (deferred direct light, subgroups),549.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box gi/direct,378.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box ddgi/blend (subgroups),329.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box ddgi/reset-probes,290
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box ddgi/write,252.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box ddgi/mark (subgroups),235.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box sky partial sums,18.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box sky SH sum,18.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box sky resample,18.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box sky resample (unfilterable),18.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/budget_ms,2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/calibrated_probes,1728
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/probes_run,1728
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/all_probes_fit,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/floor_binds,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/floor_probes,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/frame_interval_ms_median,1.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/update_ms_median,1.2915
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/update_ms_p05,1.2774
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/update_ms_p95,1.3221
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/update_over_budget_share,-0.3542
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/timed_frames,595
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/probes_median,1728
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/probes_p05,1728
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/probes_p95,1728
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/frames_stepped_down,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/frames_calibrating,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/frames_rate_unknown,674
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/frames_judged,600
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/frames_per_second_known,666.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/floor_probes_at_60hz,8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/probes_per_frame_at_60hz,1728
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/sweep_s_at_60hz,0.02
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/calibration_fixed_ms,0.0524
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/calibration_us_per_probe,0.742
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/started_epoch_ms,1797486123336
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/ended_epoch_ms,1797486125227
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_median,1.3323
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_p05,1.3171
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_p95,1.3683
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_median_first_half,1.3321
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_median_second_half,1.3326
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_median_rate_unknown,1.3315
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_on_curve,1.3346
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_over_curve,0.9983
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/schedule,0.0255
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/trace,0.736
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/gi-direct,0.0078
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/blend,0.5348
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/write,0.0127
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/propagate,0.0114
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/census,0.0035
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/list/rays traced,350976
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/list/hits lit by gi/direct,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/list/probes updated at priority,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/list/probes owed updates,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/list/feedback requests,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/gi_direct_ms_median,0.0078
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/gi_direct_hits_per_probe,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/gi_direct_mhits_per_s,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/volumes,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes updated,1728
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/frames with changes marked,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/changes marked this frame,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/warming up,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/warm-up passes,16
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/key probes,343
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/irradiance layers,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/sun layer,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/frames composed in full,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/saved fields loaded,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/saved field stale,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/taking in a change,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/seconds per full sweep,0.0015
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes marked,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes marked (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes owed updates,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes updated at priority,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes listed,1728
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes resting,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/feedback requests,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/feedback requests (total),2042
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes blended (total),2505437
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/updates skipped for back faces (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/key probes passing a change,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/key changes passed (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes propagated,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes propagated (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/change clock,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/rays traced,350976
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/hits lit by gi/direct,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/hits that did not fit gi/direct's list,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes active,1320
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes off: inside geometry,61
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes off: no surface nearby,347
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes not updated yet,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/probes,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/raysPerProbe,256
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/probes,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/load_files_ms,220.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/load_fetch_parse_ms,1.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/load_three_compile_ms,213
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/load_three_first_draw_ms,5.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/scene_shown_from_load_ms,220.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/prepare_ms,184.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_wait_ms,170.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/scene_copy_while_compiling_ms,2.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/scene_copy_cpu_ms,6.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/staging_after_copy_mb,4.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/staging_before_first_encode_mb,4.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/staging_after_first_encode_mb,4.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_frame_ms,3.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/trees_ms,4.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_trees_wait_ms,1.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/trees_placed_frame_ms,2.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_step_ms,10.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_draw_ms,289.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/three_gi_compile_ms,284.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/three_gi_compile_wait_ms,284.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/three_gi_compile_when_light_joins,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/gpu_first_trees,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/gpu_tree_build_ms,2.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/meshes_on_gpu_trees_at_first_gi,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/meshes_on_tinybvh_trees_at_first_gi,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/gpu_trees_refused,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_step_from_load_ms,423.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_shown_from_load_ms,712.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_pass_from_load_ms,712.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/settled_from_load_ms,748.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_step_from_creation_ms,203.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_shown_from_creation_ms,492.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_pass_from_creation_ms,492.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/settled_from_creation_ms,527.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/warmup_ms,335.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/warmup_steps,16
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/warmup_passes,16
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibrated_from_load_ms,1810.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_ms,1062
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_steps,817
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_frames,15
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibrated_probes,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_fixed_ms,-0.8984
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_us_per_probe,1.966
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_spread,0.1625
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_sizes,2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_filler_frames,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_confirm_factor,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_confirm_measured,0.9952
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_confirm_frames_timed,100
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_started_epoch_ms,1797486127738
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_ended_epoch_ms,1797486128800
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/confirmation_list/rays traced,250880
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/confirmation_list/hits lit by gi/direct,193928
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/confirmation_list/probes updated at priority,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/confirmation_list/probes owed updates,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/confirmation_list/feedback requests,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/pipelines_compiled,58
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room ddgi/propagate-find (subgroups),173.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room mesh trees lbvhBoxes,70.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room mesh trees lbvhMorton,70.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room mesh trees hplocMortonTinybvh,70.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room mesh trees lbvhStart,70.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room mesh trees hplocGatherHigh,70.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room sky partial sums,12.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room sky SH sum,12.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room sky resample,12.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room sky resample (unfilterable),12.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/budget_ms,2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/calibrated_probes,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/probes_run,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/all_probes_fit,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/floor_binds,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/floor_probes,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/frame_interval_ms_median,1.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/update_ms_median,1.1556
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/update_ms_p05,1.143
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/update_ms_p95,1.1887
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/update_over_budget_share,-0.4222
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/timed_frames,598
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/probes_median,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/probes_p05,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/probes_p95,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/frames_stepped_down,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/frames_calibrating,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/frames_rate_unknown,746
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/frames_judged,600
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/frames_per_second_known,769.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/floor_probes_at_60hz,5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/probes_per_frame_at_60hz,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/sweep_s_at_60hz,0.02
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/calibration_fixed_ms,-0.8984
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/calibration_us_per_probe,1.966
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/started_epoch_ms,1797486128803
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/ended_epoch_ms,1797486130614
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_median,1.1948
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_p05,1.1826
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_p95,1.228
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_median_first_half,1.195
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_median_second_half,1.1946
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_median_rate_unknown,1.1943
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_on_curve,1.2075
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_over_curve,0.9895
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/schedule,0.024
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/trace,0.5898
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/gi-direct,0.1568
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/blend,0.3979
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/write,0.0102
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/propagate,0.012
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/census,0.0037
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/list/rays traced,250880
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/list/hits lit by gi/direct,193928
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/list/probes updated at priority,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/list/probes owed updates,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/list/feedback requests,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/gi_direct_ms_median,0.1568
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/gi_direct_hits_per_probe,181.07
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/gi_direct_mhits_per_s,1237.02
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/volumes,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes updated,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/frames with changes marked,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/changes marked this frame,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/warming up,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/warm-up passes,16
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/key probes,180
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/irradiance layers,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/sun layer,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/frames composed in full,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/saved fields loaded,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/saved field stale,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/taking in a change,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/seconds per full sweep,0.0013
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes marked,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes marked (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes owed updates,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes updated at priority,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes listed,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes resting,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/feedback requests,3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/feedback requests (total),1218
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes blended (total),2084003
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/updates skipped for back faces (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/key probes passing a change,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/key changes passed (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes propagated,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes propagated (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/change clock,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/rays traced,250880
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/hits lit by gi/direct,193926
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/hits that did not fit gi/direct's list,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes active,967
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes off: inside geometry,2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes off: no surface nearby,102
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes not updated yet,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/probes,19425
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/raysPerProbe,256
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/probes,19425
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/load_files_ms,1012.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/load_fetch_parse_ms,516.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/load_three_compile_ms,481.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/load_three_first_draw_ms,14.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/scene_shown_from_load_ms,1012.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/prepare_ms,424.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_wait_ms,234.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/scene_copy_while_compiling_ms,177.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/scene_copy_cpu_ms,202.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/staging_after_copy_mb,197.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/staging_before_first_encode_mb,197.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/staging_after_first_encode_mb,197.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_frame_ms,24.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/trees_ms,103.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_trees_wait_ms,77.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/trees_placed_frame_ms,25.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_step_ms,24.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_draw_ms,474.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/three_gi_compile_ms,468.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/three_gi_compile_wait_ms,468.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/three_gi_compile_when_light_joins,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/gpu_first_trees,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/gpu_tree_build_ms,78.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/meshes_on_gpu_trees_at_first_gi,449
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/meshes_on_tinybvh_trees_at_first_gi,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/gpu_trees_refused,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_step_from_load_ms,1589.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_shown_from_load_ms,2064.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_pass_from_load_ms,2109.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/settled_from_load_ms,2812.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_step_from_creation_ms,577.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_shown_from_creation_ms,1051.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_pass_from_creation_ms,1096.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/settled_from_creation_ms,1799.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/warmup_ms,1246.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/warmup_steps,76
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/warmup_passes,16.03
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibrated_from_load_ms,4546.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_ms,1734.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_steps,740
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_frames,36
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibrated_probes,993
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_fixed_ms,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_us_per_probe,2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_spread,0.0297
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_sizes,3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_filler_frames,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_confirm_factor,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_confirm_measured,0.9985
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_confirm_frames_timed,100
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_started_epoch_ms,1797486135154
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_ended_epoch_ms,1797486136888
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/confirmation_list/rays traced,142208
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/confirmation_list/hits lit by gi/direct,38447
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/confirmation_list/probes updated at priority,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/confirmation_list/probes owed updates,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/confirmation_list/feedback requests,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/pipelines_compiled,58
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza ddgi/trace (deferred direct light, subgroups),413.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza gi/direct,323.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza ddgi/reset-probes,284.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza ddgi/blend (subgroups),247.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza ddgi/mark (subgroups),232.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza gi/pack-mesh,196.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza sky partial sums,195.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza sky SH sum,195.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza sky resample,195.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza sky resample (unfilterable),195.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/budget_ms,2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/calibrated_probes,993
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/probes_run,993
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/all_probes_fit,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/floor_binds,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/floor_probes,11
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/frame_interval_ms_median,2.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/update_ms_median,2.0199
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/update_ms_p05,1.9365
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/update_ms_p95,2.136
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/update_over_budget_share,0.0099
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/timed_frames,598
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/probes_median,993
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/probes_p05,993
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/probes_p95,993
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/frames_stepped_down,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/frames_calibrating,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/frames_rate_unknown,451
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/frames_judged,600
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/frames_per_second_known,454.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/floor_probes_at_60hz,81
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/probes_per_frame_at_60hz,993
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/sweep_s_at_60hz,0.33
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/calibration_fixed_ms,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/calibration_us_per_probe,2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/started_epoch_ms,1797486136892
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/ended_epoch_ms,1797486139234
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_median,2.0702
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_p05,1.9854
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_p95,2.1846
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_median_first_half,2.0668
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_median_second_half,2.0749
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_median_rate_unknown,2.0698
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_on_curve,2.0762
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_over_curve,0.9971
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/schedule,0.0298
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/trace,1.3554
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/gi-direct,0.4095
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/blend,0.2385
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/write,0.0129
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/propagate,0.0145
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/census,0.0044
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/list/rays traced,142208
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/list/hits lit by gi/direct,38385
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/list/probes updated at priority,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/list/probes owed updates,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/list/feedback requests,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/gi_direct_ms_median,0.4095
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/gi_direct_hits_per_probe,38.24
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/gi_direct_mhits_per_s,92.73
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/volumes,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes updated,993
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/frames with changes marked,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/changes marked this frame,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/warming up,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/warm-up passes,16.0255
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/key probes,2717
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/irradiance layers,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/sun layer,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/frames composed in full,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/saved fields loaded,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/saved field stale,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/taking in a change,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/seconds per full sweep,0.044
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes marked,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes marked (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes owed updates,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes updated at priority,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes listed,993
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes resting,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/feedback requests,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/feedback requests (total),578
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes blended (total),1127483
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/updates skipped for back faces (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/key probes passing a change,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/key changes passed (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes propagated,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes propagated (total),0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/change clock,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/rays traced,142432
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/hits lit by gi/direct,37974
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/hits that did not fit gi/direct's list,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes active,9622
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes off: inside geometry,6343
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes off: no surface nearby,3451
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes not updated yet,9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/budgets/objectsPerFrame,64
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/ms,128.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/totalMs,159.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/report/created,450
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/report/destroyed,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/report/transforms,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/report/visibility,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/report/materials,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/report/meshes,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/report/lights,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/report/lightsChecked,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/report/walked,596
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/report/hot,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/report/poses,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/counts/meshes,449
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/counts/materials,50
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/counts/textures,55
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/counts/objects,449
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/counts/instances,449
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/counts/lights,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/objectsInScene,596
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/detection/framesUntilFirstMoveSentUnmarked,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/detection/framesUntilFirstMoveSentMarked,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/detection/boundFrames,10
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/detection/objectsPerFrame,64
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/threeUpdateMatrixWorldMs,0.03
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/syncMs/median,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/syncMs/p95,0.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/syncMs/mean,0.0153
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/syncMs/medianOf300,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/emptyIntervalMs/median,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/emptyIntervalMs/p95,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/emptyIntervalMs/mean,0.0003
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/matrixWorldMs/median,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/matrixWorldMs/p95,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/matrixWorldMs/mean,0.0005
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/encodeMs/median,0.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/encodeMs/p95,0.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/encodeMs/mean,0.0598
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/changesSentPerFrame/median,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/changesSentPerFrame/p95,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/changesSentPerFrame/mean,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/batched/meanMsPerSync,0.003
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/syncMs/median,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/syncMs/p95,0.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/syncMs/mean,0.0197
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/syncMs/medianOf300,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/emptyIntervalMs/median,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/emptyIntervalMs/p95,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/emptyIntervalMs/mean,0.0005
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/matrixWorldMs/median,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/matrixWorldMs/p95,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/matrixWorldMs/mean,0.0003
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/encodeMs/median,0.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/encodeMs/p95,0.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/encodeMs/mean,0.0655
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/changesSentPerFrame/median,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/changesSentPerFrame/p95,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/changesSentPerFrame/mean,0.9967
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/batched/meanMsPerSync,0.0035
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/resting/on,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/resting/shift_frames,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/resting/still_frames,180
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/start/ms,1314.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/start/probes,1071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/cycles,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/frames,600
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/frames_timed,600
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/timed_share,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/all_passes_ms/frames,600
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/all_passes_ms/median,1.3297
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/all_passes_ms/p95,1.7768
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/all_passes_ms/max,2.1946
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/update_ms/frames,600
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/update_ms/median,1.3088
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/update_ms/p95,1.7468
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/update_ms/max,2.1642
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/encode_cpu_ms/frames,600
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/encode_cpu_ms/median,0.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/encode_cpu_ms/p95,0.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/encode_cpu_ms/max,0.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/frames_over_spike_line,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/all_passes_ms/frames,240
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/all_passes_ms/median,1.3388
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/all_passes_ms/p95,1.9087
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/all_passes_ms/max,2.1946
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/update_ms/frames,240
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/update_ms/median,1.318
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/update_ms/p95,1.8602
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/update_ms/max,2.1642
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/all_passes_ms/frames,60
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/all_passes_ms/median,1.3425
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/all_passes_ms/p95,1.4174
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/all_passes_ms/max,1.483
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/update_ms/frames,60
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/update_ms/median,1.3216
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/update_ms/p95,1.3951
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/update_ms/max,1.4617
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/all_passes_ms/frames,240
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/all_passes_ms/median,1.3235
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/all_passes_ms/p95,1.4165
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/all_passes_ms/max,1.5159
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/update_ms/frames,240
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/update_ms/median,1.3028
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/update_ms/p95,1.3955
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/update_ms/max,1.495
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/all_passes_ms/frames,60
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/all_passes_ms/median,1.3327
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/all_passes_ms/p95,1.4041
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/all_passes_ms/max,1.4746
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/update_ms/frames,60
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/update_ms/median,1.3116
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/update_ms/p95,1.3791
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/update_ms/max,1.4534
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/blend,0.4122
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/census,0.0039
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/gi-direct,0.1769
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/mark,0.031
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/propagate,0.0136
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/schedule,0.0271
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/trace,0.6342
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/write,0.0114
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/platform/top-level refit,0.021
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/recompiles,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/frames,180
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/frames_timed,180
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/timed_share,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/all_passes_ms/frames,180
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/all_passes_ms/median,1.2882
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/all_passes_ms/p95,1.3793
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/all_passes_ms/max,1.4871
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/update_ms/frames,180
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/update_ms/median,1.2882
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/update_ms/p95,1.3793
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/update_ms/max,1.4871
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/encode_cpu_ms/frames,180
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/encode_cpu_ms/median,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/encode_cpu_ms/p95,0.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/encode_cpu_ms/max,0.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/frames_over_spike_line,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/all_passes_ms/frames,180
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/all_passes_ms/median,1.2882
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/all_passes_ms/p95,1.3793
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/all_passes_ms/max,1.4871
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/update_ms/frames,180
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/update_ms/median,1.2882
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/update_ms/p95,1.3793
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/update_ms/max,1.4871
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/blend,0.417
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/census,0.004
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/gi-direct,0.1774
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/propagate,0.0132
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/schedule,0.0255
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/trace,0.6392
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/write,0.0115
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/checks/update_median_bar_ms,2.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/checks/update_median_within_bar,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/checks/min_timed_share,0.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/calibrated_in_start,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/files_ms,624
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/probes,19425
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_mib,29.79
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/save_ms,16.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/startup_target_ms,2000
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/prepare_ms,181.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/trees_ms,208.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/gi_ready_ms,1066.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/start_resolved_ms,1066.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/first_gi_shown_ms,1472.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/calibration_ms,0.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/three_gi_compile_ms,389.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/first_gi_draw_ms,16.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/longest_kernel_compile_ms,175.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/kernels_compiled,58
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/warm_up_passes,16.0255
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/loaded_bake,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/bake_stale,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/gi_ready_from_load_ms,1690.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/first_gi_shown_from_load_ms,2096.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/meets_startup_target,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/prepare_ms,148.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/trees_ms,170.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/gi_ready_ms,271.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/start_resolved_ms,271.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/first_gi_shown_ms,330
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/calibration_ms,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/three_gi_compile_ms,47.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/first_gi_draw_ms,10.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/longest_kernel_compile_ms,135.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/kernels_compiled,58
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/warm_up_passes,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/loaded_bake,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/bake_stale,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/gi_ready_from_load_ms,895.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/first_gi_shown_from_load_ms,954
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/meets_startup_target,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/prepare_ms,145.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/trees_ms,164.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/gi_ready_ms,1025.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/start_resolved_ms,1025.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/first_gi_shown_ms,1085.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/calibration_ms,0.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/three_gi_compile_ms,52.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/first_gi_draw_ms,7.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/longest_kernel_compile_ms,141.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/kernels_compiled,58
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/warm_up_passes,16.0255
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/loaded_bake,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/bake_stale,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/gi_ready_from_load_ms,1649.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/first_gi_shown_from_load_ms,1709.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/meets_startup_target,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_cold_estimate/gi_ready_ms,644.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_cold_estimate/first_gi_shown_ms,702.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_cold_estimate/meets_startup_target,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_win/gi_ready_saved_ms,753.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_win/first_gi_shown_saved_ms,755.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_win/gi_ready_ratio,0.265
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/mean_irradiance_at_save,0.1052
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/mean_irradiance_after_bake_start,0.1041
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/mean_irradiance_change,-0.0098
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,all,note/issue15_mac_run,2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/load_files_ms,193.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/load_fetch_parse_ms,3.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/load_three_compile_ms,183.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/load_three_first_draw_ms,6.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/scene_shown_from_load_ms,193.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/prepare_ms,171.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_wait_ms,157.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/trees_ms,4.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_trees_wait_ms,1.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/trees_placed_frame_ms,2.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_step_ms,11.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_draw_ms,235.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/three_gi_compile_ms,231.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/three_gi_compile_wait_ms,231.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/gpu_tree_build_ms,2.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_step_from_load_ms,384.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_shown_from_load_ms,620.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_pass_from_load_ms,620.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/settled_from_load_ms,659.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_step_from_creation_ms,190.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_gi_shown_from_creation_ms,426.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/first_pass_from_creation_ms,426.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/settled_from_creation_ms,466
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/warmup_ms,286.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibrated_from_load_ms,1626.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_ms,966.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_steps,818
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_frames,16
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_fixed_ms,0.0692
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_us_per_probe,0.729
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_spread,0.1174
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_confirm_measured,1.0062
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_started_epoch_ms,1797486161346
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/calibration_ended_epoch_ms,1797486162313
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box ddgi/propagate-find (subgroups),159.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box gi/direct,70.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box ddgi/propagate-args (subgroups),68
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box ddgi/propagate (subgroups),65.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box ddgi/propagate-write,65.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box ddgi/reset-probes,65.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box sky partial sums,18.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box sky SH sum,18.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box sky resample,18.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/startup/compile_ms/batch cost cornell-box sky resample (unfilterable),18.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/update_ms_median,1.2968
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/update_ms_p05,1.2836
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/update_ms_p95,1.3344
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/update_over_budget_share,-0.3516
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/timed_frames,596
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/calibration_fixed_ms,0.0692
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/calibration_us_per_probe,0.729
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/started_epoch_ms,1797486162316
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/ended_epoch_ms,1797486164209
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_median,1.3374
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_p05,1.3249
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_p95,1.3764
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_median_first_half,1.3367
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_median_second_half,1.3382
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_median_rate_unknown,1.3373
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_ms_on_curve,1.328
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/technique_over_curve,1.007
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/schedule,0.0251
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/trace,0.741
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/gi-direct,0.0077
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/blend,0.5352
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/write,0.0125
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/propagate,0.0113
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/budgetV2/gi_direct_ms_median,0.0077
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/feedback requests,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/feedback requests (total),2038
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,cornell-box,issue15/batch_cost/counters/probes blended (total),2508077
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/load_files_ms,171.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/load_three_compile_ms,163.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/load_three_first_draw_ms,5.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/scene_shown_from_load_ms,171.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/prepare_ms,80
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_wait_ms,66.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/scene_copy_while_compiling_ms,2.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/scene_copy_cpu_ms,6.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/trees_ms,3.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_trees_wait_ms,1.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/trees_placed_frame_ms,2.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_draw_ms,225.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/three_gi_compile_ms,223.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/three_gi_compile_wait_ms,223.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/gpu_tree_build_ms,2.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_step_from_load_ms,269.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_shown_from_load_ms,494.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_pass_from_load_ms,494.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/settled_from_load_ms,527.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_step_from_creation_ms,98.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_gi_shown_from_creation_ms,323.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/first_pass_from_creation_ms,323.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/settled_from_creation_ms,356.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/warmup_ms,269
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibrated_from_load_ms,1588.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_ms,1060.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_steps,816
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_frames,14
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_fixed_ms,-1.1097
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_us_per_probe,2.156
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_spread,0.0191
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_confirm_measured,0.9933
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_started_epoch_ms,1797486166498
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/calibration_ended_epoch_ms,1797486167559
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/confirmation_list/hits lit by gi/direct,193931
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room gi/direct,67.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room ddgi/schedule-count (subgroups),64.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room ddgi/schedule-select (subgroups),63.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room ddgi/schedule-write (subgroups),63.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room ddgi/schedule-fill (subgroups),63.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room ddgi/propagate-find (subgroups),63.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room sky partial sums,12.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room sky SH sum,12.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room sky resample,12.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/startup/compile_ms/batch cost two-room sky resample (unfilterable),12.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/update_ms_median,1.1512
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/update_ms_p05,1.1384
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/update_ms_p95,1.1812
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/update_over_budget_share,-0.4244
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/timed_frames,597
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/calibration_fixed_ms,-1.1097
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/calibration_us_per_probe,2.156
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/started_epoch_ms,1797486167564
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/ended_epoch_ms,1797486169367
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_median,1.1887
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_p05,1.1752
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_p95,1.2206
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_median_first_half,1.1889
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_median_second_half,1.1883
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_median_rate_unknown,1.1893
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_ms_on_curve,1.1993
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/technique_over_curve,0.9911
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/schedule,0.0229
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/trace,0.5916
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/gi-direct,0.1553
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/blend,0.3937
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/propagate,0.0113
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/census,0.0035
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/gi_direct_ms_median,0.1553
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/gi_direct_hits_per_probe,181.03
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/budgetV2/gi_direct_mhits_per_s,1248.54
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes owed updates,7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes updated at priority,7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/feedback requests,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/feedback requests (total),1215
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/probes blended (total),2083036
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,issue15/batch_cost/counters/hits lit by gi/direct,193885
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/load_files_ms,481.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/load_fetch_parse_ms,351.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/load_three_compile_ms,116.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/load_three_first_draw_ms,14.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/scene_shown_from_load_ms,481.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/prepare_ms,191.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_wait_ms,6.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/scene_copy_while_compiling_ms,174
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/scene_copy_cpu_ms,205.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_frame_ms,31.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/trees_ms,100
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_trees_wait_ms,73.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/trees_placed_frame_ms,26.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_step_ms,20.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_draw_ms,303.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/three_gi_compile_ms,297.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/three_gi_compile_wait_ms,297.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/gpu_tree_build_ms,74.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_step_from_load_ms,824.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_shown_from_load_ms,1127.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_pass_from_load_ms,1172.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/settled_from_load_ms,1877.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_step_from_creation_ms,342.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_gi_shown_from_creation_ms,646
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/first_pass_from_creation_ms,691
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/settled_from_creation_ms,1395.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/warmup_ms,1072.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibrated_from_load_ms,3617.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_ms,1740.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_steps,748
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_frames,46
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibrated_probes,968
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_fixed_ms,1.377
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_us_per_probe,0.696
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_spread,0.0517
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_confirm_measured,0.9935
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_started_epoch_ms,1797486173003
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/calibration_ended_epoch_ms,1797486174743
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/confirmation_list/rays traced,138496
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/confirmation_list/hits lit by gi/direct,37498
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza gi/pack-mesh,185.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza gi/pose-copy,185.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza gi/texture-store fill (sRGB source),185.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza gi/texture-store fill (linear source),185.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza gi/texture-store mip,185.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza sky partial sums,185.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza sky SH sum,185.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza sky resample,185
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/startup/compile_ms/batch cost sponza sky resample (unfilterable),185
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/calibrated_probes,968
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/probes_run,968
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/update_ms_median,1.9816
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/update_ms_p05,1.9038
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/update_ms_p95,2.0938
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/update_over_budget_share,-0.0092
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/timed_frames,596
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/probes_median,968
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/probes_p05,968
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/probes_p95,968
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/frames_rate_unknown,456
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/probes_per_frame_at_60hz,968
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/sweep_s_at_60hz,0.35
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/calibration_fixed_ms,1.377
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/calibration_us_per_probe,0.696
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/started_epoch_ms,1797486174746
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/ended_epoch_ms,1797486177071
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_median,2.0295
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_p05,1.9545
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_p95,2.1418
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_median_first_half,2.0282
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_median_second_half,2.0311
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_median_rate_unknown,2.0323
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_ms_on_curve,2.0505
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/technique_over_curve,0.9898
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/schedule,0.0299
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/trace,1.326
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/gi-direct,0.4031
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/blend,0.2359
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/propagate,0.0138
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/pass_ms_median/ddgi/census,0.0045
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/list/rays traced,138496
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/list/hits lit by gi/direct,37402.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/gi_direct_ms_median,0.4031
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/gi_direct_hits_per_probe,37.39
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/budgetV2/gi_direct_mhits_per_s,89.81
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes updated,968
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/seconds per full sweep,0.0462
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes listed,968
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/feedback requests,1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/feedback requests (total),545
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes blended (total),1114632
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/rays traced,136256
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/hits lit by gi/direct,36197
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes off: inside geometry,6342
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes off: no surface nearby,3453
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/batch_cost/counters/probes not updated yet,8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/ms,135.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/firstSync/totalMs,168.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/threeUpdateMatrixWorldMs,0.028
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/syncMs/mean,0.0203
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/emptyIntervalMs/mean,0.0005
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/frames/encodeMs/mean,0.0688
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/still/batched/meanMsPerSync,0.004
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/syncMs/mean,0.0165
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/emptyIntervalMs/mean,0.0002
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza+curtains,issue15/adapter/moving/frames/encodeMs/mean,0.0642
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/start/ms,1325.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/all_passes_ms/median,1.3347
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/all_passes_ms/p95,1.6899
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/all_passes_ms/max,1.8829
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/update_ms/median,1.3142
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/update_ms/p95,1.6656
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/update_ms/max,1.8566
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/all_passes_ms/median,1.3493
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/all_passes_ms/p95,1.7725
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/all_passes_ms/max,1.8829
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/update_ms/median,1.3283
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/update_ms/p95,1.7455
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/open/update_ms/max,1.8566
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/all_passes_ms/median,1.3465
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/all_passes_ms/p95,1.4142
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/all_passes_ms/max,1.4434
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/update_ms/median,1.3262
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/update_ms/p95,1.3929
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/closing/update_ms/max,1.4231
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/all_passes_ms/median,1.3219
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/all_passes_ms/p95,1.3922
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/all_passes_ms/max,1.53
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/update_ms/median,1.3016
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/update_ms/p95,1.3708
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/shut/update_ms/max,1.51
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/all_passes_ms/median,1.3418
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/all_passes_ms/p95,1.4134
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/all_passes_ms/max,1.4294
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/update_ms/median,1.3212
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/update_ms/p95,1.3924
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/by_phase/opening/update_ms/max,1.4084
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/blend,0.412
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/census,0.004
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/gi-direct,0.1775
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/mark,0.0313
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/propagate,0.014
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/schedule,0.0266
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/trace,0.6372
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/ddgi/write,0.0112
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/moving/pass_medians_ms/platform/top-level refit,0.0206
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/all_passes_ms/median,1.2862
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/all_passes_ms/p95,1.3781
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/all_passes_ms/max,1.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/update_ms/median,1.2862
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/update_ms/p95,1.3781
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/update_ms/max,1.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/all_passes_ms/median,1.2862
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/all_passes_ms/p95,1.3781
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/all_passes_ms/max,1.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/update_ms/median,1.2862
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/update_ms/p95,1.3781
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/by_phase/still/update_ms/max,1.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/blend,0.4137
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/gi-direct,0.1781
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/propagate,0.0137
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/schedule,0.0251
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/trace,0.6393
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,closed-door,issue15/moving_objects/still/pass_medians_ms/ddgi/write,0.0114
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/files_ms,522.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/save_ms,16.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/prepare_ms,204.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/trees_ms,239
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/gi_ready_ms,1116.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/start_resolved_ms,1116.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/first_gi_shown_ms,1569.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/calibration_ms,0
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/three_gi_compile_ms,433.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/first_gi_draw_ms,18.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/longest_kernel_compile_ms,197.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/gi_ready_from_load_ms,1638.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_cold/first_gi_shown_from_load_ms,2091.4
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/prepare_ms,165.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/trees_ms,190.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/gi_ready_ms,302.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/start_resolved_ms,302.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/first_gi_shown_ms,370.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/three_gi_compile_ms,56.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/first_gi_draw_ms,11.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/longest_kernel_compile_ms,150.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/gi_ready_from_load_ms,824.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake/first_gi_shown_from_load_ms,892.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/prepare_ms,171.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/trees_ms,192
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/gi_ready_ms,1062.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/start_resolved_ms,1062.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/first_gi_shown_ms,1128.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/calibration_ms,0.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/three_gi_compile_ms,53.7
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/first_gi_draw_ms,12.2
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/longest_kernel_compile_ms,166.5
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/gi_ready_from_load_ms,1584.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/warm_up_warm/first_gi_shown_from_load_ms,1650.9
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_cold_estimate/gi_ready_ms,715.8
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_cold_estimate/first_gi_shown_ms,783.6
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_win/gi_ready_saved_ms,760.1
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_win/first_gi_shown_saved_ms,758.3
+2026-12-16,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,issue15/bake_startup/bake_win/gi_ready_ratio,0.285
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,all,note/issue270_mac_run,1
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/probes,19425
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/warm_up_passes,16.0255
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/timed_frames,598
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/gi_gpu_ms_median,1.2963
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/gi_gpu_ms_p05,1.2124
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/gi_gpu_ms_p95,1.4102
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/gi_gpu_ms_mean,1.3155
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/probes_listed_median,512
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/probes_resting_median,0
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/probes,19425
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/warm_up_passes,16.0255
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/timed_frames,595
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/gi_gpu_ms_median,0.9689
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/gi_gpu_ms_p05,0.8922
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/gi_gpu_ms_p95,1.1105
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/gi_gpu_ms_mean,0.9924
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/probes_listed_median,181
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/probes_resting_median,13059
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/probes,19425
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/warm_up_passes,16.0255
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/timed_frames,599
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/gi_gpu_ms_median,0.9691
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/gi_gpu_ms_p05,0.8891
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/gi_gpu_ms_p95,1.1289
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/gi_gpu_ms_mean,0.9953
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/probes_listed_median,181
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/probes_resting_median,13059
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/probes,19425
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/warm_up_passes,16.0255
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/timed_frames,594
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/gi_gpu_ms_median,1.2875
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/gi_gpu_ms_p05,1.2036
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/gi_gpu_ms_p95,1.408
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/gi_gpu_ms_mean,1.3075
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/probes_listed_median,512
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/probes_resting_median,0
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/probes,1071
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/warm_up_passes,16
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/timed_frames,594
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/gi_gpu_ms_median,0.6131
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/gi_gpu_ms_p05,0.6022
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/gi_gpu_ms_p95,0.6325
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/gi_gpu_ms_mean,0.63
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/probes_listed_median,512
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/probes_resting_median,0
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/probes,1071
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/warm_up_passes,16
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/timed_frames,599
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/gi_gpu_ms_median,0.258
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/gi_gpu_ms_p05,0.2468
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/gi_gpu_ms_p95,0.3766
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/gi_gpu_ms_mean,0.2849
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/probes_listed_median,133
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/probes_resting_median,799
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/probes,1071
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/warm_up_passes,16
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/timed_frames,598
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/gi_gpu_ms_median,0.2565
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/gi_gpu_ms_p05,0.2446
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/gi_gpu_ms_p95,0.3012
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/gi_gpu_ms_mean,0.2727
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/probes_listed_median,133
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/probes_resting_median,799
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/probes,1071
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/warm_up_passes,16
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/timed_frames,597
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/gi_gpu_ms_median,0.614
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/gi_gpu_ms_p05,0.6041
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/gi_gpu_ms_p95,0.6294
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/gi_gpu_ms_mean,0.6309
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/probes_listed_median,512
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/probes_resting_median,0
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,all,note/issue270_mac_run,2
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/probes,19425
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/warm_up_passes,16.0255
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/timed_frames,596
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/gi_gpu_ms_median,1.287
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/gi_gpu_ms_p05,1.213
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/gi_gpu_ms_p95,1.3851
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/gi_gpu_ms_mean,1.3085
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/probes_listed_median,512
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off/probes_resting_median,0
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/probes,19425
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/warm_up_passes,16.0255
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/timed_frames,595
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/gi_gpu_ms_median,0.9673
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/gi_gpu_ms_p05,0.8917
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/gi_gpu_ms_p95,1.1132
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/gi_gpu_ms_mean,0.9883
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/probes_listed_median,181
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on/probes_resting_median,13059
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/probes,19425
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/warm_up_passes,16.0255
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/timed_frames,597
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/gi_gpu_ms_median,0.9661
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/gi_gpu_ms_p05,0.8857
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/gi_gpu_ms_p95,1.1264
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/gi_gpu_ms_mean,0.9926
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/probes_listed_median,181
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_on_2/probes_resting_median,13059
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/probes,19425
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/warm_up_passes,16.0255
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/timed_frames,596
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/gi_gpu_ms_median,1.2918
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/gi_gpu_ms_p05,1.2015
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/gi_gpu_ms_p95,1.3808
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/gi_gpu_ms_mean,1.3055
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/probes_listed_median,512
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,sponza,resting_cost/units512/resting_off_2/probes_resting_median,0
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/probes,1071
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/warm_up_passes,16
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/timed_frames,599
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/gi_gpu_ms_median,0.6124
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/gi_gpu_ms_p05,0.6027
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/gi_gpu_ms_p95,0.6269
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/gi_gpu_ms_mean,0.6284
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/probes_listed_median,512
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off/probes_resting_median,0
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/probes,1071
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/warm_up_passes,16
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/timed_frames,599
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/gi_gpu_ms_median,0.3049
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/gi_gpu_ms_p05,0.2736
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/gi_gpu_ms_p95,0.3732
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/gi_gpu_ms_mean,0.3213
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/probes_listed_median,133
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on/probes_resting_median,799
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/probes,1071
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/warm_up_passes,16
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/timed_frames,597
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/gi_gpu_ms_median,0.2571
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/gi_gpu_ms_p05,0.2448
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/gi_gpu_ms_p95,0.2982
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/gi_gpu_ms_mean,0.2726
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/probes_listed_median,133
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_on_2/probes_resting_median,799
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/probes,1071
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/warm_up_passes,16
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/timed_frames,598
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/gi_gpu_ms_median,0.6127
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/gi_gpu_ms_p05,0.6022
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/gi_gpu_ms_p95,0.636
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/gi_gpu_ms_mean,0.6293
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/probes_listed_median,512
+2026-12-17,f0191d50,Apple M5 Pro,Chrome 159.0.8154.107 headless,two-room,resting_cost/units512/resting_off_2/probes_resting_median,0
