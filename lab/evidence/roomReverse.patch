@@ -1,0 +1,18 @@
+diff --git a/tools/gpu/pages/worldlamp-a-two-room/index.html b/tools/gpu/pages/worldlamp-a-two-room/index.html
+index 41a06921..9a831272 100644
+--- a/tools/gpu/pages/worldlamp-a-two-room/index.html
++++ b/tools/gpu/pages/worldlamp-a-two-room/index.html
+@@ -1 +1 @@
+-<!doctype html><html><head><title>Web GI audit</title></head><body><script type="module" src="../world-lamps/main.ts?scene=two-room&amp;mode=ordinary"></script></body></html>
+\ No newline at end of file
++<!doctype html><html><head><title>Web GI audit</title></head><body><script type="module" src="../world-lamps/main.ts?scene=two-room&amp;mode=shared"></script></body></html>
+\ No newline at end of file
+diff --git a/tools/gpu/pages/worldlamp-b-two-room/index.html b/tools/gpu/pages/worldlamp-b-two-room/index.html
+index 9a831272..41a06921 100644
+--- a/tools/gpu/pages/worldlamp-b-two-room/index.html
++++ b/tools/gpu/pages/worldlamp-b-two-room/index.html
+@@ -1 +1 @@
+-<!doctype html><html><head><title>Web GI audit</title></head><body><script type="module" src="../world-lamps/main.ts?scene=two-room&amp;mode=shared"></script></body></html>
+\ No newline at end of file
++<!doctype html><html><head><title>Web GI audit</title></head><body><script type="module" src="../world-lamps/main.ts?scene=two-room&amp;mode=ordinary"></script></body></html>
+\ No newline at end of file

@@ -1,0 +1,40 @@
+diff --git a/tools/gpu/pages/world-lamps/main.ts b/tools/gpu/pages/world-lamps/main.ts
+index 458bd5b0..b3b80f94 100644
+--- a/tools/gpu/pages/world-lamps/main.ts
++++ b/tools/gpu/pages/world-lamps/main.ts
+@@ -64,6 +64,7 @@ async function classify(device:GPUDevice, technique:RadianceCacheTechnique, coun
+     const cache=technique.worldCache!, lists=cache.rayLists!, values=cache.buffers.cellValues;
+     assert(count>0 && cache.capacity.numCellsPerTile===85 && technique.settings.hashGridCacheMaxSampleCount===16 && technique.settings.hashGridCacheMaxMultibounceSampleCount===16, 'unexpected layout');
+     const code=`
++override resolveCount: u32;
+ @group(0) @binding(0) var<storage,read> lists:array<u32>;
+ @group(0) @binding(1) var<storage,read> cells:array<vec2u>;
+ @group(0) @binding(2) var<storage,read_write> result:array<u32>;
+@@ -84,7 +85,7 @@ fn pick(i:u32,base:u32)->vec4f {
+ @compute @workgroup_size(128)
+ fn main(@builtin(global_invocation_id) id:vec3u){
+   let k=id.x;
+-  if(k>=${count}u){return;}
++  if(k>=resolveCount){return;}
+   let entry=lists[${lists.layout.resolveBuffer}u+k];
+   if((entry >> 31u)!=0u){result[k]=8u;return;}
+   let cell=lists[${lists.layout.visibilityCellBuffer}u+entry];
+@@ -94,13 +95,13 @@ fn main(@builtin(global_invocation_id) id:vec3u){
+   let dd=loadValue(cell);
+   let bb=loadValue(cell+${cache.layout.cellValues.valueIndirectBuffer}u);
+   let mean=vec3f(1.0/3.0);
+-  result[${count}u+k]=bitcast<u32>(dot(d.rgb,mean)/max(1.0,d.w));
+-  result[2u*${count}u+k]=bitcast<u32>(dot(b.rgb,mean)/max(1.0,b.w));
+-  result[3u*${count}u+k]=bitcast<u32>(dot(dd.rgb,mean)/max(1.0,dd.w));
+-  result[4u*${count}u+k]=bitcast<u32>(dot(bb.rgb,mean)/max(1.0,bb.w));
++  result[resolveCount+k]=bitcast<u32>(dot(d.rgb,mean)/max(1.0,d.w));
++  result[2u*resolveCount+k]=bitcast<u32>(dot(b.rgb,mean)/max(1.0,b.w));
++  result[3u*resolveCount+k]=bitcast<u32>(dot(dd.rgb,mean)/max(1.0,dd.w));
++  result[4u*resolveCount+k]=bitcast<u32>(dot(bb.rgb,mean)/max(1.0,bb.w));
+   result[k]=select(0u,1u,d.w>0.0)+select(0u,2u,b.w>0.0)+select(0u,4u,any(d.rgb+b.rgb!=vec3f(0.0)));
+ }`;
+-    const pipeline=await device.createComputePipelineAsync({layout:'auto',compute:{module:device.createShaderModule({code}),entryPoint:'main'}});
++    const pipeline=await device.createComputePipelineAsync({layout:'auto',compute:{module:device.createShaderModule({code,label:'fixture/receiver-coverage'}),entryPoint:'main',constants:{resolveCount:count}}});
+     const result=device.createBuffer({size:20*count,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
+     const encoder=device.createCommandEncoder();
+     const pass=encoder.beginComputePass();

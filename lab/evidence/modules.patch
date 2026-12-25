@@ -1,0 +1,542 @@
+diff --git a/tools/gpu/cdp.ts b/tools/gpu/cdp.ts
+index a3295488..8f69276a 100644
+--- a/tools/gpu/cdp.ts
++++ b/tools/gpu/cdp.ts
+@@ -88,7 +88,7 @@ export class CdpClient {
+         const response = await this.send<{
+             result: { value?: Value };
+             exceptionDetails?: { text: string; exception?: { description?: string } };
+-        }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
++        }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, 90_000);
+         if (response.exceptionDetails) {
+             throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
+         }
+diff --git a/tools/gpu/pages/assetlamp-a-sponza/index.html b/tools/gpu/pages/assetlamp-a-sponza/index.html
+new file mode 100644
+index 00000000..b096b991
+--- /dev/null
++++ b/tools/gpu/pages/assetlamp-a-sponza/index.html
+@@ -0,0 +1 @@
++<!doctype html><html><head><title>Shared GI controls</title></head><body><script type="module" src="../world-lamps/main.ts?scene=sponza&amp;mode=ordinary"></script></body></html>
+\ No newline at end of file
+diff --git a/tools/gpu/pages/world-lamps/main.ts b/tools/gpu/pages/world-lamps/main.ts
+new file mode 100644
+index 00000000..3425e38d
+--- /dev/null
++++ b/tools/gpu/pages/world-lamps/main.ts
+@@ -0,0 +1,375 @@
++import travel from './motion.json';
++
++import sources from './sources.json';
++
++import { mrt, normalView, output, packNormalToRGB, pass } from 'three/tsl';
++import { NodeMaterial, QuadMesh, type DirectionalLight, type PointLight, type Mesh, type Node, type Object3D, type WebGPURenderer } from 'three/webgpu';
++import type { EnvironmentDescriptor } from '../../../../packages/core/src/platform/contract/scene.ts';
++import { GIPlatformImpl } from '../../../../packages/core/src/platform/gi-platform.ts';
++import { RadianceCacheTechnique } from '../../../../packages/cache/src/radiance-cache-technique.ts';
++import { DEFAULT_RADIANCE_CACHE_SETTINGS, type RadianceCacheSettings } from '../../../../packages/cache/src/settings.ts';
++import { ddgi, giAlbedo, GI_ALBEDO_OUTPUT, GI_NORMAL_OUTPUT } from '../../../../packages/three/src/composite.ts';
++import { screenInputs } from '../../../../packages/three/src/screen-inputs.ts';
++import { ThreeGI } from '../../../../packages/three/src/three-gi.ts';
++import { loadScene } from '../../../../apps/viewer/src/scene/load-scene.ts';
++import { platformSkyEnvironment } from '../../../../scenes/src/sky/sky-image.ts';
++import type { SceneManifest } from '../../../../scenes/src/manifest.ts';
++import { assert } from '../../client.ts';
++
++
++import { HdrReader, advanceThreeFrame, findManifest, shotCamera } from '../three-composite-shared/composite-check.ts';
++import { runThreePage, type ThreePageContext } from '../three-shared/harness.ts';
++
++
++import { halfBitsToFloat } from '../../../../packages/cache/src/capsaicin-math.ts';
++import { HASH_GRID_COUNTER } from '../../../../packages/cache/src/world-cache/capacity.ts';
++const SIZE = { width: 1280, height: 720 };
++const MAX_TEXTURE_SIZE = 1024;
++const config = new URL(import.meta.url).searchParams;
++const modes = String(config.get('mode') ?? 'direct,grid,budget').split(',');
++const scenes = String(config.get('scene') ?? 'two-room,sponza').split(',');
++async function words(device: GPUDevice, buf: GPUBuffer, n: number) {
++    const temp = device.createBuffer({size: n*4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
++    const encoder = device.createCommandEncoder();
++    encoder.copyBufferToBuffer(buf,0,temp,0,n*4);
++    device.queue.submit([encoder.finish()]);
++    await temp.mapAsync(GPUMapMode.READ);
++    const result = new Uint32Array(temp.getMappedRange().slice(0));
++    temp.destroy();
++    return result;
++}
++/** The manifest's environment as the platform takes it (the viewer's radiance-cache technique does the same). */
++function environmentFor(manifest: SceneManifest): EnvironmentDescriptor {
++    const environment = manifest.environment;
++    switch (environment.type) {
++        case 'none':
++            return { type: 'none' };
++        case 'color':
++            return { type: 'color', color: environment.color, intensity: environment.intensity };
++        case 'procedural':
++            return platformSkyEnvironment(manifest);
++    }
++}
++
++/** Draws the quad to the canvas as a new three frame (the passes it reads render first). */
++function drawFrame(renderer: WebGPURenderer, quad: QuadMesh): void {
++    advanceThreeFrame(renderer);
++    renderer.setRenderTarget(null);
++    quad.render(renderer);
++}
++
++
++// Read-only after untimed captures. Fixed 8x8 tile and both 16-sample caps.
++async function classify(device:GPUDevice, technique:RadianceCacheTechnique, count:number){
++    const cache=technique.worldCache!, lists=cache.rayLists!, values=cache.buffers.cellValues;
++    assert(count>0 && cache.capacity.numCellsPerTile===85 && technique.settings.hashGridCacheMaxSampleCount===16 && technique.settings.hashGridCacheMaxMultibounceSampleCount===16, 'unexpected layout');
++    const code=`
++@group(0) @binding(0) var<storage,read> lists:array<u32>;
++@group(0) @binding(1) var<storage,read> cells:array<vec2u>;
++@group(0) @binding(2) var<storage,read_write> result:array<u32>;
++fn loadValue(i:u32)->vec4f {
++  let v=cells[i];
++  return vec4f(unpack2x16float(v.x),unpack2x16float(v.y));
++}
++fn pick(i:u32,base:u32)->vec4f {
++  let root=base+(i/85u)*85u;
++  let x=i%85u%8u;
++  let y=i%85u/8u;
++  var v=loadValue(base+i);
++  if (v.w<16.0) {v=loadValue(root+64u+x/2u+4u*(y/2u));}
++  if (v.w<16.0) {v=loadValue(root+80u+x/4u+2u*(y/4u));}
++  if (v.w<16.0) {v=loadValue(root+84u);}
++  return v;
++}
++@compute @workgroup_size(128)
++fn main(@builtin(global_invocation_id) id:vec3u){
++  let k=id.x;
++  if(k>=${count}u){return;}
++  let entry=lists[${lists.layout.resolveBuffer}u+k];
++  if((entry >> 31u)!=0u){result[k]=8u;return;}
++  let cell=lists[${lists.layout.visibilityCellBuffer}u+entry];
++  if(cell>=${cache.capacity.numCells}u || cell%85u>=64u){result[k]=9u;return;}
++  let d=pick(cell,0u);
++  let b=pick(cell,${cache.layout.cellValues.valueIndirectBuffer}u);
++  let dd=loadValue(cell);
++  let bb=loadValue(cell+${cache.layout.cellValues.valueIndirectBuffer}u);
++  let mean=vec3f(1.0/3.0);
++  result[${count}u+k]=bitcast<u32>(dot(d.rgb,mean)/max(1.0,d.w));
++  result[2u*${count}u+k]=bitcast<u32>(dot(b.rgb,mean)/max(1.0,b.w));
++  result[3u*${count}u+k]=bitcast<u32>(dot(dd.rgb,mean)/max(1.0,dd.w));
++  result[4u*${count}u+k]=bitcast<u32>(dot(bb.rgb,mean)/max(1.0,bb.w));
++  result[k]=select(0u,1u,d.w>0.0)+select(0u,2u,b.w>0.0)+select(0u,4u,any(d.rgb+b.rgb!=vec3f(0.0)));
++}`;
++    const pipeline=await device.createComputePipelineAsync({layout:'auto',compute:{module:device.createShaderModule({code}),entryPoint:'main'}});
++    const result=device.createBuffer({size:20*count,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
++    const encoder=device.createCommandEncoder();
++    const pass=encoder.beginComputePass();
++    pass.setPipeline(pipeline);
++    pass.setBindGroup(0,device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[lists.buffer,values,result].map((buffer,binding)=>({binding,resource:{buffer}}))}));
++    pass.dispatchWorkgroups(Math.ceil(count/128));pass.end();device.queue.submit([encoder.finish()]);
++    const out=Array(10).fill(0);
++    const valuesOut=await words(device,result,count*5);
++    const rgb=new Float32Array(valuesOut.buffer);
++    const brightness=[0,0,0,0];
++    for(let i=0;i<count;i++){
++        out[valuesOut[i]]++;
++        if(valuesOut[i]!==8)for(let j=0;j<4;j++) brightness[j]+=rgb[count*(j+1)+i];
++    }
++    for(let j=0;j<4;j++)brightness[j]/=(count-out[8]);
++    result.destroy();
++    assert(!out[9] && !out[4],'bad cell or empty radiance with no count');
++    return {out,brightness};
++}
++// Average the linear product before reducing resolution. No tone curve or fitted gain.
++const signedSamples: {minimum:number, negatives:number, sample?:number[]}[]=[];
++async function packMap(albedo: Float32Array, E?: Float32Array) {
++    const {width,height}=SIZE;
++    const record:typeof signedSamples[number]={minimum:0,negatives:0};
++    signedSamples.push(record);
++    const bins=new Float32Array(width/8 * (height/8) * 3);
++    for(let y=0;y<height;y++) for(let x=0;x<width;x++){
++        const source=(y*width+x)*4, target=((y>>3)*(width/8)+(x>>3))*3;
++        for(let c=0;c<3;c++){
++            const value=albedo[source+c]*(E ? E[source+c]/Math.PI : 1);
++            if (!Number.isFinite(value) || Math.abs(value)>65504) throw Error(['invalid product',x,y,c,albedo[source+c],E?.[source+c]].join(' '));
++            if(value<0){
++                record.negatives++;
++                if(value<record.minimum){
++                    record.minimum=value;
++                    record.sample=[x,y,c,albedo[source+c],E?.[source+c]??1];
++                }
++            }
++            bins[target+c]+=value/64;
++        }
++    }
++    const HalfArray=(globalThis as unknown as {Float16Array:new (data:Float32Array)=>{buffer:ArrayBuffer}}).Float16Array;
++    const half=new HalfArray(bins);
++    const compressed=new Blob([half.buffer]).stream().pipeThrough(new CompressionStream('gzip'));
++    const bytes=new Uint8Array(await new Response(compressed).arrayBuffer());
++    let result='';
++    for(let i=0;i<bytes.length;i+=16384)result+=String.fromCharCode(...bytes.subarray(i,i+16384));
++    return btoa(result);
++}
++
++function statsFor(a:Float32Array,e:Float32Array){
++    let sum=0,sum2=0,patch=0,patch2=0,n=0;
++    for(let y=0;y<720;y++)for(let x=0;x<1280;x++){
++        const j=(y*1280+x)*4;
++        const v=(a[j]*e[j]+a[j+1]*e[j+1]+a[j+2]*e[j+2])/(3*Math.PI);
++        if(!Number.isFinite(v))throw Error('nonfinite');
++        sum+=v;sum2+=v*v;
++        if(x>=384&&x<448&&y>=224&&y<288){patch+=v;patch2+=v*v;n++;}
++    }
++    return {mean:sum/(720*1280),rms:Math.sqrt(sum2/(720*1280)),patch:patch/n,sd:Math.sqrt(Math.max(0,patch2/n-(patch/n)**2))};
++}
++async function timeScene(context: ThreePageContext, sceneId: string, mode: string) {
++    const { device, renderer, log } = context;
++    // Hash the exact sources compiled on this device after measurements finish.
++    const sourcesSeen: string[] = [];
++    const compile=device.createShaderModule.bind(device);
++    device.createShaderModule=(desc: GPUShaderModuleDescriptor)=>{
++        sourcesSeen.push(desc.code);
++        return compile(desc);
++    };
++    const asset = sceneId==='sponza';
++    const manifest:SceneManifest = asset ? {...findManifest(sceneId),
++        environment:{type:'none'},motions:[],
++        lights:[{type:'point',position:[2,2,4.7],intensity:12,color:[1,.96,.88],range:0}]
++    } : findManifest(sceneId);
++    const loaded = await loadScene(manifest, () => {}, { maxTextureSize: MAX_TEXTURE_SIZE });
++    // The source basis has no constant emissive term. Exclude the light_bulb emitter on every route.
++    const muted=new Set<string>();
++    if(asset)loaded.content.traverse(o=>{
++        const m=(o as Mesh).material;
++        for(const mat of Array.isArray(m)?m:[m]) if(mat && 'emissive' in mat){
++            const e=mat.emissive as {r:number,g:number,b:number,setRGB:(r:number,g:number,b:number)=>void};
++            if(e && e.r+e.g+e.b>0){muted.add(mat.name);e.setRGB(0,0,0);}
++        }
++    });
++    // The sky dome is for viewing; GI takes the sky from the platform environment.
++    const active=loaded.manifestLights.filter(l=>l.intensity>0);
++    assert(active.length===1 && (active[0].userData.giCastsShadows ?? active[0].castShadow),'manifest shadow control');
++    const lamp=active[0] as DirectionalLight | PointLight, intensity=lamp.intensity;
++    if(sceneId==='two-room'){
++        assert('distance' in lamp && lamp.distance===14 && lamp.userData.giRange===undefined,'point light control');
++        if ("distance" in lamp) lamp.distance=0;
++    }
++    assert((asset||sceneId==='two-room') && manifest.environment.type==='none' && 'distance' in lamp,'fixture mismatch');
++    const other=lamp.clone() as PointLight;
++    other.name='Independent B';
++    other.position.fromArray(asset?[4,2,-4.7]:sources.B.position);
++    other.intensity=sources.B.intensity;
++    other.color.fromArray(sources.B.color);
++    other.distance=0;
++    lamp.userData.giLightGroup=0;
++    other.userData.giLightGroup=1;
++    loaded.scene.add(other);
++    assert(mode==='ordinary','ordinary only');
++    const content = new Set<Object3D>();
++    loaded.content.traverse((object) => content.add(object));
++    loaded.scene.traverse((object) => {
++        if ((object as Mesh).isMesh && !content.has(object)) object.userData.giContributes = false;
++    });
++    const camera = shotCamera(manifest, SIZE.width, SIZE.height);
++
++    const initial: Partial<RadianceCacheSettings> = { useMultibounce: true, secondBounce: 'gi1-rays',
++        cellShading: 'per-hit',
++        worldCache: 'gi1-hash-grid', ssgi: mode === 'ssgi',
++        hashGridCacheNumBuckets: 12, hashGridCacheNumTilesPerBucket: 6 };
++    const direct = mode === "direct";
++    const platform = new GIPlatformImpl(device, { label: `radiance-cache-timing ${sceneId}`, gpuTiming: true });
++    const technique=platform.addTechnique(new RadianceCacheTechnique(initial));
++    const fields=[technique];
++    platform.setOutput(technique);
++    const preparing = direct ? Promise.resolve() : platform.prepare();
++    // Chrome sends the compile requests when this JavaScript task ends (ThreeGI's file comment).
++    await new Promise((resolve) => setTimeout(resolve, 0));
++    // The radiance cache has no world-space budget: all its work is the screen stage.
++    const threeGI = direct ? null : new ThreeGI(platform, loaded.scene, { preparing, budget: { units: 0 }, environment: environmentFor(manifest) });
++    threeGI?.update(camera, 0);
++    await preparing;
++    // Time on the final mesh trees: tinybvh's replace the GPU's first ones as they arrive.
++    threeGI?.update(camera, 0);
++    if(!direct) await platform.rays.whenBuilt();
++
++    const scenePass = pass(loaded.scene, camera);
++    const stage = threeGI ? screenInputs(scenePass, threeGI) : null;
++    if (stage) scenePass.setMRT(mrt({ output, [GI_ALBEDO_OUTPUT]: giAlbedo, [GI_NORMAL_OUTPUT]: packNormalToRGB(normalView), ...stage.outputs }));
++
++    const lit=ddgi(scenePass,threeGI!,{occlusion:false});
++    const sceneOnly=scenePass.getTextureNode("output");
++    const composite=direct ? sceneOnly : stage!.encodeBefore(lit as unknown as Node);
++    const material = new NodeMaterial();
++    material.fragmentNode = composite;
++    material.name = 'radiance-cache-timing picture';
++    const quad = new QuadMesh(material);
++
++
++    const reader=new HdrReader(renderer,SIZE.width,SIZE.height);
++
++    const initialX = camera.position.x;
++    const stats = new Map<number, Record<string,number>>();
++    const samples: number[][]=[];
++    const images: Record<string,unknown>={};
++    const width=SIZE.width, height=SIZE.height;
++    let albedo:Float32Array;
++    const maps:Record<string,string>={};
++    const tick=()=>threeGI!.update(camera,1/60);
++
++    const warm:number[]=[];
++    const step=async (x:number,timed:boolean,capture='')=>{
++        if(mode==='soloA'){lamp.intensity=intensity;other.intensity=0;}
++        if(mode==='soloB'){lamp.intensity=0;other.intensity=sources.B.intensity;}
++        camera.position.x=initialX+x;
++        camera.updateMatrixWorld();
++        const start=performance.now();
++        let mix:[number,number]=[1,0];
++        tick();
++        drawFrame(renderer,quad);
++        const submit=performance.now();
++        await device.queue.onSubmittedWorkDone();
++        const done=performance.now();
++
++        if(!timed && !capture)warm.push(done-start);
++        if(timed) samples.push([direct ? 0 : platform.stats.frame,submit-start,performance.now()-start,x]);
++        await new Promise(resolve=>setTimeout(resolve,0));
++        if (!direct) {
++            const row:Record<string,number>={};
++            let frame=-1;
++            for (const p of platform.stats.passes) if(p.gpuMs!==undefined && p.gpuMs>=0){
++                if(frame!==-1 && frame!==p.frame)throw Error('mixed timestamp frames');
++                frame=p.frame;row[p.name]=(row[p.name]??0)+p.gpuMs;
++            }
++            if(frame!==-1)stats.set(frame,row);
++        }
++        if(capture && !direct){
++            assert(fields.every(f=>f.worldCache?.secondBounceInUse==='gi1-rays' && f.probes?.denoisedIrradiance && f.probes.frameIndex===platform.stats.frame),'missing field');
++            albedo=await reader.read(scenePass.getTextureNode(GI_ALBEDO_OUTPUT) as unknown as Node,false);
++            maps["albedo_"+capture]=await packMap(albedo);
++            // Same three frame. Read the linear composite without re-running the screen stage.
++            const frame=platform.stats.frame;
++            const base=await reader.read(sceneOnly as unknown as Node,false);
++            const result=await reader.read(lit as unknown as Node,false);
++            assert(platform.stats.frame===frame,'readback advanced GI');
++            for(let i=0;i<result.length;i++) result[i]-=base[i];
++            maps[capture]=await packMap(result);
++            maps['direct_'+capture]=await packMap(base);
++            const layers=[];
++            for(const field of fields){
++                const cache=field.worldCache!,probes=field.probes!;
++                const counter=await words(device,cache.buffers.tileWords,64);
++                const rays=(await words(device,probes.probeRays,1))[0];
++                layers.push({rays,frame:probes.frameIndex,paired:false,
++                    support:await classify(device,field,counter[HASH_GRID_COUNTER.resolveCount]),
++                    work:Object.fromEntries(Object.entries(HASH_GRID_COUNTER).map(([k,i])=>[k,counter[i]]))});
++            }
++            images[capture]={mix,powers:[lamp.intensity,other.intensity],x,frame,ms:done-start,layers};
++        }
++    };
++    try {
++        const begin=performance.now();
++        for(let i=0;i<36;i++)await step(0,false);
++        assert(!platform.rays.building,'trees still building');
++        for(let i=0;i<96;i++)await step(0,false);
++        const readyMs=performance.now()-begin;
++        const warmCost=warm.slice();
++        const sequence=async(measure:boolean)=>{
++            let from=0;
++            for(const record of travel){
++                const [name,to,a,b,count]=record as [string,number,number,number,number];
++                lamp.intensity=intensity*a;
++                other.intensity=sources.B.intensity*b;
++                for(let i=1;i<=count;i++){
++                    const sample=count===12?i===12:[1,6,32].includes(i);
++                    await step(i===count?to:from+(to-from)*i/count,measure,!measure&&sample?name+i:'');
++                }
++                from=to;
++            }
++        };
++        for(let i=0;i<36;i++)await step(0,true);
++        await sequence(true);
++        if(asset){
++            // Both isolated controls replay the exact camera path with their one light always on.
++            let prev=0;
++            for(const [key,x,u,v,n] of [
++                ['still',0,1,1,96],['out',.6,1,1,12],['mid',.6,1,1,96],['onlyB',.6,0,1,32],
++                ['both',.6,1,1,32],['far',1.2,1,1,12],['end',1.2,1,1,96],['onlyA',1.2,1,0,32]
++            ] as const){
++                lamp.intensity=intensity*u;
++                other.intensity=sources.B.intensity*v;
++                for(let j=1;j<=n;j++){
++                    const capture=j===n || (n===32 && (j===1||j===6));
++                    await step(j===n?x:prev+(x-prev)*j/n,false,capture?key+j:'');
++                }
++                prev=x;
++            }
++        }else{
++            await step(0,false,'still');
++            await sequence(false);
++        }
++        const timed=Object.fromEntries(samples.map(([i])=>[i,stats.get(i)]).filter(([,r])=>r!==undefined));
++        const modules=await Promise.all(sourcesSeen.map(async code=>{
++            const bytes=new TextEncoder().encode(code);
++            const digest=await crypto.subtle.digest('SHA-256',bytes);
++            return {bytes:bytes.length,hash:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
++        }));
++        assert(modules.length>0,'no shader modules captured');
++        return {modules,muted:[...muted],samples,timed,images,maps,signedSamples,route:mode,warmCost,readyMs,
++            extraBytes:0,lights:[lamp,other].map(l=>({position:l.position.toArray(),color:l.color.toArray(),intensity:l.intensity,
++                distance:'distance' in l?l.distance:null,castsShadows:l.userData.giCastsShadows??l.castShadow})),
++            camera:{position:camera.position.toArray(),up:camera.up.toArray(),direction:camera.getWorldDirection(camera.position.clone()).toArray(),
++                near:camera.near,far:camera.far,fov:camera.fov,aspect:camera.aspect},triangles:loaded.stats.triangles,memory:fields.map(f=>f.memoryBytes),grid:fields.map(f=>f.worldCache!.memoryBytes),tiles:fields.map(f=>f.worldCache!.capacity.numTiles)};
++    } finally {
++        device.createShaderModule=compile;
++        reader.dispose();lit.dispose();material.dispose();stage?.dispose();scenePass.dispose();threeGI?.dispose();platform.dispose();
++        await device.queue.onSubmittedWorkDone();
++    }
++}
++await runThreePage(async ctx=>{
++    // Transfer large captures separately after all draws to bound DevTools messages and DOM text.
++    const payload:Record<string,unknown>={};
++    for(const id of scenes) for(const m of modes) payload[id+'-'+m]=await timeScene(ctx,id,m);
++    const text=JSON.stringify(payload);
++    Object.assign(window,{worldLampPayload:text});
++    ctx.data.worldLampLength=text.length;
++},SIZE);
+diff --git a/tools/gpu/pages/world-lamps/motion.json b/tools/gpu/pages/world-lamps/motion.json
+new file mode 100644
+index 00000000..1c7268e8
+--- /dev/null
++++ b/tools/gpu/pages/world-lamps/motion.json
+@@ -0,0 +1,79 @@
++[
++  [
++    "out",
++    0.6,
++    1,
++    1,
++    12
++  ],
++  [
++    "onlyB",
++    0.6,
++    0,
++    1,
++    32
++  ],
++  [
++    "both",
++    0.6,
++    1,
++    1,
++    32
++  ],
++  [
++    "far",
++    1.2,
++    1,
++    1,
++    12
++  ],
++  [
++    "onlyA",
++    1.2,
++    1,
++    0,
++    32
++  ],
++  [
++    "quarter",
++    1.2,
++    1,
++    0.25,
++    32
++  ],
++  [
++    "cross",
++    1.2,
++    0.25,
++    1,
++    32
++  ],
++  [
++    "restore",
++    1.2,
++    1,
++    1,
++    32
++  ],
++  [
++    "back",
++    0.6,
++    0.25,
++    1,
++    12
++  ],
++  [
++    "home",
++    0,
++    1,
++    1,
++    12
++  ],
++  [
++    "settle",
++    0,
++    1,
++    1,
++    32
++  ]
++]
+diff --git a/tools/gpu/pages/world-lamps/sources.json b/tools/gpu/pages/world-lamps/sources.json
+new file mode 100644
+index 00000000..da6a2735
+--- /dev/null
++++ b/tools/gpu/pages/world-lamps/sources.json
+@@ -0,0 +1,4 @@
++{
++  "B": {"position":[3.38,1.75,0.72], "intensity":11, "color":[0.74,0.88,1]},
++  "sequence":[["onlyB",0,1],["both",1,1],["onlyA",1,0],["quarterB",1,0.25],["cross",0.25,1],["restore",1,1]]
++}
+diff --git a/tools/gpu/pages/worldlamp-a-two-room/index.html b/tools/gpu/pages/worldlamp-a-two-room/index.html
+new file mode 100644
+index 00000000..41a06921
+--- /dev/null
++++ b/tools/gpu/pages/worldlamp-a-two-room/index.html
+@@ -0,0 +1 @@
++<!doctype html><html><head><title>Web GI audit</title></head><body><script type="module" src="../world-lamps/main.ts?scene=two-room&amp;mode=ordinary"></script></body></html>
+\ No newline at end of file
+diff --git a/tools/gpu/server.ts b/tools/gpu/server.ts
+index 5d69aa63..0ae6b16a 100644
+--- a/tools/gpu/server.ts
++++ b/tools/gpu/server.ts
+@@ -113,9 +113,9 @@ export async function startTestSite(): Promise<TestSiteServer> {
+         optimizeDeps: { noDiscovery: true, include: [] },
+         server: {
+             host: '127.0.0.1',
+-            port: 5290,
++            port: 5481,
+             // Take the next free port if a dev server is already running.
+-            strictPort: false,
++            strictPort: true,
+             // Pages are reloaded by the runner; hot reload would only add noise.
+             hmr: false,
+             fs: { allow: [searchForWorkspaceRoot(SITE_ROOT), ...LINKED_SIBLINGS] },
+diff --git a/tools/gpu/session.ts b/tools/gpu/session.ts
+index 9e0f9c93..3da6eea1 100644
+--- a/tools/gpu/session.ts
++++ b/tools/gpu/session.ts
+@@ -279,7 +279,15 @@ export class BrowserSession {
+         const report = await this.cdp.evaluate<GpuTestReport | null>(
+             `window.${REPORT_PROPERTY} ?? null`,
+         );
+-        return report && report.token === token ? report : null;
++        if (!report || report.token !== token) return null;
++        const length = report.data.worldLampLength;
++        if (typeof length !== 'number') return report;
++        let text = '';
++        for (let i = 0; i < length; i += 256000) {
++            text += await this.cdp.evaluate<string>(`window.worldLampPayload.slice(${i}, ${i + 256000})`);
++        }
++        if (text.length !== length) throw Error('Incomplete world lamp capture');
++        return { ...report, data: JSON.parse(text) };
+     }
+ 
+     private async screenshot(directory: string, fileName: string): Promise<string | null> {

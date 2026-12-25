@@ -1,0 +1,52 @@
+{
+  "control1": {
+    "tree": "8d89ab67fa5edeedb802e18a20f1b256367ef93b",
+    "filter": "assetlamp-a-,worldlamp-a-",
+    "local": "1f9cca8a"
+  },
+  "control2": {
+    "tree": "8d89ab67fa5edeedb802e18a20f1b256367ef93b",
+    "filter": "assetlamp-a-,worldlamp-a-",
+    "local": "1f9cca8a"
+  },
+  "base1": {
+    "tree": "06c31cfe6c100f19d95bf4667e2547ce28953dab",
+    "filter": "assetlamp-a-,worldlamp-a-",
+    "local": "e6f48a10"
+  },
+  "proposal1": {
+    "tree": "0c866fb989be6272dbadb9ed71954c08f315d2ea",
+    "filter": "assetlamp-a-,worldlamp-a-",
+    "local": "f05a874a"
+  },
+  "proposal2": {
+    "tree": "0c866fb989be6272dbadb9ed71954c08f315d2ea",
+    "filter": "assetlamp-a-,worldlamp-a-",
+    "local": "f05a874a"
+  },
+  "base2": {
+    "tree": "06c31cfe6c100f19d95bf4667e2547ce28953dab",
+    "filter": "assetlamp-a-,worldlamp-a-",
+    "local": "e6f48a10"
+  },
+  "asset": {
+    "tree": "0a1f2fb3f035ddb05213d4678f8ad183d0d7e4f3",
+    "filter": "assetlamp-",
+    "local": "409c5552"
+  },
+  "assetReverse": {
+    "tree": "40a801163dbd66a1b4c842641f69d17256f26dc4",
+    "filter": "assetlamp-",
+    "local": "a9ed7b5c"
+  },
+  "first": {
+    "tree": "40a801163dbd66a1b4c842641f69d17256f26dc4",
+    "filter": "worldlamp-",
+    "local": "a9ed7b5c"
+  },
+  "reverse": {
+    "tree": "e53a3a18cac292a78d5708fd78d58c4fb2a9b076",
+    "filter": "worldlamp-",
+    "local": "06416d81"
+  }
+}

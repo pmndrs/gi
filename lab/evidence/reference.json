@@ -1,0 +1,244 @@
+{
+  "sponza": {
+    "camera": {
+      "bookmark": "colonnade-from-the-floor",
+      "bookmarkNumber": 1,
+      "position": [
+        -1.5,
+        1.7,
+        0.3
+      ],
+      "target": [
+        10,
+        2.4,
+        0
+      ],
+      "up": [
+        0,
+        1,
+        0
+      ],
+      "fovYDeg": 75,
+      "aspect": 1.7777777777777777,
+      "width": 1280,
+      "height": 720,
+      "near": 0.01,
+      "far": 2000
+    },
+    "source": {
+      "manifest": "sponza",
+      "manifestPath": "scenes/manifests/sponza.json",
+      "manifestSha256": "0888d6370c2261adc43437084f9291d460c86eeb111a984278348b5d967a0a54",
+      "skySha256": "09992011fa68108179f4092e26c40b11fe4b343f7cbcb7c175ca5044c1893019",
+      "giMaterialsSha256": null
+    },
+    "render": {
+      "git": {
+        "commit": "f92df12d0c7cfb5dc04a4ff250ad7b7e79abe274",
+        "uncommittedChanges": false,
+        "uncommittedScope": [
+          "tools/reference",
+          "scenes",
+          "tools/sky"
+        ],
+        "uncommittedFiles": []
+      },
+      "blender": "4.5.0",
+      "device": "CPU (18 logical cores)",
+      "samplesPerPixel": 512,
+      "seed": [
+        0,
+        1
+      ],
+      "pixelFilter": {
+        "type": "BLACKMAN_HARRIS",
+        "widthPixels": 1.5
+      },
+      "renderSeconds": 871.39,
+      "denoised": null,
+      "combinedFrom": [
+        "-part0",
+        "-part1"
+      ],
+      "noise": {
+        "gi": {
+          "pixel": 0.14029560650367698,
+          "block8": 0.018175274701064763
+        },
+        "full": {
+          "pixel": 0.012653777255012436,
+          "block8": 0.0016435143832966392
+        },
+        "method": "from parts -part0 and -part1 of 2 (256 samples each)"
+      }
+    },
+    "mode": "textured",
+    "files": {
+      "cycles-textured-gi.exr": "d949098d9ef6f2f2f27092b56b1c2064aeaa05ca74b2435cd7581f981229d60a",
+      "cycles-textured-albedo.exr": "4859d94296522b5d47767730942078b74da7a3d6641ea0ede6874967f66c8426",
+      "cycles-textured-gi-part0.exr": "f5aec3fe66456dd35fa842b960b4d80245cb1bcbb84e1e1dcad7ff8691848106",
+      "cycles-textured-gi-part1.exr": "414ce31a93e0d24b6ae25da99581cdeaf687c5403ec0ed1d890441af37a6565c"
+    },
+    "lights": [
+      {
+        "type": "directional",
+        "label": "sun",
+        "color": [
+          1,
+          0.95,
+          0.85
+        ],
+        "intensity": 3,
+        "direction": [
+          0.3,
+          -0.9,
+          0.1
+        ]
+      },
+      {
+        "type": "point",
+        "label": "arcade-lamp",
+        "color": [
+          1,
+          0.96,
+          0.88
+        ],
+        "intensity": 0,
+        "position": [
+          0,
+          2,
+          4.7
+        ],
+        "range": 0
+      }
+    ],
+    "environment": {
+      "type": "procedural",
+      "sunDirection": [
+        -0.3,
+        0.9,
+        -0.1
+      ],
+      "turbidity": 3,
+      "intensity": 1
+    },
+    "triangles": 5744370,
+    "verifiedSources": 84,
+    "materials": "diffuse only (49 Principled BSDFs reset, 86 texture links removed, checked); textured: the glTF materials as M4 GI sees them (metals folded into the base colour, glass see-through)",
+    "bounces": 32,
+    "seeds": [
+      0,
+      1
+    ]
+  },
+  "two-room": {
+    "camera": {
+      "bookmark": "lit-room",
+      "bookmarkNumber": 1,
+      "position": [
+        0.4,
+        1.6,
+        3.6
+      ],
+      "target": [
+        3.2,
+        0.9,
+        1
+      ],
+      "up": [
+        0,
+        1,
+        0
+      ],
+      "fovYDeg": 70,
+      "aspect": 1.7777777777777777,
+      "width": 1280,
+      "height": 720,
+      "near": 0.01,
+      "far": 2000
+    },
+    "source": {
+      "manifest": "two-room",
+      "manifestPath": "scenes/manifests/two-room.json",
+      "manifestSha256": "8d0e4fe59db826d0ea991fe452c5942c06a1eb2a6a024ed6103ff3f3845c9be5",
+      "skySha256": null,
+      "giMaterialsSha256": null
+    },
+    "render": {
+      "git": {
+        "commit": "f92df12d0c7cfb5dc04a4ff250ad7b7e79abe274",
+        "uncommittedChanges": false,
+        "uncommittedScope": [
+          "tools/reference",
+          "scenes",
+          "tools/sky"
+        ],
+        "uncommittedFiles": []
+      },
+      "blender": "4.5.0",
+      "device": "CPU (18 logical cores)",
+      "samplesPerPixel": 2048,
+      "seed": [
+        0,
+        1
+      ],
+      "pixelFilter": {
+        "type": "BLACKMAN_HARRIS",
+        "widthPixels": 1.5
+      },
+      "renderSeconds": 1918.3,
+      "denoised": null,
+      "combinedFrom": [
+        "-part0",
+        "-part1"
+      ],
+      "noise": {
+        "gi": {
+          "pixel": 0.024157699612959792,
+          "block8": 0.002971342050631715
+        },
+        "full": {
+          "pixel": 0.016952345670697658,
+          "block8": 0.0020850306884570733
+        },
+        "method": "from parts -part0 and -part1 of 2 (1024 samples each)"
+      }
+    },
+    "mode": "textured",
+    "files": {
+      "cycles-textured-gi.exr": "61471cea1d83548fe4638d6fc101eedc367a935db2d0f98805a94aea5a712434",
+      "cycles-textured-albedo.exr": "ed61c5a2787c8dee85a60b96b6ee425fb4d41c3998f6b42584e0c35dca28b816",
+      "cycles-textured-gi-part0.exr": "0746b7b95c1fc910cfbef915dde01ff4fbef5a1866acfbb2adcc1b91b7229810",
+      "cycles-textured-gi-part1.exr": "24588d722816bda1b3b66073b9b2b915e0d4c4fda0ac418012bede0ef92916b4"
+    },
+    "lights": [
+      {
+        "type": "point",
+        "label": "room-a-lamp",
+        "color": [
+          1,
+          0.96,
+          0.88
+        ],
+        "intensity": 12,
+        "position": [
+          2,
+          2.45,
+          2
+        ],
+        "range": 14
+      }
+    ],
+    "environment": {
+      "type": "none"
+    },
+    "triangles": 216,
+    "verifiedSources": 1,
+    "materials": "diffuse only (8 Principled BSDFs reset, 0 texture links removed, checked); textured: the glTF materials as M4 GI sees them (metals folded into the base colour, glass see-through)",
+    "bounces": 32,
+    "seeds": [
+      0,
+      1
+    ]
+  }
+}

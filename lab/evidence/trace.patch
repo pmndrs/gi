@@ -1,0 +1,31 @@
+diff --git a/tools/gpu/pages/world-lamps/main.ts b/tools/gpu/pages/world-lamps/main.ts
+index 3425e38d..458bd5b0 100644
+--- a/tools/gpu/pages/world-lamps/main.ts
++++ b/tools/gpu/pages/world-lamps/main.ts
+@@ -165,10 +165,11 @@ function statsFor(a:Float32Array,e:Float32Array){
+ async function timeScene(context: ThreePageContext, sceneId: string, mode: string) {
+     const { device, renderer, log } = context;
+     // Hash the exact sources compiled on this device after measurements finish.
+-    const sourcesSeen: string[] = [];
++    const sourcesSeen: {code:string,label:string,origin:string}[] = [];
+     const compile=device.createShaderModule.bind(device);
+     device.createShaderModule=(desc: GPUShaderModuleDescriptor)=>{
+-        sourcesSeen.push(desc.code);
++        sourcesSeen.push({code:desc.code,label:desc.label ?? '',
++            origin:desc.code.length===1388 ? new Error().stack?.split('\n').slice(2,8).join('\n') ?? '' : ''});
+         return compile(desc);
+     };
+     const asset = sceneId==='sponza';
+@@ -348,10 +349,10 @@ async function timeScene(context: ThreePageContext, sceneId: string, mode: strin
+             await sequence(false);
+         }
+         const timed=Object.fromEntries(samples.map(([i])=>[i,stats.get(i)]).filter(([,r])=>r!==undefined));
+-        const modules=await Promise.all(sourcesSeen.map(async code=>{
++        const modules=await Promise.all(sourcesSeen.map(async ({code,label,origin})=>{
+             const bytes=new TextEncoder().encode(code);
+             const digest=await crypto.subtle.digest('SHA-256',bytes);
+-            return {bytes:bytes.length,hash:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
++            return {label,origin,source:bytes.length===1388 ? code : undefined,bytes:bytes.length,hash:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
+         }));
+         assert(modules.length>0,'no shader modules captured');
+         return {modules,muted:[...muted],samples,timed,images,maps,signedSamples,route:mode,warmCost,readyMs,

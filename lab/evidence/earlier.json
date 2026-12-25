@@ -1,0 +1,138 @@
+{
+  "previous-base1": {
+    "ids": [
+      "44f5be886d47e72b4b42ea65316913407797fe2de6caf09e7d11bfc948c5c844",
+      "2b6c916c80004a23e5c38563bff0cc5824a6704273b011d11f0ea51cea78a0a2",
+      "4b6c471c0a7c2be306cfae56ef513cd4797a7bb8acccf327c9d7274ac65a206f",
+      "ac80ea5866c89d162e681ee55a3d016bc4e62485b09681a4afb22cf55e2d45dd",
+      "e0afb1ddc1c27aa421490ce8f77ee08e634d52d7ce2dd05dc077abc879c3166a",
+      "7efa293ea3725af50b16108f49af1f6d6d144c2f58f34a9417aa899044a18ad4",
+      "0ea5b6e0b62c821e670ff870707ba6261d2a5444a4fa9a0c58e14615d476fcd4",
+      "39b96f2ee3b064950d34c38bec74d7bd709cc4a0fc214d5f73083cf45e75d12f",
+      "fcc7a9e1b4a25649fca00ebba4d61902481b2c8b17b9bdb0fcde5a9234d9ef6b",
+      "2ca927ee9f924373bb3a61ed2a0b5504987aa3d7621f367419b9eee486ad2ddf",
+      "8d1595af9fdf0e6432020447514eeb72438f882682411e9a336033869ddd0a6d",
+      "e55df3a53445e1271ff1303c461f2617891c0be16206cb09a04e272d698a5e7e",
+      "1de86a00801fdc61484142250f6b31c6e782f5d946917af2faa7e2db84673e07",
+      "e4dcb8002b517a07f7bbc06686d42c632bed141be023fbedbf700c7cc03548e1"
+    ],
+    "counts": {
+      "still96": 228902,
+      "out12": 228968,
+      "mid96": 228897,
+      "onlyB1": 229053,
+      "onlyB6": 228823,
+      "onlyB32": 229149,
+      "both1": 229140,
+      "both6": 229332,
+      "both32": 229267,
+      "far12": 229163,
+      "end96": 229016,
+      "onlyA1": 229045,
+      "onlyA6": 228958,
+      "onlyA32": 229112
+    }
+  },
+  "previous-base2": {
+    "ids": [
+      "99e620fdf5e95273c64f007c540b2e9adc5592dc6606a90e928db01ea4132a7b",
+      "f99b3c6a80992cf3b0f0fc281c1580f0a63dd4221465057e550b61517843eacb",
+      "ae469869b100f6d9a400336efd16cebb19fe99c2d841cb646c1276d0cf90df4f",
+      "1167f7b8008de413a3343b6f71504555df6cde048750ebc77def3542faa2e33c",
+      "f0c9c3493f39566887f5c0c86b5a24652c2ae5ec8f19dc559f17b5b2569fe3d0",
+      "8f87fd11bfbd5721a77a52c38aca02824c5f301941498e9c2209162a2f7b618a",
+      "4f15ad60f657986baa78b3061eabe3c32e423b96b94b008ca80e93cf364872f8",
+      "d3e4d1c346c4c617dade7554c6cc49a3a5c7dad28694ccd6d605562b69a5e656",
+      "8bf96cde715ceb3b0f9a6928288ba596a96abc56d507182f9d96b9c7c4255daa",
+      "1c10cedb49a57dc8b6b8454b867ef3b734cbdd091d0196cf4f727db814a25175",
+      "cfcd866f128ec1239132b506c1967dea1dfb9fb09ced170b01e09b2632a602dc",
+      "85fe73dc1da17b8270a455394bdf79fa3bb17f71d5d3071a6ae4f6a7a917b268",
+      "fbe1aaf32177810b611a7be5f62ffd4dce1d21932b944ecadc3ebef7109eda99",
+      "8571a5e17bc97b604abdfdcc79502e2574298d751f08bc4d77f93b5c1360d7ea"
+    ],
+    "counts": {
+      "still96": 228932,
+      "out12": 228954,
+      "mid96": 228899,
+      "onlyB1": 229032,
+      "onlyB6": 228825,
+      "onlyB32": 229165,
+      "both1": 229096,
+      "both6": 229281,
+      "both32": 229302,
+      "far12": 229133,
+      "end96": 228998,
+      "onlyA1": 229036,
+      "onlyA6": 229015,
+      "onlyA32": 229157
+    }
+  },
+  "previous-proposal1": {
+    "ids": [
+      "c300cb097a16528bcd31af63fb6b35a967e8c6e5f3a89dc99157da38d323abf1",
+      "b2b7b624b7d706167b73818147a285a70a7d24f8cd173892287a632c04a3889a",
+      "dafb352112644d98e36e616234418126cf1284067224a680eeed9656d9776ba5",
+      "e801831196cdaad7d33ba7b398b36d68019cd634ef1ebf59ff2e3e6a14e702f7",
+      "80d7912f56ee98de0b605398ae43ca6e800a32dcfdb2c41f4fd20b28ad1d2e38",
+      "89d96cf72ecae2fd80a747d2de5de9068d5fa5d02300b690342576f57005cf11",
+      "1914875fde790bb5f2fe8d1f4cbc10e71c6fd1dba7d4f7ab6023215a495f22ef",
+      "6563d106b518582b5e5a1c745f1b2f7c6ef141011ee39d87c668b850a19eca90",
+      "d4caaf4c515a6364d9e7c4770f2ebb18e67e2c85091fa00a3d110bf0b899ebbc",
+      "9fd79e8b22a7329cce3a5286595ac6f04944a5472ecb921b5ba83f4782c9330b",
+      "6bea25c2eea1ff5e1a87a95c6e3718a2dfdcdd574091bbe30fc6756d147f235a",
+      "93df54a681548efa8d3ca1876b5b6d0af5ac1e369abd0ec4f69b79bba9f01eaf",
+      "044ea827ffaed5ec30e511ee128a15734b9f750a1e1c38c10d130f86e6fef9ae",
+      "ee104f41d0c0b27c60ea7e50f919bcfbaf114651779695471ab13abe5ce8389d"
+    ],
+    "counts": {
+      "still96": 228960,
+      "out12": 228928,
+      "mid96": 228868,
+      "onlyB1": 229047,
+      "onlyB6": 228803,
+      "onlyB32": 229132,
+      "both1": 229108,
+      "both6": 229324,
+      "both32": 229258,
+      "far12": 229174,
+      "end96": 229014,
+      "onlyA1": 229031,
+      "onlyA6": 229008,
+      "onlyA32": 229124
+    }
+  },
+  "previous-proposal2": {
+    "ids": [
+      "fe1a291aa6d21d976ad269ed7630ed2c7b0372671a90b386ffb67756ee5b14fd",
+      "8b1b56905e334302936c5b55b43ee8c8794f388f65aa5ac5f552596f6f9410bd",
+      "f1e3287e26daa75304f1f2f84b872b5a51653a0fc99f4ae01bfdaacdaa901712",
+      "5618dbafbbae3db2d862791f9ebcd1b64a32c95a45821ac38f57c26f535aa076",
+      "47106baf5df490389574e01881f176d7edc460c080cd2132f15d5eb823c0ba6d",
+      "89d96cf72ecae2fd80a747d2de5de9068d5fa5d02300b690342576f57005cf11",
+      "dfcd4233fae80a194b4378de4478c2d75741f490e739e23a0e11c1eea85e6ee2",
+      "8cb7ca633de2348df858192b9ec1c26d03f73e9e8f13c2165608dac16caa154e",
+      "1f3a5318ba0dd07a70b4bbb01fa1d9542078ee21bc8be552b8585b2a5d4ea5af",
+      "b606e93630de4f757b45c54c117b15121111a0b911087b437f1710a64d345ffd",
+      "93df54a681548efa8d3ca1876b5b6d0af5ac1e369abd0ec4f69b79bba9f01eaf",
+      "10da7bc84a8f7c8288bcce35008e2c520b45c4cf0804c46748100a6474dc7341",
+      "a7cf93a3a778dd5b12d74b44df426158b67b3883534c373464036390b9a70af1",
+      "fbbbfe069011170599f2aaf249216da88aefe38841f795f3ae9b484ac1eeb75a"
+    ],
+    "counts": {
+      "still96": 228959,
+      "out12": 228984,
+      "mid96": 228908,
+      "onlyB1": 229066,
+      "onlyB6": 228848,
+      "onlyB32": 229132,
+      "both1": 229154,
+      "both6": 229224,
+      "both32": 229277,
+      "far12": 229145,
+      "end96": 229031,
+      "onlyA1": 229040,
+      "onlyA6": 228962,
+      "onlyA32": 229105
+    }
+  }
+}

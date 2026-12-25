@@ -1,0 +1,406 @@
+diff --git a/packages/cache/src/light-pair.ts b/packages/cache/src/light-pair.ts
+index becb5fb4..ad61a772 100644
+--- a/packages/cache/src/light-pair.ts
++++ b/packages/cache/src/light-pair.ts
+@@ -1,3 +1,6 @@
++import type { GpuTimerScope } from '@pmndrs/gi-core/platform/contract/timing';
++import { beginTimedPass } from './timed-pass.ts';
++
+ /** Experimental two-source transport for a fixed, opaque, diffuse scene.
+  * The host sets giLightGroup 0 and 1 and excludes all other light and emission.
+  * Keep the source colors fixed and only vary their nonnegative intensities.
+@@ -121,11 +124,12 @@ fn main(@builtin(global_invocation_id) id:vec3u){
+     if(id.x>=${cols}u||id.y>=${rows}u){return;}
+     let p=vec2i(id.xy);
+     var f=vec2f(0.0);
+-    for(var y=-5;y<=5;y++){
+-        for(var x=-5;x<=5;x++){
++    for(var y=-3;y<=3;y++){
++        for(var x=-3;x<=3;x++){
+             let q=p+vec2i(x,y);
+             if(any(q<vec2i(0))||any(q>=vec2i(${cols},${rows}))){continue;}
+-            let w=exp(-0.08*f32(x*x+y*y));
++            // Half the spatial standard deviation limits mixing across surfaces.
++            let w=exp(-0.32*f32(x*x+y*y));
+             f+=vec2f(bins[q.x+${cols}*q.y])*w;
+         }
+     }
+@@ -134,15 +138,20 @@ fn main(@builtin(global_invocation_id) id:vec3u){
+     let h=textureSampleLevel(last,linearSampler,prev,0.0);
+     let keep=h.y>0.0&&all(prev>=vec2f(0))&&all(prev<=vec2f(1));
+     let share=select(select(0.5,h.x,keep),f.x/max(f.x+f.y,1.0),f.x+f.y>0.0);
+-    textureStore(result,p,vec4f(select(share,mix(h.x,share,0.2),keep),1,0,0));
++    // A quarter of the spatial sample area needs about four times as much
++    // history. Keep the shorter history for motion above half a pixel.
++    // This filters reference shares only. Lamp powers apply on the current draw.
++    let motionPixels = (uv-prev)*vec2f(${width},${height});
++    let alpha = select(0.2, 1.0/18.5, dot(motionPixels,motionPixels)<0.25);
++    textureStore(result,p,vec4f(select(share,mix(h.x,share,alpha),keep),1,0,0));
+ }`);
+     let published = -1;
+     let fresh = true;
+     const view = output.createView(),
+         prev = history.createView();
+-    const encode = (encoder: GPUCommandEncoder, lists: GPUBuffer, spawn: GPUBuffer, motion: GPUTextureView, frame: number) => {
+-        const run = (kernel: GPUComputePipeline, resources: GPUBindingResource[], x: number, y = 1) => {
+-            const pass = encoder.beginComputePass();
++    const encode = (encoder: GPUCommandEncoder, lists: GPUBuffer, spawn: GPUBuffer, motion: GPUTextureView, frame: number, timer: GpuTimerScope) => {
++        const run = (section: string, kernel: GPUComputePipeline, resources: GPUBindingResource[], x: number, y = 1) => {
++            const pass = beginTimedPass(encoder, timer, section);
+             pass.setPipeline(kernel);
+             pass.setBindGroup(
+                 0,
+@@ -156,9 +165,9 @@ fn main(@builtin(global_invocation_id) id:vec3u){
+         };
+         const restart = fresh || (published + 1) >>> 0 !== frame;
+         encoder.clearBuffer(bins);
+-        run(scatter, [{ buffer: lists }, { buffer: spawn }, { buffer: bins }], Math.ceil(count / 64));
++        run('ScatterLampShares', scatter, [{ buffer: lists }, { buffer: spawn }, { buffer: bins }], Math.ceil(count / 64));
+         run(
+-            smooth,
++            'FilterLampShares', smooth,
+             [{ buffer: bins }, motion, restart ? empty.createView() : prev, sampler, view],
+             Math.ceil(cols / 8),
+             Math.ceil(rows / 8),
+diff --git a/packages/cache/src/light-shaders.test.ts b/packages/cache/src/light-shaders.test.ts
+new file mode 100644
+index 00000000..236b407b
+--- /dev/null
++++ b/packages/cache/src/light-shaders.test.ts
+@@ -0,0 +1,35 @@
++import { describe, expect, it } from 'vitest';
++import { sampleScreenProbesWgsl, SAMPLE_WGSL } from './wgsl/screen-probes.ts';
++import { DEFAULT_HASH_GRID_CACHE_OPTIONS, hashGridCacheBufferLayout, hashGridCacheCapacity } from './world-cache/capacity.ts';
++import { generateMultibounceReservoirsWgsl, generateReservoirsWgsl, populateCellsWgsl } from './world-cache/hash-grid-population-wgsl.ts';
++
++describe('lamp pair shader specialization', () => {
++    const layout = hashGridCacheBufferLayout(hashGridCacheCapacity(DEFAULT_HASH_GRID_CACHE_OPTIONS), true);
++
++    it('keeps extra CDF barriers and direction weights out of ordinary probe sampling', () => {
++        expect(sampleScreenProbesWgsl(false)).toBe(SAMPLE_WGSL);
++        expect(SAMPLE_WGSL).not.toContain('packedDirection');
++        const paired = sampleScreenProbesWgsl(true);
++        const weight = paired.indexOf('packedDirection.y = pack2x16float');
++        expect(weight).toBeGreaterThan(0);
++        expect(paired.indexOf('return; // out of bounds', weight)).toBeGreaterThan(weight);
++        expect(paired.slice(paired.indexOf('var packedDirection'), weight).match(/workgroupBarrier\(\)/g)).toHaveLength(2);
++    });
++
++    it('specializes both bounces without altering ordinary light selection', () => {
++        for (const generate of [generateReservoirsWgsl, generateMultibounceReservoirsWgsl]) {
++            const standard = generate(layout);
++            expect(standard).toBe(generate(layout, false));
++            expect(standard).toContain('giDirectChooseLight(surface, HashGridCache_LightMask()');
++            expect(standard).not.toContain('let dormant');
++            const paired = generate(layout, true);
++            expect(paired).toContain('giDirectChooseLight(surface, 3u,');
++            expect(paired).toContain('reservoir.weight *= 2.0');
++        }
++    });
++
++    it('only accesses the extra per-probe sums with the lamp pair enabled', () => {
++        expect(populateCellsWgsl(layout)).not.toContain('g_HashGridCacheConstants.padding5');
++        expect(populateCellsWgsl(layout, true)).toContain('g_HashGridCacheConstants.padding5');
++    });
++});
+diff --git a/packages/cache/src/radiance-cache-technique.ts b/packages/cache/src/radiance-cache-technique.ts
+index 4c6b099e..3c182338 100644
+--- a/packages/cache/src/radiance-cache-technique.ts
++++ b/packages/cache/src/radiance-cache-technique.ts
+@@ -98,7 +98,7 @@ import {
+     PROBE_RAYS_HEADER_BYTES,
+     PROBE_SPAWN_SEEDS_OFFSET,
+     SAMPLE_GROUP,
+-    SAMPLE_WGSL,
++    sampleScreenProbesWgsl,
+     SPAWN_GROUP,
+     SPAWN_WGSL,
+     WORKGROUP_SIZE,
+@@ -393,7 +393,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
+             kernel('SpawnScreenProbes', SPAWN_WGSL, ENTRY_POINT.spawn, SPAWN_GROUP),
+             // The platform's GiIndirectArgs and giIndirectItemIndex (code only, nothing bound).
+             kernel('CompactScreenProbes', COMPACT_WGSL, ENTRY_POINT.compact, COMPACT_GROUP, [context.compute.indirectModule]),
+-            kernel('SampleScreenProbes', SAMPLE_WGSL, ENTRY_POINT.sample, SAMPLE_GROUP),
++            kernel('SampleScreenProbes', sampleScreenProbesWgsl(!!this.lightPair), ENTRY_POINT.sample, SAMPLE_GROUP),
+             // Hit shading brings the scene copy and the rays in as its dependencies.
+             kernel(`PopulateScreenProbes (${workList})`, populateWgsl(context.shade.direct.traceWgsl('rcRayScratch', workList)), ENTRY_POINT.populate, POPULATE_GROUP, [context.shade.module]),
+             kernel('BlendScreenProbes', BLEND_WGSL, ENTRY_POINT.blend, BLEND_GROUP),
+@@ -582,7 +582,7 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
+         if (pair) {
+             const lists = this.worldCache?.rayLists;
+             if (!lists || !screen.velocity) throw new Error('Light pair requires grid lists and motion');
+-            pair.encode(encoder, lists.buffer, prepared.probeSpawn, screen.velocity.createView(), frame.frame);
++            pair.encode(encoder, lists.buffer, prepared.probeSpawn, screen.velocity.createView(), frame.frame, timer);
+         }
+ 
+         // 6: the rays into the probe atlas, the mask and the off-screen cache.
+@@ -1205,7 +1205,6 @@ export class RadianceCacheTechnique implements GITechnique<RadianceCacheSettings
+         floats.set(cameraRelativeInverseViewProjection(frame.camera), word('inverseViewProjection'));
+         floats.set(frame.camera.position, word('eye'));
+         uints[word('frameIndex')] = this.latestFrameIndex;
+-        uints[word('pairedTransfer')] = Number(!!this.lightPair);
+         uints.set([layout.width, layout.height], word('bufferDimensions'));
+         uints.set([layout.probeCount[0], layout.probeCount[1]], word('probeCount'));
+         uints[word('maxProbeSpawnCount')] = layout.maxProbeSpawnCount;
+diff --git a/packages/cache/src/wgsl/screen-probes.ts b/packages/cache/src/wgsl/screen-probes.ts
+index bc9bf4d6..5f6e0930 100644
+--- a/packages/cache/src/wgsl/screen-probes.ts
++++ b/packages/cache/src/wgsl/screen-probes.ts
+@@ -226,7 +226,6 @@ struct RcFrame {
+     // 1: where the change reset fires, a cell no ray reached becomes a fill rather than keeping its
+     // old light, and ForgetCachedProbes drops the cached tiles' cells across the change (P6.5b).
+     probeChangeResetAll: u32,
+-    pairedTransfer: u32,
+ }
+ @group(1) @binding(0) var<uniform> rcFrame: RcFrame;
+ `;
+@@ -266,7 +265,6 @@ export const FRAME_UNIFORM_OFFSETS = {
+     historyProbeSpawnProbes: 304,
+     historyEvictedRadiance: 308,
+     probeChangeResetAll: 312,
+-    pairedTransfer: 316,
+ } as const;
+ 
+ /** The host's depth (`FrameScreen.depth`) and the reads Capsaicin makes of its own depth buffer. */
+@@ -810,7 +808,29 @@ fn rcStoreEvictedRadiance(ray: u32, packed: vec2u) {
+ }
+ `;
+ 
+-export const SAMPLE_WGSL = /* wgsl */ `
++// Only the lamp variant reuses the workgroup CDF for importance weights.
++// All lanes must finish its barriers before out-of-bounds lanes return.
++const EVICT_PROBE_WGSL = /* wgsl */ `    if (!isProbe) {
++        return; // out of bounds
++    }
++
++    // BlendScreenProbes copies the probe this one replaces into the cache (g_ScreenProbes_ProbeBuffer[pos],
++    // gi1.comp:1308); it writes the atlas itself, so the cell is read here (register D43).
++    rcStoreEvictedRadiance(did, rcPackRadiance(textureLoad(rcProbeBuffer, pos, 0)));
++
++`;
++const LAMP_WEIGHT_WGSL = /* wgsl */ `    var packedDirection = rcPackSample(direction);
++    // Spare half of the direction record. Probability belongs to the chosen cell.
++    workgroupBarrier();
++    rcCellCdf[localId] = expectedRays;
++    workgroupBarrier();
++    let expected = rcCellCdf[sampledCell.x + sampledCell.y * RC_PROBE_SIZE];
++    let weight = max(dot(normal,direction),0.0) / max(0.01,expected);
++    packedDirection.y = pack2x16float(vec2f(direction.z,weight));
++`;
++
++export function sampleScreenProbesWgsl(paired: boolean): string {
++    return /* wgsl */ `
+ ${CAPSAICIN_WGSL}
+ ${FRAME_WGSL}
+ ${screenNormalWgsl(1)}
+@@ -1134,7 +1154,7 @@ fn ${ENTRY_POINT.sample}(
+     }
+     rcScanCellRadiance(localId, rcLuminance(previousRadiance.xyz) * cellDirection.z);
+ 
+-    // Capsaicin's draws in the order of its DISABLE_SPECULAR_MATERIALS build: rand2() for the GGX
++${paired ? '' : EVICT_PROBE_WGSL}    // Capsaicin's draws in the order of its DISABLE_SPECULAR_MATERIALS build: rand2() for the GGX
+     // sample (gi1.comp:950), the CDF draw of ray guiding (gi1.comp:971), then the point inside the
+     // cell (gi1.comp:973). Its default build also draws rand() for the BRDF lobe (gi1.comp:960)
+     // before the CDF draw; with diffuse-only materials that lobe is never taken (D16).
+@@ -1166,30 +1186,17 @@ fn ${ENTRY_POINT.sample}(
+     } else if (rcCellCdfTotal > 0.0 && uniformShare < 1.0) {
+         expectedRays = select(1.0, uniformShare, totalWeight > 0.0) + guidedRays * (1.0 - uniformShare) * cdfStep;
+     }
+-    var packedDirection = rcPackSample(direction);
+-    if (rcFrame.pairedTransfer != 0u) {
+-        // Spare half of the direction record. Probability belongs to the chosen cell.
+-        workgroupBarrier();
+-        rcCellCdf[localId] = expectedRays;
+-        workgroupBarrier();
+-        let expected = rcCellCdf[sampledCell.x + sampledCell.y * RC_PROBE_SIZE];
+-        let weight = max(dot(normal,direction),0.0) / max(0.01,expected);
+-        packedDirection.y = pack2x16float(vec2f(direction.z,weight));
+-    }
+-    // All workgroup lanes have now finished the shared CDF reads and barriers.
+-    if (!isProbe) { return; }
+-    // BlendScreenProbes copies the probe this one replaces into the cache (g_ScreenProbes_ProbeBuffer[pos],
+-    // gi1.comp:1308); it writes the atlas itself, so the cell is read here (register D43).
+-    rcStoreEvictedRadiance(did, rcPackRadiance(textureLoad(rcProbeBuffer, pos, 0)));
+-
+-    rcHistoryWords[rcExpectedRaysWord(did)] = bitcast<u32>(expectedRays);
++${paired ? LAMP_WEIGHT_WGSL + EVICT_PROBE_WGSL : ''}    rcHistoryWords[rcExpectedRaysWord(did)] = bitcast<u32>(expectedRays);
+ 
+     textureStore(rcPreviousProbeBuffer, pos, rcNearestHalf4(previousRadiance));
+     // The samples the previous radiance stands for: the contributions' mean count (D46).
+     rcPreviousCellCounts[rcAtlasIndex(pos)] = select(0u, rcMeanHistoryCount(localId), totalWeight > 0.0);
+-    rcProbeRays.rays[did].direction = packedDirection;
++    rcProbeRays.rays[did].direction = ${paired ? 'packedDirection' : 'rcPackSample(direction)'};
+ }
+ `;
++}
++
++export const SAMPLE_WGSL = sampleScreenProbesWgsl(false);
+ 
+ // ---- PopulateScreenProbes -----------------------------------------------------------------------
+ 
+diff --git a/packages/cache/src/world-cache/hash-grid-cache.ts b/packages/cache/src/world-cache/hash-grid-cache.ts
+index 5337bb01..74cc2b24 100644
+--- a/packages/cache/src/world-cache/hash-grid-cache.ts
++++ b/packages/cache/src/world-cache/hash-grid-cache.ts
+@@ -525,7 +525,7 @@ export class HashGridCache implements WorldCache {
+         const multibounceWork = multibounce
+             ? Promise.all([
+                   populationKernel('PopulateMultibounceCells', populateMultibounceCellsWgsl(layout), POPULATION_ENTRY_POINT.populateMultibounceCells, true),
+-                  populationKernel('GenerateMultibounceReservoirs', generateMultibounceReservoirsWgsl(layout), POPULATION_ENTRY_POINT.generateMultibounceReservoirs, true),
++                  populationKernel('GenerateMultibounceReservoirs', generateMultibounceReservoirsWgsl(layout, !!this.lightPair), POPULATION_ENTRY_POINT.generateMultibounceReservoirs, true),
+                   populationKernel('UpdateMultibounceCells', updateMultibounceCellsWgsl(layout), POPULATION_ENTRY_POINT.updateMultibounceCells, false),
+                   // generateDispatch(radiance_cache_visibility_count_buffer0_, ...) (gi1.cpp:2385-2390)
+                   indirectArgs('PopulateMultibounceCells args', HASH_GRID_COUNTER.visibilityCount0, POPULATION_WORKGROUP_SIZE.populateMultibounceCells),
+@@ -554,8 +554,8 @@ export class HashGridCache implements WorldCache {
+             indirectArgs('PurgeTiles (ping-pong 0)', HASH_GRID_COUNTER.packedTileCount1, PURGE_TILES_WORKGROUP_SIZE),
+             indirectArgs('PurgeTiles (ping-pong 1)', HASH_GRID_COUNTER.packedTileCount0, PURGE_TILES_WORKGROUP_SIZE),
+             populationKernel('PopulateScreenProbes (cache half)', populateScreenProbesWgsl(layout), POPULATION_ENTRY_POINT.populateScreenProbes, false),
+-            populationKernel('GenerateReservoirs', generateReservoirsWgsl(layout), POPULATION_ENTRY_POINT.generateReservoirs, true, [temporalFeedbackGroup]),
+-            populationKernel('PopulateCells', populateCellsWgsl(layout), POPULATION_ENTRY_POINT.populateCells, true),
++            populationKernel('GenerateReservoirs', generateReservoirsWgsl(layout, !!this.lightPair), POPULATION_ENTRY_POINT.generateReservoirs, true, [temporalFeedbackGroup]),
++            populationKernel('PopulateCells', populateCellsWgsl(layout, !!this.lightPair), POPULATION_ENTRY_POINT.populateCells, true),
+             populationKernel('UpdateTiles', updateTilesWgsl(layout), POPULATION_ENTRY_POINT.updateTiles, false),
+             populationKernel('ResolveCells', resolveCellsWgsl(layout), POPULATION_ENTRY_POINT.resolveCells, false),
+             // Capsaicin dispatches PopulateScreenProbes over every possible ray; here it is its own
+diff --git a/packages/cache/src/world-cache/hash-grid-population-wgsl.ts b/packages/cache/src/world-cache/hash-grid-population-wgsl.ts
+index 3a320cbb..3cbaa581 100644
+--- a/packages/cache/src/world-cache/hash-grid-population-wgsl.ts
++++ b/packages/cache/src/world-cache/hash-grid-population-wgsl.ts
+@@ -174,7 +174,6 @@ const HASHGRIDCACHE_LIGHT_GROUPS: u32 = ${ALL_LIGHT_GROUPS}u;
+ // is set (its default; light_builder.cpp:131-134, 200), so a hit can draw the sky as its light;
+ // the platform's light choice takes the sky when GI_DIRECT_SKY_LIGHT_BIT is in the mask.
+ fn HashGridCache_LightMask() -> u32 {
+-    if (g_HashGridCacheConstants.paired_transfer != 0u) { return 3u; }
+     return HASHGRIDCACHE_LIGHT_GROUPS | select(0u, GI_DIRECT_SKY_LIGHT_BIT, g_HashGridCacheConstants.environment_light_enable != 0u);
+ }
+ `;
+@@ -330,13 +329,33 @@ export function checkHashGridRayListLimits(layout: HashGridCacheRayListLayout, l
+ 
+ /** The ray-data group's declarations, and Capsaicin's screen-probe helper the population passes call. */
+ // Identical light selection and sampling probabilities at both bounces.
+-const PAIR_RESERVOIR_WGSL = /* wgsl */ `
+-    var reservoir = giDirectChooseLight(surface, HashGridCache_LightMask(), rcRand(&random));
++const STANDARD_RESERVOIR_WGSL = /* wgsl */ `    let reservoir = giDirectChooseLight(surface, HashGridCache_LightMask(), rcRand(&random));
++    let sample_params = rcRand2(&random);`;
++const LAMP_DEPOSIT_WGSL = /* wgsl */ `
++        // The RGB estimate below is unchanged. Accumulate source flux separately.
++        let offset = g_HashGridCacheConstants.padding5 & 0x3fffffffu;
++        if (offset != 0u) {
++            let first = atomicLoad(&g_HashGridCache_TileWords[HASHGRIDCACHE_VISIBILITYCOUNTBUFFER0]);
++            var query = HashGridCache_RayListWord(g_HashGridCache_RayLists.visibility_query_buffer, visibility_index);
++            var flux = lighting;
++            if (visibility_index >= first) {
++                let idx = (visibility_index - first) * ${MULTIBOUNCE_INFO_WORDS}u;
++                let base = g_HashGridCache_RayLists.multibounce_info_buffer + idx;
++                let info = HashGridCache_UnpackBRDF(vec2u(HashGridCache_RayListWord(base,0u),HashGridCache_RayListWord(base,1u)));
++                flux *= info.xyz / max(1e-8,info.w*(1.0-g_HashGridCacheConstants.discard_multibounce_ray_probability));
++                query = HashGridCache_RayListWord(g_HashGridCache_RayLists.visibility_query_buffer,query);
++            }
++            let weight = unpack2x16float(g_ProbeRays.rays[query].direction.y).y;
++            let energy = dot(flux,vec3f(1.0/3.0))*weight;
++            let word = offset + 2u*(query/64u) + giLight(light).group;
++            atomicAdd(&g_HashGridCache_RayListWords[word],u32(round(clamp(energy,0.0,255.0)*65536.0)));
++        }`;
++const PAIR_RESERVOIR_WGSL = /* wgsl */ `    var reservoir = giDirectChooseLight(surface, 3u, rcRand(&random));
+     let sample_params = rcRand2(&random);
+     // An off lamp still contributes to the reference RGB and the split. Keep half
+     // of its draws with twice their weight. The zero draws follow the existing
+     // no-light path, including the cell sample count and short-ray bookkeeping.
+-    let dormant = g_HashGridCacheConstants.paired_transfer >> 30u;
++    let dormant = g_HashGridCacheConstants.padding5 >> 30u;
+     if (dormant != 0u && reservoir.light != GI_DIRECT_NO_LIGHT) {
+         if ((dormant & (1u << giLight(reservoir.light).group)) != 0u) {
+             reservoir.weight *= 2.0;
+@@ -647,7 +666,7 @@ fn ${POPULATION_ENTRY_POINT.populateScreenProbes}(
+  * Built with the platform's hit-shading module (group 0); last frame's screen
+  * for the feedback in group 3.
+  */
+-export function generateReservoirsWgsl(layout: HashGridCacheBufferLayout): string {
++export function generateReservoirsWgsl(layout: HashGridCacheBufferLayout, paired = false): string {
+     const size = POPULATION_WORKGROUP_SIZE.generateReservoirs;
+     return /* wgsl */ `
+ ${CAPSAICIN_WGSL}
+@@ -730,7 +749,7 @@ fn ${POPULATION_ENTRY_POINT.generateReservoirs}(
+     // the platform's materials are diffuse already (register D8). The sky is one of the
+     // candidates, as Capsaicin's environment light is (register D33, D62).
+     var random = rcMakeRandom(did, g_HashGridCacheConstants.frame_index);
+-${PAIR_RESERVOIR_WGSL}
++${paired ? PAIR_RESERVOIR_WGSL : STANDARD_RESERVOIR_WGSL}
+ 
+     // Without USE_MULTI_BOUNCE Capsaicin resolves the shadow-ray list (gi1.comp:2363-2368, 2514-2521),
+     // so a hit with no light isn't resolved; the resolve list then holds the same entries (register D35).
+@@ -797,7 +816,7 @@ ${PAIR_RESERVOIR_WGSL}
+  *
+  * Built with the platform's hit-shading module (group 0).
+  */
+-export function populateCellsWgsl(layout: HashGridCacheBufferLayout): string {
++export function populateCellsWgsl(layout: HashGridCacheBufferLayout, paired = false): string {
+     const size = POPULATION_WORKGROUP_SIZE.populateCells;
+     return /* wgsl */ `
+ ${populationHeadWgsl(layout)}
+@@ -838,25 +857,7 @@ fn ${POPULATION_ENTRY_POINT.populateCells}(
+     // BRDF toward the probe ray's origin, times the light's radiance and the reservoir's weight.
+     var lighting = vec3f(0.0);
+     if (!occluded) {
+-        lighting = surface.albedo * HASHGRIDCACHE_INV_PI * light_ray.irradiance * light_weight;
+-        // The RGB estimate below is unchanged. Accumulate source flux separately.
+-        let offset = g_HashGridCacheConstants.paired_transfer & 0x3fffffffu;
+-        if (offset != 0u) {
+-            let first = atomicLoad(&g_HashGridCache_TileWords[HASHGRIDCACHE_VISIBILITYCOUNTBUFFER0]);
+-            var query = HashGridCache_RayListWord(g_HashGridCache_RayLists.visibility_query_buffer, visibility_index);
+-            var flux = lighting;
+-            if (visibility_index >= first) {
+-                let idx = (visibility_index - first) * ${MULTIBOUNCE_INFO_WORDS}u;
+-                let base = g_HashGridCache_RayLists.multibounce_info_buffer + idx;
+-                let info = HashGridCache_UnpackBRDF(vec2u(HashGridCache_RayListWord(base,0u),HashGridCache_RayListWord(base,1u)));
+-                flux *= info.xyz / max(1e-8,info.w*(1.0-g_HashGridCacheConstants.discard_multibounce_ray_probability));
+-                query = HashGridCache_RayListWord(g_HashGridCache_RayLists.visibility_query_buffer,query);
+-            }
+-            let weight = unpack2x16float(g_ProbeRays.rays[query].direction.y).y;
+-            let energy = dot(flux,vec3f(1.0/3.0))*weight;
+-            let word = offset + 2u*(query/64u) + giLight(light).group;
+-            atomicAdd(&g_HashGridCache_RayListWords[word],u32(round(clamp(energy,0.0,255.0)*65536.0)));
+-        }
++        lighting = surface.albedo * HASHGRIDCACHE_INV_PI * light_ray.irradiance * light_weight;${paired ? LAMP_DEPOSIT_WGSL : ''}
+     }
+ 
+     // And update the hash-grid cell payload
+@@ -1420,7 +1421,7 @@ fn ${POPULATION_ENTRY_POINT.populateMultibounceCells}(
+  *
+  * Built with the platform's hit-shading module (group 0).
+  */
+-export function generateMultibounceReservoirsWgsl(layout: HashGridCacheBufferLayout): string {
++export function generateMultibounceReservoirsWgsl(layout: HashGridCacheBufferLayout, paired = false): string {
+     const size = POPULATION_WORKGROUP_SIZE.generateMultibounceReservoirs;
+     return /* wgsl */ `
+ ${CAPSAICIN_WGSL}
+@@ -1480,7 +1481,7 @@ fn ${POPULATION_ENTRY_POINT.generateMultibounceReservoirs}(
+     // the platform's materials are diffuse already (register D8). The sky is one of the
+     // candidates, as Capsaicin's environment light is (register D33, D62).
+     var random = rcMakeRandom(did, g_HashGridCacheConstants.frame_index);
+-${PAIR_RESERVOIR_WGSL}
++${paired ? PAIR_RESERVOIR_WGSL : STANDARD_RESERVOIR_WGSL}
+ 
+     // The segment shorter than its cell: UpdateMultibounceCells then reads this hit's own light
+     // instead of its cell's (register D38), kept on the entry's ray (its flags word) for every
+diff --git a/packages/cache/src/world-cache/hash-grid-wgsl.ts b/packages/cache/src/world-cache/hash-grid-wgsl.ts
+index e21864a1..b6e94b50 100644
+--- a/packages/cache/src/world-cache/hash-grid-wgsl.ts
++++ b/packages/cache/src/world-cache/hash-grid-wgsl.ts
+@@ -113,6 +113,7 @@ export const HASH_GRID_CONSTANTS_WORD = {
+     cacheFeedback: 33,
+     /** RC3.6 (register D68): `GenerateReservoirs` gives a probe ray last frame's lit image where its hit was on screen. */
+     temporalFeedback: 34,
++    /** The pair-only kernels use padding5 for the list offset and dormant mask. */
+     pairedTransfer: 35,
+ } as const;
+ 
+@@ -170,7 +171,7 @@ struct HashGridCacheConstants {
+     use_neural_tail: u32,           // P6.4 (register E11): add the neural tail's answer to each second hit's light
+     cache_feedback: u32,            // RC3.6 (register E12): add the second hit's cell's indirect value to its light
+     temporal_feedback: u32,         // RC3.6 (register D68): probe rays whose hit was on last frame's screen read its lit image
+-    paired_transfer: u32,
++    padding5: u32,
+ }
+ `;
+ 

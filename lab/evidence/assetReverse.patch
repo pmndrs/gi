@@ -1,0 +1,36 @@
+diff --git a/tools/gpu/pages/assetlamp-a-sponza/index.html b/tools/gpu/pages/assetlamp-a-sponza/index.html
+index b096b991..5a2634e2 100644
+--- a/tools/gpu/pages/assetlamp-a-sponza/index.html
++++ b/tools/gpu/pages/assetlamp-a-sponza/index.html
+@@ -1 +1 @@
+-<!doctype html><html><head><title>Shared GI controls</title></head><body><script type="module" src="../world-lamps/main.ts?scene=sponza&amp;mode=ordinary"></script></body></html>
+\ No newline at end of file
++<!doctype html><html><head><title>Shared GI controls</title></head><body><script type="module" src="../world-lamps/main.ts?scene=sponza&amp;mode=soloB"></script></body></html>
+\ No newline at end of file
+diff --git a/tools/gpu/pages/assetlamp-b-sponza/index.html b/tools/gpu/pages/assetlamp-b-sponza/index.html
+index 034fa5a5..bc80c37d 100644
+--- a/tools/gpu/pages/assetlamp-b-sponza/index.html
++++ b/tools/gpu/pages/assetlamp-b-sponza/index.html
+@@ -1 +1 @@
+-<!doctype html><html><head><title>Shared GI controls</title></head><body><script type="module" src="../world-lamps/main.ts?scene=sponza&amp;mode=shared"></script></body></html>
+\ No newline at end of file
++<!doctype html><html><head><title>Shared GI controls</title></head><body><script type="module" src="../world-lamps/main.ts?scene=sponza&amp;mode=soloA"></script></body></html>
+\ No newline at end of file
+diff --git a/tools/gpu/pages/assetlamp-c-sponza/index.html b/tools/gpu/pages/assetlamp-c-sponza/index.html
+index bc80c37d..034fa5a5 100644
+--- a/tools/gpu/pages/assetlamp-c-sponza/index.html
++++ b/tools/gpu/pages/assetlamp-c-sponza/index.html
+@@ -1 +1 @@
+-<!doctype html><html><head><title>Shared GI controls</title></head><body><script type="module" src="../world-lamps/main.ts?scene=sponza&amp;mode=soloA"></script></body></html>
+\ No newline at end of file
++<!doctype html><html><head><title>Shared GI controls</title></head><body><script type="module" src="../world-lamps/main.ts?scene=sponza&amp;mode=shared"></script></body></html>
+\ No newline at end of file
+diff --git a/tools/gpu/pages/assetlamp-d-sponza/index.html b/tools/gpu/pages/assetlamp-d-sponza/index.html
+index 5a2634e2..b096b991 100644
+--- a/tools/gpu/pages/assetlamp-d-sponza/index.html
++++ b/tools/gpu/pages/assetlamp-d-sponza/index.html
+@@ -1 +1 @@
+-<!doctype html><html><head><title>Shared GI controls</title></head><body><script type="module" src="../world-lamps/main.ts?scene=sponza&amp;mode=soloB"></script></body></html>
+\ No newline at end of file
++<!doctype html><html><head><title>Shared GI controls</title></head><body><script type="module" src="../world-lamps/main.ts?scene=sponza&amp;mode=ordinary"></script></body></html>
+\ No newline at end of file

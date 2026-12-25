@@ -1,0 +1,4 @@
+{
+  "B": {"position":[3.38,1.75,0.72], "intensity":11, "color":[0.74,0.88,1]},
+  "sequence":[["onlyB",0,1],["both",1,1],["onlyA",1,0],["quarterB",1,0.25],["cross",0.25,1],["restore",1,1]]
+}

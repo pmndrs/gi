@@ -1,0 +1,5 @@
+# Sponza qualification
+
+Use Intel Sponza with curtains at 1K texture resolution. Replace the sun, sky and original lighting with two point emitters at (2, 2, 4.7) and (4, 2, −4.7). Disable mesh emission on all routes so the light bulb contributes no third source. Keep the Two-room powers, spectra, resolution, grid, timing sequence, x travel, warmup and paired inputs. Run two additional ordinary controls, each with just one lamp active throughout. They supply a practical full-color comparison, with independent sampling noise and cache bias.
+
+After timing, collect three both-on checkpoints, each after 96 stationary draws at its location. Apply the predeclared source and combined quality gates there. For the combined check, compare both algorithms against the sum of the two isolated controls in the same order. Require the trial to stay within three percentage points of ordinary GI. Also report movement endpoints and the first, sixth and last draws after switches, input equality, source recombination, drift and work. Stop on a decisive miss in either order.
