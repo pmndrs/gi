@@ -1,0 +1,5 @@
+{
+    "description": "Issue #244: DDGI with merged static trees (the mergedStatics trace lever) against instanced trees, on Sponza and Bistro interior loaded as the viewer loads them: the same ray rotations from the same frame, then the engine-free test view's primary hits, indirect and full images compared, before and after a static object leaves its group. Needs the scene downloads.",
+    "timeoutMs": 900000,
+    "manual": true
+}
